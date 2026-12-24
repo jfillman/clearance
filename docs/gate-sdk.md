@@ -182,10 +182,19 @@ report the core refuses during the same flush is moved to `rejected/`, not named
 ## Tokens and the grant feed
 
 `VerifyToken(ctx, changeID, description, token)` checks the token the core served for a change against what the gate
-described: the signature (against `GET /v1/keys`), the issuer (`Config.Issuer`, default `clearance`), expiry with 30 s
-leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id, the
-commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree`,
-`plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
+described: the signature (against the trusted keys, below), the issuer (`Config.Issuer`, default `clearance`), expiry
+with 30 s leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id,
+the commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
+for a kind loaded from a pack, `plan_digest` for `terraform-plan`). No token is `ErrNoToken`. `Run` calls it for
+every cleared change.
+
+**The trusted keys** (Beta, SDK-19, [trust-model.md](gates/trust-model.md)). Without a pin they are the keys the core
+serves at `GET /v1/keys`: a substituted core could serve its own. `Config.TrustedKeys` (read with
+`LoadTrustedKeys(path)` from a PEM or JWKS file, as `clearance keys thumbprint --out` writes one) and
+`Config.TrustedThumbprints` (RFC 7638 thumbprints) pin them: a held key is used directly, a fetched key only when its
+thumbprint, recomputed from the key, is pinned, and a token or feed signed by any other key is `ErrUnpinnedKey` (it
+also matches `ErrUnknownKey`). `Config.RequireToken` is read back with `Runner.RequireToken` by a gate that could
+otherwise proceed without a token; `Run` already refuses a cleared change without a verified one.
 
 The key set is fetched and kept for 5 minutes. A token or a feed signed with a key id the cached set does not hold
 refetches it at once (concurrent misses share one fetch): a core that rotated its signing key is followed, and a
@@ -193,7 +202,7 @@ token of a key the core no longer publishes is refused (`ErrUnknownKey`) from th
 after the core dropped the key.
 
 `VerifyFeed(ctx, raw, opts)` checks a signed grant feed, as `GET /v1/grant-feeds/{cluster}` serves it, with the same
-keys: the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same
+trusted keys (pinned or not): the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same
 epoch (`opts.MinSeq`, `opts.Epoch`), and freshness. `Feed.Match` then checks the tokens served beside it. The steps a
 reader follows are in [gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built).
 

@@ -1,0 +1,183 @@
+package main
+
+// SDK-19: the Terraform gate pins the core's key and can require a verified token (`hold`, `release`), end to end
+// against `clearance core --memory`, with and without a signing key.
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/token"
+)
+
+// keyPair writes a new P-256 key as a private key file (for a core) and its public half (for a gate's pin), and
+// returns the thumbprint.
+func keyPair(t *testing.T) (priv, pub, thumbprint string) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	priv = filepath.Join(dir, "signing.pem")
+	os.WriteFile(priv, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+	pder, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	pub = filepath.Join(dir, "core-key.pem")
+	os.WriteFile(pub, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pder}), 0o644)
+	thumbprint, err = token.KeyID(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+// trustCore starts a core (with signing key keyFile, or none for "") and holds a tag-only plan it clears by policy.
+// It returns the run function for `release` and `hold` of that plan, and the change id.
+func trustCore(t *testing.T, keyFile string) (release, hold func(extra ...string) (int, string, string), id string) {
+	t.Helper()
+	t.Setenv("CLEARANCE_SIGNING_KEY_FILE", keyFile)
+	base := startCore(t)
+	tokFile := filepath.Join(t.TempDir(), "tok")
+	os.WriteFile(tokFile, []byte(tfRunner), 0o600)
+	auth := []string{"--url", base, "--token-file", tokFile}
+	t.Setenv("GITHUB_REPOSITORY", "example/infra")
+	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
+	t.Setenv("GITHUB_ACTOR", "dana")
+	_, plan, pj := tfDir(t, "tag-only", "the saved plan "+t.Name())
+	hold = func(extra ...string) (int, string, string) {
+		argv := append([]string{"hold"}, holdArgv(plan, pj, "--check", "ci=pass", "--check", "provenance=not-agent")...)
+		return cliRun(t, append(append(argv, auth...), extra...)...)
+	}
+	code, out, stderr := hold()
+	if code != 0 || !strings.Contains(out, " cleared tier 1") {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id = strings.Fields(out)[0]
+	release = func(extra ...string) (int, string, string) {
+		return cliRun(t, append(append([]string{"release", "--plan", plan, "--clearance", id}, auth...), extra...)...)
+	}
+	return release, hold, id
+}
+
+func TestTerraformGatePinnedKey(t *testing.T) {
+	priv, pub, tp := keyPair(t)
+	_, otherPub, otherTP := keyPair(t)
+	release, hold, _ := trustCore(t, priv)
+
+	// No option: as before, and one line says the token is not pinned or required.
+	code, out, stderr := release()
+	if code != 0 || !strings.Contains(out, "released") || !strings.Contains(stderr, "not pinned or required") ||
+		!strings.Contains(stderr, "docs.clearancehq.dev/gates/trust-model/") || strings.Count(stderr, "\n") != 1 {
+		t.Fatalf("no option: exit %d\n%s\n%s", code, out, stderr)
+	}
+	// The right pin, as a key file or a thumbprint, with or without --require-token; --require-token alone checks
+	// against the core's keys. Each proceeds and prints nothing on stderr.
+	for _, args := range [][]string{
+		{"--trusted-key-file", pub, "--require-token"},
+		{"--trusted-key-thumbprint", tp, "--require-token"},
+		{"--trusted-key-thumbprint", otherTP, "--trusted-key-thumbprint", tp},
+		{"--require-token"},
+	} {
+		if code, out, stderr := release(args...); code != 0 || !strings.Contains(out, "released") || stderr != "" {
+			t.Fatalf("%v: exit %d\n%s\n%s", args, code, out, stderr)
+		}
+	}
+	// A wrong pin: the core serves its own key, which the gate does not pin; refused, exit 1 (Done when 1 and 4),
+	// with --require-token or without it (a pin always refuses a token that does not verify).
+	for _, args := range [][]string{
+		{"--trusted-key-file", otherPub, "--require-token"},
+		{"--trusted-key-thumbprint", otherTP, "--require-token"},
+		{"--trusted-key-thumbprint", otherTP},
+	} {
+		code, out, stderr := release(args...)
+		if code != 1 || strings.Contains(out, "released") || !strings.Contains(stderr, "not signed by a pinned key") ||
+			!strings.Contains(stderr, "do not apply") {
+			t.Fatalf("%v: exit %d\n%s\n%s", args, code, out, stderr)
+		}
+	}
+	if code, out, stderr := hold("--trusted-key-thumbprint", otherTP, "--require-token"); code != 1 ||
+		!strings.Contains(stderr, "not signed by a pinned key") || strings.Contains(out, "plan sha256:") {
+		t.Fatalf("hold, wrong pin: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, out, stderr := hold("--trusted-key-file", pub, "--require-token"); code != 0 || !strings.Contains(out, "plan sha256:") {
+		t.Fatalf("hold, right pin: exit %d\n%s\n%s", code, out, stderr)
+	}
+
+	// The environment: a flag replaces its variable.
+	t.Setenv("CLEARANCE_TRUSTED_KEY_THUMBPRINTS", otherTP+", ")
+	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "true")
+	if code, _, stderr := release(); code != 1 || !strings.Contains(stderr, "not signed by a pinned key") {
+		t.Fatalf("env, wrong pin: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := release("--trusted-key-thumbprint", tp); code != 0 {
+		t.Fatalf("flag over env: exit %d\n%s", code, stderr)
+	}
+	t.Setenv("CLEARANCE_TRUSTED_KEY_THUMBPRINTS", "")
+	t.Setenv("CLEARANCE_TRUSTED_KEY_FILE", pub)
+	if code, _, stderr := release(); code != 0 || stderr != "" {
+		t.Fatalf("env key file: exit %d\n%s", code, stderr)
+	}
+	t.Setenv("CLEARANCE_TRUSTED_KEY_FILE", "")
+	// A setting that does not read is a usage error, never "not pinned".
+	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "maybe")
+	if code, _, stderr := release(); code != exitUsage || !strings.Contains(stderr, "CLEARANCE_REQUIRE_TOKEN") {
+		t.Fatalf("bad env: exit %d\n%s", code, stderr)
+	}
+	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "")
+	for _, args := range [][]string{
+		{"--trusted-key-thumbprint", "not-a-thumbprint"},
+		{"--trusted-key-file", filepath.Join(t.TempDir(), "missing.pem")},
+		{"--trusted-key-file", priv}, // a private key is not a pin
+	} {
+		if code, _, stderr := release(args...); code != exitUsage {
+			t.Fatalf("%v: exit %d\n%s", args, code, stderr)
+		}
+	}
+}
+
+// A core with no signing key issues no token: --require-token refuses (Done when 3); a pin alone proceeds on the
+// state and the digest, and says so.
+func TestTerraformGateRequireTokenWithNoSigningKey(t *testing.T) {
+	_, pub, _ := keyPair(t)
+	release, hold, id := trustCore(t, "")
+	if code, out, stderr := release("--require-token"); code != 1 || strings.Contains(out, "released") ||
+		!strings.Contains(stderr, id+" has no clearance token") {
+		t.Fatalf("require: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, _, stderr := hold("--require-token"); code != 1 || !strings.Contains(stderr, "has no clearance token") {
+		t.Fatalf("hold, require: exit %d\n%s", code, stderr)
+	}
+	if code, out, stderr := release("--trusted-key-file", pub); code != 0 || !strings.Contains(out, "released") ||
+		!strings.Contains(stderr, "proceeding on the change's state and digest") {
+		t.Fatalf("pin only: exit %d\n%s\n%s", code, out, stderr)
+	}
+}
+
+// The flags are the same on every step that takes them.
+func TestTrustFlagsBind(t *testing.T) {
+	var tf trustFlags
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	tf.bind(fs)
+	for _, n := range []string{"trusted-key-file", "trusted-key-thumbprint", "require-token"} {
+		if fs.Lookup(n) == nil {
+			t.Fatalf("--%s", n)
+		}
+	}
+	if err := fs.Parse([]string{"--require-token", "--trusted-key-thumbprint", "a", "--trusted-key-thumbprint", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if !tf.require.set || !tf.require.v || len(tf.prints) != 2 {
+		t.Fatalf("%+v", tf)
+	}
+}

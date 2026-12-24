@@ -60,6 +60,11 @@ clearance report  --plan tfplan --apply-log apply.jsonl --clearance <id>
   (the same `repo:<owner>/<repo>` prefix, matching the change's repository and the caller's own verified `repository`
   claim) that is still a configured verifier (`CLEARANCE_VERIFIERS`, e.g. `github:repo:example-org/infra:*`).
   Every other kind of change keeps the exact-registrant rule. Status: **Built**.
+- **The core's key can be pinned** (Beta, off by default). With `--trusted-key-file` or `--trusted-key-thumbprint`,
+  `hold` and `release` check the change's clearance token against the pinned key: signed by it, for this change and
+  this plan file's digest. `--require-token` refuses a change with no token or one that does not verify. With neither,
+  the gate trusts the core it calls, as before, and says so in one line on stderr. See
+  [What a gate trusts](gates/trust-model.md).
 
 ## `clearance hold`
 
@@ -80,13 +85,17 @@ binds repository, workspace and plan), `--cluster`, `--owner`, `--targeted` (the
 JSON does not say), `--lock-file` (default `.terraform.lock.hcl`, where provider versions come from; missing means
 none), `--check name=value` (repeatable, e.g. `ci=pass`), `--path` (repeatable, the files the change touches, for the
 path rules), `--repo`, `--head`, `--pr`, `--proposer`, `--proposer-kind`, `--no-wait`, `--wait-timeout`, `--dry-run`
-(print the request and stop), `--url` / `CLEARANCE_URL`, `--audience`, `--token-file`. A plan holds 24 hours; the same
-saved plan registered again is the same change.
+(print the request and stop), `--url` / `CLEARANCE_URL`, `--audience`, `--token-file`, and the token's trust:
+`--trusted-key-file`, `--trusted-key-thumbprint` (repeatable), `--require-token` (or `CLEARANCE_TRUSTED_KEY_FILE`,
+`CLEARANCE_TRUSTED_KEY_THUMBPRINTS`, `CLEARANCE_REQUIRE_TOKEN`; [trust-model.md](gates/trust-model.md)). A plan holds 24
+hours; the same saved plan registered again is the same change.
 
 ## `clearance release` and `clearance report`
 
 `release --plan tfplan --clearance <id>` exits 0 and prints `released` only when the change is `cleared` and its
-digest is the plan file's. `report --plan tfplan --apply-log apply.jsonl --clearance <id>` reads `terraform apply
+digest is the plan file's. With a pin or `--require-token` (the same flags and variables as `hold`), it also fetches
+the change's clearance token and verifies it against the plan file's digest and the pinned key before it says
+`released`; a token from another key, or with `--require-token` no token at all, exits 1. `report --plan tfplan --apply-log apply.jsonl --clearance <id>` reads `terraform apply
 -json` (the apply hooks and the error diagnostics' summaries; timestamps from the log) and posts
 `POST /v1/clearances/{id}/outcome`. It needs `--plan` because the outcome carries the digest of the plan that was
 applied, re-hashed at that moment. Exit 0 means the outcome was recorded and matched; 1 means a mismatch, a refusal
@@ -107,6 +116,10 @@ applied, re-hashed at that moment. Exit 0 means the outcome was recorded and mat
   with: { step: report, url: https://clearance.example.com, plan: tfplan, apply-log: apply.jsonl,
           clearance: "${{ steps.hold.outputs.clearance }}" }
 ```
+
+The inputs `trusted-key-file`, `trusted-key-thumbprint` (comma separated) and `require-token` (`true`) pin the core's
+key for `hold` and `release` ([trust-model.md](gates/trust-model.md)); empty, they pass nothing and a job's
+`CLEARANCE_TRUSTED_KEY_*` and `CLEARANCE_REQUIRE_TOKEN` still apply.
 
 Like `register/action.yml`, it builds the Go binary at its own ref. Outputs: `clearance` (the id), `result`, `state`.
 A holding exit (3) is not a failure of the `hold` step, and `release` then refuses it. CI lints the action

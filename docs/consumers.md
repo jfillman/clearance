@@ -111,6 +111,13 @@ Three words. They say what a release will not change under you.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
+- A gate's trust in the clearance token (SDK-19, new in this release, off by default;
+  [trust-model.md](gates/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
+  `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
+  `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
+  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register`; the inputs `trusted-key-file`,
+  `trusted-key-thumbprint` and `require-token` of the `terraform` and `register` actions (in the table below, whose
+  rows are otherwise Stable).
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -195,6 +202,9 @@ From each action's `action.yml`. Both need `permissions: id-token: write` on the
 | `register` | input | `after` | yes | |
 | `register` | input | `before` | no | `""` |
 | `register` | input | `audience` | no | `clearance` |
+| `register` | input | `trusted-key-file` | no | `""` |
+| `register` | input | `trusted-key-thumbprint` | no | `""` |
+| `register` | input | `require-token` | no | `false` |
 | `register` | input | `args` | no | `""` |
 | `register` | output | `result` | | |
 | `terraform` | input | `step` | all steps | |
@@ -210,6 +220,9 @@ From each action's `action.yml`. Both need `permissions: id-token: write` on the
 | `terraform` | input | `json` | no | `""` |
 | `terraform` | input | `apply-log` | report | `""` |
 | `terraform` | input | `audience` | no | `clearance` |
+| `terraform` | input | `trusted-key-file` | hold, release | `""` |
+| `terraform` | input | `trusted-key-thumbprint` | hold, release | `""` |
+| `terraform` | input | `require-token` | hold, release | `false` |
 | `terraform` | input | `args` | no | `""` |
 | `terraform` | output | `clearance` | | |
 | `terraform` | output | `result` | | |

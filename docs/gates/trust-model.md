@@ -1,0 +1,122 @@
+---
+summary: "What a gate trusts when it acts on a cleared change, and how pinning the core's key and requiring a verified token narrow it."
+brief: >-
+  By default a gate trusts the core it calls over TLS: it believes the change's state and, when it checks the
+  clearance token, the keys that same core serves at GET /v1/keys. A substituted core, or anything in the path that
+  answers for it, could therefore clear a change. A gate can pin the core's token signing key (a public key file or
+  RFC 7638 thumbprints) so that only a token signed by a pinned key counts, and can require a verified token so that
+  a missing or unverifiable one refuses. The page covers what each option adds, how to get the pin, how to rotate it,
+  and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
+audience: [operate, author]
+depth: 3
+component: trust
+---
+
+# What a gate trusts
+
+**Status: Beta, off by default.** The Terraform gate (`clearance hold`, `clearance release`), `clearance register`,
+their GitHub actions and the Go gate SDK (`sdk/gate`) take the options below. `clearance gate` takes the same flags
+once it ships.
+
+## By default: the core it calls
+
+A gate asks the core whether a change may proceed. Out of the box it trusts the answer of whatever answers at the URL
+it was given, over TLS:
+
+- The Terraform gate and `clearance register` proceed on the change's state (`cleared`) and its digest (the plan file's
+  or the rendered tree's), as the core reports them. They do not check the clearance token.
+- The Go gate SDK checks the clearance token, but against the keys the same core serves at `GET /v1/keys`.
+
+Either way, a substituted core, or anything in the path that can answer for the core (a misissued certificate, a
+proxy that is not what it claims), can clear a change: it reports `cleared` and, if asked, serves its own key and a
+token signed with it.
+
+A gate with neither option prints one line on stderr saying the token is not pinned or required, with a link to this
+page. Its exit codes and stdout are unchanged.
+
+## What a pin adds
+
+A pin is the core's token signing key, held by the gate and set out of band:
+
+| Option | Flag | Environment | Action input | `sdk/gate` |
+| --- | --- | --- | --- | --- |
+| A public key file (PEM `PUBLIC KEY` blocks or a JWKS), used directly | `--trusted-key-file` | `CLEARANCE_TRUSTED_KEY_FILE` | `trusted-key-file` | `Config.TrustedKeys` (`LoadTrustedKeys`) |
+| RFC 7638 thumbprints (repeatable) | `--trusted-key-thumbprint` | `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` (comma separated) | `trusted-key-thumbprint` (comma separated) | `Config.TrustedThumbprints` |
+| Require a verified token | `--require-token` | `CLEARANCE_REQUIRE_TOKEN` (`true` or `false`) | `require-token` (`true` or `false`) | `Config.RequireToken` |
+
+A flag replaces its environment variable. An action input that is empty passes no flag, so a job's environment
+still applies. A key file that does not read, a private key given as a pin, a thumbprint that is not 43 characters
+of unpadded base64url, or a `CLEARANCE_REQUIRE_TOKEN` that is not a boolean is a usage error (exit 2). A typo never
+falls back to no pin.
+
+With a pin, a token verifies only against a pinned key:
+
+- a key from the key file is used directly, and the core's key set is not read when every pinned thumbprint has its
+  key in the file;
+- a key the core serves at `GET /v1/keys` counts only when its thumbprint, **recomputed from the key** and not read
+  from its `kid`, is pinned.
+
+A token signed by any other key is refused, even when the core serves that key (`not signed by a pinned key`;
+`ErrUnpinnedKey` in the SDK). So a substituted core, or its `/v1/keys`, cannot clear a change. The SDK applies the
+same rule to the signed grant feed (`VerifyFeed`).
+
+The token is then checked as the SDK always checked it: the issuer (`clearance`), expiry, the nonce the core served
+beside it, the change id, the subject kind and its root. The root is the one the gate computed itself: the plan file's
+digest for `release`, the plan's digest for `hold`, the rendered tree's root for `register`. The CLI gates also
+require the token's target and commit to equal what the core says of the change.
+
+## Pin, require, or both
+
+| | No token (a core with no signing key) | A token that does not verify, or from an unpinned key | A token that verifies |
+| --- | --- | --- | --- |
+| Neither option | proceeds, as before (one line says the token is not pinned or required) | not checked (CLI); refused (SDK) | proceeds |
+| A pin | proceeds, and says it proceeds on the change's state and digest | **refused**, exit 1 | proceeds |
+| `--require-token` | **refused**, exit 1 | **refused**, exit 1 | proceeds (checked against the core's keys when there is no pin) |
+| Both | **refused**, exit 1 | **refused**, exit 1 | proceeds |
+
+Use both. `--require-token` alone still trusts the keys the core serves; a pin alone proceeds when the core issues
+no token. The SDK's `Run` and `VerifyToken` already refuse a cleared change without a verified token;
+`Runner.RequireToken` is there for a gate built on the SDK that could otherwise proceed on the state alone.
+
+Where each command checks:
+
+- `clearance release` checks before it says the plan may be applied. This is the check that matters: the apply runs
+  after it.
+- `clearance hold` checks once the change is cleared, so a wrong pin fails at hold and not at the apply.
+- `clearance register` checks only when the change is cleared at once (exit 0). A change held for people is decided
+  later by the GitHub App's deployment protection rule, which runs in the core; the pin cannot check that answer.
+
+## Getting the pin
+
+Take the pin from the source, not from the core the gate checks:
+
+- **From the key file, before deploy (preferred)**: `clearance keys thumbprint --key-file signing.pem` prints the
+  thumbprint; `--out core-key.pem` writes the public key, which is what `--trusted-key-file` takes. Commit the public
+  key or the thumbprint next to the workflow; neither is secret.
+- **From a running core, once, out of band**: `clearance keys thumbprint --url https://<core>`, from a place you
+  already trust and never from the gate's own path.
+
+`GET /readyz` reports `tokenSigning.keyId`, the thumbprint the core signs with. Compare it with the pin you hold; it is
+a report and not a pin. See [Getting the pin](../core/tokens.md#getting-the-pin).
+
+## Rotation
+
+1. Make the new key. Pin both thumbprints (`--trusted-key-thumbprint old --trusted-key-thumbprint new`, or both keys in
+   the key file).
+2. Roll the core onto the new key. Tokens signed by either key verify.
+3. Once no change cleared under the old key is still waiting to be applied, drop the old thumbprint.
+
+A gate pinned to the old key alone refuses every change once the core signs with the new one. That is the point of
+the pin, and the reason to pin both keys while you rotate.
+
+## At 1.0
+
+In 0.77.0 both options are off by default. A change of the default at 1.0 is proposed and not decided: a gate would
+refuse to proceed without a pin and a verified token unless the operator opts out (`--require-token=false`, with a
+warning on every run). Set the options now and such a change would not affect you.
+
+## Not built
+
+- `clearance gate` (the generic CLI gate) takes the same flags in its next release.
+- The CLI gates accept the default issuer `clearance` only. A core run with another `CLEARANCE_TOKEN_ISSUER` cannot be
+  used with these options from the CLI yet. The SDK takes `Config.Issuer`.

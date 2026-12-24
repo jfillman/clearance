@@ -217,6 +217,10 @@ The customer's own CI registers what it is about to deploy, so the protection ru
 - **Deployment**: the gateway needs `CLEARANCE_GITHUB_OIDC_AUDIENCE` set (when it differs from the default `clearance`) and `POST /v1/clearances` reachable
   from GitHub's runners (through whatever ingress or tunnel exposes the webhook endpoint).
 - **Elsewhere**: `--token-file` takes any bearer Clearance accepts as a verifier.
+- **The token's trust** (Beta, off by default): `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`
+  (the action's `trusted-key-file`, `trusted-key-thumbprint` and `require-token`) check the clearance token of a change
+  cleared at once against the pinned core key before exit 0. A held change is decided by the protection rule, in the
+  core. See [What a gate trusts](gates/trust-model.md).
 
 
 ## Open questions (all decided 2026-11-01; kept for the record)

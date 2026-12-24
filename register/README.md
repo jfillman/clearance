@@ -47,6 +47,12 @@ Python package with pip. The inputs are unchanged. `args` passes further `cleara
 binary refuses `--paths-from-git`, which only the Python command had (paths are the files that differ between
 `before` and `after`). Pin a tag: the binary is exactly that tag's code.
 
+**Pinning the core's key** (Beta, off by default). `trusted-key-file` (a PEM public key or JWKS file),
+`trusted-key-thumbprint` (RFC 7638 thumbprints, comma separated) and `require-token: true` make `register` check the
+clearance token of a change cleared at once: signed by the pinned key, for this change and this tree. A token from
+another key, or with `require-token` no token, fails the step. A held change is decided later by the protection rule,
+in the core. See [docs/gates/trust-model.md](../docs/gates/trust-model.md).
+
 **What the change binds to.** `treeDigest` is the manifest-tree digest of `after`
 ([docs/gate.md](../docs/gate/subjects.md#the-manifest-tree-digest-built)), the same value Glidepath's `clearance-gate-` check
 computes for the same render. `before` and `after` are directories; an `after` that is not a directory, or holds no

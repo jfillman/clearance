@@ -71,6 +71,7 @@ type registerArgs struct {
 	pathsFromGit, dryRun                                              bool
 	linesChanged                                                      int64
 	checks                                                            []string
+	trust                                                             trustFlags
 }
 
 func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (*registerArgs, int) {
@@ -103,6 +104,7 @@ func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (
 	fs.Int64Var(&a.linesChanged, "lines-changed", 0, "lines the diff changes")
 	fs.Func("check", "name=value, e.g. ci=pass (repeatable)", func(s string) error { a.checks = append(a.checks, s); return nil })
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the request body and stop")
+	a.trust.bind(fs)
 	if err := fs.Parse(argv); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, 0
@@ -413,6 +415,10 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	if err != nil {
 		return fail(err)
 	}
+	trust, err := a.trust.load(env)
+	if err != nil {
+		return fail(err)
+	}
 	raw, err := marshal(body, false)
 	if err != nil {
 		return fail(err)
@@ -476,7 +482,8 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	}
 	fmt.Fprintln(stdout, line)
 	if state == "cleared" {
-		return exitCleared
+		// The token, when the gate pins or requires one: signed by a trusted key, for this change and this tree.
+		return checkClearedToken(ctx, "register", a.url, token, pycompat.Str(out["id"]), gateKindManifestTree, body.TreeDigest, trust, stderr)
 	}
 	if state == "holding" {
 		req, _ := out["requirement"].(map[string]any)

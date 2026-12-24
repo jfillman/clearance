@@ -9,7 +9,9 @@
 #      ClearanceGrant (clearancegrants.<domain>), active and valid;
 #   3. the same write is admitted;
 #   4. (SEP-18) a namespace labelled only under the legacy key is still protected (fail closed: the policy's second
-#      binding), and the agent logs that deprecated read once.
+#      binding), and the agent logs that deprecated read once;
+#   5. (SDK-19) the Terraform gate pins the core's token key: `clearance release --require-token` with a wrong pin
+#      refuses (exit 1) and with the right pin, as a key file or a thumbprint, releases. The CLI runs from the image.
 #
 #   CHART, IMAGE_REPO, IMAGE_TAG          the clearance chart and image (loaded into kind, pullPolicy Never)
 #   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   the agent chart and image (loaded into kind)
@@ -58,6 +60,10 @@ unset pw
 keyfile=$(mktemp)
 openssl ecparam -name prime256v1 -genkey -noout -out "$keyfile" 2>/dev/null
 kubectl -n "$ns" create secret generic clearance-signing-key --from-file=signing-key.pem="$keyfile" >/dev/null
+# Step 5's pins: the public half of the core's key (the right pin) and of another key (the wrong one).
+tfwork=$(mktemp -d)
+openssl ec -in "$keyfile" -pubout -out "$tfwork/core-key.pem" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout 2>/dev/null | openssl ec -pubout -out "$tfwork/other-key.pem" 2>/dev/null
 rm -f "$keyfile"
 kubectl -n "$ns" apply -f "$here/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
@@ -226,5 +232,49 @@ if [ "$warned" = 1 ]; then
 else
   note "FAIL the agent logged the deprecated legacy label $warned times, want 1"; fail=1
 fi
+
+# 5. The Terraform gate pins the core's key (SDK-19). A tag-only plan with green checks is cleared by policy (tier 1);
+# `release --require-token` then refuses it with a pin of another key (the core serves its own key, which the gate does
+# not pin) and releases it with the core's key pinned, as a key file and as a thumbprint. The CLI is the image's.
+cp "$here/../../internal/tfplan/testdata/tag-only.json" "$tfwork/plan.json"
+printf 'gate-tf saved plan' > "$tfwork/tfplan"
+kubectl -n clearance-test create token fake-provider --audience clearance --duration 10m > "$tfwork/tok"
+chmod 600 "$tfwork/tok"
+cli() {
+  docker run --rm --network host --user "$(id -u):$(id -g)" -v "$tfwork:/w" "$IMAGE_REPO:$IMAGE_TAG" "$@"
+}
+tfauth=(--url http://127.0.0.1:18080 --token-file /w/tok)
+tfhead=$(printf 'gate-tf head' | sha256sum | cut -c1-40)
+hold_out=""
+if hold_out=$(cli hold "${tfauth[@]}" --plan /w/tfplan --json /w/plan.json --lock-file /w/none --backend s3 \
+  --state-key lab/terraform.tfstate --app gate-tf --env prod --owner group:default/gate-owners --repo example/infra \
+  --head "$tfhead" --pr 0 --proposer user:gate-proposer --check ci=pass --check provenance=not-agent 2>&1); then
+  tfid=$(echo "$hold_out" | grep -E ' cleared tier ' | head -n 1 | cut -d' ' -f1 || true)
+fi
+if [ -n "${tfid:-}" ]; then
+  note "PASS clearance hold: the Terraform plan's change $tfid cleared by policy"
+  release() { cli release "${tfauth[@]}" --plan /w/tfplan --clearance "$tfid" "$@" 2>&1; }
+  rc=0
+  out=$(release --trusted-key-file /w/other-key.pem --require-token) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "$out"; note "FAIL clearance release with a wrong pin and --require-token released the plan"; fail=1
+  elif [ "$rc" -eq 1 ] && grep -F "not signed by a pinned key" <<<"$out" >/dev/null && ! grep -F " released" <<<"$out" >/dev/null; then
+    note "PASS clearance release with a wrong pin and --require-token refused, exit 1 ($(echo "$out" | tail -n 1 | cut -c1-200))"
+  else
+    echo "$out"; note "FAIL clearance release with a wrong pin exited $rc for another reason"; fail=1
+  fi
+  tp=$(cli keys thumbprint --key-file /w/core-key.pem) || tp=""
+  for pin in "--trusted-key-file /w/core-key.pem" "--trusted-key-thumbprint $tp"; do
+    # shellcheck disable=SC2086 # the pin is two words on purpose
+    if out=$(release $pin --require-token) && grep -F " released" <<<"$out" >/dev/null; then
+      note "PASS clearance release with the right pin (${pin%% *}) and --require-token released the plan"
+    else
+      echo "$out"; note "FAIL clearance release with the right pin (${pin%% *}) did not release the plan"; fail=1
+    fi
+  done
+else
+  echo "$hold_out"; note "FAIL clearance hold: the Terraform plan's change was not cleared"; fail=1
+fi
+rm -rf "$tfwork"
 rm -f "$manifest" "$manifest.legacy"
 exit "$fail"

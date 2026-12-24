@@ -179,6 +179,7 @@ func terraformShow(ctx context.Context, binary, plan string, stderr io.Writer) (
 
 type holdArgs struct {
 	tfCommon
+	trust                                                          trustFlags
 	plan, planJSON, workspace, binary, backend, stateKey, lockFile string
 	app, env, cluster, owner, repo, head, proposer, proposerKind   string
 	pr                                                             *int64
@@ -220,6 +221,7 @@ func parseHoldArgs(argv []string, env map[string]string, stderr io.Writer) (*hol
 	fs.BoolVar(&a.noWait, "no-wait", false, "register and answer; exit 3 when the change is holding")
 	fs.DurationVar(&a.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the request body and stop")
+	a.trust.bind(fs)
 	if code, ok := parseFlags(fs, argv, stderr); !ok {
 		return nil, code
 	}
@@ -325,6 +327,10 @@ func holdWith(ctx context.Context, argv []string, env map[string]string, fetch t
 	if err != nil {
 		return fail(err)
 	}
+	trust, err := a.trust.load(env)
+	if err != nil {
+		return fail(err)
+	}
 	raw, err := marshal(body, false)
 	if err != nil {
 		return fail(err)
@@ -402,6 +408,9 @@ func holdWith(ctx context.Context, argv []string, env map[string]string, fetch t
 		}
 	}
 	if state == "cleared" {
+		if code := checkClearedToken(ctx, "hold", a.url, token, id, gateKindTerraformPlan, body.Subject.PlanDigest, trust, stderr); code != exitCleared {
+			return code
+		}
 		fmt.Fprintf(stdout, "plan %s\n", body.Subject.PlanDigest)
 		return exitCleared
 	}
@@ -422,15 +431,22 @@ func orDefault(v, def any) any {
 
 func releaseMain(ctx context.Context, argv []string, env map[string]string, fetch tokenFetcher, stdout, stderr io.Writer) int {
 	var c tfCommon
+	var tf trustFlags
 	var plan, id string
 	fs := flag.NewFlagSet("release", flag.ContinueOnError)
 	c.bind(fs, env)
 	fs.StringVar(&plan, "plan", "", "the saved plan file the apply will use (required)")
 	fs.StringVar(&id, "clearance", "", "the change's id, from `clearance hold` (required)")
+	tf.bind(fs)
 	if code, ok := parseFlags(fs, argv, stderr); !ok {
 		return code
 	}
 	if !requireFlags("release", stderr, [2]string{"--plan", plan}, [2]string{"--clearance", id}) {
+		return exitUsage
+	}
+	trust, err := tf.load(env)
+	if err != nil {
+		fmt.Fprintf(stderr, "clearance release: %s\n", err)
 		return exitUsage
 	}
 	digest, err := hashFile(plan)
@@ -461,6 +477,10 @@ func releaseMain(ctx context.Context, argv []string, env map[string]string, fetc
 		fmt.Fprintf(stderr, "clearance release: the plan file is sha256:%s but %s was cleared for sha256:%s: do not apply\n",
 			tfplan.Hex(digest), id, tfplan.Hex(cleared))
 		return exitDenied
+	}
+	// The token, when the gate pins or requires one: signed by a trusted key, for this change and this plan file.
+	if code := trust.check(ctx, "release", c.url, id, out, wantFrom(gateKindTerraformPlan, digest, out), stderr); code != exitCleared {
+		return code
 	}
 	fmt.Fprintf(stdout, "%s released: plan %s is the cleared plan\n", id, digest)
 	return exitCleared
