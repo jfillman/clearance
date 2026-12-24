@@ -580,10 +580,10 @@ label, and so admission's refusal, still waits for the merged grant: only the re
 ([argo-agent.md](gate/argo-agent.md)). No value, flag or field changes.
 
 - **An install that opted in and has no clear yet starts seeing `out-of-band` records** after the upgrade: one
-  `deploy.exception` (`result` "no grant annotation") per namespace and writer for the objects already there that no
-  controller owns, except those last written by a field manager in `exceptions.ignoreManagers`, including what the first sync will
-  later replace. The detail says the namespace is opted in and has no
-  clear yet. Each is reported once; an object that a clear later covers is forgotten.
+  `deploy.exception` per namespace, reason and writer for the objects already there that no controller owns, including
+  what the first sync will later replace: `result` "no grant annotation" for an object with no stamp (except one last
+  written by a field manager in `exceptions.ignoreManagers`), "hash listed by no grant" for one that carries a stamp.
+  The detail says the namespace is opted in and has no clear yet. Each is reported once; an object that a clear later covers is forgotten.
 - To keep that first batch short, clear one change for each opted-in namespace before the upgrade, and list the platform
   controllers that write there in `exceptions.ignoreManagers`.
 

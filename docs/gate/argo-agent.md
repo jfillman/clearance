@@ -56,9 +56,12 @@ the admission policy matches no write there: a direct apply is not refused. With
 the label: it scans the labelled namespaces and, beside them, the destination namespaces of every Application that asks for protection
 (the annotation or the gate rule) and may have it, that are in-cluster and that the agent is configured for (`protectedNamespaces`).
 In such a namespace with no label yet, the findings are attributed to the Application's app and environment (not the namespace's
-labels), no grant lists anything, so every unowned object no ignored field manager wrote is "no grant annotation", and the detail says the namespace is opted in and
-has no clear yet. When the Applications cannot be read (or a configured gate rule is not loaded), that pass scans only the labelled
-namespaces, logs it once and forgets nothing. (With `gate.enforce: false` the policy only warns and audits even after the label.)
+labels), and no grant lists anything yet: an unowned object with no stamp (and no ignored field manager as its newest writer) is "no
+grant annotation", one that carries a stamp is "hash listed by no grant", and the detail says the namespace is opted in and has no
+clear yet. Such a namespace whose environment is unknown (its labels cannot be read, or the Application's environment label disputes
+the namespace's) is not scanned that pass, never under the agent's `--environment` in its place, and what was found there is kept.
+When the Applications cannot be read (or a configured gate rule is not loaded), that pass scans only the labelled namespaces, logs
+it once and forgets nothing. (With `gate.enforce: false` the policy only warns and audits even after the label.)
 
 **Namespace invariants** (G-ARGO-2: with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
 protected namespace with no active, valid grant refuses every matched write; a second active grant is refused). The

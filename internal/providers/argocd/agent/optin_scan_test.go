@@ -137,3 +137,43 @@ func TestAFailedOptInReadScansTheLabelledNamespacesOnly(t *testing.T) {
 		t.Errorf("the finding kept through the failed read was reported again, or the new one missed: %+v", ex[3].Record)
 	}
 }
+
+// An opted-in namespace whose environment is unknown (its labels cannot be read, or the Application's label disputes them)
+// is not reported under the agent's default; what was already found there is kept, and not reported again.
+func TestAnOptedInNamespaceWithAnUnknownEnvironmentWaits(t *testing.T) {
+	w := newOptWorld(t)
+	optedInStage(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{byHand("app-a", "by-hand")}
+	scan(t, w)
+	if n := len(w.core.of("deploy.exception")); n != 1 {
+		t.Fatalf("%d exceptions, want 1", n)
+	}
+	// The labels cannot be read: no report under prod, and the finding is not forgotten.
+	w.kube.nsReadErr = map[string]error{"app-a": errBoom}
+	w.kube.objs["app-a"] = append(w.kube.objs["app-a"], byHand("app-a", "by-hand-2"))
+	scan(t, w)
+	if n := len(w.core.of("deploy.exception")); n != 1 {
+		t.Fatalf("with the environment unknown: %d exceptions, want still 1", n)
+	}
+	// The Application's label disputes the namespace's: the same.
+	w.kube.nsReadErr = nil
+	for i := range w.kube.apps {
+		w.kube.apps[i].Labels[agent.LabelAppEnv] = "prod"
+	}
+	scan(t, w)
+	if n := len(w.core.of("deploy.exception")); n != 1 {
+		t.Fatalf("with the environment disputed: %d exceptions, want still 1", n)
+	}
+	// Resolved again: only the new object is reported, under stage.
+	for i := range w.kube.apps {
+		w.kube.apps[i].Labels[agent.LabelAppEnv] = "stage"
+	}
+	scan(t, w)
+	ex := w.core.of("deploy.exception")
+	if len(ex) != 2 || ex[1].Record.Destination["environment"] != "stage" {
+		t.Fatalf("after the environment resolves: %+v", ex)
+	}
+	if objs := ex[1].Record.Exception["objects"].([]map[string]any); len(objs) != 1 || objs[0]["name"] != "by-hand-2" {
+		t.Errorf("the kept finding was reported again: %v", objs)
+	}
+}

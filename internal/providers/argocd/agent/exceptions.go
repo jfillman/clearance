@@ -69,6 +69,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 	}
 	sort.Strings(names)
 	seen := map[string]bool{}
+	held := map[string]bool{}   // opted-in namespaces left unscanned this pass (environment unknown): their findings are kept
 	ignored := map[string]int{} // objects skipped because their newest write is by an ignored field manager
 	var errs []error
 	for _, ns := range names {
@@ -78,6 +79,14 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 		note := ""
 		if !labelled { // opted in, not labelled yet: the intent's Application says who it is for
 			c := optedIn[ns]
+			if !c.envKnown() {
+				// Never the agent's default in place of an environment that cannot be read or is disputed: the
+				// namespace waits, and what was found there is kept.
+				a.log.Warn("an opted-in namespace is not scanned this pass: its environment is unknown", "namespace", ns,
+					"application", c.key(), "err", c.envErr, "why", c.blockedWhy)
+				held[ns] = true
+				continue
+			}
 			app, env = c.gateApp, c.env
 			note = "; namespace " + ns + " is opted in and has no clear yet (it is not labelled protected, so the write was not refused)"
 		}
@@ -149,7 +158,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 		a.mu.Lock()
 		changed := false
 		for fp := range a.st.Exceptions {
-			if !seen[fp] && !strings.HasPrefix(fp, "refused|") {
+			if !seen[fp] && !strings.HasPrefix(fp, "refused|") && !held[fingerprintNamespace(fp)] {
 				delete(a.st.Exceptions, fp)
 				changed = true
 			}
@@ -164,7 +173,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 
 // optedInNamespaces is the destination namespaces of the Applications that ask for protection (the annotation or the
 // gate rule) and may have it, limited to the in-cluster ones the agent is configured for: each with the Application a
-// finding there is attributed to (the first by key whose environment is known). With a gate rule configured and none
+// finding there is attributed to (the first by key whose environment is known; else the first, and the scan waits). With a gate rule configured and none
 // loaded, a rule-gated Application would read as ungated and its namespace would drop out: that is a failed read.
 func (a *Agent) optedInNamespaces(ctx context.Context) (map[string]appClass, error) {
 	if a.cfg.OptIn.Rule.File != "" && a.currentRule() == nil {
@@ -183,12 +192,23 @@ func (a *Agent) optedInNamespaces(ctx context.Context) (map[string]appClass, err
 			if !inCluster(c.app) {
 				continue
 			}
-			if prev, ok := out[ns]; !ok || (prev.envErr != nil && c.envErr == nil) {
+			if prev, ok := out[ns]; !ok || (!prev.envKnown() && c.envKnown()) {
 				out[ns] = c
 			}
 		}
 	}
 	return out, nil
+}
+
+// envKnown is whether the Application's environment is resolved: its namespace was read and the two labels agree.
+func (c appClass) envKnown() bool { return c.envErr == nil && c.blockedWhy == "" }
+
+// fingerprintNamespace is the namespace an object finding's fingerprint is for ("" for any other).
+func fingerprintNamespace(fp string) string {
+	if p := strings.SplitN(fp, "|", 5); len(p) == 5 && p[0] == "obj" {
+		return p[3]
+	}
+	return ""
 }
 
 func fingerprint(f finding) string {
