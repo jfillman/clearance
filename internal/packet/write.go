@@ -321,6 +321,9 @@ func (s *stage) finish() error {
 	if err := s.create(fileManifest, io.Discard, func(w io.Writer) error { return s.json(w, fileManifest, s.m) }); err != nil {
 		return err
 	}
+	if err := s.ctx.Err(); err != nil { // the last moment at which an ended job leaves nothing
+		return fmt.Errorf("packet: writing: %w", err)
+	}
 	if !s.into {
 		// The packet's directory gets the mode a directory made here gets, as the ones inside it did.
 		st, err := os.Stat(filepath.Join(s.dir, filepath.Dir(filepath.FromSlash(FileRecords))))

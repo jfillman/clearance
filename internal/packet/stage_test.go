@@ -40,8 +40,8 @@ func makePacket(ctx context.Context, c heldChain, p Params, out string) error {
 	return err
 }
 
-// A job that is told to end (a signal ends its context) at any point leaves nothing, or, when that comes after the last
-// byte was written, a whole packet.
+// A job that is told to end (a signal ends its context) at any of its points leaves nothing, after its last byte was
+// written too.
 func TestAnEndedJobLeavesNothing(t *testing.T) {
 	c, p := proofChain(t)
 	for name, prepare := range map[string]func(t *testing.T, parent string) (out string){
@@ -87,7 +87,7 @@ func TestAnEndedJobLeavesNothing(t *testing.T) {
 					break
 				}
 			}
-			if ended < 10 || whole == 0 {
+			if ended < 10 || whole != 1 { // the one that was not told to end
 				t.Fatalf("%d runs ended early, %d did not", ended, whole)
 			}
 		})

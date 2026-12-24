@@ -168,7 +168,12 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return fail(err)
 	}
-	defer res.Close()
+	defer func() {
+		// The packet is whole or refused by now; what can be left is a temporary file of records.
+		if err := res.Close(); err != nil {
+			fmt.Fprintln(stderr, "packet: closing the temporary files:", err)
+		}
+	}()
 	m, err := packet.Write(ctx, *out, res, strings.Split(*format, ","), signer)
 	if err != nil {
 		return fail(err)
