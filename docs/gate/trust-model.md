@@ -66,8 +66,19 @@ signed grant feed (`VerifyFeed`).
 The token is then checked as the SDK always checked it: the issuer (`clearance`), expiry, the nonce the core served
 beside it, the change id, the subject kind and its root. The root is the one the gate computed itself: the plan file's
 digest for `release`, the plan's digest for `hold`, the rendered tree's root for `register`, the description's root for
-`clearance gate`. The Terraform gate and `register` also require the token's target and commit to equal what the core
-says of the change; `clearance gate` requires them to equal its own description's.
+`clearance gate`.
+
+What else the token must be for depends on what the command knows:
+
+- `clearance hold` and `clearance register` require the token's app, environment, cluster, repository and commit to be
+  the ones they registered, not the ones in the core's answer. So a genuine token for the same content cleared for
+  another target is refused. One exception: `register` without a pull request (`--pr 0`, a pushed commit) does not
+  compare the commit, because the core may answer with the change that cleared the same tree for the same target and
+  repository on its pull request.
+- `clearance gate` requires them to be its own description's, the commit included.
+- `clearance release` knows only the plan file and the change id. It requires the token's app, environment, cluster and
+  commit to equal what the core says of the change, so the target is the core's word there. The plan file's digest and
+  the change id are what bind it.
 
 ## Pin, require, or both
 

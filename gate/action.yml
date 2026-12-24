@@ -49,7 +49,7 @@ inputs:
     required: false
     default: "false"
   args:
-    description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run)
+    description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run). Trust settings belong in their own inputs above, which win over the same flag here
     required: false
     default: ""
 outputs:
@@ -101,7 +101,7 @@ runs:
         IN_TRUSTED_KEY_THUMBPRINT: ${{ inputs.trusted-key-thumbprint }}
         IN_REQUIRE_TOKEN: ${{ inputs.require-token }}
       run: |
-        # IN_ARGS and IN_APPLY are lists of words, split on purpose.
+        # IN_ARGS and IN_APPLY are lists of words, split on purpose. The trust flags come after IN_ARGS: the last flag wins.
         # shellcheck disable=SC2086
         set +e
         common=(--audience "$IN_AUDIENCE" --config "$IN_CONFIG")
@@ -121,10 +121,10 @@ runs:
         esac
         case "$IN_STEP" in
           hold)
-            out=$(clearance gate hold "${common[@]}" "${trust[@]}" $IN_ARGS)
+            out=$(clearance gate hold "${common[@]}" $IN_ARGS "${trust[@]}")
             ;;
           release)
-            out=$(clearance gate release "${common[@]}" --clearance "$IN_CLEARANCE" "${trust[@]}" $IN_ARGS)
+            out=$(clearance gate release "${common[@]}" --clearance "$IN_CLEARANCE" $IN_ARGS "${trust[@]}")
             ;;
           report)
             report=(--clearance "$IN_CLEARANCE" --exit-code "$IN_EXIT_CODE")
@@ -133,7 +133,7 @@ runs:
             ;;
           run)
             if [ -z "$IN_APPLY" ]; then echo "step run needs the apply input" >&2; exit 2; fi
-            out=$(clearance gate run "${common[@]}" "${trust[@]}" $IN_ARGS -- $IN_APPLY)
+            out=$(clearance gate run "${common[@]}" $IN_ARGS "${trust[@]}" -- $IN_APPLY)
             ;;
           *)
             echo "step is hold, release, report or run, not '$IN_STEP'" >&2

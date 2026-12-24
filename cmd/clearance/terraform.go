@@ -253,6 +253,12 @@ type holdBody struct {
 	Subject      *tfplan.Subject   `json:"subject"`
 }
 
+// tokenWant is what the token of this change must be for: what this step sends, not what the core answers.
+func (b *holdBody) tokenWant() tokenWant {
+	return tokenWant{kind: gateKindTerraformPlan, root: b.Subject.PlanDigest, commit: b.Head, cluster: b.Cluster,
+		env: b.Env, app: b.App, repo: b.Repo}
+}
+
 func buildHoldBody(ctx context.Context, a *holdArgs, env map[string]string, show showRunner, stderr io.Writer) (*holdBody, error) {
 	event := githubEvent(env)
 	prDoc, _ := event["pull_request"].(map[string]any)
@@ -409,7 +415,7 @@ func holdWith(ctx context.Context, argv []string, env map[string]string, fetch t
 		}
 	}
 	if state == "cleared" {
-		if code := checkClearedToken(ctx, "hold", a.url, token, id, gateKindTerraformPlan, body.Subject.PlanDigest, trust, stderr); code != exitCleared {
+		if code := checkClearedToken(ctx, "hold", a.url, token, id, body.tokenWant(), trust, stderr); code != exitCleared {
 			return code
 		}
 		fmt.Fprintf(stdout, "plan %s\n", body.Subject.PlanDigest)
