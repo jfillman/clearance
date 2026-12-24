@@ -81,7 +81,8 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 		fmt.Fprintf(stdout, "FAIL %s\n  schema, CEL and classes: %v\n", path, err)
 		return false
 	}
-	rules := len(k.ItemRules) + len(k.ChangeRules) + len(k.Consistency)
+	itemRules, changeRules := k.Rules()
+	rules := len(itemRules) + len(changeRules) + len(k.Consistency)
 	results := k.RunTests()
 	bad := 0
 	for _, r := range results {
@@ -95,7 +96,11 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 	}
 	fmt.Fprintf(stdout, "%s %s version %d (%s)\n", status, k.Name, k.Version, path)
 	fmt.Fprintf(stdout, "  schema            ok\n")
-	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency)\n", rules, len(k.ItemRules), len(k.ChangeRules), len(k.Consistency))
+	rows := ""
+	if len(k.Rows) > 0 {
+		rows = fmt.Sprintf(", %d of them from rows", len(k.Rows))
+	}
+	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency%s)\n", rules, len(itemRules), len(changeRules), len(k.Consistency), rows)
 	fmt.Fprintf(stdout, "  classes           ok\n")
 	fmt.Fprintf(stdout, "  fixture tests     %d run, %d passed", len(results), len(results)-bad)
 	if k.Builtin {
