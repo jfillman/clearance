@@ -42,7 +42,7 @@ inputs:
     required: false
     default: "false"
   args:
-    description: Further `clearance register` flags (for example --check ci=pass --owner group:default/team-shop)
+    description: Further `clearance register` flags (for example --check ci=pass --owner group:default/team-shop). Trust settings belong in their own inputs above, which win over the same flag here
     required: false
     default: ""
 outputs:
@@ -104,10 +104,10 @@ runs:
           false | "") ;;
           *) echo "require-token is true or false, not '$IN_REQUIRE_TOKEN'" >&2; exit 2 ;;
         esac
-        # IN_ARGS is a list of flags, split on purpose.
+        # IN_ARGS is a list of flags, split on purpose. The trust flags come after it: the last flag given wins.
         # shellcheck disable=SC2086
         out=$(clearance register --app "$IN_APP" --env "$IN_ENV" --cluster "$IN_CLUSTER" --after "$IN_AFTER" \
-          "${before[@]}" "${trust[@]}" --audience "$IN_AUDIENCE" $IN_ARGS)
+          "${before[@]}" --audience "$IN_AUDIENCE" $IN_ARGS "${trust[@]}")
         code=$?
         echo "$out"
         echo "result=$(echo "$out" | head -1)" >> "$GITHUB_OUTPUT"
