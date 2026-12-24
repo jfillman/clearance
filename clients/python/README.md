@@ -26,7 +26,7 @@ core.record("session.open", {"session": "s-1", "task_id": "t-1", "principal": "u
 ```
 
 `AsyncCoreClient(...)` has the same methods as coroutines (each runs in a worker thread, so the event loop never
-blocks on the core). Methods: `evaluate`, `outcome`, `record`, `publish_definitions`, `publish_targets`, `register_change`,
+blocks on the core). Methods: `evaluate`, `outcome`, `record`, `publish_definitions`, `publish_targets`, `register_change`, `register_change_with_token`,
 `clear_change`, `deny_change`, `verify_provenance`, `healthz`, `readyz`; property `breaker_state` (`closed`, `open`,
 `half-open`). `publish_definitions(pins, rejected)` replaces the core's cluster-pinned agent definitions with the
 provider's whole set (`PUT /v1/definitions`, a provider registered with `definitions: true`); a whole set can be

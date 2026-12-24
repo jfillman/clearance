@@ -33,6 +33,7 @@ func TestWireTypesMirrorTheCore(t *testing.T) {
 		{client.TargetsResult{}, server.TargetsResult{}},
 		{client.RecordRef{}, server.RecordRef{}},
 		{client.Change{}, gate.Change{}},
+		{client.RegisteredChange{}, gate.RegisteredChange{}},
 		{client.Decided{}, gate.Decided{}},
 		{client.ChangeOutcomeRequest{}, gate.OutcomeRequest{}},
 		{client.ChangeOutcomeResult{}, gate.OutcomeResult{}},

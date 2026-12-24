@@ -20,6 +20,12 @@
 # one shows its stable error code in its ComparisonError (a refusal, a plugin fault and a render error, each its own
 # class); `doctor` in the sidecar has no fail and no warn outside a named allow list; the metrics container serves /metrics with those runs counted.
 #
+# Then the sidecar is given the double's signing key to trust (CLEARANCE_TRUSTED_KEY_THUMBPRINTS; docs/gate/trust-model.md), and
+# six more Applications show, with no admission policy installed, that a cleared answer syncs only with a token that key signed for
+# the rendered tree: one that has it; three that do not (no token, another key's, another tree's), which apply nothing; and
+# two held changes, whose real wait Job (providers/argocd/wait, built here) lets the sync go on after the change is cleared with the
+# trusted key's token, and fails it on another key's.
+#
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
 # default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs).
@@ -34,6 +40,7 @@ timeout="${TIMEOUT:-300}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 git_id=(-c user.name=conformance -c user.email=conformance@example.test -c commit.gpgsign=false -c tag.gpgsign=false)
 double_image=clearance-cmp-double:conformance
+wait_image=registry.example.test/clearance-wait:conformance # built here and kind-loaded, never pulled
 ns_double=clearance-conformance
 ns_argo=argocd
 base_url="http://cmp-double.$ns_double.svc.cluster.local"
@@ -149,7 +156,8 @@ chmod -R a+rX "$double/repos"
 step "the test double (core and git host)"
 (cd "$root" && CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$double/cmpsmoke" ./tools/cmpsmoke) || die "cannot build the stub"
 docker build -q -f "$root/tools/cmpsmoke/Dockerfile" -t "$double_image" "$double" > /dev/null || die "cannot build the double's image"
-kind load docker-image "$image" "$double_image" --name "$cluster" > /dev/null || die "kind load failed"
+docker build -q -f "$root/providers/argocd/wait/Dockerfile" --build-arg VERSION=conformance -t "$wait_image" "$root" > /dev/null || die "cannot build the wait image"
+kind load docker-image "$image" "$double_image" "$wait_image" --name "$cluster" > /dev/null || die "kind load failed"
 kubectl create namespace "$ns_double" > /dev/null
 kubectl apply -f - > /dev/null <<Y || die "cannot create the double"
 apiVersion: apps/v1
@@ -165,7 +173,8 @@ spec:
         - name: double
           image: $double_image
           imagePullPolicy: Never
-          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git]
+          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git,
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -186,12 +195,12 @@ ok "the double is ready"
 step "Argo CD (argo-cd chart $chart_version) with docs/examples/argo-cd-repo-server-values.yaml"
 # The example as it is, with its placeholders replaced: the images by the one under test, the core and the allow list
 # by the double's. Nothing else in it changes.
-python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url" <<'PY' || die "cannot fill in the example values"
+python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url" "$wait_image" <<'PY' || die "cannot fill in the example values"
 import sys, yaml
-src, dst, image, core, charts = sys.argv[1:]
+src, dst, image, core, charts, wait = sys.argv[1:]
 v = yaml.safe_load(open(src))
 set_env = {"CLEARANCE_URL": core, "CLEARANCE_CHART_REPOS": charts,
-           "CLEARANCE_WAIT_IMAGE": "registry.example.test/clearance-wait:conformance"}
+           "CLEARANCE_WAIT_IMAGE": wait}
 names = []
 for c in v["repoServer"]["extraContainers"]:
     names.append(c["name"])
@@ -258,26 +267,31 @@ for c in repo-server clearance-cmp clearance-cmp-metrics; do
   echo " $ready " | grep -q " $c=true " && ok "the repo-server pod's $c container is ready" || bad "the $c container is not ready"
 done
 
+# run_doctor ALLOWED_WARNS: doctor in the sidecar exits 0, with no fail line and no warn but the checks named.
+run_doctor() {
+  local allowed_warns="$1" code w unexpected=0
+  doctor="$(kubectl -n "$ns_argo" exec deploy/argocd-repo-server -c clearance-cmp -- /usr/local/bin/clearance-cmp doctor 2>&1)"; code=$?
+  echo "$doctor" | sed 's/^/     doctor: /'
+  [ "$code" = 0 ] && ok "doctor exits 0" || bad "doctor exit $code"
+  echo "$doctor" | grep -q '^fail' && bad "doctor has a fail line" || ok "doctor has no fail line"
+  echo "$doctor" | grep -Eq '^doctor: [0-9]+ ok, [0-9]+ warn, [0-9]+ fail$' || bad "doctor printed no summary line"
+  for w in $(echo "$doctor" | awk '$1 == "warn" {print $2}'); do
+    case " $allowed_warns " in
+      *" $w "*) ok "doctor: warn $w is expected in this test" ;;
+      *) bad "doctor: unexpected warn $w (the documented values do not pass doctor)"; unexpected=1 ;;
+    esac
+  done
+  [ "$unexpected" = 0 ] && ok "doctor has no warn outside the allow list ($allowed_warns)"
+}
 step "doctor in the sidecar"
-doctor="$(kubectl -n "$ns_argo" exec deploy/argocd-repo-server -c clearance-cmp -- /usr/local/bin/clearance-cmp doctor 2>&1)"; code=$?
-echo "$doctor" | sed 's/^/     doctor: /'
-[ "$code" = 0 ] && ok "doctor exits 0" || bad "doctor exit $code"
-echo "$doctor" | grep -q '^fail' && bad "doctor has a fail line" || ok "doctor has no fail line"
 # No warn either: the documented values must pass the plugin's own preflight. Only these checks may warn, each for a
 # reason of this test's own, never of the example's:
-#   netns     kind's nodes refuse the unshare a private network namespace needs under the RuntimeDefault seccomp profile
-#             (the netns hardening is optional and needs a Localhost profile; the guide's own sample output shows it)
-#   core-tls  the double serves the core over plain http inside the cluster; the example's own core URL is https
-allowed_warns="netns core-tls"
-echo "$doctor" | grep -Eq '^doctor: [0-9]+ ok, [0-9]+ warn, [0-9]+ fail$' || bad "doctor printed no summary line"
-unexpected=0
-for w in $(echo "$doctor" | awk '$1 == "warn" {print $2}'); do
-  case " $allowed_warns " in
-    *" $w "*) ok "doctor: warn $w is expected in this test" ;;
-    *) bad "doctor: unexpected warn $w (the documented values do not pass doctor)"; unexpected=1 ;;
-  esac
-done
-[ "$unexpected" = 0 ] && ok "doctor has no warn outside the allow list ($allowed_warns)"
+#   netns        kind's nodes refuse the unshare a private network namespace needs under the RuntimeDefault seccomp profile
+#                (the netns hardening is optional and needs a Localhost profile; the guide's own sample output shows it)
+#   core-tls     the double serves the core over plain http inside the cluster; the example's own core URL is https
+#   trusted-key  the example names no trusted key: whose key it is only the operator knows. The last part of this test sets one
+run_doctor "netns core-tls trusted-key"
+echo "$doctor" | grep -Eq '^warn +trusted-key' && ok "doctor warns that no trusted key is set" || bad "doctor does not warn that no trusted key is set"
 echo "$doctor" | grep -Eq '^ok +core-auth' && ok "doctor: the core accepted the projected token" || bad "doctor: core-auth is not ok"
 
 # ---- the Applications -----------------------------------------------------------------------------------------------
@@ -347,8 +361,8 @@ condition_has() {
 }
 
 # A cleared render: synced, Healthy, and the objects carry the change the double cleared.
-cleared() { # APP CONFIGMAP GREETING
-  local a="$1" sync health
+cleared() { # APP CONFIGMAP GREETING [CHANGE]
+  local a="$1" change="${4:-chg-smoke}" sync health
   while :; do
     sync="$(field "$a" '{.status.sync.status}')"; health="$(field "$a" '{.status.health.status}')"
     [ "$sync" = Synced ] && [ "$health" = Healthy ] && break
@@ -359,7 +373,7 @@ cleared() { # APP CONFIGMAP GREETING
   local cm
   cm="$(kubectl -n "conf-$a" get configmap "$2" -o json 2>/dev/null)"
   echo "$cm" | grep -q "\"greeting\": \"$3\"" && ok "$a: ConfigMap $2 has greeting=$3" || bad "$a: ConfigMap $2 is missing or lacks greeting=$3"
-  echo "$cm" | grep -q '"chg-smoke"' && ok "$a: its objects are stamped with the cleared change" || bad "$a: the ConfigMap carries no stamp of the cleared change"
+  echo "$cm" | grep -q "\"$change\"" && ok "$a: its objects are stamped with the cleared change" || bad "$a: the ConfigMap carries no stamp of the cleared change"
 }
 # A failed render: its ComparisonError's message carries CODE, and no code of another class.
 refused() { # APP CODE OTHER_CLASSES_REGEX
@@ -418,5 +432,60 @@ series 'clearance_cmp_render_errors_total\{[^}]*class="refusal",code="CMP-REFUSE
 series 'clearance_cmp_render_errors_total\{[^}]*class="fault",code="CMP-FAULT-CORE-RESPONSE"' && ok "the fault is counted as class fault" || bad "the fault is not counted"
 series 'clearance_cmp_render_errors_total\{[^}]*class="render",code="CMP-RENDER-REFUSED"' && ok "the render error is counted as class render" || bad "the render error is not counted"
 echo "$metrics" | grep -q '^clearance_cmp_metrics_store_up 1$' && ok "the store reads (store_up 1)" || bad "store_up is not 1"
+
+# ---- with a trusted key ---------------------------------------------------------------------------------------------
+step "the sidecar trusts the double's key"
+in_double() { kubectl -n "$ns_double" exec deploy/cmp-double -- wget -qO- "$@"; }
+pin="$(in_double http://127.0.0.1:8080/pin)"
+[ "${#pin}" = 43 ] || die "the double gave no thumbprint: $pin"
+kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "CLEARANCE_TRUSTED_KEY_THUMBPRINTS=$pin" > /dev/null || die "cannot set the trusted key"
+kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready with a trusted key"
+# The old pod may still be listed, and exec by the Deployment's name could reach it.
+for _ in $(seq 1 60); do
+  [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && break
+  sleep 2
+done
+run_doctor "netns core-tls"
+echo "$doctor" | grep -Eq '^ok +trusted-key' && ok "doctor: the core serves the trusted key" || bad "doctor: trusted-key is not ok"
+
+trusted_apps="trusted no-token other-key other-tree held held-other-key"
+for a in $trusted_apps; do app "$a" "$(chart_params "$charts_url")"; done > "$work/trusted.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/trusted.yaml" > /dev/null || die "cannot create the Applications"
+ok "6 Applications created"
+
+step "cleared: with the trusted key's token, and without"
+cleared trusted trusted-config from-the-chart-parameters
+for a in no-token other-key other-tree; do
+  refused "$a" CMP-REFUSED-TOKEN 'CMP-(FAULT|DEP|RENDER)-'
+done
+
+step "held: the wait Job"
+# waiting APP: the sync runs, its wait Job is there with the trusted key, and nothing of the app is applied.
+waiting() {
+  local a="$1" job
+  while :; do
+    job="$(kubectl -n "conf-$a" get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.spec.template.spec.containers[0].args}{end}' 2>/dev/null)"
+    [ -n "$job" ] && [ "$(field "$a" '{.status.operationState.phase}')" = Running ] && break
+    [ "$SECONDS" -ge "$apps_deadline" ] && { bad "$a: no wait Job was running when the Applications' ${timeout}s ran out"; conditions "$a" | sed 's/^/     /'; return; }
+    sleep 3
+  done
+  echo "$job" | grep -qF -- "$pin" && ok "$a: its wait Job runs, with the trusted key" || bad "$a: its wait Job has no trusted key: $job"
+  kubectl -n "conf-$a" get configmap "$a-config" > /dev/null 2>&1 && bad "$a: applied while the change is held" || ok "$a: nothing is applied while the change is held"
+}
+waiting held
+waiting held-other-key
+for a in held held-other-key; do
+  in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null && ok "$a: its change is cleared" || bad "$a: the double did not clear its change"
+done
+cleared held held-config from-the-chart-parameters chg-held-held
+while :; do
+  phase="$(field held-other-key '{.status.operationState.phase}')"
+  case "$phase" in Failed|Error) ok "held-other-key: the sync failed"; break ;; esac
+  [ "$SECONDS" -ge "$apps_deadline" ] && { bad "held-other-key: the sync is \"$phase\", not failed, when the Applications' ${timeout}s ran out"; break; }
+  sleep 3
+done
+field held-other-key '{.status.operationState}' | sed 's/^/     /'; echo
+kubectl -n conf-held-other-key get configmap held-other-key-config > /dev/null 2>&1 && bad "held-other-key: applied on another key's token" || ok "held-other-key: nothing was applied"
 
 finish

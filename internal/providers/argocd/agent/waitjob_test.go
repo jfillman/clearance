@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
@@ -57,6 +58,21 @@ func ctrOf(spec map[string]any) map[string]any {
 	return items(podOf(spec), "containers")[0].(map[string]any)
 }
 
+// trustArgs are what a plugin with two trusted keys adds (cmp/job.go, waitJobFor).
+func trustArgs() []any {
+	return []any{"--tree", strings.Repeat("c", 64), "--app", "gate-api", "--env", "prod", "--cluster", "example-cluster", "--repo", "example/gitops.gate-api",
+		"--issuer", "https://clearance.example.test/core", "--trusted-key-thumbprints", strings.Repeat("A", 43) + "," + strings.Repeat("-", 43)}
+}
+
+func TestIsWaitJobAcceptsTheTrustArguments(t *testing.T) {
+	o := waitObject(t, func(s map[string]any, _ *ObjectDetail) {
+		ctrOf(s)["args"] = append(items(ctrOf(s), "args"), trustArgs()...)
+	})
+	if !isWaitJob(o, testPin) {
+		t.Fatal("the Job of a plugin with a trusted key is reported as out-of-band")
+	}
+}
+
 func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	if !isWaitJob(waitObject(t, nil), testPin) {
 		t.Fatal("the Job as it runs on the cluster must be recognised")
@@ -94,6 +110,30 @@ func TestIsWaitJobRefusesAnythingElse(t *testing.T) {
 		},
 		"env from a secret": func(s m, _ *ObjectDetail) {
 			items(ctrOf(s), "env")[0].(m)["valueFrom"] = m{"secretKeyRef": m{"name": "s", "key": "k"}}
+		},
+		"some of the trust arguments": func(s m, _ *ObjectDetail) { ctrOf(s)["args"] = append(items(ctrOf(s), "args"), trustArgs()[:12]...) },
+		"the trust arguments in another order": func(s m, _ *ObjectDetail) {
+			a := trustArgs()
+			a[2], a[3], a[4], a[5] = a[4], a[5], a[2], a[3]
+			ctrOf(s)["args"] = append(items(ctrOf(s), "args"), a...)
+		},
+		"a trust argument that is another flag": func(s m, _ *ObjectDetail) {
+			a := trustArgs()
+			a[8], a[9] = "--url", "http://evil.example.test"
+			ctrOf(s)["args"] = append(items(ctrOf(s), "args"), a...)
+		},
+		"no thumbprint": func(s m, _ *ObjectDetail) {
+			a := trustArgs()
+			a[13] = ""
+			ctrOf(s)["args"] = append(items(ctrOf(s), "args"), a...)
+		},
+		"a variable in a trust argument": func(s m, _ *ObjectDetail) {
+			a := trustArgs()
+			a[11] = "$(CLEARANCE_URL)"
+			ctrOf(s)["args"] = append(items(ctrOf(s), "args"), a...)
+		},
+		"more after the trust arguments": func(s m, _ *ObjectDetail) {
+			ctrOf(s)["args"] = append(append(items(ctrOf(s), "args"), trustArgs()...), "--x")
 		},
 		"extra args":    func(s m, _ *ObjectDetail) { ctrOf(s)["args"] = append(items(ctrOf(s), "args"), "--x") },
 		"bad change id": func(s m, _ *ObjectDetail) { items(ctrOf(s), "args")[1] = "$(evil)" },

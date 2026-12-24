@@ -263,7 +263,9 @@ For every change to a protected environment:
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
    or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
    G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
-   `state`, `tree_digest`, `target`, `expires_at`.
+   `state`, `tree_digest`, `target`, `expires_at`. While the change is cleared the answer also has `token`, its live clearance
+   token as `GET /v1/clearances/{id}` serves it: verify it before you act on the state
+   ([gate/trust-model.md](gate/trust-model.md)).
 2. **Hold while `state` is `holding`.** Tiers 0 and 1 clear by policy at once; tier 2 waits for one person from the
    owner group, tier 3 for one owner and one outside, never the proposer. Nothing is applied while the change holds.
    Wait on `GET /v1/clearances/{id}/wait?state=holding&timeout=60` (C-10): it answers as soon as the state

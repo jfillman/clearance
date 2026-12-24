@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 // WaitCAVolume is the name of the wait Job's optional CA volume and mount.
@@ -100,4 +101,25 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 			"template":              map[string]any{"metadata": map[string]any{"labels": labels}, "spec": pod},
 		},
 	}, nil
+}
+
+// waitJobFor is WaitJob for the held change of the tree with this root. With a pinned key the Job is given what the change's
+// clearance token must be for and signed by, so it does not take the word of whoever answers it: the plugin has the change id
+// from an answer nobody signed, and a real token of another change must not let this one through. The values are arguments in
+// a fixed order after the first four, which is what the admission policy and the agent accept (agent.waitArgs). Without a
+// pin the Job is what it was, so an older wait image still runs it.
+func waitJobFor(cfg Config, changeID, root string) (map[string]any, error) {
+	job, err := WaitJob(cfg, changeID)
+	if err != nil || cfg.Trust.Pin == nil {
+		return job, err
+	}
+	repo, err := cfg.RepoName()
+	if err != nil {
+		return nil, err
+	}
+	pod := job["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+	ctr := pod["containers"].([]any)[0].(map[string]any)
+	ctr["args"] = append(ctr["args"].([]any), "--tree", trust.Bare(root), "--app", cfg.App, "--env", cfg.Env, "--cluster", cfg.Cluster, "--repo", repo,
+		"--issuer", cfg.Trust.Issuer, "--trusted-key-thumbprints", strings.Join(cfg.Trust.Pin.Thumbprints(), ","))
+	return job, nil
 }
