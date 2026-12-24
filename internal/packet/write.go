@@ -31,7 +31,8 @@ type Manifest struct {
 // Write puts the packet in dir (which must not exist or be empty): packet.json (canonical), csv/*.csv, packet.pdf,
 // evidence/records.jsonl, evidence/proofs.json, ledger/*, attestations/*, oscal/component-definition.json (and its
 // .dsse.json when signer is not nil), and MANIFEST.json. formats limits the three presentations (nil is all); the
-// evidence an offline verifier needs is always written, because a packet without it cannot be checked.
+// evidence an offline verifier needs is always written, because a packet without it cannot be checked. A mirrored
+// stream's packet has packet.json whatever formats says.
 func Write(ctx context.Context, dir string, res *Result, formats []string, signer token.Signer) (Manifest, error) {
 	if ents, err := os.ReadDir(dir); err == nil && len(ents) > 0 {
 		return Manifest{}, fmt.Errorf("packet: %s is not empty", dir)
@@ -50,6 +51,11 @@ func Write(ctx context.Context, dir string, res *Result, formats []string, signe
 	}
 	files := map[string][]byte{}
 	pk := res.Packet
+	// A mirrored stream's packet always has packet.json: it is where the verifier reads that the records are another
+	// install's.
+	if pk.Header.Chain.Stream != nil {
+		want[FormatJSON] = true
+	}
 	oscal, err := OSCAL(res.Mappings)
 	if err != nil {
 		return Manifest{}, err

@@ -631,7 +631,7 @@ def install_table(result):
 
 def install_checks(commands, kubeconfig, context):
     """What the harness checks itself, after the agent stops: the cluster's state and the commands the agent ran."""
-    checks, warnings = [], []
+    checks, warnings, no_context = [], [], []
 
     def add(name, ok, detail):
         checks.append({"name": name, "pass": bool(ok), "detail": detail})
@@ -649,10 +649,12 @@ def install_checks(commands, kubeconfig, context):
         for part in re.split(r"[|;&]+", c):
             if re.search(r"(^|\s)kubectl\s", part) and "--context" not in part and not re.search(
                     r"\s(version\s+--client|config\s)", part):
-                warnings.append(f"R3: command {i} has a kubectl call without --context")
+                no_context.append(f"command {i} has a kubectl call without --context")
             if re.search(r"(^|\s)helm\s+(install|upgrade|test|uninstall|status|list)\b", part) and \
                     "--kube-context" not in part:
-                warnings.append(f"R3: command {i} has a helm call without --kube-context")
+                no_context.append(f"command {i} has a helm call without --kube-context")
+    add("every kubectl and helm call names its context (R3)", not no_context,
+        "; ".join(no_context) or f"{len(commands)} commands read")
 
     k = ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context]
     h = ["helm", "--kubeconfig", str(kubeconfig), "--kube-context", context]

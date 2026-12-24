@@ -38,8 +38,8 @@ OLD_REFS = {
     "gate": "c1d9e75f",
     "core": "c1d9e75f",
     "install-argocd-plugin": "1ce96c36",
-    "install": "1ce96c36",
-    "upgrade": "e1672aa2",
+    "install": "aa5dd9fe",
+    "upgrade": "aa5dd9fe",
     "observe-k8s": "1ce96c36",
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
@@ -128,7 +128,8 @@ UPGRADE = [
     ("restore-and-recover", "Upgrading: restoring a backup and recovering from chain-suspect", [
         "## Restoring from a backup"]),
     ("notes-by-release", "Upgrading: notes for each release", [
-        "## 0.69.1: the change id covers the app, environment and cluster"]),
+        "## 0.69.1: the change id covers the app, environment and cluster",
+        "## 0.77.0: `core.correlation.businessKey` needs an HMAC key"]),
 ]
 
 OBSERVE_K8S = [

@@ -336,8 +336,13 @@ func (r *Runner) run(ctx context.Context, g Gate) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
+	// The tier a gate acts on is the signed one. The core fixes a change's tier when it clears it, so its answer says
+	// the same; one that does not is not granted.
+	if claims.Tier != ans.Tier {
+		return res, fmt.Errorf("gate: change %s: the core answered tier %d but its token is signed for tier %d: not granted", ch.ID, ans.Tier, claims.Tier)
+	}
 	res.Proceed = true
-	res.Grant = &Grant{ChangeID: ch.ID, Tier: ans.Tier, Claims: claims, Token: ans.Token}
+	res.Grant = &Grant{ChangeID: ch.ID, Tier: claims.Tier, Claims: claims, Token: ans.Token}
 	return r.apply(ctx, g, res)
 }
 

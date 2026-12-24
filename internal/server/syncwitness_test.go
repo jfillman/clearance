@@ -210,7 +210,7 @@ func TestSyncStoredCosignaturesAreReverified(t *testing.T) {
 			t.Fatalf("%+v", st)
 		}
 		// Reported, not deleted; the rows are as they were, and the first receiver still serves the stream as it did.
-		if cps, _ := l.rd().SyncCheckpoints(context.Background(), "lab"); len(cps) != 4 {
+		if cps, _ := l.rd().SyncCheckpoints(context.Background(), "lab", -1, 1000); len(cps) != 4 {
 			t.Fatalf("%d checkpoints", len(cps))
 		}
 		// A later good checkpoint is accepted and the repeat read does not verify the old ones again.
@@ -314,7 +314,7 @@ func TestSyncWitnessRefusalDoesNotHideDivergence(t *testing.T) {
 	if !l.stream("lab").Diverged {
 		t.Fatal("the stream is not marked diverged")
 	}
-	if st, _ := l.rd().SyncCheckpoints(context.Background(), "lab"); len(st) != 0 {
+	if st, _ := l.rd().SyncCheckpoints(context.Background(), "lab", -1, 1000); len(st) != 0 {
 		t.Fatal("something was stored")
 	}
 	post(src.cosigned(10, w1)).is(t, 409, "diverged")

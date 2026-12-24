@@ -59,6 +59,13 @@ jobs:
           test "$(grep -c 'llms bundle .* tokens' "$RUNNER_TEMP/build.log")" = 4
           test -s "$RUNNER_TEMP/site/llms.txt"
           for a in evaluate operate author audit; do test -s "$RUNNER_TEMP/site/llms/$a.txt"; done
+      - name: Check that the site has a search box, its index, and none of MkDocs' own search script
+        run: |
+          grep -q 'md-search__input' "$RUNNER_TEMP/site/index.html" || { echo "::error::the theme drew no search box"; exit 1; }
+          test -s "$RUNNER_TEMP/site/search/search_index.json"
+          if grep -q 'search/main.js' "$RUNNER_TEMP/site/index.html"; then
+            echo "::error::MkDocs' own search script is loaded; it fails on every page of this theme"; exit 1
+          fi
       - name: Check the skill's generator reads the pages as the build does (its bundles equal the built ones)
         run: python tools/docs/skill_refs.py verify-site --site "$RUNNER_TEMP/site"
       - name: An oversized bundle fails the build (negative)

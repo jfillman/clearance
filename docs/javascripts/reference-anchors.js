@@ -249,6 +249,7 @@
   "0760-an-opted-in-namespace-is-reported-on-before-its-first-clear": "upgrade/notes-by-release/#0760-an-opted-in-namespace-is-reported-on-before-its-first-clear",
   "0760-the-gates-remaining-keys-follow-the-migration-step": "upgrade/notes-by-release/#0760-the-gates-remaining-keys-follow-the-migration-step",
   "0760-upgrade-the-core-and-the-agent-before-the-wait-image": "upgrade/notes-by-release/#0760-upgrade-the-core-and-the-agent-before-the-wait-image",
+  "0770-corecorrelationbusinesskey-needs-an-hmac-key": "upgrade/notes-by-release/#0770-corecorrelationbusinesskey-needs-an-hmac-key",
   "0770-each-registering-principal-gets-a-config-record-at-its-first-registration": "upgrade/notes-by-release/#0770-each-registering-principal-gets-a-config-record-at-its-first-registration",
   "a-chain-that-disagrees-with-a-checkpoint": "upgrade/restore-and-recover/#a-chain-that-disagrees-with-a-checkpoint",
   "adding-a-migration": "upgrade/how-upgrades-work/#adding-a-migration",

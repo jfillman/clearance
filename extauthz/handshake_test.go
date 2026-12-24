@@ -56,7 +56,8 @@ func TestAStalledTLSHandshakeDoesNotBlockOtherClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs := newGRPCServer(creds, grpc.ConnectionTimeout(handshakeTimeout))
+	adm := newAdmission(4, 2*time.Second, slog.Default())
+	gs := newGRPCServer(creds, adm, grpc.ConnectionTimeout(handshakeTimeout))
 	authv3.RegisterAuthorizationServer(gs, server(&fakeCore{answer: func(Evaluation) (*Answer, error) {
 		return answer(true, "1", "", "", ""), nil
 	}}))
@@ -64,7 +65,7 @@ func TestAStalledTLSHandshakeDoesNotBlockOtherClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = gs.Serve(lis) }()
+	go func() { _ = gs.Serve(adm.listen(lis)) }()
 	defer gs.Stop()
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(certPEM)

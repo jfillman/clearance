@@ -187,7 +187,10 @@ standard library alone, written from this page. A vector is added, never changed
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load).
+  I-1's versioned list (checked at load). It is optional. A change is recorded with the classes its fired rules name.
+  When it has items and no fired rule names a class, or no rule fires, it is recorded as `availability`, the mapping's
+  fallback, as a Kubernetes kind the mapping does not name is. It is `none` only when it has no items and no fired
+  rule names a class.
 - **`rows`** (beta): the rule table, rules written as rows instead of CEL ([Rule tables](#rule-tables-sdk-13)). Each row
   compiles to the item rule or change rule it is, so rows and CEL rules run in one evaluator.
 - **`changeRules`**: CEL over the whole description. They run after the item maximum and only raise it. A rule with
@@ -246,7 +249,8 @@ or a `refused` code (`DG-UNBOUND` for a description the kind cannot bind, `DG-CO
 invariants are the core's, after it.
 
 - `clearance kinds lint <pack.json>...` checks a pack offline: the schema, the CEL of every rule, the classes, and runs
-  the fixtures. Exit 0 only when every pack passes, 1 when one fails, 2 on a usage error.
+  the fixtures. A rule with no `class` is a warning, not a failure. Exit 0 only when every pack passes, 1 when one
+  fails, 2 on a usage error.
 - `clearance gate test --kind <pack.json> --input <description.json>` binds a description to a pack and prints each
   item's tier and the rules that fired, with no core. A built-in kind's tiers are the core's Go code, so for those it
   prints the bound items and says the tiers are not evaluated here.
@@ -316,7 +320,7 @@ items, so a gate config's `map:` is usually one line:
 | `operations` | a list of objects naming a type, an id and an action (`{"kind": "Deployment", "name": "web", "change": "MODIFIED"}`) | `type` and `id` are the named members joined with `/`; the op is the action (`added`, `modified`, `removed`, `destroy` and the like); a `no-op` or `unchanged` element is not an item. With `op`, every element has that op, and `where` keeps only the elements whose member has a value (a migration whose `state` is `Pending`; a string, a number or a boolean); an element without that member is an error |
 | `diff` | a list of objects naming a type, an id and a `before` and an `after` | the op is `create` with no before, `delete` with no after, else `update` with `fields` the JSON pointers at which the two differ; two equal sides are not an item |
 
-A preset reads names, never values: only the type, the id, the op and the changed pointers reach the item. An action
+No value leaves a preset (`diff` and `where` compare values here): only the type, the id, the op and the changed pointers reach the item. An action
 it does not know, or an element without its type or id, is an error, never a guess. A `where` value that no element has leaves no items, and a change with no items is tier 1,
 which clears by policy: check its spelling (`pending` is not `Pending`), which the preset cannot do for you.
 
@@ -459,8 +463,8 @@ before anything is written, then tiers it in this order:
    change needs its checks and provenance, and a change with no items and nothing that tiers it is tier 1 (`no-items`).
 
 The decision's reasons list every rule that fired, and the change keeps `firing`: each rule with its tier and its
-operational classes. Those classes are the record's `operational_class`. The token's `subjects.kind` is the kind's
-name, `tree_root` its root and `target.cluster` the scope.
+operational classes. Those classes are the record's `operational_class`, or `availability` when the change has
+items and no fired rule names one. The token's `subjects.kind` is the kind's name, `tree_root` its root and `target.cluster` the scope.
 
 **A gate pins its kind and its cluster.** The root covers the items and the facts, but not the kind's name. So a
 submitter could register the same items under another loaded kind with looser rules. The gate that applies the
