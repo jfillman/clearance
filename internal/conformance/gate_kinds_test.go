@@ -168,6 +168,106 @@ func TestKindRegistration(t *testing.T) {
 	}
 }
 
+// packHarness is a gate-role harness of the Helm example's kind, its pack changed by edit.
+func packHarness(t *testing.T, edit func(map[string]any)) *harness {
+	t.Helper()
+	opt := Options{Role: RoleGate, Kind: helmKind, KindPacks: helmPack(t, edit)}
+	opt.defaults()
+	k, err := loadPackKind(context.Background(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &harness{opt: opt, kind: k, info: Info{Name: "helm-ci", Version: "1", Flow: FlowDescribed}, rep: &Report{Role: RoleGate},
+		proxy: &coreProxy{regs: map[string][]json.RawMessage{}}}
+}
+
+// TestTierZeroOfARow: a tier 0 rule written as a row is one: the harness asks for a tier 0 change and does not say
+// the kind has none.
+func TestTierZeroOfARow(t *testing.T) {
+	if packHarness(t, nil).tierZero() {
+		t.Fatal("the example's kind has no rule of tier 0")
+	}
+	h := packHarness(t, func(doc map[string]any) {
+		doc["rows"] = []any{map[string]any{"name": "zero:row", "when": map[string]any{"type": []any{"NeverUsed"}}, "tier": 0,
+			"reason": "a row of tier 0"}}
+		doc["itemRules"], doc["tests"] = []any{}, []any{} // only rows
+	})
+	if !h.tierZero() || h.describedTier(0) != 0 {
+		t.Fatalf("tier 0 %v, a change of tier 0 is asked for at %d", h.tierZero(), h.describedTier(0))
+	}
+}
+
+// TestKindRegistrationKeepsTheBase: the fixture's source.base reaches the core, which a kind's check may read.
+func TestKindRegistrationKeepsTheBase(t *testing.T) {
+	base := strings.Repeat("b", 40)
+	h := packHarness(t, func(doc map[string]any) {
+		for _, x := range doc["tests"].([]any) {
+			d := x.(map[string]any)["description"].(map[string]any)
+			src, _ := d["source"].(map[string]any)
+			if src == nil {
+				src = map[string]any{"repo": "example/app", "commit": strings.Repeat("a", 40)}
+				d["source"] = src
+			}
+			src["base"] = base
+		}
+	})
+	c := h.changeAt("gt-base", 7, 3)
+	req, err := parseChange(c.reg)
+	if c.regErr != nil || err != nil {
+		t.Fatal(c.regErr, err)
+	}
+	if s := req.Description.Source; s.Base != base || s.Repo != changeRepo || s.Commit != c.head || s.PR != 7 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// TestKindRegistrationTheKindRefuses: a kind whose check wants its fixtures' own repository refuses the harness's; the
+// run says so, and does not leave the gate to fail for it.
+func TestKindRegistrationTheKindRefuses(t *testing.T) {
+	h := packHarness(t, func(doc map[string]any) {
+		doc["consistency"] = []any{map[string]any{"name": "x:repo", "expr": `change.source.repo != "` + changeRepo + `"`, "message": "another repository"}}
+	})
+	if c := h.changeAt("gt-refused", 7, 3); c.regErr == nil || !strings.Contains(c.regErr.Error(), "another repository") {
+		t.Fatalf("%v", c.regErr)
+	}
+}
+
+// TestAnotherKindRegistered: a gate that registers a change of another kind, or of another version of this one, fails
+// gate.describe-deterministic: the report names the kind under test.
+func TestAnotherKindRegistered(t *testing.T) {
+	h := packHarness(t, nil)
+	c := h.changeAt("gt-kind", 7, 3)
+	put := func(edit func(subject map[string]any)) {
+		var body map[string]any
+		if err := json.Unmarshal(c.reg, &body); err != nil {
+			t.Fatal(err)
+		}
+		if edit != nil {
+			edit(body["description"].(map[string]any)["subject"].(map[string]any))
+		}
+		raw := mustRaw(body)
+		if _, err := parseChange(raw); err != nil {
+			t.Fatal(err)
+		}
+		h.proxy.regs["x"] = append(h.proxy.regs["x"], raw)
+	}
+	check := func(pass bool, want string) {
+		t.Helper()
+		h.rep.Assertions = []Assertion{{ID: "gate.describe-deterministic", Pass: true}}
+		h.gateRegisteredKind()
+		if a := h.rep.Assertions[0]; a.Pass != pass || !strings.Contains(a.Detail, want) {
+			t.Fatalf("%+v, want %v %q", a, pass, want)
+		}
+	}
+	put(nil)
+	check(true, "")
+	put(func(s map[string]any) { s["version"] = h.kind.Version + 1 })
+	check(false, helmKind+" version "+strconv.Itoa(h.kind.Version+1))
+	h.proxy.regs = map[string][]json.RawMessage{}
+	put(func(s map[string]any) { s["kind"] = "com.example.other" })
+	check(false, "com.example.other version")
+}
+
 // TestLearnFirstRegistration: a gate that describes the same commit again with another root (its bound files changed
 // under it, as in gate.changed-digest-refused and gate.outcome-mismatch) registers a second change for the head; the
 // harness keeps the change it handed the gate, the first one registered.

@@ -45,6 +45,10 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		return deny(&Answer{}, "core-unavailable", "the decision service could not be reached, so the call is denied",
 			"Check that clearance-extauthz can reach the core and that its workload token is accepted."), nil
 	}
+	if ev.notUTF8 {
+		return deny(ans, "body-not-utf8", "the request body is not valid UTF-8, so it was not read and the call is denied",
+			"Send the body as UTF-8 JSON."), nil
+	}
 	if ans.Decision {
 		return allow(*ans.DecisionID), nil
 	}

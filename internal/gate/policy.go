@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
@@ -30,7 +31,11 @@ const (
 	MaxPaths       = 4000
 	MaxFields      = 400
 	MaxReason      = 500
-	MaxLinesTier1  = 400
+	MaxRepo        = 512 // bytes of repo, which is in the record's target
+	// MaxOwner is bytes of owner. It is a principal (group:<namespace>/<name>, the people who may clear), so it has the cap
+	// of the request's other principal, proposer (principalRx), and not an app or agent name's 63.
+	MaxOwner      = 200
+	MaxLinesTier1 = 400
 	// MaxUnvouchedCommits caps request unvouchedCommits.
 	MaxUnvouchedCommits = 250
 )
@@ -82,7 +87,11 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func gerr(rule, msg, hint string, status int) *Error { return &Error{rule, msg, hint, status} }
+// gerr is a refusal. Its message may quote the request (a key of clearance.yaml), and reaches the answer, the change and
+// its records, so it is cut as a decision's is.
+func gerr(rule, msg, hint string, status int) *Error {
+	return &Error{rule, evidence.CutResult(msg), hint, status}
+}
 
 // BadChange is gate.BadChange: the verifier's description of a change is malformed (400).
 type BadChange struct{ Message string }

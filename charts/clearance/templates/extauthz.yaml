@@ -2,6 +2,7 @@
 {{- $x := .Values.extauthz }}
 {{- if not $x.subjects }}{{ fail "extauthz.subjects is required with extauthz.enabled: the globs of the agent identities the adapter may assert (ADR 0009); the core refuses a foreign provider without them" }}{{ end }}
 {{- if and $x.tls.clientCAConfigMap (not $x.tls.secretName) }}{{ fail "extauthz.tls.clientCAConfigMap needs extauthz.tls.secretName: mTLS is TLS" }}{{ end }}
+{{- if or (lt (int $x.maxCallsInFlight) 1) (gt (int $x.maxCallsInFlight) 10000) }}{{ fail "extauthz.maxCallsInFlight is from 1 to 10000" }}{{ end }}
 {{- if lt (int $x.replicas) 1 }}{{ fail "extauthz.replicas is at least 1" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -136,6 +137,7 @@ spec:
             - {name: CLEARANCE_URL, value: {{ include "clearance.internalURL" (dict "ctx" . "component" "core") | quote }}}
             - {name: CLEARANCE_EXTAUTHZ_SA_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
             - {name: CLEARANCE_EXTAUTHZ_TIMEOUT, value: {{ $x.timeout | quote }}}
+            - {name: CLEARANCE_EXTAUTHZ_MAX_CALLS, value: {{ $x.maxCallsInFlight | int | quote }}}
             - {name: CLEARANCE_EXTAUTHZ_AGENT_EXTENSION, value: {{ $x.agentExtension | quote }}}
             {{- with $x.agentHeader }}
             - {name: CLEARANCE_EXTAUTHZ_AGENT_HEADER, value: {{ . | quote }}}

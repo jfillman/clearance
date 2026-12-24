@@ -27,6 +27,11 @@ type packetDoc struct {
 			LastSeq  int64  `json:"last_seq"`
 			Window   int    `json:"records_in_window"`
 			Carried  int    `json:"records_carried"`
+			// Stream is set on a packet of a mirrored stream; Origin is the log name the stream is registered with.
+			Stream *struct {
+				ID     string `json:"id"`
+				Origin string `json:"origin"`
+			} `json:"stream"`
 		} `json:"chain"`
 	} `json:"header"`
 	Coverage struct {
@@ -151,4 +156,11 @@ func (c *ctx) loadPacket() {
 		return
 	}
 	c.pk = &p
+	if s := p.Header.Chain.Stream; s != nil {
+		c.rep.note("This packet is of the mirrored stream %q, not of the chain of the install that made it: its records are registered there as %q's. "+
+			"That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.", s.ID, s.Origin)
+	}
 }
+
+// stream says whether packet.json says the packet is of a mirrored stream.
+func (c *ctx) stream() bool { return c.pk != nil && c.pk.Header.Chain.Stream != nil }

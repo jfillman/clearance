@@ -45,6 +45,11 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   `unknown` too, since the core and the MCP server behind the gateway could read different values from it. So does a key
   repeated in an object anywhere inside `arguments`, compared without regard to case (Unicode case folding, as Go
   matches a struct's keys).
+- **A body that is not UTF-8.** A tool call (a JSON-RPC body) or a model call whose body is not valid UTF-8 is not
+  read, and is denied with the reason `body-not-utf8`, whatever the core answers. The core is still asked, with action
+  `unknown` for a tool call or model `unknown` for a model call, so the call is recorded, with the core's own reason.
+  Other bodies, and truncated ones, are mapped as before. Only a gateway that sends `raw_body` (`pack_as_bytes`) can
+  deliver such bytes.
 - **A model call.** A request whose path is one of `extauthz.modelPaths` (default `/v1/chat/completions`,
   `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`), whatever its body's shape, maps to
   `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
@@ -65,8 +70,36 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   array that ends early, as cut. A lower gateway limit that cuts right after a complete value cannot be seen.
 - **Limits.** The adapter reads at most 1 MiB of a body; a longer one is treated as truncated. It accepts a gRPC message
   of at most 2 MiB: a larger one is a gRPC error, which the gateway takes as a deny, and nothing is recorded, so keep
-  `max_request_bytes` at 1048576 or below. It serves at most 16 calls at once on one connection; the gateway queues the
-  rest or opens another connection. These bound one connection, not the pod's memory over many of them.
+  `max_request_bytes` at 1048576 or below. A call's gRPC metadata is at most 16 KiB; the checked request's own headers
+  travel in the message and are not counted in it. It serves at most 16 calls at once on one connection; the gateway queues the
+  rest or opens another connection. These bound one connection; the next point bounds the pod.
+- **Calls in flight, over all connections.** One pod holds at most `extauthz.maxCallsInFlight` calls at once (16;
+  `CLEARANCE_EXTAUTHZ_MAX_CALLS`, 1 to 10000). A call over it is refused when its headers arrive, before its message is
+  read, with the gRPC status `RESOURCE_EXHAUSTED`: the gateway takes it as a deny, it is not queued, and nothing is
+  recorded. The adapter logs `denied: the limit of calls in flight is reached`, with `refused_total`, the count since
+  it started, at most once a second. Health checks are not counted. An admitted call holds its slot until it has been
+  answered, and no longer than `extauthz.timeout` plus 5 seconds when its message does not arrive.
+  - **The default.** A worst-case call from a gateway is counted as 4 MiB: the 2 MiB message and two copies of the
+    1 MiB body (the arguments, and the evaluation sent to the core, which is encoded without HTML escaping so that
+    `<`, `>` and `&` stay one byte). Half of the chart's `128Mi` limit, 64 MiB, is left
+    for calls in flight, and 64 / 4 = 16. A test in CI holds calls with the largest body and fails if one keeps more
+    than the 4 MiB; a call with a 1 MiB body keeps about 2 MiB of heap while the core has not answered.
+  - **Raising it.** Raise `resources.limits.memory` with it, by about `8Mi` for each call more (4 MiB, and as much
+    again for the rest of the process). Do so when the log shows refusals under ordinary load: typical calls are far
+    smaller than the worst case, but the bound counts calls, not bytes.
+  - **Connections.** One pod takes at most 128. One over that is closed as soon as it is accepted, so the gateway's
+    call fails, which it takes as a deny; the adapter logs `closed a new connection: the limit of connections is
+    reached`. A TCP probe still connects. A connection that has not finished its handshake after 10 seconds is closed,
+    and one with no call in flight for 5 minutes is told to go away (a GOAWAY, which cuts no call) and closed; the
+    gateway connects again when it next calls. A peer that reaches the port and keeps its connections busy, or opens
+    new ones, can still take all 128, so admit only the gateway to the port (below).
+  - **Refused calls on a connection.** grpc-go keeps a little memory for a refused call until its `grpc-timeout`
+    passes, or, with none, until the connection ends. A connection that has had 256 calls refused with no
+    `grpc-timeout`, or one longer than `extauthz.timeout` plus 5 seconds, is closed, which frees it; calls in flight
+    on it are denied, and the caller connects again. Keep the gateway filter's `timeout` set, as in the example
+    below, and no longer than that: then its connections are never closed for this.
+  - **What it does not bound.** A message built by something other than a gateway to decode into far more than its
+    size, such as very many tiny headers or a path of control characters, can cost more than the 4 MiB.
 - **The listener.** By default it is plain h2c: whatever reaches port 9191 can ask for, and have recorded, decisions
   under any agent identity that `extauthz.subjects` allows. The only peer must be the gateway. With the chart's
   `networkPolicy.enabled` (the default) no pod may reach the port until `networkPolicy.extauthz.from` names the gateway;
@@ -81,7 +114,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   That is the gateway's own claim and feeds no rule: the core's record stores it as `gateway_claimed`, listed among the
   claimed fields, while the verified caller it names is the adapter.
 - **Chart values.** `extauthz.enabled`, `.subjects` (required), `.port` (9191), `.replicas`, `.timeout`,
-  `.agentExtension`, `.agentHeader`, `.modelPaths`, `.tls.{secretName,clientCAConfigMap,caConfigMap}`, `.image`, and
+  `.maxCallsInFlight` (16), `.agentExtension`, `.agentHeader`, `.modelPaths`, `.tls.{secretName,clientCAConfigMap,caConfigMap}`, `.image`, and
   `networkPolicy.extauthz.from` (the gateway's pods or namespace; empty admits none). The gateway filter dials the Service
   `<release>-clearance-extauthz:9191`.
 
@@ -111,10 +144,17 @@ record, as `tools/call` does. The test checks that:
 - with the adapter scaled to zero agentgateway denies it itself (`failureMode: deny`);
 - the whole chain verifies.
 
-It prints p50 and p99 of 1000 decisions sent straight to the core, and fails when that p99 is 50 ms or more (the target of
-[ADR 0009](../adr/0009-foreign-enforcement-points.md)). It also prints the time of a `tools/call` through the gateway,
-which includes agentgateway and the MCP server and has no target. CI runs it on every pull request
-(`.github/workflows/gateway-conformance.yaml`).
+It prints p50 and p99 of 1000 decisions sent straight to the core, and of a `tools/call` through the gateway. The
+target of [ADR 0009](../adr/0009-foreign-enforcement-points.md), p99 under 50 ms, is for the core's decision. The
+end-to-end time includes agentgateway and the MCP server and has no target.
+
+CI runs the test on every pull request (`.github/workflows/gateway-conformance.yaml`). There the functional checks
+above must all pass, but latency is judged loosely, because a busy shared runner can miss 50 ms with nothing wrong:
+the run warns when the core's p99 is above 50 ms and fails only above 250 ms.
+
+The 50 ms is enforced by the scheduled `gateway-latency` workflow (`.github/workflows/gateway-latency.yaml`), which runs
+the same test nightly, and on demand, with `LATENCY_STRICT=1`: it fails when the core's p99 is 50 ms or more. A failed
+run opens an issue labelled `latency-gate`, or comments on the open one.
 
 To run it locally you need Docker, kind, kubectl and Helm. It creates namespaces and installs a chart, so use a new
 cluster:
@@ -124,7 +164,7 @@ docker build --build-arg VERSION=ci -t clearance:ci .
 docker build -f extauthz/Dockerfile --build-arg VERSION=ci -t clearance-extauthz:ci .
 kind create cluster --name gateway-conformance
 kind load docker-image clearance:ci clearance-extauthz:ci --name gateway-conformance
-tools/gateway-conformance/run.sh
+tools/gateway-conformance/run.sh   # LATENCY_STRICT=1 to enforce the 50 ms
 kind delete cluster --name gateway-conformance
 ```
 

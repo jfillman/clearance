@@ -16,6 +16,14 @@ data:
     {{- $_ := set $c "dataTrail" .Values.trail.dataTrail }}
     {{- $_ := set $c "regions" .Values.trail.regions }}
     {{- end }}
+    {{- range $k := list "reader" "trailReader" }}
+    {{- if include "observe-aws.role" (dict "ctx" $ "key" $k) }}
+    {{- $_ := set $c $k (index $.Values.aws $k) }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.ruleRegions }}
+    {{- $_ := set $c "ruleRegions" . }}
+    {{- end }}
     {{ toJson $c }}
 ---
 apiVersion: v1

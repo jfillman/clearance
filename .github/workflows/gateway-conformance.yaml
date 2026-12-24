@@ -4,11 +4,23 @@ name: gateway-conformance
 # down, each checked in the evidence chain, and the decision latency in the job summary. No path filter: it is meant to
 # be a required check, and a required check that does not run blocks a pull request. The job then runs the agent
 # quickstart's script (hack/quickstart-agent.sh, docs/quickstart-agent.md) on a cluster of its own, so the page cannot rot.
+# Latency here only warns above the 50 ms core p99 target and fails above 250 ms, because a busy shared runner misses
+# 50 ms with nothing wrong. gateway-latency.yaml calls this workflow nightly with `strict`, which enforces the 50 ms.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      strict:
+        description: fail when the core's decision p99 is 50 ms or more
+        type: boolean
+        default: false
+    outputs:
+      core_p99_ms:
+        description: the core's decision p99; empty when the run did not measure it
+        value: ${{ jobs.agentgateway-conformance.outputs.core_p99_ms }}
 permissions:
   contents: read
 env:
@@ -19,6 +31,8 @@ jobs:
   agentgateway-conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      core_p99_ms: ${{ steps.conformance.outputs.core_p99_ms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -41,8 +55,11 @@ jobs:
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
       - run: kind load docker-image clearance:ci clearance-extauthz:ci --name clearance
       - name: conformance test
+        id: conformance
         env:
           IMAGE_TAG: ci
+          # Empty on a pull request or push, which have no inputs.
+          LATENCY_STRICT: ${{ inputs.strict && '1' || '' }}
         run: tools/gateway-conformance/run.sh
       # The quickstart builds its own images (the layers above are cached) and makes its own cluster; this one goes first.
       - run: kind delete cluster --name clearance

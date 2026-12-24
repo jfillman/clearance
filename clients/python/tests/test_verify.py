@@ -16,7 +16,15 @@ from conftest import REPO
 
 pytest.importorskip("cryptography")
 
-from clearance_client import CoreClient, TokenVerificationError, VerifyUnavailable  # noqa: E402
+from clearance_client import (  # noqa: E402
+    BadResponse,
+    CoreClient,
+    CoreRequestError,
+    CoreUnavailable,
+    TokenUnavailable,
+    TokenVerificationError,
+    VerifyUnavailable,
+)
 from clearance_client import _models as m  # noqa: E402
 from clearance_client import _verify  # noqa: E402
 
@@ -71,6 +79,33 @@ def test_both_key_encodings_agree(keyname):
     from_jwks = _verify.parse_public_keys(json.dumps(k["jwks"]).encode())
     assert list(from_pem) == list(from_jwks) == [k["thumbprint"]]
     assert _verify.thumbprint(from_pem[k["thumbprint"]]) == k["thumbprint"]
+
+
+def test_an_expected_tree_root_may_carry_its_prefix():
+    case = copy.deepcopy(next(c for c in CASES if c["name"] == "valid manifest-tree token"))
+    root = case["expect"]["root"].removeprefix("sha256:")
+    for form in (root, "sha256:" + root):
+        case["expect"]["root"] = form
+        assert verify(client(), case)["sub"] == case["expect"]["change_id"]
+    case["expect"]["root"] = "sha256:" + "0" * 64
+    with pytest.raises(TokenVerificationError) as e:
+        verify(client(), case)
+    assert e.value.reason == "mismatch"
+
+
+@pytest.mark.parametrize("failure", [
+    CoreUnavailable("getKeys", "timeout"), CoreRequestError("getKeys", 404, "no"), BadResponse("getKeys", 200, "no"),
+    TokenUnavailable("no token file")], ids=lambda f: type(f).__name__)
+def test_keys_that_cannot_be_fetched_are_a_refusal(failure):
+    c = client()
+
+    def fail():
+        raise failure
+
+    c.keys = fail  # type: ignore[method-assign]
+    with pytest.raises(TokenVerificationError) as e:
+        verify(c, next(c for c in CASES if c["ok"]))
+    assert e.value.reason == "keys" and e.value.__cause__ is failure
 
 
 # ---- the pin ----------------------------------------------------------------------------------------------------

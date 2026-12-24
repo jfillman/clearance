@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
@@ -147,14 +148,14 @@ const MaxGatewayClaim = 512
 // null as absent).
 type ForeignSubject struct {
 	Type string `json:"type"`
-	ID   string `json:"id" contract:"required,nonempty"`
+	ID   string `json:"id" contract:"required,nonempty" maxbytes:"2048"`
 }
 
 // ForeignEntity is a resource: a type, which the core does not need, and an id (required unless the action is an MCP
 // protocol method: the schema says so on the request, not here).
 type ForeignEntity struct {
 	Type string `json:"type"`
-	ID   string `json:"id"`
+	ID   string `json:"id" maxbytes:"512"`
 }
 
 // ForeignAction is the action: its name, and optionally the call's arguments.
@@ -175,7 +176,9 @@ type ForeignArgs struct {
 var ErrForeignUnparsable = errors.New("decide: the foreign request is not an AuthZEN access evaluation")
 
 // DecodeForeign reads one foreign request, at most MaxRequestBytes. Every error is a refusal the caller answers as a
-// deny (HTTP 200, decision false): the request is not trusted to be anything.
+// deny (HTTP 200, decision false): the request is not trusted to be anything. With an error the request is nil, except
+// when only resource.id is over its cap: then it is the request without that id, so that the refusal's record can say
+// who asked.
 func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxRequestBytes+1))
 	if err != nil {
@@ -201,6 +204,10 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	if req.Resource.ID == "" && !ProtocolMethod(req.Action.Name) {
 		return nil, fmt.Errorf("%w: resource.id is required", ErrForeignUnparsable)
 	}
+	// An identifier over its cap: the error (an *evidence.IdentifierError) names the field and the length, never the value.
+	if err := evidence.CheckIdentifier("subject.id", req.Subject.ID, MaxSubjectID); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrForeignUnparsable, err)
+	}
 	for _, a := range []ForeignArgs{req.Action.Properties, req.Context} {
 		if len(a.Args) > 0 && string(a.Args) != "null" && req.Args == nil {
 			req.Args = a.Args
@@ -213,6 +220,10 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 		return nil, fmt.Errorf("%w: %v", ErrForeignUnparsable, err)
 	}
 	req.Gateway = gatewayClaim(req.Context.Gateway)
+	if err := evidence.CheckIdentifier("resource.id", req.Resource.ID, MaxResourceID); err != nil {
+		req.Resource.ID = "" // last, so that the rest of the request is known to be good and can be recorded
+		return req, fmt.Errorf("%w: %w", ErrForeignUnparsable, err)
+	}
 	return req, nil
 }
 

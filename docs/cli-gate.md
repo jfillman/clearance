@@ -135,7 +135,7 @@ applyPath: none
 | `kind` | The subject kind and version: a kind loaded from a signed pack. The built-in kinds have their own gates |
 | `target` | `scope` (the cluster, account or database), `environment`, `app`. After the flags, all three must be set |
 | `describe.command` / `describe.input` | Exactly one: a program and its arguments, run with no shell (it must exit 0; its standard output is the output), or a file. A dry run, never the apply |
-| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`. Or `map` is a mapping preset, one line such as `{preset: operations, type: [api, kind], id: [namespace, name], action: change}` (experimental, [Rule tables](change-description.md#rule-tables-sdk-13)): it reads names only, never values, and refuses an action it does not know |
+| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`. Or `map` is a mapping preset, one line such as `{preset: operations, type: [api, kind], id: [namespace, name], action: change}` (experimental, [Rule tables](change-description.md#rule-tables-sdk-13)): the items carry names only, never values (`diff` compares the two sides here, and the item gets the changed pointers), and an action it does not know is refused |
 | `describe.facts` | Fact name to CEL over `output`, as the kind's `subjectSchema` declares them. `bind` is the gate's own |
 | `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound. It does not filter `describe.map` or `describe.facts`: what they select is sent |
 | `bind.files` | Globs (`**` allowed) under the configuration's directory; each must match a file. Their sha256s, by path, are hashed into `facts.bind.files` |
@@ -172,6 +172,11 @@ it), a sample dry-run output and a workflow.
 | --- | --- | --- | --- |
 | `flyway` | each pending migration of `flyway info -outputType=json` | versioned 2 (availability); a description naming a drop, truncate or delete 3 (data-integrity); repeatable 1 | `migrations/*.sql` and the redacted output (the connection URL is redacted) |
 | `helm` | each object `helm template` renders (Helm without Argo CD; the apply is `helm upgrade --install`) | workloads 2; Secrets, RBAC and NetworkPolicies 3; ConfigMaps and Services 1; a kind not listed is refused | `chart/**` and `values-prod.yaml` (the rendered output carries Secret data, so it is not bound) |
+
+A third, [`db-migration`](https://github.com/jfillman/clearance/tree/main/examples/gates/db-migration), is the reference gate
+for PostgreSQL migrations (SDK-5): a Flyway gate on this CLI gate and the same gate in Go on the SDK, one pack, tiers by
+what the SQL does (a dropped column or table, rewritten data, a role or grant, or a statement it does not recognise: tier
+3; an index: tier 2; a short list of harmless statements: tier 1), and a CI job that runs both against real Flyway and PostgreSQL on kind.
 
 ## In GitHub Actions
 
