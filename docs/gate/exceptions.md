@@ -78,6 +78,12 @@ never reached the core to classify the change) is held. The block is tighten-onl
 `GET /v1/clearance-policy` (`outage`), and each change carries its own action (`outage`, its tier under its
 effective policy) so a provider that cached the change knows what to do with it.
 
+**A gate that trusts only a verified token holds every tier, unless it already holds a valid signed token for that exact
+change.** The tier and the action above are the core's unsigned word. A gate built on `sdk/gate` that pins the core's
+key or requires a token therefore holds tiers 0 and 1 too while the core is unreachable and it has no such token, and
+refuses an outage table that says otherwise
+([What a gate trusts](trust-model.md#when-the-core-does-not-answer)). A hold always conforms to the policy.
+
 This is the deployment boundary's outage policy. The runtime gateway's (R-3: fail closed, T0 reads only with
 `GATEWAY_OUTAGE_ALLOW_READS`, replayed as `tool.call` `coverage-unavailable`) is unchanged.
 

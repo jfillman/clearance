@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +144,11 @@ func preparedBlocks(t *testing.T, conn *pgx.Conn, mode, sql string, args []any) 
 	defer conn.Exec(bg, "DEALLOCATE page") //nolint:errcheck // the next call prepares it again
 	lits := make([]string, len(args))
 	for i, a := range args {
-		lits[i] = "'" + strings.ReplaceAll(fmt.Sprint(a), "'", "''") + "'"
+		v := fmt.Sprint(a)
+		if tm, ok := a.(time.Time); ok { // fmt's form is not one Postgres reads
+			v = tm.Format(time.RFC3339Nano)
+		}
+		lits[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
 	}
 	var out []byte
 	if err := tx.QueryRow(bg, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE page("+strings.Join(lits, ", ")+")").Scan(&out); err != nil {
@@ -211,7 +217,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 			t.Fatalf("a page of tools %v", pg.f.Tools)
 		}
 		tool := pg.f.Tools[0]
-		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after, false)
 		p := explain(t, conn, sql, args, false)
 		seen[tool]++
 		checkPage(t, p, tool, want[tool], pg.after)
@@ -227,7 +233,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		if pg.f.Tools[0] != evidence.KindAuditGap {
 			continue
 		}
-		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after, false)
 		p := explain(t, conn, sql, args, true)
 		read := int(rowsRead(p))
 		t.Logf("audit-gap read: %d rows read of the scope's 340 gaps and 94000 records", read)
@@ -257,7 +263,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 				f.Until = evidence.ISO(w.to)
 			}
 			for _, after := range []*int64{nil, &last} {
-				sql, args := evidenceSQL(f, v, collectPage, after)
+				sql, args := evidenceSQL(f, v, collectPage, after, false)
 				for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
 					blocks, p := preparedBlocks(t, conn, mode, sql, args)
 					name := fmt.Sprintf("%s, %s, after %s, %s", w.name, tool, afterStr(after), mode)
@@ -272,7 +278,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	}
 
 	// the health look-back: 7000 older health records, the window's from as its bound
-	sql, args := healthBeforeSQL(v, scope, evidence.ISO(from))
+	sql, args := healthBeforeSQL(v, scope, evidence.ISO(from), false)
 	p := explain(t, conn, sql, args, true)
 	if msg := noScan(p); msg != "" {
 		t.Errorf("HealthBefore: %s", msg)
@@ -290,6 +296,94 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	if rowsRead(p) > 3000 {
 		t.Errorf("HealthBefore read %d rows: it walks the scope's health history", int(rowsRead(p)))
 	}
+
+	// The health look-back of a window four days in the past (W-249): about 5000 health records were written after its
+	// from. Without a seq ceiling the anchor probe walked every healthy record written since from backwards, fetching each
+	// to test its ts, and the range walked on to the newest: the read grew with the time since the window, and on a test
+	// cluster's 2.8 million records a window two weeks back passed the statement timeout. Bounded, it reads the hour of
+	// margin past from, whatever the window's age, with the plan for its values and with the generic plan alike.
+	past := evidence.ISO(to.Add(-96 * time.Hour))
+	sql, args = healthBeforeSQL(v, scope, past, false)
+	p = explain(t, conn, sql, args, true)
+	if msg := noScan(p); msg != "" {
+		t.Errorf("HealthBefore of a past window: %s", msg)
+	}
+	t.Logf("HealthBefore of a past window: %d rows read (about 5000 health records written after its from)", int(rowsRead(p)))
+	if rowsRead(p) > 500 {
+		t.Errorf("HealthBefore of a past window read %d rows: it walks the health written since the window", int(rowsRead(p)))
+	}
+	for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+		blocks, p := preparedBlocks(t, conn, mode, sql, args)
+		t.Logf("HealthBefore of a past window, %s: %.0f blocks, %.0f rows", mode, blocks, p.Rows)
+		if blocks > 2000 {
+			t.Errorf("HealthBefore of a past window, %s: read %.0f blocks for %.0f rows", mode, blocks, p.Rows)
+		}
+	}
+	// the one-pass statement, used until clearance_evidence_health_src is valid, is bounded above the same way
+	sql, args = healthBeforeOnePassSQL(v, scope, past, false)
+	p = explain(t, conn, sql, args, true)
+	t.Logf("HealthBefore (one pass) of a past window: %d rows read", int(rowsRead(p)))
+	if rowsRead(p) > 6000 {
+		t.Errorf("HealthBefore (one pass) of a past window read %d rows: it reads the health written since the window", int(rowsRead(p)))
+	}
+
+	// The ceiling must not change the answer. The window four days back is far enough for it to bind (thousands of health
+	// records were written after its from + the margin); the answer, from the per-source statement and from the one-pass
+	// one, is the same records as a brute-force read of the scope's whole health history with no ceiling at all.
+	var ceilSeq, maxSeq int64
+	if err := conn.QueryRow(bg, "SELECT (SELECT w.seq FROM clearance_evidence w WHERE w.written_at >= $1 ORDER BY w.written_at, w.seq LIMIT 1), (SELECT max(seq) FROM clearance_evidence)",
+		to.Add(-96*time.Hour).Add(seqMargin).UTC()).Scan(&ceilSeq, &maxSeq); err != nil {
+		t.Fatal(err)
+	}
+	if ceilSeq == 0 || ceilSeq >= maxSeq-1000 {
+		t.Fatalf("the ceiling %d of a window four days back is not well below the chain's end %d: the test does not exercise it", ceilSeq, maxSeq)
+	}
+	brute, err := conn.Query(bg, `WITH h AS (SELECT e.seq, e.record->'source'->>'name' AS src,
+	    max(CASE WHEN e.record->'provider'->>'name' <> $3 AND e.record->'health'->>'state' = 'healthy' THEN e.seq END)
+	      OVER (PARTITION BY e.record->'source'->>'name') AS aseq
+	  FROM clearance_evidence e WHERE e.record->>'tool' = 'observation.health' AND e.record->>'scope' = $1 AND e.record->>'ts' < $2)
+	  SELECT seq, src FROM h WHERE seq >= COALESCE(aseq, -1) ORDER BY seq`, scope, past, evidence.CoreProviderName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantSeqs []int64
+	sources := map[string]bool{}
+	for brute.Next() {
+		var n int64
+		var src string
+		if err := brute.Scan(&n, &src); err != nil {
+			t.Fatal(err)
+		}
+		wantSeqs = append(wantSeqs, n)
+		sources[src] = true
+	}
+	brute.Close()
+	if err := brute.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(wantSeqs) < 2 || !sources["k8s"] || !sources["trail"] {
+		t.Fatalf("the brute-force read of the past window found %d records of sources %v: the fixture has no anchor for both sources", len(wantSeqs), sources)
+	}
+	seqsOf := func(name string, rs []Record, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got []int64
+		for _, r := range rs {
+			n, _ := seqOf(r)
+			got = append(got, int64(n))
+		}
+		sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+		if !reflect.DeepEqual(got, wantSeqs) {
+			t.Errorf("%s: %d records %v, want the %d of the unbounded read %v", name, len(got), got, len(wantSeqs), wantSeqs)
+		}
+	}
+	rs, err := rd.PG.HealthBefore(bg, v, scope, past)
+	seqsOf("HealthBefore of a past window", rs, err)
+	sql, args = healthBeforeOnePassSQL(v, scope, past, false)
+	rs, err = rd.PG.records(bg, sql, args)
+	seqsOf("HealthBefore (one pass) of a past window", rs, err)
 }
 
 // checkPage asserts a statement page's plan: a scan of the index of its kind, no Sort anywhere, no Seq Scan.

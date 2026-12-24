@@ -59,8 +59,9 @@ With a pin, a token verifies only against a pinned key:
   from its `kid`, is pinned.
 
 A token signed by any other key is refused, even when the core serves that key (`not signed by a pinned key`;
-`ErrUnpinnedKey` in the SDK). So a substituted core, or its `/v1/keys`, cannot clear a change. The SDK applies the
-same rule to the signed grant feed (`VerifyFeed`).
+`ErrUnpinnedKey` in the SDK). So a substituted core, or its `/v1/keys`, cannot clear a change the real core never
+cleared ([what a pin does not prove](#what-a-pin-does-not-prove) has the limit). The SDK applies the same rule to the
+signed grant feed (`VerifyFeed`).
 
 The token is then checked as the SDK always checked it: the issuer (`clearance`), expiry, the nonce the core served
 beside it, the change id, the subject kind and its root. The root is the one the gate computed itself: the plan file's
@@ -97,18 +98,23 @@ Where each command checks:
   cleared; with either option that includes `--no-wait`, which otherwise leaves the check to `release`. `clearance gate
   run` does both and starts the apply only after the check passes. `clearance gate report` checks no token.
 
-## What a pin does not stop: a blocked answer
+## When the core does not answer
 
-A pin or a required token stops a **false** answer: a `cleared` that the pinned key did not sign. It does not stop a
-**blocked** one. When the core cannot be reached, there is no token to check, and the outage policy decides:
+While the core cannot be reached a gate gets no new token to check. The baseline [outage policy](../gate-sdk.md#the-outage-rule)
+lets an SDK gate (`Run`) apply tiers 0 and 1 and record them. It goes by the tier the core last gave, and no signature
+covers that: something in the path that can answer for the core and then stop answering could name a low tier.
 
-- **An SDK gate (`Run`) lets tiers 0 and 1 through and records them** (`deploy.degraded`), and holds tiers 2 and 3. This
-  is the approved [outage policy](../gate-sdk.md#the-outage-rule), and a pin or `Config.RequireToken` does not change it. A
-  change the core never answered for has no known tier and is held.
-- The tier it uses is the one the core last gave, and no signature covers it. So something in the path that can answer
-  for the core and then stop answering could name a low tier and have an SDK gate apply the change, recorded.
-- **A gate that must hold every tier in an outage should use `clearance gate`** ([cli-gate.md](../cli-gate.md)), which
-  lands nothing without an answer. An SDK gate can also set `Config.Outage` to `hold` for tiers 0 and 1.
+- **With a pin or `Config.RequireToken`, an SDK gate holds every tier, unless it already holds a valid signed token for
+  that exact change.** `New` refuses a `Config.Outage` that says `allow-and-record` beside either one.
+- **When a gate already holds one**: the core answered with the cleared change and its token, and then went silent. The
+  gate goes ahead if the token verifies without the core. A pinned key file is enough. With thumbprints, or with
+  `Config.RequireToken` alone, the key comes from the core, so it must have been read in the last five minutes. If the
+  key cannot be read, or the token has expired, the gate refuses. It keeps no token from one run to the next.
+- **With neither**, tiers 0 and 1 still go through and are recorded (`deploy.degraded`), and tiers 2 and 3 hold.
+- The CLI gates land nothing without the core's answer, whatever the options.
+
+The cost is availability: a pinned SDK gate without such a token stops applying low-tier changes for as long as the core
+is down.
 
 ## Getting the pin
 
@@ -132,6 +138,18 @@ a report and not a pin. See [Getting the pin](../core/tokens.md#getting-the-pin)
 
 A gate pinned to the old key alone refuses every change once the core signs with the new one. That is the point of
 the pin, and the reason to pin both keys while you rotate.
+
+## What a pin does not prove
+
+- **That a clearance is still live.** A pin proves the core issued the token, not that the clearance still stands. The
+  nonce a gate compares comes in the same answer as the token, and no signature covers that answer. So whatever can
+  answer for the core can present a token again after the core revoked it (a newer head superseded the change, for
+  example), until the token expires. It works only for the change the token names: the same change id, content and
+  target. `CLEARANCE_TOKEN_TTL` (15 minutes by default, 24 hours at most) bounds one token's life; keep it short.
+- **That a report reached the core.** A gate keeps each report in its outbox until the core accepts it, and no
+  signature covers that acceptance. Whatever can answer for the core can accept a report the core never sees, and the
+  gate then stops sending it. The core's own record is the one to check: a deployment the core has no record of needs
+  a look, even when the gate's log says it was reported.
 
 ## At 1.0
 

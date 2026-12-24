@@ -9,7 +9,9 @@
 //   - verifying the clearance token against the core's keys (GET /v1/keys, cached and refetched once for an unknown
 //     key id) and verifying a signed grant feed with the same keys;
 //   - workload sign-in: a projected Kubernetes service-account token, GitHub Actions OIDC, GitLab CI OIDC;
-//   - the outage rule: the client's outage policy, then the gate's action for a known tier and hold for an unknown one;
+//   - the outage rule: the client's outage policy, then the gate's action for a known tier and hold for an unknown one,
+//     or for every tier when the gate pins the core's key or requires a token, unless it already holds a valid signed
+//     token for that exact change;
 //   - a durable outbox for the gate's reports (deploy.exception, deploy.degraded): one fsynced file per report,
 //     replayed in order, never disabled.
 //

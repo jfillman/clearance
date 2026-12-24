@@ -98,8 +98,9 @@ func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, error) {
 // VerifyToken checks a clearance token, as the core served it for changeID, against the trusted keys and against
 // what the gate described: the signature, the issuer, expiry, the nonce (the one the core served beside it), the
 // change id, the commit, the target (scope, environment, app), the subject's kind and its root (tree_root for
-// manifest-tree and for a kind loaded from a pack, plan_digest for terraform-plan). The trusted keys are the pinned
-// ones when Config pins any (a token from another key is ErrUnpinnedKey), else the core's (GET /v1/keys). No token is
+// manifest-tree and for a kind loaded from a pack, plan_digest for terraform-plan) and the repository (the
+// description's, compared without case, as the core keeps it in lower case). The trusted keys are the pinned ones when
+// Config pins any (a token from another key is ErrUnpinnedKey), else the core's (GET /v1/keys). No token is
 // ErrNoToken. Any error means: do not act on this change.
 func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Description, tv *TokenView) (*Claims, error) {
 	if tv == nil {
@@ -140,6 +141,9 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 	if c.Target.Cluster != d.Target.Scope || c.Target.Env != d.Target.Environment || c.Target.App != d.Target.App {
 		return nil, fmt.Errorf("%w: the token is for %s on %s/%s, not %s on %s/%s", ErrDigestMismatch, c.Target.App,
 			c.Target.Cluster, c.Target.Env, d.Target.App, d.Target.Scope, d.Target.Environment)
+	}
+	if !strings.EqualFold(c.Subjects.Repo, d.Source.Repo) {
+		return nil, fmt.Errorf("%w: the token is for repository %q, not %q", ErrDigestMismatch, c.Subjects.Repo, d.Source.Repo)
 	}
 	return c, nil
 }
