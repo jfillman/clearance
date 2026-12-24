@@ -3,3 +3,5 @@
   Kubernetes kind the mapping does not name already is. The pack format and the mapping version do not change, and
   records already written keep their class. `clearance kinds lint` warns about a rule with no `class`; its exit code
   does not change ([The clearance.kind/v1 format](docs/change-description.md)).
+- A held change of a pack kind that is registered again names the operational-class mapping its new classes were
+  computed with (`class_mapping`). It kept the mapping it was first stored with, or none.

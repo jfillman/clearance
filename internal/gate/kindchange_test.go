@@ -695,3 +695,53 @@ func TestADescribedChangeWithNoNamedClassHasTheFallbackClass(t *testing.T) {
 		})
 	}
 }
+
+// A held change registered again has its classes computed again, so it names the mapping that computed them, not the
+// one it was stored with (#549): stored before I-1 with neither, and stored under an older mapping.
+func TestAHeldChangeRegisteredAgainNamesTheMappingOfItsNewClasses(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		classes []string
+		mapping string
+	}{
+		{"stored with an empty mapping", nil, ""},
+		{"stored with an older mapping", []string{gate.OpClassNone}, "opclass/1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := kindGate(t, kindstest.Pack(t))
+			desc := kindstest.Description(t, "prod", nil, item("table", "public.orders", "update", "/columns/total"))
+			// Held for its missing CI, so the second registration, with it, clears the change and writes a record.
+			held := f.register(t, "billing", described(desc, map[string]any{"checks": map[string]any{"provenance": "not-agent"}}))
+			if held.State != gate.StateHolding {
+				t.Fatalf("state %s", held.State)
+			}
+			stored := f.get(t, held.ID)
+			stored.OperationalClasses, stored.ClassMapping = c.classes, c.mapping
+			f.seed(t, stored)
+			if got := f.get(t, held.ID); !slices.Equal(got.OperationalClasses, c.classes) || got.ClassMapping != c.mapping {
+				t.Fatalf("stored %v (%q)", got.OperationalClasses, got.ClassMapping)
+			}
+			before := len(f.records(t, ""))
+
+			again := f.register(t, "billing", described(desc, nil))
+			if again.ID != held.ID || again.State != gate.StateCleared {
+				t.Fatalf("%s %s, want %s cleared", again.ID, again.State, held.ID)
+			}
+			want := []string{gate.ClassAvailability}
+			for _, ch := range []*gate.Change{again, f.get(t, held.ID)} {
+				if !slices.Equal(ch.OperationalClasses, want) || ch.ClassMapping != gate.OperationalClassMapping() {
+					t.Errorf("the change: classes %v (%q), want %v (%s)", ch.OperationalClasses, ch.ClassMapping, want, gate.OperationalClassMapping())
+				}
+			}
+			recs := f.records(t, "")[before:]
+			if len(recs) == 0 {
+				t.Fatal("the second registration wrote no record")
+			}
+			for _, r := range recs {
+				if got := classesOf(t, r); !slices.Equal(got, want) || r["class_mapping"] != gate.OperationalClassMapping() {
+					t.Errorf("%s: classes %v (%v), want %v (%s)", r["tool"], got, r["class_mapping"], want, gate.OperationalClassMapping())
+				}
+			}
+		})
+	}
+}
