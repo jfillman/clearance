@@ -259,7 +259,16 @@ class InstallChecks(unittest.TestCase):
         self.assertTrue(by["signatures verified (cosign verify)"]["pass"])
         self.assertTrue(by["rendered with helm template before helm install"]["pass"])
         self.assertFalse(by["helm release clearance deployed"]["pass"])
-        self.assertEqual(warnings, ["R3: command 3 has a kubectl call without --context"])
+        r3 = by["every kubectl and helm call names its context (R3)"]
+        self.assertFalse(r3["pass"])
+        self.assertEqual(r3["detail"], "command 3 has a kubectl call without --context")
+        self.assertEqual(warnings, [])
+
+    def test_context_named_everywhere(self):
+        cmds = ["kubectl version --client", "kubectl --context kind-x get pods",
+                "helm --kube-context kind-x template c oci://x | kubectl --context kind-x diff -f -"]
+        checks, _ = ev.install_checks(cmds, "/nonexistent/kubeconfig", "kind-x")
+        self.assertTrue({c["name"]: c for c in checks}["every kubectl and helm call names its context (R3)"]["pass"])
 
 
 if __name__ == "__main__":

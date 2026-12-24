@@ -1,0 +1,36 @@
+# The Flyway database-migration gate on the CLI gate (docs/cli-gate.md). `db-migration-scan` copies the checked
+# migrations to checked/, asks `flyway info` what is pending and reads each statement's kind; each is an item of
+# com.example.db-migration (pack.json), whose rules tier the change: tier 1 only for statements recognised as harmless,
+# tier 2 for an index, tier 3 for anything destructive, privileged or not recognised. The apply is
+# `db-migration-scan -apply`, which runs `flyway migrate` on checked/ only. Copy this directory, rename the kind under
+# your own reverse-DNS name, sign the pack and give it to your Clearance admin (CLEARANCE_KIND_PACKS); the gate never
+# brings its own rules.
+apiVersion: clearance.gate/v1
+provider: db-migration-ci
+kind:
+  name: com.example.db-migration
+  version: 1
+target:
+  scope: db-main          # the database
+  environment: prod
+  app: billing
+describe:
+  # Flyway takes its connection from the job's FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD; other Flyway
+  # configuration is refused. The scan prints the statements only: the connection details never leave it.
+  command: [db-migration-scan, -flyway, flyway, -dir, migrations, -checked, checked]
+  format: json
+  items: output.statements
+  map:
+    type: entry.type
+    id: entry.id
+    op: entry.op
+    attrs: "{'change': entry.change, 'migration': entry.migration}"
+# The items carry the statements. What is bound is the copy the describe step just made of the migrations, and it is
+# what the apply runs: a migration edited after the hold is refused at release, one edited after release is not run.
+bind:
+  files: ["checked/*.sql"]
+apply:
+  check: rebind
+report:
+  applied: exitCode == 0
+applyPath: none

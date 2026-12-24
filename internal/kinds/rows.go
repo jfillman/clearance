@@ -263,7 +263,8 @@ func ItemRuleRow(r ItemRule) (Row, bool) {
 	if !sameCEL(itemCEL(w), r.When) {
 		return Row{}, false
 	}
-	return Row{Name: r.Name, When: w, Tier: ptr(*r.Tier), Class: slices.Clone(r.Class), Reason: r.Reason}, true
+	row := Row{Name: r.Name, When: w, Tier: ptr(*r.Tier), Class: slices.Clone(r.Class), Reason: r.Reason}
+	return row, checkRow(row, "") == nil // Parse refuses some rows whose CEL is a valid rule (an op no item has)
 }
 
 // ChangeRuleRow is a change rule as a row, when it is one: a raise rule (a change rule with a tier has no row form).
@@ -279,7 +280,7 @@ func ChangeRuleRow(r ChangeRule) (Row, bool) {
 	if r.Floor != nil {
 		row.Floor = ptr(*r.Floor)
 	}
-	return row, true
+	return row, checkRow(row, "") == nil
 }
 
 // celParser parses without macros, so has() and exists() stay calls that can be read back.

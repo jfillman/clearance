@@ -26,15 +26,32 @@ import (
 // serveLimited serves core on the adapter's own gRPC server, and returns one client connection to it.
 func serveLimited(t *testing.T, core Decider) authv3.AuthorizationClient {
 	t.Helper()
-	gs := newGRPCServer(grpc.Creds(nil))
-	authv3.RegisterAuthorizationServer(gs, server(core))
+	client, _ := serveBounded(t, core, newAdmission(4*maxConcurrentStreams, 2*time.Second, slog.Default()))
+	return client
+}
+
+// serveBounded is serveLimited with its admission bound named, and returns the listener's address too.
+func serveBounded(t *testing.T, core Decider, a *admission) (authv3.AuthorizationClient, string) {
+	t.Helper()
+	gs := newGRPCServer(grpc.Creds(nil), a)
+	// The tests here hold calls in flight and end them themselves. With server's one second, a slow machine (a CI runner
+	// with the race detector) ends them first.
+	s := server(core)
+	s.Timeout = time.Minute
+	authv3.RegisterAuthorizationServer(gs, s)
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	go gs.Serve(lis)
+	go gs.Serve(a.listen(lis))
 	t.Cleanup(gs.Stop)
-	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	return dial(t, lis.Addr().String()), lis.Addr().String()
+}
+
+// dial is one more client connection to a listener.
+func dial(t *testing.T, addr string) authv3.AuthorizationClient {
+	t.Helper()
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}

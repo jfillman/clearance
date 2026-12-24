@@ -1,0 +1,1 @@
+- The docs site has a search box again. The theme drew none, and a second search script failed on every page.

@@ -14,6 +14,7 @@ import (
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
+	"github.com/jfillman/clearance/internal/opclass"
 )
 
 func init() {
@@ -102,6 +103,10 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 	}
 	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency%s)\n", rules, len(itemRules), len(changeRules), len(k.Consistency), rows)
 	fmt.Fprintf(stdout, "  classes           ok\n")
+	for _, name := range classless(k) {
+		fmt.Fprintf(stdout, "    warning: rule %s names no class: when no rule that fires on a change names one, the change is recorded as %s\n",
+			name, strings.Join(opclass.Fallback(), ", "))
+	}
 	fmt.Fprintf(stdout, "  fixture tests     %d run, %d passed", len(results), len(results)-bad)
 	if k.Builtin {
 		fmt.Fprint(stdout, " (a built-in kind: its tiers are the core's code, not rules)")
@@ -116,6 +121,31 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 		fmt.Fprintf(stdout, "  warning           %s\n", w)
 	}
 	return bad == 0
+}
+
+// classless are the item rules, change rules and table rows of k that name no operational class. None for a built-in kind: the core
+// computes its classes from the objects or resources that changed, never from its rules.
+func classless(k *kinds.Compiled) []string {
+	if _, builtin := kinds.BuiltinNames[k.Name]; builtin {
+		return nil
+	}
+	var out []string
+	for _, r := range k.ItemRules {
+		if len(r.Class) == 0 {
+			out = append(out, r.Name)
+		}
+	}
+	for _, r := range k.ChangeRules {
+		if len(r.Class) == 0 {
+			out = append(out, r.Name)
+		}
+	}
+	for _, r := range k.Rows {
+		if len(r.Class) == 0 {
+			out = append(out, r.Name)
+		}
+	}
+	return out
 }
 
 // kindName is the name a kind document gives, or "" when it does not decode (lintKind reports that).
