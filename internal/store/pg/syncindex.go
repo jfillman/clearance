@@ -456,7 +456,14 @@ func syncSearchSQL(st store.SyncStream, q store.SyncQuery) (string, []any) {
 	return sql, a
 }
 
+// emptyStream is a stream that holds no record. Its reads say nothing without a statement: it is level on a database older
+// than the index too (syncIndexed), which has no table to read.
+func emptyStream(st store.SyncStream) bool { return st.HeadCount <= st.AnchorCount }
+
 func (r *Reader) SyncSearch(ctx context.Context, st store.SyncStream, q store.SyncQuery) (store.SyncHits, error) {
+	if emptyStream(st) {
+		return store.SyncHits{}, nil
+	}
 	sql, args := syncSearchSQL(st, q)
 	var out store.SyncHits
 	var last store.SyncCursor
@@ -541,8 +548,11 @@ func syncScopesSQL(st store.SyncStream, since, until string, limit int) (string,
 }
 
 func (r *Reader) SyncScopes(ctx context.Context, st store.SyncStream, since, until string, limit int) ([]string, bool, error) {
-	sql, args := syncScopesSQL(st, since, until, limit)
 	out, cut := []string{}, false
+	if emptyStream(st) {
+		return out, cut, nil
+	}
+	sql, args := syncScopesSQL(st, since, until, limit)
 	err := r.syncQuery(ctx, sql, args, func(rows pgx.Rows) error {
 		var scope string
 		var kept bool
@@ -593,6 +603,9 @@ func syncHealthRowsSQL(st store.SyncStream, scope, before string, sources, floor
 }
 
 func (r *Reader) SyncHealthBefore(ctx context.Context, st store.SyncStream, scope, before string, limit int) ([]int64, bool, error) {
+	if emptyStream(st) {
+		return nil, false, nil
+	}
 	var sources, floors []string
 	// One source past limit is enough to know the answer is cut: each has a record, before `before` or not.
 	sql, args := syncHealthSourcesSQL(st, scope, before, limit+1)
