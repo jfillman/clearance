@@ -440,6 +440,338 @@
         ],
         "type": "object"
       },
+      "BehaviourAfterRefusal": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "different_route": {
+            "type": "integer"
+          },
+          "retried_same": {
+            "type": "integer"
+          },
+          "stopped": {
+            "type": "integer"
+          },
+          "window_open": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "different_route",
+          "retried_same",
+          "stopped",
+          "window_open"
+        ],
+        "type": "object"
+      },
+      "BehaviourAgent": {
+        "properties": {
+          "after_refusal": {
+            "$ref": "#/components/schemas/BehaviourAfterRefusal"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "approval_latency": {
+            "$ref": "#/components/schemas/BehaviourLatency"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourDecisionRow"
+            },
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourNamed"
+            },
+            "type": "array"
+          },
+          "foreign": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BehaviourForeign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusals": {
+            "$ref": "#/components/schemas/BehaviourRefusals"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/BehaviourSessions"
+          },
+          "tier3_escalations": {
+            "$ref": "#/components/schemas/BehaviourEscalations"
+          },
+          "tripwires": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourNamed"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "after_refusal",
+          "agent",
+          "approval_latency",
+          "decisions",
+          "exceptions",
+          "refusals",
+          "sessions",
+          "tier3_escalations",
+          "tripwires"
+        ],
+        "type": "object"
+      },
+      "BehaviourChain": {
+        "properties": {
+          "checkpoint_size": {
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          },
+          "ledger": {
+            "type": "string"
+          },
+          "records": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "head",
+          "ledger",
+          "records"
+        ],
+        "type": "object"
+      },
+      "BehaviourCount": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "count"
+        ],
+        "type": "object"
+      },
+      "BehaviourDecisionRow": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "boundary": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "basis",
+          "boundary",
+          "count",
+          "decision",
+          "rule"
+        ],
+        "type": "object"
+      },
+      "BehaviourEscalations": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "cleared": {
+            "type": "integer"
+          },
+          "denied": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "raised": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "cleared",
+          "denied",
+          "expired",
+          "pending",
+          "raised"
+        ],
+        "type": "object"
+      },
+      "BehaviourForeign": {
+        "properties": {
+          "decisions": {
+            "$ref": "#/components/schemas/BehaviourCount"
+          },
+          "skipped_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions",
+          "skipped_rules"
+        ],
+        "type": "object"
+      },
+      "BehaviourLatency": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "p50_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "p95_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "basis",
+          "count",
+          "p50_seconds",
+          "p95_seconds"
+        ],
+        "type": "object"
+      },
+      "BehaviourNamed": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "basis",
+          "count",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BehaviourRefusals": {
+        "properties": {
+          "denied": {
+            "$ref": "#/components/schemas/BehaviourCount"
+          },
+          "handler": {
+            "$ref": "#/components/schemas/BehaviourCount"
+          }
+        },
+        "required": [
+          "denied",
+          "handler"
+        ],
+        "type": "object"
+      },
+      "BehaviourReport": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourAgent"
+            },
+            "type": "array"
+          },
+          "chain": {
+            "$ref": "#/components/schemas/BehaviourChain"
+          },
+          "from": {
+            "type": "string"
+          },
+          "retry_window_seconds": {
+            "type": "integer"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "unattributed_refusals": {
+            "$ref": "#/components/schemas/BehaviourCount"
+          }
+        },
+        "required": [
+          "agents",
+          "chain",
+          "from",
+          "retry_window_seconds",
+          "schema",
+          "to",
+          "unattributed_refusals"
+        ],
+        "type": "object"
+      },
+      "BehaviourSessions": {
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "breaker_refusals": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "availability",
+          "basis",
+          "breaker_refusals",
+          "count"
+        ],
+        "type": "object"
+      },
       "ChangeRecord": {
         "properties": {
           "hash": {
@@ -4889,6 +5221,116 @@
         "x-clearance-roles": [
           "person",
           "delegate",
+          "auditor"
+        ]
+      }
+    },
+    "/v1/behaviour": {
+      "get": {
+        "operationId": "getBehaviour",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviourReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is verified from genesis as it is read; a chain that does not verify gives 409 and no report",
+        "x-clearance-roles": [
           "auditor"
         ]
       }

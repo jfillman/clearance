@@ -97,7 +97,8 @@ parts:
     about: "trust, which signs and verifies, and makes evidence packets that verify offline"
     summary: signing, verification and evidence packets
     paths: [internal/verify, internal/packet, internal/provenance, internal/githubapp, internal/token,
-            cmd/clearance-verify, cmd/clearance-witness, charts/clearance-witness, pkg/issuerkeys, internal/assurance]
+            cmd/clearance-verify, cmd/clearance-witness, charts/clearance-witness, pkg/issuerkeys, internal/assurance,
+            internal/behaviour]
   - id: sdk
     label: SDK
     short: SDK

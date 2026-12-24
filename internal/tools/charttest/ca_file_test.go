@@ -182,17 +182,10 @@ func TestSlackReachesTheCoreOverHTTPSWhenPlainHTTPIsOff(t *testing.T) {
 	if out, err := helm(t, slackArgs...); err == nil || !strings.Contains(out, "slack.tls.caConfigMap") {
 		t.Errorf("want a refusal naming slack.tls.caConfigMap without the CA; got err=%v %q", err, out)
 	}
-	for _, c := range []string{"grc", "web"} {
-		args := append(append([]string{}, slackArgs...), "--set", "slack.tls.caConfigMap=private-ca", "--set", c+".enabled=true")
-		if c == "grc" {
-			args = append(args, "-f", valuesFile("grc-values.yaml"))
-		}
-		if c == "web" {
-			args = append(args, "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s")
-		}
-		if out, err := helm(t, args...); err == nil || !strings.Contains(out, "tls.plainHttp false is not supported with "+c) {
-			t.Errorf("%s: want the existing refusal; got err=%v %q", c, err, out)
-		}
+	// grc keeps its refusal (web has its own CA setting since CF-40: see TestWebReachesTheCoreOverHTTPSWhenPlainHTTPIsOff).
+	args := append(append([]string{}, slackArgs...), "--set", "slack.tls.caConfigMap=private-ca", "--set", "grc.enabled=true", "-f", valuesFile("grc-values.yaml"))
+	if out, err := helm(t, args...); err == nil || !strings.Contains(out, "tls.plainHttp false is not supported with grc") {
+		t.Errorf("grc: want the existing refusal; got err=%v %q", err, out)
 	}
 }
 
@@ -307,5 +300,119 @@ func TestSlackExtraVolumesAndMounts(t *testing.T) {
 	}
 	if v, _ := vols[len(vols)-1].(obj); v["name"] != "extra-ca" || get(v, "configMap", "name") != "extra-ca" {
 		t.Errorf("last volume = %v", vols[len(vols)-1])
+	}
+}
+
+// CF-40: with plain http off, the chart's web UI reaches the core and the api over https and trusts the CA; without the CA
+// ConfigMap the chart refuses, naming the value; with plain http on, the URLs and the render are what they were.
+func webTLSArgs(extra ...string) []string {
+	return append([]string{"-f", valuesFile("full-values.yaml"), "--set", "tls.enabled=true", "--set", "web.enabled=true",
+		"--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s",
+		"--set", "httpRoutes.core.enabled=false", "--set", "httpRoutes.api.enabled=false", "--set", "httpRoutes.web.enabled=false",
+		"--set", "httpRoutes.slack.enabled=false", "--set", "slack.enabled=false", "--set", "grc.enabled=false"}, extra...)
+}
+
+func TestWebReachesTheCoreOverHTTPSWhenPlainHTTPIsOff(t *testing.T) {
+	for _, key := range []string{"", "root.pem"} {
+		file := "ca.crt"
+		args := webTLSArgs("--set", "tls.plainHttp=false", "--set", "web.tls.caConfigMap=private-ca")
+		if key != "" {
+			args, file = append(args, "--set-string", "web.tls.caKey="+key), key
+		}
+		out, err := helm(t, args...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		objs := decodeDocs(t, out)
+		d := objs["Deployment/<nil>/t-clearance-web"]
+		if d == nil {
+			t.Fatal("no web Deployment")
+		}
+		ctr := container(t, d)
+		e := env(ctr)
+		if e["CLEARANCE_WEB_CORE_URL"] != "https://t-clearance-core.clearance.svc:8443" || e["CLEARANCE_WEB_API_URL"] != "https://t-clearance-api.clearance.svc:8443" {
+			t.Errorf("urls = %q, %q", e["CLEARANCE_WEB_CORE_URL"], e["CLEARANCE_WEB_API_URL"])
+		}
+		if e["CLEARANCE_CA_FILE"] != "/etc/clearance-ca/"+file {
+			t.Errorf("CLEARANCE_CA_FILE = %q", e["CLEARANCE_CA_FILE"])
+		}
+		var mounted bool
+		for _, m := range ctr["volumeMounts"].([]any) {
+			if mm := m.(obj); mm["name"] == "clearance-ca" {
+				mounted = mm["mountPath"] == "/etc/clearance-ca" && mm["readOnly"] == true
+			}
+		}
+		if !mounted {
+			t.Error("no read-only mount of clearance-ca at /etc/clearance-ca")
+		}
+		var vol obj
+		for _, v := range get(d, "spec", "template", "spec", "volumes").([]any) {
+			if vv := v.(obj); vv["name"] == "clearance-ca" {
+				vol = vv
+			}
+		}
+		if vol == nil || get(vol, "configMap", "name") != "private-ca" || get(vol, "configMap", "items", 0, "key") != file || get(vol, "configMap", "items", 0, "path") != file {
+			t.Errorf("volume = %v", vol)
+		}
+		// The NetworkPolicy lets the pod reach the core and the api on the https port.
+		np := objs["NetworkPolicy/<nil>/t-clearance-web"]
+		if np == nil {
+			t.Fatal("no web NetworkPolicy")
+		}
+		var ports []any
+		for _, r := range get(np, "spec", "egress").([]any) {
+			l, _ := get(r, "to").([]any)
+			for _, p := range l {
+				if get(p, "podSelector", "matchLabels", "app.kubernetes.io/component") == "core" {
+					for _, pp := range get(r, "ports").([]any) {
+						ports = append(ports, get(pp, "port"))
+					}
+				}
+			}
+		}
+		if len(ports) != 1 || fmt.Sprint(ports[0]) != "8443" {
+			t.Errorf("egress ports to the core = %v, want [8443]", ports)
+		}
+	}
+
+	out, err := helm(t, webTLSArgs("--set", "tls.plainHttp=false")...)
+	if err == nil || !strings.Contains(out, "web.tls.caConfigMap") {
+		t.Errorf("want a refusal naming web.tls.caConfigMap without the CA; got err=%v %q", err, out)
+	}
+	// An empty value is the same as unset.
+	if out, err := helm(t, webTLSArgs("--set", "tls.plainHttp=false", "--set", "web.tls.caConfigMap=")...); err == nil || !strings.Contains(out, "web.tls.caConfigMap") {
+		t.Errorf("an empty caConfigMap: got err=%v %q", err, out)
+	}
+	// grc keeps its refusal.
+	if out, err := helm(t, webTLSArgs("--set", "tls.plainHttp=false", "--set", "web.tls.caConfigMap=private-ca", "--set", "grc.enabled=true", "-f", valuesFile("grc-values.yaml"))...); err == nil || !strings.Contains(out, "tls.plainHttp false is not supported with grc") {
+		t.Errorf("grc: want the existing refusal; got err=%v %q", err, out)
+	}
+	// A release made before the value existed (helm upgrade --reuse-values leaves the map out) still renders with plain http on.
+	if out, err := helm(t, webTLSArgs("--set", "web.tls=null")...); err != nil {
+		t.Errorf("the map missing: %v\n%s", err, out)
+	}
+}
+
+// With plain http on, the web UI's render has no CA and plain URLs, with or without the new values set to their defaults.
+func TestWebKeepsPlainURLsAndNoCAWhilePlainHTTPIsOn(t *testing.T) {
+	out, err := helm(t, webTLSArgs()...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e := env(container(t, decodeDocs(t, out)["Deployment/<nil>/t-clearance-web"]))
+	if e["CLEARANCE_WEB_CORE_URL"] != "http://t-clearance-core.clearance.svc:8080" || e["CLEARANCE_WEB_API_URL"] != "http://t-clearance-api.clearance.svc:8080" {
+		t.Errorf("urls = %q, %q", e["CLEARANCE_WEB_CORE_URL"], e["CLEARANCE_WEB_API_URL"])
+	}
+	if v, ok := e["CLEARANCE_CA_FILE"]; ok {
+		t.Errorf("CLEARANCE_CA_FILE = %q with no CA set", v)
+	}
+	// An explicit web.apiURL and web.coreURL still win.
+	out, err = helm(t, webTLSArgs("--set", "web.apiURL=https://a.example", "--set", "web.coreURL=https://c.example")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e = env(container(t, decodeDocs(t, out)["Deployment/<nil>/t-clearance-web"]))
+	if e["CLEARANCE_WEB_API_URL"] != "https://a.example" || e["CLEARANCE_WEB_CORE_URL"] != "https://c.example" {
+		t.Errorf("explicit urls = %q, %q", e["CLEARANCE_WEB_API_URL"], e["CLEARANCE_WEB_CORE_URL"])
 	}
 }

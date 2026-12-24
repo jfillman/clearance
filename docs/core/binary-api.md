@@ -135,7 +135,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
  "context": {"agent": "anything the gateway maps"}}
 ```
 
-- **The request** is read leniently: `subject.type` is any string and is not used, a field the core does not know is
+- **[The request](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json)** is [read leniently](../consumers.md#the-evaluation-requests-two-shapes-gw-8): `subject.type` is any string and is not used, a field the core does not know is
   ignored, there is no `context.now`. `subject.id`, `action.name` and `resource.id` are required. `action.name` is
   `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
   `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
