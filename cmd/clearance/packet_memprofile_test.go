@@ -292,6 +292,26 @@ func TestPacketMemoryProfile(t *testing.T) {
 	}
 }
 
+// packetPeakEnv makes this test binary a small process that runs its arguments as a command and writes the command's peak
+// resident memory to the file it names (TestMain). It has to be a process of its own: Linux carries the peak of the process
+// that starts a command over into the command's, and the test holds the whole chain.
+const packetPeakEnv = "CLEARANCE_PACKET_MEM_PEAK_FILE"
+
+func packetPeak(file string) int {
+	cmd := exec.Command(os.Args[1], os.Args[2:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	most := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
+	if err := os.WriteFile(file, []byte(strconv.FormatInt(int64(most), 10)), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
 func TestPacketProcessMemory(t *testing.T) {
 	if os.Getenv("CLEARANCE_PACKET_MEM") != "1" {
 		t.Skip("set CLEARANCE_PACKET_MEM=1")
@@ -306,7 +326,9 @@ func TestPacketProcessMemory(t *testing.T) {
 	const n = 100_000
 	run := func(t *testing.T, source ...string) {
 		out := filepath.Join(t.TempDir(), "p")
-		cmd := exec.Command(bin, append([]string{"packet", "--from", "2026-10-10", "--to", "2026-11-09", "--out", out}, source...)...)
+		peak := filepath.Join(t.TempDir(), "peak")
+		cmd := exec.Command(os.Args[0], append([]string{bin, "packet", "--from", "2026-10-10", "--to", "2026-11-09", "--out", out}, source...)...)
+		cmd.Env = append(os.Environ(), packetPeakEnv+"="+peak)
 		start := time.Now()
 		if said, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, said)
@@ -326,7 +348,14 @@ func TestPacketProcessMemory(t *testing.T) {
 		if err := json.Unmarshal(raw, &pk); err != nil || pk.Header.Chain.Window != n || pk.Header.Chain.Carried != n {
 			t.Fatalf("the packet is not of %d records: %+v, %v", n, pk.Header.Chain, err)
 		}
-		most := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
+		said, err := os.ReadFile(peak)
+		if err != nil {
+			t.Fatal(err)
+		}
+		most, err := strconv.ParseInt(string(said), 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if runtime.GOOS != "darwin" {
 			most *= 1024 // kilobytes there, bytes on macOS
 		}
