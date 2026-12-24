@@ -40,7 +40,7 @@ type foreignRefusal struct {
 }
 
 func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn.Principal, prov *Provider) {
-	eng := s.opt.Engine
+	eng := s.opt.Engine.Snapshot() // one policy for the whole evaluation: the truncation guard must hold for the decision
 	now := s.opt.Clock().UTC()
 	fr, err := decide.DecodeForeign(r.Body)
 	if err != nil {
@@ -48,7 +48,7 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		if errors.Is(err, decide.ErrTooLarge) {
 			msg = "the request is too large"
 		}
-		s.foreignRefuse(w, r, p, prov, nil, nil, now, foreignRefusal{decide.ReasonUnparsable, msg,
+		s.foreignRefuse(w, r, eng, p, prov, nil, nil, now, foreignRefusal{decide.ReasonUnparsable, msg,
 			"Send {subject: {type, id}, action: {name}, resource: {type, id}}; id and name are required."})
 		return
 	}
@@ -56,7 +56,7 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		fr.Resource.ID = fr.Action.Name // the record's tool is the method, on a refusal too
 	}
 	if !prov.mayAssert(fr.Subject.ID) {
-		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{decide.ReasonSubjectNotAllow,
+		s.foreignRefuse(w, r, eng, p, prov, fr, nil, now, foreignRefusal{decide.ReasonSubjectNotAllow,
 			"this provider may not assert that agent identity", "Register the identity under the provider's subjects."})
 		return
 	}
@@ -66,27 +66,30 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		if code == decide.ReasonAmbiguousAgent {
 			msg, hint = "more than one agent definition is known by that identity", "An identity names one agent: remove it from all but one definition."
 		}
-		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{code, msg, hint})
+		s.foreignRefuse(w, r, eng, p, prov, fr, nil, now, foreignRefusal{code, msg, hint})
 		return
 	}
 	protocol := fr.IsProtocolMethod()
 	if !fr.IsToolCall() && !protocol {
-		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnsupported,
+		s.foreignRefuse(w, r, eng, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnsupported,
 			"the foreign profile decides " + decide.ActionToolsCall + " and " + decide.ActionToolCall + ", and the MCP methods initialize, ping, tools/list and notifications/*, only",
 			"Send action.name " + decide.ActionToolsCall + " with the tool's name as resource.id."})
 		return
 	}
 
 	if fr.ArgsTruncated && ((!protocol && decide.NeedsArguments(eng.Tool(fr.Resource.ID))) || eng.ReadsArguments()) {
-		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
+		s.foreignRefuse(w, r, eng, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
 			"the gateway sent only part of the call's arguments, and a rule needs them",
 			"Raise the gateway's body limit for this route, or send the arguments whole."})
 		return
 	}
 	req, err := foreignEvaluation(def, fr, now)
 	if err != nil {
-		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnknownAgent, "the agent's definition could not be read", ""})
+		s.foreignRefuse(w, r, eng, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnknownAgent, "the agent's definition could not be read", ""})
 		return
+	}
+	if s.afterForeignGuard != nil {
+		s.afterForeignGuard()
 	}
 	decideFn := eng.Decide
 	if protocol {
@@ -111,11 +114,11 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 	}
 	ev := eng.RecordFields(req, resp)
 	ev["session"], ev["task_id"], ev["parent"] = nil, nil, nil
-	s.foreignAnswer(w, r, p, prov, ev, fr, now, reason, resp)
+	s.foreignAnswer(w, r, eng, p, prov, ev, fr, now, reason, resp)
 }
 
 // foreignRefuse answers and records a refusal the foreign profile made before the policy ran.
-func (s *Server) foreignRefuse(w http.ResponseWriter, r *http.Request, p authn.Principal, prov *Provider, fr *decide.ForeignRequest,
+func (s *Server) foreignRefuse(w http.ResponseWriter, r *http.Request, eng decide.Snapshot, p authn.Principal, prov *Provider, fr *decide.ForeignRequest,
 	def *profile.AgentDefinition, now time.Time, ref foreignRefusal) {
 	tool, principal, agent := "foreign.unparsable", any(nil), any(nil)
 	var args json.RawMessage
@@ -129,18 +132,18 @@ func (s *Server) foreignRefuse(w http.ResponseWriter, r *http.Request, p authn.P
 		"agent": agent, "tool": tool, "tier": nil, "decision": "deny", "rule": nil, "target": nil,
 		"args_sha256": decide.ArgsDigest(args), "result": ref.message}
 	resp := &decide.EvaluationResponse{Context: decide.DecisionContext{Message: ref.message, Hint: ref.hint,
-		Policy: s.opt.Engine.Policy()}}
-	s.foreignAnswer(w, r, p, prov, ev, fr, now, ref.reason, resp)
+		Policy: eng.Policy()}}
+	s.foreignAnswer(w, r, eng, p, prov, ev, fr, now, ref.reason, resp)
 }
 
 // foreignAnswer completes the record of a foreign decision, appends it, and answers 200. A decision that cannot be
 // recorded is a deny: no decision without a record.
-func (s *Server) foreignAnswer(w http.ResponseWriter, r *http.Request, p authn.Principal, prov *Provider, ev store.Event,
+func (s *Server) foreignAnswer(w http.ResponseWriter, r *http.Request, eng decide.Snapshot, p authn.Principal, prov *Provider, ev store.Event,
 	fr *decide.ForeignRequest, now time.Time, reason string, resp *decide.EvaluationResponse) {
 	ev["caller"] = callerField(prov, p)
 	ev["policy"] = policyField(resp.Context.Policy)
 	ev["profile"] = decide.ProfileForeign
-	skipped := decide.ForeignSkippedRules(s.opt.Engine)
+	skipped := decide.ForeignSkippedRules(eng)
 	rules := make([]any, len(skipped))
 	for i, k := range skipped {
 		rules[i] = map[string]any{"rule": k.Rule, "name": k.Name, "reason": k.Reason}

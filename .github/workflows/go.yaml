@@ -39,6 +39,10 @@ jobs:
           go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: go vet ./...
+      # The contracts' version policy (docs/consumers.md): a change to contract/*.json carries the API revision it needs.
+      # A pull request's checkout is its merge into the base branch, so HEAD^1 is the base it merges into.
+      - if: github.event_name == 'pull_request'
+        run: go run ./internal/tools/contractcheck -base 'HEAD^1'
       # No tracked binary or file over 5 MB outside testdata/ (a stray `go build` output once got committed).
       - run: tools/trackedbins/check.sh
       - run: go build -o /dev/null ./providers/argocd/agent/cmd/argocd-agent
@@ -307,6 +311,61 @@ jobs:
           args: --check ci=pass --dry-run
       - run: |
           test -n "${{ steps.hold.outputs.result }}" && command -v clearance
+  # The CLI gate action (gate/action.yml, experimental) is linted and run on both examples (examples/gates): their
+  # packs pass `clearance kinds lint`, and a dry run of the hold step describes a real `helm template` of the Helm
+  # example and a stand-in `flyway info` of the Flyway one, stopping before an OIDC token is fetched or Clearance is
+  # called. The dry run never prints the stand-in's seeded connection secret. The examples' full hold, release and
+  # report against a core run in the go job (TestGateExamplesConformance).
+  gate-action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Lint gate/action.yml
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+          a = yaml.safe_load(open("gate/action.yml"))
+          assert a["name"] and a["description"] and a["runs"]["using"] == "composite"
+          for k in ("step", "url"):
+              assert a["inputs"][k]["required"] is True, k
+          bad = 0
+          for i, st in enumerate(a["runs"]["steps"]):
+              if "run" in st:
+                  assert st.get("shell") == "bash", st
+                  r = subprocess.run(["shellcheck", "-s", "bash", "-"], input=st["run"], text=True)
+                  bad += r.returncode
+          sys.exit(1 if bad else 0)
+          PY
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.21.3
+      - id: helm
+        uses: ./gate
+        with:
+          step: hold
+          url: http://clearance.invalid
+          config: examples/gates/helm/gate.yaml
+          args: --check ci=pass --dry-run
+      - name: A stand-in flyway that prints the example's info output
+        run: |
+          mkdir -p "$RUNNER_TEMP/fake-flyway"
+          printf '#!/bin/sh\ncat flyway-info.sample.json\n' > "$RUNNER_TEMP/fake-flyway/flyway"
+          chmod +x "$RUNNER_TEMP/fake-flyway/flyway"
+          echo "$RUNNER_TEMP/fake-flyway" >> "$GITHUB_PATH"
+      - id: flyway
+        uses: ./gate
+        with:
+          step: hold
+          url: http://clearance.invalid
+          config: examples/gates/flyway/gate.yaml
+          args: --check ci=pass --dry-run
+      - run: |
+          set -euo pipefail
+          clearance kinds lint examples/gates/flyway/pack.json examples/gates/helm/pack.json
+          clearance gate hold --config examples/gates/helm/gate.yaml --dry-run | grep -q '"type": "Deployment"'
+          out=$(clearance gate hold --config examples/gates/flyway/gate.yaml --dry-run)
+          echo "$out" | grep -q '"type": "versioned"'
+          if echo "$out" | grep -q 'example-only'; then echo "the dry run printed the seeded secret" >&2; exit 1; fi
   # The pinned web UI bundle (web-ui.lock): the release resolves over https and its sha256 is the pin's, then a
   # release-style build embeds it (the same steps the Dockerfile runs before `go build`, so a bad pin fails here
   # and not at release). The download is cached by the pinned sha256, so a rerun costs nothing.

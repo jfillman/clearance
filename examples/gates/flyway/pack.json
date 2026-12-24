@@ -1,0 +1,269 @@
+{
+  "apiVersion": "clearance.kind/v1",
+  "defaultTier": 1,
+  "description": "Example pack for the CLI gate (docs/cli-gate.md): Flyway migrations, one item per pending migration of `flyway info -outputType=json`. A versioned migration is tier 2 (it changes the schema under running code); one whose description names a drop, truncate or delete is tier 3 (data-integrity); a repeatable migration (views, functions) is the default tier 1. Copy it, rename it under your own reverse-DNS name, and sign it.",
+  "itemRules": [
+    {
+      "class": [
+        "data-integrity"
+      ],
+      "name": "flyway:destructive",
+      "reason": "the migration's description names a drop, truncate or delete",
+      "tier": 3,
+      "when": "has(item.attrs.description) \u0026\u0026 glob(item.attrs.description, ['*drop*', '*Drop*', '*DROP*', '*truncate*', '*Truncate*', '*TRUNCATE*', '*delete*', '*Delete*', '*DELETE*'])"
+    },
+    {
+      "class": [
+        "availability"
+      ],
+      "name": "flyway:versioned",
+      "reason": "a versioned migration changes the schema under running code",
+      "tier": 2,
+      "types": [
+        "versioned"
+      ],
+      "when": "true"
+    }
+  ],
+  "itemTypes": [
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "A pending versioned migration: id is its version.",
+      "ops": [
+        "create"
+      ],
+      "type": "versioned"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "A pending repeatable migration: id is its description.",
+      "ops": [
+        "create",
+        "update"
+      ],
+      "type": "repeatable"
+    }
+  ],
+  "name": "com.example.flyway-migration",
+  "root": "merkle/1",
+  "subjectSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "bind": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "sha256 of the bound files (clearance gate: bind.files)",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "output": {
+            "description": "sha256 of the redacted dry-run output (bind.output)",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "bind"
+    ],
+    "type": "object"
+  },
+  "tests": [
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "versioned",
+            "id": "7",
+            "op": "create",
+            "attrs": {
+              "description": "add accounts index"
+            }
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.flyway-migration",
+          "root": "9e15bb78b059235dfdaa348331036c98462ccee8c9de3444e8d01503da3a2ef2",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "flyway:versioned"
+        ],
+        "tier": 2
+      },
+      "name": "a versioned migration is tier 2"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "versioned",
+            "id": "8",
+            "op": "create",
+            "attrs": {
+              "description": "drop legacy table"
+            }
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.flyway-migration",
+          "root": "3e21fd9bcf573d3c6f9453661796b5a1014b39d42027106688ca1e28276c664c",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "flyway:destructive",
+          "flyway:versioned"
+        ],
+        "tier": 3
+      },
+      "name": "a drop is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "repeatable",
+            "id": "accounts view",
+            "op": "update",
+            "attrs": {
+              "description": "accounts view"
+            }
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.flyway-migration",
+          "root": "150f1759ecab040ad9902a3fae5bca53e76a14556ea9e5ece13c4d22603e7c56",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "tier": 1
+      },
+      "name": "a repeatable migration is tier 1"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "repeatable",
+            "id": "accounts view",
+            "op": "update",
+            "attrs": {
+              "description": "accounts view"
+            }
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "kind": "com.example.flyway-migration",
+          "root": "fceb2527c7fb7a27de94832e07520738d36b6613c822f6e0c242a59a4043774e",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "refused": "DG-UNBOUND"
+      },
+      "name": "an unbound change is refused"
+    }
+  ],
+  "version": 1
+}

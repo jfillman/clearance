@@ -539,6 +539,13 @@ the grant-expiry webhook's name; observe-k8s's own `observe-k8s.<domain>/beat`, 
 onto the same three steps as the grants ([product-domain.md](product-domain.md#the-migration-of-a-running-install)).
 **Readers accept both prefixes at every step; only step 3 writes the domain's keys alone.**
 
+- **The migration step is optional, and the default changes nothing.** An existing install that names the legacy domain
+  (the 0.75.0 line) has nothing to add: each chart renders what 0.75.0 rendered and every step setting is ignored.
+  Moving to the domain's keys, one step at a time, is up to you: 0.76.0 does not require it. The one line some
+  installs must add is observe-k8s's own step when it runs with a domain other than the legacy one (below).
+- **The required rename comes later.** The rename that every Go importer must follow (the Go module path) ships in a
+  later release, with its own note there. Nothing in 0.76.0 renames a module, an import path, an image or a chart.
+
 | | the legacy domain named | step 1 | step 2 | step 3 |
 | --- | --- | --- | --- | --- |
 | what you add | nothing | on `clearance-observe-k8s` with a new domain: `domainMigration: {step: N}` (any step; see below) | the same | the same; a new install writes `domainMigration: {step: 3}` on the agent and observe-k8s charts |
@@ -571,6 +578,14 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
 - **Steps 1 and 2 of the installer's policies.** Render `clearance product-domain policy` again for the step: the output
   now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
   the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
+
+## 0.76.0: upgrade the core and the agent before the wait image
+
+From 0.76.0 the PreSync wait exits 0 on a cleared change only once the agent has reported that an active grant lists it
+(CF-38, [the PreSync wait](gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
+plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not affected (that core answers no `granted` field, so the wait
+does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
+(default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.
 
 ## 0.77.0: an opted-in namespace is reported on before its first clear
 

@@ -91,8 +91,8 @@ func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, error) {
 
 // VerifyToken checks a clearance token, as the core served it for changeID, against the core's keys and against
 // what the gate described: the signature, the issuer, expiry, the nonce (the one the core served beside it), the
-// change id, the commit, the target (scope, environment, app) and the subject's root (tree_root for manifest-tree,
-// plan_digest for terraform-plan).
+// change id, the commit, the target (scope, environment, app) and the subject's root (tree_root for manifest-tree
+// and for a kind loaded from a pack, plan_digest for terraform-plan) and kind.
 func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Description, tv *TokenView) (*Claims, error) {
 	if tv == nil {
 		return nil, errors.New("gate: the change has no token")
@@ -106,8 +106,7 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 	case KindTerraformPlan:
 		exp.PlanDigest = d.Subject.Root
 	case KindManifestTree:
-	default:
-		return nil, fmt.Errorf("%w: %s", ErrKindNotRegistrable, d.Subject.Kind)
+	default: // a kind loaded from a pack: the token's tree_root is the description's root
 	}
 	opts := token.Options{Issuer: r.issuer, Now: r.now, Expect: exp, Nonces: liveNonce(tv.Nonce)}
 	var c *Claims
@@ -120,7 +119,7 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 		return nil, err
 	}
 	// What token.Expect does not hold: the root in either form the core keeps it, and the rest of the target.
-	if d.Subject.Kind == KindManifestTree && strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:") != d.Subject.Root {
+	if d.Subject.Kind != KindTerraformPlan && strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:") != strings.TrimPrefix(d.Subject.Root, "sha256:") {
 		return nil, fmt.Errorf("%w: the tree root is %q, not %q", ErrDigestMismatch, c.Subjects.TreeRoot, d.Subject.Root)
 	}
 	if c.Subjects.Kind != d.Subject.Kind {
