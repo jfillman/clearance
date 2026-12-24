@@ -29,6 +29,8 @@ type PG struct {
 	// healthSrc: clearance_evidence_health_src was seen valid. The core builds it in the background after a start that
 	// adds it; until then HealthBefore keeps its one-pass statement (see there). Once valid it stays valid.
 	healthSrc atomic.Bool
+	// openIndex: the same for clearance_evidence_session_open and the per-task first-open lookup (see q.perTask).
+	openIndex atomic.Bool
 }
 
 var _ Store = (*PG)(nil)
@@ -37,6 +39,10 @@ var _ Store = (*PG)(nil)
 type q struct {
 	where []string
 	args  []any
+	// perTask: the viewer's scope looks up the first session.open of each candidate record's task, one index probe each,
+	// for a read of a few records. Unset, it builds the list of every task's first open once (opened, openedByCaller),
+	// for a read of many records, or while the index the probe needs is not built.
+	perTask bool
 }
 
 func (b *q) arg(v any) string {
@@ -71,20 +77,50 @@ const openedByCaller = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.recor
 	`o.record->'caller'->>'principal' AS principal FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' ` +
 	`AND o.record->>'task_id' IS NOT NULL ORDER BY o.record->>'task_id', o.seq) `
 
-// evidenceScope is api.py _evidence_scope. It returns the WITH prefix the scope needs ("" for an auditor).
+// evidenceScope is api.py _evidence_scope. It returns the WITH prefix the scope needs ("" for an auditor, and with
+// perTask).
 func (b *q) evidenceScope(v *Viewer) string {
 	if v.All() {
 		return ""
 	}
 	p := b.arg(v.Person)
 	if v.SessionReader() { // only the tasks it opened; a record with no task_id has no owner and is never matched
-		b.add("e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")")
-		return openedByCaller
+		owns, with := b.ownsTask("o.record->'caller'->>'principal'", openedByCaller, p)
+		b.add(owns)
+		return with
 	}
+	owns, with := b.ownsTask("o.record->>'principal'", opened, p)
 	b.add("(e.record->>'agent' = ANY(" + b.arg(v.Agents) + ") OR e.record->>'app' = ANY(" + b.arg(v.Apps) + ") " +
 		"OR (e.record->>'session' IS NULL AND e.record->>'principal' = " + p + ") " +
-		"OR (e.record->>'session' IS NOT NULL AND e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")))")
-	return opened
+		"OR (e.record->>'session' IS NOT NULL AND " + owns + "))")
+	return with
+}
+
+// ownsTask is the condition that the first session.open record of e's task names p in `owner`, and the WITH prefix it
+// needs. The first open is chosen among all of the task's opens and only then compared with p: filtering the opens by p
+// first would give the task to a later opener.
+func (b *q) ownsTask(owner, with, p string) (string, string) {
+	if !b.perTask {
+		return "e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")", with
+	}
+	// One probe of clearance_evidence_session_open. A record with no task_id finds no open.
+	return "(SELECT " + owner + " FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
+		"AND o.record->>'task_id' = e.record->>'task_id' ORDER BY o.seq LIMIT 1) = " + p, ""
+}
+
+// SessionOpenIndex is the index the per-task lookup reads (store/pg MapIndexes).
+const SessionOpenIndex = "clearance_evidence_session_open"
+
+// perTask is whether v's read may look up first opens task by task. Without the index each probe would scan the chain, so
+// until the core has built it the read keeps the one-pass list.
+func (s *PG) perTask(ctx context.Context, v *Viewer) bool {
+	return !v.All() && s.indexReady(ctx, SessionOpenIndex, &s.openIndex)
+}
+
+// perTaskFor is perTask for a count: only one of one task or session, whose records are few. A wider count reads many
+// records per task, and one list of first opens costs less than a probe for each.
+func (s *PG) perTaskFor(ctx context.Context, v *Viewer, f EvidenceFilter) bool {
+	return (f.Task != "" || f.Session != "") && s.perTask(ctx, v)
 }
 
 func (b *q) evidenceFilter(f EvidenceFilter) {
@@ -246,13 +282,13 @@ const seqBoundsSQL = "SELECT COALESCE((SELECT seq FROM clearance_evidence WHERE 
 	"(SELECT seq FROM clearance_evidence WHERE written_at >= $2 ORDER BY written_at, seq LIMIT 1)"
 
 func (s *PG) Evidence(ctx context.Context, f EvidenceFilter, v *Viewer, limit int, after *int64) ([]Record, error) {
-	sql, args := evidenceSQL(f, v, limit, after)
+	sql, args := evidenceSQL(f, v, limit, after, s.perTask(ctx, v))
 	return s.records(ctx, sql, args)
 }
 
 // evidenceSQL is the statement of one page of Evidence: newest seq first, seq < after.
-func evidenceSQL(f EvidenceFilter, v *Viewer, limit int, after *int64) (string, []any) {
-	b := &q{}
+func evidenceSQL(f EvidenceFilter, v *Viewer, limit int, after *int64, perTask bool) (string, []any) {
+	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	if after != nil {
@@ -292,7 +328,7 @@ func withRecursive(with string) string {
 // health history of every scope, about one record a minute per source, each a TOAST fetch): on a lab's two weeks of
 // history that passed the statement timeout, and every unscoped GET /v1/coverage failed with 503.
 func (s *PG) Scopes(ctx context.Context, v *Viewer, since, until string, limit int) ([]string, error) {
-	sql, args := scopesSQL(v, since, until, limit)
+	sql, args := scopesSQL(v, since, until, limit, s.perTask(ctx, v))
 	rows, done, err := s.R.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -311,8 +347,8 @@ func (s *PG) Scopes(ctx context.Context, v *Viewer, since, until string, limit i
 }
 
 // scopesSQL is the statement of Scopes.
-func scopesSQL(v *Viewer, since, until string, limit int) (string, []any) {
-	b := &q{}
+func scopesSQL(v *Viewer, since, until string, limit int, perTask bool) (string, []any) {
+	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	vis := b.sql() // the viewer's condition ("TRUE" for an auditor), inside each probe
 	sn, un := b.arg(since), b.arg(until)
@@ -346,10 +382,10 @@ func scopesSQL(v *Viewer, since, until string, limit int) (string, []any) {
 // until it is, then remembered.
 func (s *PG) HealthBefore(ctx context.Context, v *Viewer, scope, before string) ([]Record, error) {
 	if !s.healthSrcReady(ctx) {
-		sql, args := healthBeforeOnePassSQL(v, scope, before)
+		sql, args := healthBeforeOnePassSQL(v, scope, before, s.perTask(ctx, v))
 		return s.records(ctx, sql, args)
 	}
-	sql, args := healthBeforeSQL(v, scope, before)
+	sql, args := healthBeforeSQL(v, scope, before, s.perTask(ctx, v))
 	return s.records(ctx, sql, args)
 }
 
@@ -357,10 +393,15 @@ func (s *PG) HealthBefore(ctx context.Context, v *Viewer, scope, before string) 
 const HealthSrcIndex = "clearance_evidence_health_src"
 
 func (s *PG) healthSrcReady(ctx context.Context) bool {
-	if s.healthSrc.Load() {
+	return s.indexReady(ctx, HealthSrcIndex, &s.healthSrc)
+}
+
+// indexReady is whether the index is built and valid: asked each time until it is, then remembered in seen.
+func (s *PG) indexReady(ctx context.Context, name string, seen *atomic.Bool) bool {
+	if seen.Load() {
 		return true
 	}
-	rows, done, err := s.R.Query(ctx, "SELECT COALESCE((SELECT i.indisvalid FROM pg_index i WHERE i.indexrelid = to_regclass($1)), false)", HealthSrcIndex)
+	rows, done, err := s.R.Query(ctx, "SELECT COALESCE((SELECT i.indisvalid FROM pg_index i WHERE i.indexrelid = to_regclass($1)), false)", name)
 	if err != nil {
 		return false
 	}
@@ -368,15 +409,15 @@ func (s *PG) healthSrcReady(ctx context.Context) bool {
 	defer rows.Close()
 	var ok bool
 	if rows.Next() && rows.Scan(&ok) == nil && ok {
-		s.healthSrc.Store(true)
+		seen.Store(true)
 	}
 	return ok
 }
 
 // healthBeforeOnePassSQL is HealthBefore before clearance_evidence_health_src exists: one pass over the scope's health
 // records before `before` on clearance_evidence_health, the per-source anchor found by a window function.
-func healthBeforeOnePassSQL(v *Viewer, scope, before string) (string, []any) {
-	b := &q{}
+func healthBeforeOnePassSQL(v *Viewer, scope, before string, perTask bool) (string, []any) {
+	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	b.add(observedTools)
 	b.add("e.record->>'tool' = 'observation.health'")
@@ -396,8 +437,8 @@ func healthBeforeOnePassSQL(v *Viewer, scope, before string) (string, []any) {
 }
 
 // healthBeforeSQL is the statement of HealthBefore.
-func healthBeforeSQL(v *Viewer, scope, before string) (string, []any) {
-	b := &q{}
+func healthBeforeSQL(v *Viewer, scope, before string, perTask bool) (string, []any) {
+	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	vis := b.sql()
 	health := "e.record->>'tool' = 'observation.health' AND e.record->>'scope' = " + b.arg(scope)
@@ -420,7 +461,7 @@ func healthBeforeSQL(v *Viewer, scope, before string) (string, []any) {
 }
 
 func (s *PG) EvidenceOne(ctx context.Context, seq int64, v *Viewer) (Record, error) {
-	b := &q{}
+	b := &q{perTask: s.perTask(ctx, v)}
 	b.add("e.seq = " + b.arg(seq))
 	with := b.evidenceScope(v)
 	rs, err := s.records(ctx, with+"SELECT e.record::text, e.assurance FROM clearance_evidence e WHERE "+b.sql(), b.args)
@@ -463,7 +504,7 @@ func (s *PG) Counts(ctx context.Context, f EvidenceFilter, v *Viewer, by string)
 	if !in(CountBy, by) {
 		return nil, fmt.Errorf("api: count by %q", by)
 	}
-	b := &q{}
+	b := &q{perTask: s.perTaskFor(ctx, v, f)}
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	col, _ := countColumn(by)
@@ -489,12 +530,12 @@ const (
 )
 
 // costSQL is Costs's statement and its arguments.
-func costSQL(f EvidenceFilter, v *Viewer, per string) (string, []any, error) {
+func costSQL(f EvidenceFilter, v *Viewer, per string, perTask bool) (string, []any, error) {
 	field, ok := costField[per]
 	if !ok {
 		return "", nil, fmt.Errorf("api: cost per %q", per)
 	}
-	b := &q{}
+	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	f.Outcomes = OutcomesInclude
 	b.evidenceFilter(f)
@@ -523,7 +564,7 @@ func costSQL(f EvidenceFilter, v *Viewer, per string) (string, []any, error) {
 
 func (s *PG) Costs(ctx context.Context, f EvidenceFilter, v *Viewer, per string) ([]Count, CostSum, error) {
 	var all CostSum
-	sql, args, err := costSQL(f, v, per)
+	sql, args, err := costSQL(f, v, per, s.perTaskFor(ctx, v, f))
 	if err != nil {
 		return nil, all, err
 	}
@@ -555,7 +596,7 @@ func likeEscape(s string) string {
 }
 
 func (s *PG) ByPR(ctx context.Context, tools []string, f PRFilter, v *Viewer) ([]Record, error) {
-	b := &q{}
+	b := &q{perTask: s.perTask(ctx, v)}
 	repo, pr := f.Repo, f.PR
 	b.add("e.record->>'tool' = ANY(" + b.arg(tools) + ")")
 	match := "(e.record->'effect'->>'repo' = " + b.arg(repo)
@@ -774,7 +815,7 @@ func (s *PG) Head(ctx context.Context) (int64, error) {
 }
 
 func (s *PG) EvidenceAfter(ctx context.Context, f EvidenceFilter, v *Viewer, after int64, limit int) ([]Record, error) {
-	b := &q{}
+	b := &q{perTask: s.perTask(ctx, v)}
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	b.add("e.seq > " + b.arg(after))
