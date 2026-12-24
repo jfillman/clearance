@@ -110,7 +110,8 @@ Three words. They say what a release will not change under you.
 
 **Beta**
 
-- The Python client, `clearance-core-client`.
+- The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
+  `trusted_thumbprints`, `require_token`; off by default).
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
@@ -297,7 +298,7 @@ in that release's copy of the document, which is also a release asset.
 | Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
-| `clearance-core.json` | 1.1.0 | v0.76.0 |
+| `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 

@@ -61,7 +61,7 @@ func TestOperationalClassOfTheSeededChanges(t *testing.T) {
 			if tc.tier >= 0 && c.Tier != tc.tier {
 				t.Fatalf("tier %d, want %d (the class never moves it)", c.Tier, tc.tier)
 			}
-			recs := f.records(t, "")
+			recs := f.changeRecords(t)
 			if len(recs) == 0 {
 				t.Fatal("no records")
 			}
@@ -83,7 +83,7 @@ func TestEveryRecordOfAChangeCarriesAClassThroughItsLife(t *testing.T) {
 	if _, err := f.svc.Clear(f.ctx, principals["erin"], out.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range f.records(t, "") {
+	for _, r := range f.changeRecords(t) {
 		if got := classesOf(t, r); !slices.Equal(got, []string{"credential-exposure"}) {
 			t.Fatalf("%v: %v", r["tool"], got)
 		}
@@ -114,7 +114,7 @@ func TestOperationalClassOfATerraformPlan(t *testing.T) {
 			if !slices.Equal(c.OperationalClasses, tc.want) {
 				t.Fatalf("%v, want %v", c.OperationalClasses, tc.want)
 			}
-			for _, r := range f.records(t, "") {
+			for _, r := range f.changeRecords(t) {
 				if got := classesOf(t, r); !slices.Equal(got, tc.want) {
 					t.Fatalf("%v: %v", r["tool"], got)
 				}

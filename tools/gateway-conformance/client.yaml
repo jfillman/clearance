@@ -1,0 +1,33 @@
+# The conformance test's client pod (run.sh runs client.py in it). Its image is the sample server's.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: client
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  labels: {app: client}
+spec:
+  serviceAccountName: client
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: client
+      image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - {name: scripts, mountPath: /scripts, readOnly: true}
+        - {name: token, mountPath: /var/run/clearance, readOnly: true}
+        - {name: state, mountPath: /state}
+  volumes:
+    - name: scripts
+      configMap: {name: scripts}
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: {path: token, audience: clearance, expirationSeconds: 3600}
+    - name: state
+      emptyDir: {}
