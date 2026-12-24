@@ -901,6 +901,67 @@ slack:
   hostAliases: []
   extraEnv: []
 
+# -- clearance-extauthz (optional; docs/core.md, "The ext_authz adapter") ---------------------------------------
+# The Envoy ext_authz adapter (GW-3, ADR 0009): a gateway that speaks envoy.service.auth.v3.Authorization/Check asks this
+# gRPC service, which maps the request to the core's foreign profile and answers OK with a clearance-record header or
+# PERMISSION_DENIED. Every error, timeout or unreachable core is PERMISSION_DENIED. A separate Deployment and image
+# (built from its own Go module, so the core takes no Envoy dependency); it keeps no state and holds no key. The chart
+# registers it at the core as a provider with the foreign profile, limited to `subjects`. Off by default.
+extauthz:
+  enabled: false
+  image:
+    # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-extauthz. A value here is used as written.
+    repository: ""
+    # Default: "v" + the chart's appVersion.
+    tag: ""
+    digest: ""
+  # The name the core knows the adapter by (the provider registered in the core).
+  providerName: clearance-extauthz
+  # The globs of the agent identities the adapter may assert as subject.id (the provider's `subjects`). Required with
+  # enabled; "*" is refused by the core. Example: ["spiffe://example.org/ns/agents/sa/*"].
+  subjects: []
+  # The gRPC port the gateway's ext_authz filter dials.
+  port: 9191
+  replicas: 2
+  # How long one decision may take, as a Go duration. The adapter denies when the core has not answered by then; set the
+  # gateway filter's own timeout a little above it, and its failure_mode_allow false.
+  timeout: 2s
+  # Where the adapter reads the agent's identity, in order: the ext_authz context extension of that name (set by the
+  # gateway's own route configuration, so a client cannot), the downstream certificate's principal (attributes.source.principal),
+  # and, only when agentHeader is set, that request header (set it only where the gateway sets the header from a token it verified).
+  agentExtension: clearance.agent
+  agentHeader: ""
+  # The path prefixes of a model call ("": /v1/chat/completions, /v1/completions, /v1/embeddings, /v1/messages, /v1/responses).
+  modelPaths: []
+  tls:
+    # A kubernetes.io/tls Secret (tls.crt, tls.key) for the gRPC listener. Empty: plain h2c, for a gateway in the same
+    # trust domain behind a mesh or a NetworkPolicy.
+    secretName: ""
+    # A ConfigMap holding the CA that signs the gateways' client certificates. Set (with secretName), the adapter requires
+    # and verifies a client certificate (mTLS) and records its URI SAN, else its common name, as the calling gateway's
+    # identity, claimed. Empty: no client certificate is asked for.
+    clientCAConfigMap: ""
+    clientCAKey: ca.crt
+    # A ConfigMap holding the CA that signed the core's certificate, when the core serves https (tls.plainHttp false).
+    caConfigMap: ""
+    caKey: ca.crt
+  # GOMEMLIMIT: "" = goMemLimit.percent of the limit below; "off" = none; or a Go size such as "200MiB".
+  goMemLimit: ""
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}
+    limits: {memory: 128Mi}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+  podAnnotations: {}
+  podLabels: {}
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: []
+
 # -- clearance-grc (optional; docs/grc-push.md) -----------------------------------------------------------------
 # The GRC push (P-4): a summary of each cleared change of grc.envs, and a daily coverage report, pushed to a GRC hub (Vanta)
 # as evidence items that link back to Clearance. Counts, hashes, links and names only: docs/grc-push.md lists every field.
@@ -1184,6 +1245,12 @@ networkPolicy:
     # or FQDN policy, set internet to false and use extraEgress. There is no Postgres rule: the push keeps no state.
     internet: true
     cidrs: []
+    extraEgress: []
+  extauthz:
+    # NetworkPolicyPeers allowed to reach the adapter's gRPC port: the gateway's pods or namespace. Empty: no ingress at
+    # all, so the gateway cannot ask (the policy is deny by default).
+    from: []
+    # Further egress for the adapter (NetworkPolicyEgressRule). It needs the core and DNS only, which the chart opens.
     extraEgress: []
   slack:
     # NetworkPolicyPeers allowed to reach the link pages (and /slack/* on the events transport): the Gateway's namespace.

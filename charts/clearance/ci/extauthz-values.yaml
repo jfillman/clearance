@@ -1,0 +1,22 @@
+# clearance-extauthz on, with mTLS from the gateway: the smallest values that enable it (render tests and kubeconform).
+# A new install names its product domain (docs/product-domain.md): the chart refuses to render without one. This file has
+# no earlier release to be compared with (the domain-migration render test skips files that name clearance.example).
+productDomain: clearance.example
+database:
+  existingSecret: clearance-db
+oidc:
+  issuer: https://dex.example.com/dex
+  audience: clearance
+  allowedUsers: ["*@example.com"]
+extauthz:
+  enabled: true
+  subjects: ["spiffe://example.org/ns/agents/sa/*"]
+  tls:
+    secretName: extauthz-tls
+    clientCAConfigMap: gateway-ca
+networkPolicy:
+  enabled: true
+  extauthz:
+    from:
+      - namespaceSelector:
+          matchLabels: {kubernetes.io/metadata.name: gateway-system}
