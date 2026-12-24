@@ -97,8 +97,14 @@ def call(tool, session, conn=None):
 
 def open_session(prefix):
     """initialize and notifications/initialized: the session id, and the record id of each."""
-    status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                         "clientInfo": {"name": "conformance", "version": "1"}})
+    # Just after the rollout the gateway may not reach the MCP server's Service yet ("failed to send message"): only
+    # that answer is tried again.
+    for _ in range(10):
+        status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                             "clientInfo": {"name": "conformance", "version": "1"}})
+        if status != 500 or "failed to send message" not in str(body):
+            break
+        time.sleep(2)
     check(f"{prefix}initialize", status == 200 and "result" in (body or {}), (status, body))
     session = h.get("mcp-session-id")
     status2, h2, body2 = mcp("notifications/initialized", session=session, notify=True)

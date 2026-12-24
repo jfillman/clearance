@@ -220,7 +220,12 @@ call() {
   installed
   forward "$ns_demo" agentgateway 3000 port
   step "an MCP session with agentgateway (each message is decided and recorded too)"
-  mcp "$port" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"quickstart","version":"1"}}}'
+  # Just after `up` the gateway may not reach the MCP server's Service yet ("failed to send message"): try that again.
+  for _ in $(seq 1 10); do
+    mcp "$port" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"quickstart","version":"1"}}}'
+    { [ "$status" = 500 ] && grep -q 'failed to send message' <<< "$answer"; } || break
+    sleep 2
+  done
   [ "$status" = 200 ] || die "initialize: HTTP $status $answer"
   session=$session_id
   mcp "$port" '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$session"

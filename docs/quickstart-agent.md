@@ -84,7 +84,7 @@ HTTP 403, record 3
 ```
 
 The record number is the `clearance-record` response header. The refused call never reaches the MCP server. The session's
-`initialize` and `notifications/initialized` messages were decided and recorded too: records 0 and 1.
+`initialize` and `notifications/initialized` messages were decided and recorded too, so your numbers may differ.
 
 ## 3. Read the records back
 
