@@ -68,10 +68,7 @@ func recommend(a Agent, t Thresholds) Recommendation {
 		if r.Basis == BasisVerified {
 			verified += r.Count
 		}
-		total.add(r.Basis != BasisVerified)
-	}
-	if all == 0 {
-		total = basis{}
+		total.merge(r.Basis)
 	}
 	after := a.AfterRefusal
 	// A refusal followed both ways counts once here.
@@ -91,12 +88,7 @@ func recommend(a Agent, t Thresholds) Recommendation {
 		var b basis
 		for _, r := range rows {
 			n += r.Count
-			if r.Basis != BasisClaimed {
-				b.add(false)
-			}
-			if r.Basis != BasisVerified {
-				b.add(true)
-			}
+			b.merge(r.Basis)
 		}
 		return Figure{name, n, b.String()}
 	}
@@ -142,6 +134,12 @@ func recommend(a Agent, t Thresholds) Recommendation {
 	}
 	figures := append([]Figure{verifiedDecisions, pressedF, window, tripwires, exceptions, breakerF}, unanswered...)
 	return is(ActionWiden, RuleWidenCleanRecord, figures...)
+}
+
+// merge adds what another figure rests on.
+func (b *basis) merge(s string) {
+	b.verified = b.verified || s == BasisVerified || s == BasisMixed
+	b.claimed = b.claimed || s == BasisClaimed || s == BasisMixed
 }
 
 // digest is the report's name: the SHA-256 of its canonical JSON (the form the chain hashes) without the digest.
