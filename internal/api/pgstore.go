@@ -90,9 +90,8 @@ func (b *q) evidenceScope(v *Viewer) string {
 	}
 	p := b.arg(v.Person)
 	if v.SessionReader() { // only the tasks it opened; a record with no task_id has no owner and is never matched
-		// The record's own caller too: the same task_id under another caller is another task.
 		owns, with := b.ownsCallerTask(p)
-		b.add("e.record->'caller'->>'principal' = " + p + " AND " + owns)
+		b.add(owns)
 		return with
 	}
 	owns, with := b.ownsTask(p)
@@ -114,16 +113,22 @@ func (b *q) ownsTask(p string) (string, string) {
 		"AND o.record->>'task_id' = e.record->>'task_id' ORDER BY o.seq LIMIT 1) = " + p, ""
 }
 
-// ownsCallerTask is ownsTask for a session reader: the task is the pair (caller p, e's task_id), so the first open is
-// the first of that pair's, and only p's own opens can name it.
+// ownsCallerTask is ownsTask for a session reader: e names p as its verified caller (the same task_id under another
+// caller is another task), and the task is the pair (p, e's task_id), so the first open is the first of that pair's and
+// only p's own opens can name it.
+//
+// Both are one clause, through CASE, on purpose. As two ANDed clauses the planner multiplies their default
+// selectivities, expects almost no row, costs a page as a scan of the whole chain and pays for JIT on every read. CASE
+// also keeps another caller's records from costing a look-up.
 func (b *q) ownsCallerTask(p string) (string, string) {
+	mine := "CASE WHEN e.record->'caller'->>'principal' = " + p + " THEN "
 	if !b.perTask {
-		return "e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")", openedByCaller
+		return mine + "e.record->>'task_id' END IN (SELECT task FROM opened WHERE principal = " + p + ")", openedByCaller
 	}
 	// One probe of clearance_evidence_session_open_caller, whatever the number of opens other callers made of the id.
-	return "(SELECT o.record->'caller'->>'principal' FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
-		"AND o.record->'caller'->>'principal' = " + p + " AND o.record->>'task_id' = e.record->>'task_id' " +
-		"ORDER BY o.seq LIMIT 1) = " + p, ""
+	return mine + "(SELECT o.record->'caller'->>'principal' FROM clearance_evidence o " +
+		"WHERE o.record->>'tool' = 'session.open' AND o.record->'caller'->>'principal' = " + p + " " +
+		"AND o.record->>'task_id' = e.record->>'task_id' ORDER BY o.seq LIMIT 1) END = " + p, ""
 }
 
 // SessionOpenIndex and SessionOpenCallerIndex are the indexes the per-task lookup reads (store/pg MapIndexes): by
