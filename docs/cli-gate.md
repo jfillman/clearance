@@ -83,7 +83,7 @@ Every command takes these, except where the row names the commands:
 ### Tokens
 
 When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the change's token
-with the SDK against the description (kind, root, commit, target, nonce, expiry) and a key. Which key is up to you:
+with the SDK against the description (kind, root, commit, target, repository, nonce, expiry) and a key. Which key is up to you:
 
 - **By default, the keys the same core serves.** A substituted core could serve its own, so the gate prints one line on
   stderr saying the token is not pinned or required. `hold --no-wait` does not check the token by default; `release`
@@ -96,8 +96,11 @@ with the SDK against the description (kind, root, commit, target, nonce, expiry)
 
 A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
 the core answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared
-change's token too, and `run` never starts the apply when the check refuses. Unlike an SDK gate, which lets tiers 0 and
-1 through while the core is unreachable, these commands hold every tier in an outage. What each option adds, how to get the pin and how to rotate it: [What a gate trusts](gate/trust-model.md).
+change's token too, and `run` never starts the apply when the check refuses. These commands land nothing without the
+core's answer, with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the
+core is unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the
+outage policy. What each option adds, how to get the pin and how to rotate it:
+[What a gate trusts](gate/trust-model.md).
 
 ## `gate.yaml`: `clearance.gate/v1`
 
