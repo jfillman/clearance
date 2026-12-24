@@ -183,7 +183,9 @@ var routeTable = []Route{
 			"days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within " +
 			"window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, " +
 			"tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is " +
-			"verified from genesis as it is read; a chain that does not verify gives 409 and no report",
+			"verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a " +
+			"recommendation (widen, hold, narrow) with its rule and figures; it changes nothing. The report's digest names " +
+			"the document",
 		Response: behaviour.Report{}, Errors: []int{400, 401, 403, 409, 503}, serve: (*Server).getBehaviour},
 	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: EvidenceRoles,
 		Params: []string{"by", "per", "task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since",
