@@ -89,11 +89,12 @@ with the SDK against the description (kind, root, commit, target, nonce, expiry)
   stderr saying the token is not pinned or required. `hold --no-wait` does not check the token by default; `release`
   does.
 - **Pinned** (`--trusted-key-file`, `--trusted-key-thumbprint`): only a key you hold counts. A token from any other key
-  is refused (exit 1), even when the core serves that key.
-- **Required** (`--require-token`): no token is refused too (exit 1).
+  is refused (exit 1), even when the core serves that key, and so is no token: a pin implies `--require-token`, and
+  `--require-token=false` does not undo it.
+- **Required** (`--require-token` alone): no token is refused (exit 1), and one is checked against the core's own keys.
 
-A core with no signing key issues no token. Without `--require-token` the gate then holds to the change's state and
-root as the core answered them, with a pin or without one, and says so on stderr. Use both options. With either one,
+A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
+the core answered them, and says so on stderr. Use a pin. With either option,
 `hold --no-wait` checks a cleared change's token too, and `run` never starts the apply when the check refuses. What
 each option adds, how to get the pin and how to rotate it: [What a gate trusts](gate/trust-model.md).
 

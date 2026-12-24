@@ -417,17 +417,13 @@ func (c *gateCtx) noteUntrusted(name string, stderr io.Writer) {
 }
 
 // verifyToken checks the change's clearance token against this description and the keys the gate trusts: the pinned
-// ones, or the core's when there is no pin. A core with no signing key issues no token: --require-token then refuses,
-// and otherwise the gate holds to the change's state and root as the core answered them, and says so.
+// ones, or the core's when there is no pin. A core with no signing key issues no token: a pin or --require-token then
+// refuses, and otherwise the gate holds to the change's state and root as the core answered them, and says so.
 func (c *gateCtx) verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
 	if ans.Token == nil {
-		switch {
-		case r.RequireToken():
+		if r.RequireToken() { // --require-token, or a pin
 			fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
 			return exitDenied
-		case r.Pinned():
-			fmt.Fprintf(stderr, "clearance %s: %s has no clearance token: proceeding on the change's state and root (the pin checks a token only when there is one; --require-token refuses)\n", name, id)
-			return exitCleared
 		}
 		fmt.Fprintf(stderr, "clearance %s: the core issued no clearance token for %s (it has no signing key): the change's state and root are the check\n", name, id)
 	} else if _, err := r.VerifyToken(ctx, id, d, ans.Token); err != nil {
