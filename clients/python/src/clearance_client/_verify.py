@@ -170,21 +170,56 @@ def verify_signature(env: Mapping[str, Any], keys: Callable[[str], "ec.EllipticC
         raise TokenVerificationError("malformed", str(exc)) from exc
 
 
+# The claim fields Go's token.Claims has, at each level: its strictJSON refuses any other (DisallowUnknownFields).
+_OBJECT = {"apiVersion", "kind", "namespace", "name", "rendered", "changed", "op"}
+_APPROVAL = {"sub", "iss", "person", "via", "role", "at", "kind"}
+_CLAIM_FIELDS = {
+    "": {"_type", "iss", "sub", "iat", "exp", "nonce", "clearance", "subjects", "objects", "target", "tier", "policy",
+         "provenance", "approvals"},
+    "clearance": {"id", "cleared_by", "decided_at"},
+    "subjects": {"kind", "repo", "pr", "commit", "base", "tree_root", "plan_digest", "images"},
+    "target": {"cluster", "env", "app"},
+    "policy": {"ref", "version", "engine", "verdict", "bundle"},
+    "provenance": {"level", "check", "proposer", "proposer_kind", "agent", "task_id"},
+}
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    d: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"duplicate key {k!r}")
+        d[k] = v
+    return d
+
+
+def _no_unknown_fields(c: dict[str, Any]) -> None:
+    for path, fields in _CLAIM_FIELDS.items():
+        obj = c if path == "" else c.get(path)
+        if isinstance(obj, dict) and set(obj) - fields:
+            raise ValueError(f"unknown claim field {sorted(set(obj) - fields)[0]!r}")
+    for path, fields in (("objects", _OBJECT), ("approvals", _APPROVAL)):
+        for item in c.get(path) or []:
+            if isinstance(item, dict) and set(item) - fields:
+                raise ValueError(f"unknown claim field {sorted(set(item) - fields)[0]!r} in {path}")
+
+
 def check_claims(payload: bytes, *, change_id: str, expect: Mapping[str, Any], nonce: str,
                  now: float) -> dict[str, Any]:
     """The claims of a signed payload, checked as sdk/gate's VerifyToken does: the claims' own shape, issuer, expiry
     (30 s of clock leeway), change id, the served nonce, the subject kind and root, and the commit and target when
     expect names them."""
     try:
-        c = json.loads(payload)
+        c = json.loads(payload, object_pairs_hook=_no_duplicates)  # trailing data is a ValueError too
+        _no_unknown_fields(c)
         iat, exp = c["iat"], c["exp"]
         subjects, target, clearance = c["subjects"], c["target"], c["clearance"]
         if not all(isinstance(v, dict) for v in (subjects, target, clearance)):
             raise TypeError
         if not all(isinstance(v, int) and not isinstance(v, bool) for v in (iat, exp)):
             raise TypeError
-    except (ValueError, KeyError, TypeError) as exc:
-        raise TokenVerificationError("malformed", "the claims") from exc
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise TokenVerificationError("malformed", f"the claims: {exc}") from exc
     sub = c.get("sub")
     if (c.get("_type") != TOKEN_TYPE or not c.get("iss") or not sub or not c.get("nonce") or iat <= 0 or exp <= iat
             or exp - iat > MAX_LIFETIME or not (subjects.get("tree_root") or subjects.get("plan_digest"))

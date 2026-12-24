@@ -243,3 +243,17 @@ def test_a_non_string_keyid_is_malformed_with_and_without_a_pin():
             with pytest.raises(TokenVerificationError) as e:
                 verify(client(**kw), {**case, "envelope": env})
             assert e.value.reason == "malformed"
+
+
+@pytest.mark.parametrize("case", V["python_stricter"], ids=ids(V["python_stricter"]))
+def test_python_refuses_what_go_accepts(case):
+    # Go's encoding/json keeps the last of a duplicate key; the Python client refuses the token (fail closed).
+    assert not case["ok"] and case["reason"] == "malformed"
+    with pytest.raises(TokenVerificationError) as e:
+        verify(client(), case)
+    assert e.value.reason == "malformed"
+
+
+def test_claims_refusals_cover_unknown_trailing_and_duplicate():
+    names = {c["name"] for c in CASES}
+    assert {"an unknown claim field", "an unknown field in a nested claim", "trailing data after the claims"} <= names

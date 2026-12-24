@@ -76,6 +76,9 @@ type tokenVectors struct {
 	Cases  []tvCase           `json:"cases"`
 	// BadJWKS are key sets a verifier must refuse as a whole (the core's /v1/keys answering garbage): reason "keys".
 	BadJWKS []tvBadJWKS `json:"bad_jwks"`
+	// PythonStricter are signed payloads Go's decoder accepts (encoding/json keeps the last of a duplicate key) and the
+	// Python client refuses as malformed: the difference is pinned, not hidden.
+	PythonStricter []tvCase `json:"python_stricter"`
 }
 
 type tvBadJWKS struct {
@@ -275,6 +278,25 @@ func newTokenVectors(t *testing.T) tokenVectors {
 		{"a kid that is not a string", json.RawMessage(`{"keys":[{"kty":"EC","crv":"P-256","x":"a","y":"b","kid":[]}]}`)},
 		{"a key set that is a list", json.RawMessage(`[1]`)},
 	}
+	// Claims payloads that are signed but not what Go's strict decoder reads. signer is the vector key.
+	signed := func(name string, edit func(payload string) string, reason string, into *[]tvCase) {
+		tk := v.Tokens["manifest-tree"]
+		p, _ := base64.StdEncoding.DecodeString(tk.Envelope.Payload)
+		payload := []byte(edit(string(p)))
+		env, err := token.SignDSSE(context.Background(), signer, token.PayloadType, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(env)
+		*into = append(*into, tvCase{Name: name, Token: "manifest-tree", Keys: "key", Now: now, Envelope: raw,
+			Expect: tk.Expect, OK: reason == "", Reason: reason})
+	}
+	signed("an unknown claim field", func(p string) string { return strings.TrimSuffix(p, "}") + `,"extra":1}` }, "malformed", &v.Cases)
+	signed("an unknown field in a nested claim", func(p string) string {
+		return strings.Replace(p, `"app":"web"`, `"app":"web","extra":1`, 1)
+	}, "malformed", &v.Cases)
+	signed("trailing data after the claims", func(p string) string { return p + ` {}` }, "malformed", &v.Cases)
+	signed("a duplicate claim key", func(p string) string { return strings.TrimSuffix(p, "}") + `,"tier":1}` }, "malformed", &v.PythonStricter)
 	return v
 }
 
@@ -333,6 +355,15 @@ func TestTokenVectors(t *testing.T) {
 	}
 	if len(v.BadJWKS) < 4 {
 		t.Fatal("bad key sets missing")
+	}
+	// Go keeps the last of a duplicate key and accepts these; the Python client refuses them (see PythonStricter).
+	for _, c := range v.PythonStricter {
+		if err := verifyVector(t, v, c); err != nil {
+			t.Errorf("%s: Go refused it (%v); if Go now refuses, move the case to cases", c.Name, err)
+		}
+	}
+	if len(v.PythonStricter) < 1 {
+		t.Fatal("python_stricter cases missing")
 	}
 	valid, refused := 0, 0
 	for _, c := range v.Cases {
