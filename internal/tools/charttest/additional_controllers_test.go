@@ -228,3 +228,30 @@ func TestTheWebhookUserIsOneName(t *testing.T) {
 		}
 	}
 }
+
+// A webhook image before 0.77.0 reads the list as one name and matches nobody: a tag that says it is one is refused with a
+// requireGrant entry. A tag that is not a version, or carries a digest, says nothing and renders.
+func TestAdditionalControllersNeedAWebhookThatReadsAList(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	render := func(tag string, args ...string) (string, error) {
+		return helmAgent(t, append([]string{"-f", admissionValues, "--set-string", "image.tag=" + tag}, args...)...)
+	}
+	gated := append(append([]string{}, geOn...), twoControllers...)
+	for _, tag := range []string{"v0.76.0", "0.76.0", "v0.76", "v0.9.12", "v0.76.0-rc.1"} {
+		if out, err := render(tag, gated...); err == nil || !strings.Contains(out, "additionalApplicationControllers") || !strings.Contains(out, "image.tag is "+tag) {
+			t.Errorf("%s: want a failure naming the value and the tag, got %v\n%s", tag, err, out)
+		}
+	}
+	for _, tag := range []string{"", "v0.77.0", "0.77.0", "v0.77.0-rc.1", "v0.100.0", "v1.0.0", "latest", "main-1a2b3c4", "v0.76.0" + digest, "v0.76.0_custom"} {
+		if out, err := render(tag, gated...); err != nil {
+			t.Errorf("%q was refused: %v\n%s", tag, err, out)
+		}
+	}
+	// Nothing to misread: no entry, no requireGrant entry, or no webhook.
+	limitsOnly := controllers(`[{"serviceAccount":"platform-argocd/argocd-application-controller"}]`)
+	for name, args := range map[string][]string{"no entry": geOn, "limits only": append(append([]string{}, geOn...), limitsOnly...), "no webhook": twoControllers} {
+		if out, err := render("v0.76.0", args...); err != nil {
+			t.Errorf("%s: an older tag was refused: %v\n%s", name, err, out)
+		}
+	}
+}

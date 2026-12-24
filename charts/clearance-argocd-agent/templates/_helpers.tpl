@@ -74,6 +74,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $gated := include "agent.argocdUser" . -}}
 {{- $agent := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
 {{- $seen := list -}}
+{{- $needsList := false -}}
 {{- range $i, $e := $entries -}}
 {{- if not (kindIs "map" $e) -}}{{ fail (printf "%s[%d] must be {serviceAccount: <namespace>/<name>, requireGrant: true or false}" $v $i) }}{{- end -}}
 {{- with keys (omit $e "serviceAccount" "requireGrant") -}}{{ fail (printf "%s[%d] has an unknown key %q (serviceAccount and requireGrant are the two it takes)" $v $i (first .)) }}{{- end -}}
@@ -87,6 +88,17 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if eq $user $agent -}}{{ fail (printf "%s[%d]: %s is the agent's own service account, which writes the grants" $v $i $e.serviceAccount) }}{{- end -}}
 {{- if has $user $seen -}}{{ fail (printf "%s[%d]: %s is listed twice" $v $i $e.serviceAccount) }}{{- end -}}
 {{- $seen = append $seen $user -}}
+{{- if $e.requireGrant -}}{{- $needsList = true -}}{{- end -}}
+{{- end -}}
+{{- /* An agent image before 0.77.0 reads --argocd-user as one name, so with a list its webhook matches nobody and checks no expiry, the
+       gated controller's writes included. Only an image.tag that is a version ([v]X.Y or [v]X.Y.Z, with or without a -suffix) says
+       which release it is; any other tag, or one with a digest, is taken as the operator's own. An empty tag is this chart's release. */ -}}
+{{- $tag := toString (default "" .Values.image.tag) -}}
+{{- if and $ge.enabled $needsList (regexMatch "^v?[0-9]+[.][0-9]+([.][0-9]+)?(-[0-9A-Za-z.-]+)?$" $tag) -}}
+{{- $part := splitList "." (first (splitList "-" (trimPrefix "v" $tag))) -}}
+{{- if and (eq (atoi (index $part 0)) 0) (lt (atoi (index $part 1)) 77) -}}
+{{- fail (printf "%s: requireGrant: true with grantExpiry.enabled needs the agent image of 0.77.0 or later, and image.tag is %s: that webhook reads the list of controllers as one name, matches none of them and checks no expiry. Leave image.tag empty (the chart's own release) or raise it" $v $tag) -}}
+{{- end -}}
 {{- end -}}
 {{- /* The webhook reads --argocd-user as a comma-separated list, and its match condition quotes the name: a name with one of these
        would be one identity to the API server and another to the webhook (which would then allow it), or break the expression. */ -}}

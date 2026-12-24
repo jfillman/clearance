@@ -98,8 +98,11 @@ kubectl get pods -A -l app.kubernetes.io/name=argocd-application-controller \
   platform instance's writes in the record; it refuses nothing, and neither value sets the other.
 - **The render refuses**, naming the value: a name that is not `<namespace>/<name>`, a duplicate, the gated controller itself,
   the agent's own service account, and any entry while `admission.enabled` is false.
-- **The webhook needs the agent image of 0.77.0 or later** once an entry has `requireGrant: true`. Do not pin `image.tag` to an
-  older one: it would read the list as one name, match no controller, and check no expiry.
+- **The webhook needs the agent image of 0.77.0 or later** once an entry has `requireGrant: true`. An older one reads the list as
+  one name, matches no controller, and so checks no expiry, the gated controller's writes included. With `grantExpiry.enabled`
+  the render refuses an `image.tag` that is an older version (`v0.76.0`, `0.76`). It cannot judge a tag that is not a version, or
+  one with a digest (`v0.76.0@sha256:...`): those render, and the image they name must be 0.77.0 or later. An empty `image.tag`
+  is the chart's own release.
 
 **What guards a render.** The chart and the kustomization are tenant input, so every `git`, `helm` and `kustomize` the
 plugin runs is fenced in:
