@@ -119,7 +119,7 @@ applyPath: none
 | `describe.command` / `describe.input` | Exactly one: a program and its arguments, run with no shell (it must exit 0; its standard output is the output), or a file. A dry run, never the apply |
 | `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash` |
 | `describe.facts` | Fact name to CEL over `output`, as the kind's `subjectSchema` declares them. `bind` is the gate's own |
-| `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound |
+| `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound. It does not filter `describe.map` or `describe.facts`: what they select is sent |
 | `bind.files` | Globs (`**` allowed) under the configuration's directory; each must match a file. Their sha256s, by path, are hashed into `facts.bind.files` |
 | `bind.output` | Also bind the redacted output: `facts.bind.output` |
 | `apply.check` | `rebind`, the only value: what `release` does |

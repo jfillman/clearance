@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -210,6 +211,13 @@ func TestGateRunReportsAFailedApply(t *testing.T) {
 	g := newGateCLI(t, base, "helm")
 	if code, _, _ := g.run(t, gateRun, gateDeps{env: map[string]string{}}); code != exitUsage {
 		t.Fatalf("run with no apply: exit %d", code)
+	}
+	// A describe step that fails refuses (exit 1), not usage.
+	failing := gateDeps{env: map[string]string{}, describe: func(context.Context, string, []string, io.Writer) ([]byte, error) {
+		return nil, errors.New("helm template: exit status 1")
+	}}
+	if code, _, stderr := g.run(t, gateHold, failing, greenChecks...); code != exitDenied || !strings.Contains(stderr, "exit status 1") {
+		t.Fatalf("hold with a failing describe: exit %d\n%s", code, stderr)
 	}
 }
 

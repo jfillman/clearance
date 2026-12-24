@@ -301,7 +301,8 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 	const name = "gate hold"
 	res, err := c.describeChange(ctx, deps, stderr)
 	if err != nil {
-		return "", nil, exitFor(name, usagef("%s", err), stderr)
+		// A describe step that fails (its command, its output or a bind glob) refuses: exit 1, not usage.
+		return "", nil, exitFor(name, err, stderr)
 	}
 	d := res.Description
 	if c.g.Config.ApplyPath != "" {
