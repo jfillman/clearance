@@ -201,10 +201,13 @@ type Options struct {
 	// CheckpointKeys returns the keys the core holds, to verify the signed verified checkpoints Open may start from (FS-4).
 	// nil, or an error: Open verifies from genesis and says why.
 	CheckpointKeys func(ctx context.Context) ([]CheckpointVerifier, error)
-	rowRead        func()       // test hook: called for every chain row the verification reads
-	verifyTo       int64        // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
-	MaxConns       int32        // pool size (default pgxpool's)
-	Logger         *slog.Logger // default slog.Default()
+	rowRead        func()            // test hook: called for every chain row the verification reads
+	verifyTo       int64             // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
+	backfillBatch  int               // rows per ever_cleared backfill statement (default defaultBackfillBatch)
+	backfillHook   func(n int) error // test hook: called before every ever_cleared backfill statement with its batch size; an error fails the batch
+	everClearedOff bool              // the migration list has no change-ever-cleared (a list of an earlier release): the column is not used
+	MaxConns       int32             // pool size (default pgxpool's)
+	Logger         *slog.Logger      // default slog.Default()
 	// CoreVersion is the running core's release (X.Y.Z, with or without a v). The schema version guard (N-6b) refuses to
 	// open a database whose schema needs a newer core; "" or a version that is not X.Y.Z (a development build) is not guarded.
 	CoreVersion string
@@ -351,6 +354,7 @@ type Store struct {
 	committed evidence.Checkpoint
 
 	build indexBuild
+	fill  backfill // the ever_cleared backfill (CF-45, evercleared.go)
 
 	start         StartInfo
 	fullyVerified evidence.Checkpoint // what Open verified from genesis (zero: it started from a checkpoint)
@@ -395,6 +399,10 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	if list == nil {
 		list = migrations
 	}
+	if !hasMigration(list, everClearedMigration) {
+		opt.everClearedOff = true
+		s.Reader.opt.everClearedOff = true
+	}
 	if err := s.migrate(ctx, list, opt.CoreVersion); err != nil {
 		s.conn.Close(context.Background())
 		return nil, err
@@ -435,6 +443,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
 	// each other's in-progress (INVALID) index and fight over it.
 	s.startIndexBuild()
+	s.startBackfill()
 	return s, nil
 }
 
@@ -470,6 +479,7 @@ func (s *Store) Close() {
 	}
 	s.closed = true
 	s.stopIndexBuild()
+	s.stopBackfill()
 	if s.conn != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		s.conn.Close(ctx)
@@ -748,10 +758,19 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	defer t.mu.Unlock()
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
-	_, err := t.tx.Exec(ctx, "INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, "+
-		"expires_at = EXCLUDED.expires_at, record = EXCLUDED.record, updated_at = now()",
-		c.ID, c.App, c.Env, c.State, c.Repo, c.PR, c.Head, c.ExpiresAt, string(c.Record))
+	// CF-45: ever_cleared is set when the change is written cleared and never unset; a new change not cleared starts false,
+	// and an existing row's NULL (written before the column) is left for the backfill. It is also set when the stored row
+	// is cleared: after a rollback a core that does not know the column may have cleared a change whose flag says false.
+	sql := "INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record, ever_cleared) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $4::text = 'cleared') ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, " +
+		"expires_at = EXCLUDED.expires_at, record = EXCLUDED.record, updated_at = now(), " +
+		"ever_cleared = CASE WHEN EXCLUDED.state = 'cleared' OR clearance_changes.state = 'cleared' THEN true ELSE clearance_changes.ever_cleared END"
+	if t.s.opt.everClearedOff {
+		sql = "INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record) " +
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, " +
+			"expires_at = EXCLUDED.expires_at, record = EXCLUDED.record, updated_at = now()"
+	}
+	_, err := t.tx.Exec(ctx, sql, c.ID, c.App, c.Env, c.State, c.Repo, c.PR, c.Head, c.ExpiresAt, string(c.Record))
 	if err != nil {
 		return fmt.Errorf("pg: put change: %w", err)
 	}
@@ -1619,18 +1638,26 @@ func latestConfig(ctx context.Context, q querier, opt Options, principal string)
 
 // latestModel uses clearance_evidence_serving_models: the inner select is the index's predicate and its (app, env, cluster, seq)
 // columns, newest first, cut at store.LatestModelWindow rows, so the read is bounded however long the target's history is;
-// the rest (the object, a pushed commit, not denied, not change except) is checked on those rows only. The object's group is
-// apiVersion's part before the "/" (store.APIGroup).
+// the rest (the object, a pushed commit, not denied, not change except, a model that ran) is checked on those rows only. The
+// object's group is apiVersion's part before the "/" (store.APIGroup). A model ran (CF-45) when the record is a record-only
+// deploy.recorded, or its change's clearance_changes.ever_cleared is true or its state is cleared (whatever the flag says: a
+// core that does not know the column may have cleared it). A row not yet backfilled (NULL), and a change with no row, also
+// answer from the chain's clear records, as the backfill will (clearedOnChainSQL, a lookup per window row at most).
 func latestModel(ctx context.Context, q querier, opt Options, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
-	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM (SELECT seq, record FROM clearance_evidence WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') "+
+	join, everCleared, rowCleared := " LEFT JOIN clearance_changes c ON c.id = (w.record->'change'->>'id')", "c.ever_cleared", "c.state = 'cleared' OR "
+	if opt.everClearedOff {
+		join, everCleared, rowCleared = "", "NULL::boolean", ""
+	}
+	rs, err := recordRows(ctx, q, opt, "SELECT w.record::text FROM (SELECT seq, record FROM clearance_evidence WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') "+
 		"AND record ? 'serving_models' AND (record->'change'->>'app') = $1 AND (record->'change'->>'env') = $2 AND (record->'change'->>'cluster') = $3 "+
-		"ORDER BY seq DESC LIMIT $9) w "+
-		"WHERE (record->'change'->>'id') IS DISTINCT FROM $4 AND (record->'change'->>'state') IS DISTINCT FROM 'denied' "+
-		"AND strpos(COALESCE(record->>'target', ''), '#') = 0 "+
-		"AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(record->'serving_models') = 'array' THEN record->'serving_models' ELSE '[]'::jsonb END) o "+
+		"ORDER BY seq DESC LIMIT $9) w"+join+" "+
+		"WHERE (w.record->'change'->>'id') IS DISTINCT FROM $4 AND (w.record->'change'->>'state') IS DISTINCT FROM 'denied' "+
+		"AND strpos(COALESCE(w.record->>'target', ''), '#') = 0 "+
+		"AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.record->'serving_models') = 'array' THEN w.record->'serving_models' ELSE '[]'::jsonb END) o "+
 		"WHERE jsonb_typeof(o) = 'object' AND (CASE WHEN strpos(COALESCE(o->>'apiVersion', ''), '/') > 0 THEN split_part(o->>'apiVersion', '/', 1) ELSE '' END) = $5 "+
 		"AND COALESCE(o->>'kind', '') = $6 AND COALESCE(o->>'namespace', '') = $7 AND COALESCE(o->>'name', '') = $8) "+
-		"ORDER BY seq DESC LIMIT 1", app, env, cluster, except, object.Group, object.Kind, object.Namespace, object.Name, store.LatestModelWindow)
+		"AND (w.record->>'tool' = 'deploy.recorded' OR "+everCleared+" IS TRUE OR "+rowCleared+"("+everCleared+" IS NULL AND "+clearedOnChainSQL("(w.record->'change'->>'id')")+")) "+
+		"ORDER BY w.seq DESC LIMIT 1", app, env, cluster, except, object.Group, object.Kind, object.Namespace, object.Name, store.LatestModelWindow)
 	if err != nil {
 		return nil, err
 	}

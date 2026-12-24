@@ -384,9 +384,11 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
-render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same
-app, environment and cluster that names the object, and fills the `from` the plugin could not send
-([subjects.md](gate/subjects.md)). A pull request's check registration and a denied one are not read. The read runs
+render, it takes, per `InferenceService`, the newest registration of a pushed commit (`pr: 0`) of the same app,
+environment and cluster that names the object and whose model ran, and fills the `from` the plugin could not send
+([subjects.md](gate/subjects.md)). A model ran when its change was ever cleared (a change cleared and later superseded
+counts) or it was recorded in record-only mode (CF-45). A pull request's check registration is not read, and neither is
+one whose change was never cleared: held and then denied, expired or superseded. The read runs
 inside the registration's transaction, so it is bounded: it looks only at the target's newest 500 registration records
 that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatever object, state or pull request it
 names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first
