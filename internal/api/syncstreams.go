@@ -11,18 +11,18 @@ import (
 )
 
 // syncCaller is the principal that asked, and whether it may be treated as itself: a delegate acting for a person is not
-// a stream's registered principal and never reads one.
+// a stream's registered principal or reader and never reads one.
 func (s *Server) syncCaller(w http.ResponseWriter, r *http.Request, v *Viewer) (authn.Principal, bool) {
 	p, ok := authn.From(r.Context())
 	if !ok || v == nil || v.Via != "" {
-		writeError(w, 403, "a stream is read by one of its registered principals, not on behalf of a person")
+		writeError(w, 403, "a stream is read by one of its registered principals or readers, not on behalf of a person")
 		return p, false
 	}
 	return p, true
 }
 
 // getSyncStream is GET /v1/sync/streams/{id}: the core's route, read from the store the read role reads. The handler checks
-// the caller against the stream's registered principals (or CLEARANCE_ADMINS) before it reads a row.
+// the caller against the stream's registered principals and readers (or CLEARANCE_ADMINS) before it reads a row.
 func (s *Server) getSyncStream(w http.ResponseWriter, r *http.Request, v *Viewer) {
 	p, ok := s.syncCaller(w, r, v)
 	if !ok {
