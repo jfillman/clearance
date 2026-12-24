@@ -49,7 +49,7 @@ inputs:
     required: false
     default: "false"
   args:
-    description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run). Trust settings belong in their own inputs above, which win over the same flag here
+    description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run). Trust settings belong in their own inputs above, which win over the same flag here; thumbprints add up, so a thumbprint here adds a trusted key
     required: false
     default: ""
 outputs:
