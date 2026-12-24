@@ -34,7 +34,11 @@ func serveLimited(t *testing.T, core Decider) authv3.AuthorizationClient {
 func serveBounded(t *testing.T, core Decider, a *admission) (authv3.AuthorizationClient, string) {
 	t.Helper()
 	gs := newGRPCServer(grpc.Creds(nil), a)
-	authv3.RegisterAuthorizationServer(gs, server(core))
+	// The tests here hold calls in flight and end them themselves. With server's one second, a slow machine (a CI runner
+	// with the race detector) ends them first.
+	s := server(core)
+	s.Timeout = time.Minute
+	authv3.RegisterAuthorizationServer(gs, s)
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

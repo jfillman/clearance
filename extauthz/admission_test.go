@@ -166,12 +166,13 @@ func TestTheBoundFromTheEnvironment(t *testing.T) {
 
 // holdingTransport is a core that does not answer: it keeps each request, as the HTTP client does, until released.
 type holdingTransport struct {
-	entered atomic.Int64
-	release chan struct{}
+	entered, left atomic.Int64
+	release       chan struct{}
 }
 
 func (h *holdingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	h.entered.Add(1)
+	defer h.left.Add(1)
 	select {
 	case <-h.release:
 	case <-r.Context().Done():
@@ -236,6 +237,9 @@ func TestAHeldCallStaysInsideItsMemoryFigure(t *testing.T) {
 			}
 			waitFor(t, "the calls to be in flight", func() bool { return held.entered.Load() == calls })
 			per := (settledHeap() - before) / calls
+			if n := held.left.Load(); n != 0 {
+				t.Fatalf("%d of the calls ended while the heap was measured", n)
+			}
 			t.Logf("a held call keeps %.2f MiB of heap (figure: %.0f MiB)", float64(per)/(1<<20), float64(callMemory)/(1<<20))
 			if per > callMemory {
 				t.Errorf("a held call keeps %d bytes, over callMemory (%d)", per, callMemory)
