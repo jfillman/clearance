@@ -406,32 +406,48 @@ func native(v ref.Val, depth int) (any, error) {
 
 // FileDigests are the bound files' sha256 by path: every glob of bind.files, each matching at least one regular file.
 func (g *Gate) FileDigests() (map[string]string, error) {
+	out, missing, err := g.BoundFileDigests()
+	if err != nil {
+		return nil, err
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("bind.files: %s matches no file", missing[0])
+	}
+	return out, nil
+}
+
+// BoundFileDigests are the bound files' sha256 by path, as FileDigests, but a glob of bind.files that matches no file
+// is given back in missing rather than as an error: after the apply a bound file may be gone (deleted by the apply or
+// by tampering), and the report records that as a mismatch, never as nothing. A glob outside the configuration's
+// directory, a bad glob or an unreadable file is still an error.
+func (g *Gate) BoundFileDigests() (files map[string]string, missing []string, err error) {
 	out := map[string]string{}
 	if g.Config.Bind == nil {
-		return out, nil
+		return out, nil, nil
 	}
 	fsys := os.DirFS(g.Dir)
 	for _, pat := range g.Config.Bind.Files {
 		if filepath.IsAbs(pat) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(pat)), "../") {
-			return nil, fmt.Errorf("bind.files: %s is not under the configuration's directory", pat)
+			return nil, nil, fmt.Errorf("bind.files: %s is not under the configuration's directory", pat)
 		}
 		matches, err := doublestar.Glob(fsys, filepath.ToSlash(pat), doublestar.WithFilesOnly())
 		if err != nil {
-			return nil, fmt.Errorf("bind.files: %s: %w", pat, err)
+			return nil, nil, fmt.Errorf("bind.files: %s: %w", pat, err)
 		}
 		if len(matches) == 0 {
-			return nil, fmt.Errorf("bind.files: %s matches no file", pat)
+			missing = append(missing, pat)
+			continue
 		}
 		for _, m := range matches {
 			b, err := os.ReadFile(filepath.Join(g.Dir, filepath.FromSlash(m)))
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			sum := sha256.Sum256(b)
 			out[m] = hex.EncodeToString(sum[:])
 		}
 	}
-	return out, nil
+	return out, missing, nil
 }
 
 // FilesDigest is bind.files' digest: sha256 of the canonical JSON of path to digest.
