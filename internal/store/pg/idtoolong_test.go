@@ -12,15 +12,16 @@ import (
 // SQLSTATE 54000 is an id too long to index only when it names an index over an id, or an index row.
 func TestIDTooLong(t *testing.T) {
 	for name, c := range map[string]struct {
-		code, constraint, message, want string
+		code, constraint, file, message, want string
 	}{
-		"a named index":       {"54000", "clearance_evidence_event", "index row size 4200 exceeds btree version 4 maximum 2704", "source.event_id is too long to index"},
-		"no index named":      {"54000", "", "index row requires 100016 bytes, maximum size is 8191", "an identifier is too long to index"},
-		"another limit":       {"54000", "", "total size of jsonb object elements exceeds the maximum", ""},
-		"another code":        {"23505", "clearance_evidence_session", "duplicate key", ""},
-		"another code, a row": {"53200", "", "index row out of memory", ""},
+		"a named index":       {"54000", "clearance_evidence_event", "nbtutils.c", "index row size 4200 exceeds btree version 4 maximum 2704", "source.event_id is too long to index"},
+		"no index named":      {"54000", "", "indextuple.c", "index row requires 100016 bytes, maximum size is 8191", "an identifier is too long to index"},
+		"no index, in German": {"54000", "", "indextuple.c", "Indexzeile benötigt 100016 Bytes, Maximalgröße ist 8191", "an identifier is too long to index"},
+		"another limit":       {"54000", "", "jsonb_util.c", "total size of jsonb object elements exceeds the maximum", ""},
+		"another code":        {"23505", "clearance_evidence_session", "nbtinsert.c", "duplicate key", ""},
+		"another code, a row": {"53200", "", "indextuple.c", "index row out of memory", ""},
 	} {
-		err := fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: c.code, ConstraintName: c.constraint, Message: c.message})
+		err := fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: c.code, ConstraintName: c.constraint, File: c.file, Message: c.message})
 		got := ""
 		if long := idTooLong(err); long != nil {
 			got = long.Error()
