@@ -196,6 +196,14 @@ the stream starts at an anchor), so a copy and its source compare as one string 
 `--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
 [`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
 
+## `clearance packet`
+
+Makes an evidence packet from the chain, or with `--stream <id>` from a mirrored stream on a database
+(`clearance packet (--dsn <dsn> [--stream <id>] | --file <jsonl>) --out <dir>`). The flags, the files and the notice
+about streams that are not included are on [the evidence packet](packet.md). Exit 0: written; 1: no packet was written
+(a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
+error, including `--stream` with `--file`.
+
 ## `clearance chain clear-suspect`
 
 Clears the chain-suspect markers after an investigation. When the core finds a bad record it records a marker and stays

@@ -53,10 +53,12 @@ clearance packet --dsn "$CLEARANCE_DSN" --out ./packet-2026-10 \
 
 It opens the database read-only, reads the chain from genesis (**verifying it as it goes**: a chain that does not
 verify makes no packet), and writes the directory, which must not exist or be empty. `--file chain.jsonl` reads a dump
-instead of a database (the lab, the tests). Flags:
+instead of a database (the lab, the tests). `--stream <id>` makes [the packet of a mirrored
+stream](#a-packet-of-a-mirrored-stream). Flags:
 
 | Flag | Meaning |
 | --- | --- |
+| `--stream` | A mirrored stream's id: the packet is made from that stream's records, not the store's own chain. Needs a database; with `--file` it is a usage error (exit 2) |
 | `--from`, `--to`, `--days` | The window, RFC 3339 or a date; `to` is exclusive, defaults to now and is never in the future; `from` defaults to `--days` (30) before `to`; at most 366 days; records stamped in the current second fall in the next packet; to include them, build after that second ends. |
 | `--scope` | An observed scope (account, cluster or workspace), repeatable. None: every scope the chain holds an observation or health record for. A scope you name that has no collector is printed blind |
 | `--view` | `packet` (default), `freeze` or `incident`: [the scoped views](#freeze-and-incident-reports) |
@@ -87,6 +89,41 @@ component definition.
 
 The packet is deterministic: the same chain, window and parameters give the same bytes (no clock in the PDF, none in the
 OSCAL document), so a re-run is a check.
+
+## A packet of a mirrored stream
+
+A receiver holds another install's chain as a [mirrored stream](sync.md). Its records are not in the receiver's own
+packet. `clearance packet --stream <id> --dsn <receiver's dsn>` makes a packet of them, with the same flags, views and
+files:
+
+```sh
+clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 --from 2026-10-10 --to 2026-11-09
+```
+
+- **It verifies the stream first**, as [`verify --stream`](sync.md#verifying-a-mirrored-stream) does, up to the head
+  read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
+  problem, exits 1 with the reason and writes no directory.
+- **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
+  inclusion proofs are built from every record hash from the first.
+- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count}`, and the PDF and
+  `clearance verify` say the packet is of a mirrored stream and name the sender's log (`origin`).
+- **The checkpoint** is the sender's newest one held in full. Its keys are the stream's registered keys unless
+  `--ledger-log-keys` is given. Records below its size are `checkpointed`, with proofs; the rest are
+  `recorded-not-checkpointed`. The words are "signed by the sender's log". "Witnessed" appears only when you give
+  `--ledger-witness-policy` and the checkpoint satisfies it; without that, the control assertion about checkpointed
+  records is worded the same way. (The OSCAL file is the mapping's definition and keeps its own wording.)
+- **Partial attestations.** When `attested_count` is above the checkpoint's size, the packet says those records rest on
+  a partial attestation that it does not carry.
+- **No attestation bundles.** A bundle is kept by the install that made the change. They are listed as missing; this
+  install's own attestation under the same change id is another install's.
+- A stream's packet cannot be [published](assurance.md) to a core (`409`): it was not read from that core's chain.
+
+### Streams a packet does not include
+
+When the chain holds `sync.accepted` records the core wrote, `header.mirrored_streams_not_read` lists each stream as
+`{stream, records, head_hash}`, the coverage statement and the PDF say those records are not in the packet, and the
+command prints the same line on stderr and still exits 0. The list is read from the chain, so a `--file` dump gives it
+too. With no such record the packet is unchanged.
 
 ## Sections
 

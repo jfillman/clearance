@@ -139,6 +139,10 @@ the witness check, exits 2, and still checks the records, the chain links, the f
 that says it has a checkpoint but whose checkpoint file is missing is a **failure** (a checkpoint removed to make a
 packet look unwitnessed), not a NOT CHECKPOINTED.
 
+A [packet of a mirrored stream](packet.md#a-packet-of-a-mirrored-stream) is checked the same way, with the sender's
+log keys (`--log-keys`). The report says the packet is of a mirrored stream, names the sender's log, and fails a
+checkpoint of any other log. With no checkpoint it says none of the sender's log is held.
+
 ## Offline, and installable alone
 
 The verifier opens only the packet directory, the key files you name and the seen-checkpoints note. The
