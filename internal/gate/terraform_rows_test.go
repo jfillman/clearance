@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/gate"
@@ -239,5 +240,58 @@ func TestTerraformRowsFollowThePolicy(t *testing.T) {
 		if _, goTier := legacyPlanTier(d, true, f.targeted, pol, nil); core != goTier {
 			t.Fatalf("%s: rows %d, Go %d", f.name, core, goTier)
 		}
+	}
+}
+
+// A plan at a description's limit (describe.MaxItems resources, and the most fields one resource may name) keeps the tier
+// and the reasons of the Go table: no rule runs into the CEL cost limit, which would raise the plan to tier 3. The times are
+// logged beside the Go table's.
+func TestAPlanAtTheLimitKeepsItsTier(t *testing.T) {
+	tags := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("/tags/key-%03d", i)
+		}
+		return out
+	}
+	full := func(res func(i int) gate.Resource) []gate.Resource {
+		out := make([]gate.Resource, describe.MaxItems)
+		for i := range out {
+			out[i] = res(i)
+		}
+		return out
+	}
+	addr := func(i int) string { return fmt.Sprintf("module.net[%d].aws_vpc.lab", i) }
+	last := func(rs []gate.Resource, r gate.Resource) []gate.Resource { return append(rs[:len(rs)-1], r) }
+	tagged := func(i int) gate.Resource { return tfres(addr(i), "aws_vpc", update, "/tags/Owner", "/tags_all/Owner") }
+	requested := tfres("aws_instance.b", "aws_instance", replace)
+	requested.ActionReason = "replace_by_request"
+	for _, f := range []struct {
+		tfFixture
+		protected bool
+		tier      int
+	}{
+		{tfFixture{"tags only", full(tagged), false}, true, 1},
+		{tfFixture{"40 tags each", full(func(i int) gate.Resource { return tfres(addr(i), "aws_vpc", update, tags(40)...) }), false}, true, 1},
+		{tfFixture{"one with the most fields", last(full(tagged), tfres("aws_vpc.last", "aws_vpc", update, tags(describe.MaxFields)...)), false}, true, 1},
+		{tfFixture{"creates", full(func(i int) gate.Resource { return tfres(addr(i), "aws_vpc", create) }), false}, true, 2},
+		{tfFixture{"tags only, targeted", full(tagged), true}, true, 2},
+		{tfFixture{"tags only, the last is -replace, not protected", last(full(tagged), requested), false}, false, 3},
+		{tfFixture{"tags only, the last destroys", last(full(tagged), tfres("aws_vpc.last", "aws_vpc", destroy)), false}, true, 3},
+	} {
+		d := planDescription(t, f.rs, f.targeted)
+		if len(d.Items) != describe.MaxItems {
+			t.Fatalf("%s: %d items", f.name, len(d.Items))
+		}
+		start := time.Now()
+		got, tier := gate.PlanTier(d, f.protected, f.targeted, baseline, nil)
+		kind := time.Since(start)
+		start = time.Now()
+		want, goTier := legacyPlanTier(d, f.protected, f.targeted, baseline, nil)
+		table := time.Since(start)
+		if tier != f.tier || goTier != f.tier || !slices.Equal(got, want) {
+			t.Errorf("%s: the kind gives tier %d, the Go table %d, want %d; the same reasons: %v", f.name, tier, goTier, f.tier, slices.Equal(got, want))
+		}
+		t.Logf("%s: the kind %s, the Go table %s", f.name, kind.Round(time.Microsecond), table.Round(time.Microsecond))
 	}
 }
