@@ -4,8 +4,10 @@
   repeatable) and `--require-token`, or `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` (comma
   separated) and `CLEARANCE_REQUIRE_TOKEN`; the `terraform` and `register` actions take `trusted-key-file`,
   `trusted-key-thumbprint` and `require-token`. With a pin, a token verifies only against a pinned key (a key the core
-  serves counts only when its recomputed thumbprint is pinned) and no token is refused, so a substituted core cannot
-  clear a change; `--require-token` alone refuses no token or one that does not verify (exit 1). `release` now verifies the token against the plan
+  serves counts only when its recomputed thumbprint is pinned) and a change without a token is refused, so a
+  substituted core cannot clear a change; `--require-token` alone refuses a change whose token is missing or does not
+  verify (exit 1). A `--require-token=false`
+  given beside a pin has no effect, and the command says so. `release` now verifies the token against the plan
   file's digest when either option is set. With neither, the gates behave as before and print one line on stderr saying
   the token is not pinned or required. `sdk/gate` (Beta API change): `Config.TrustedKeys`, `TrustedThumbprints` and
   `RequireToken`, `LoadTrustedKeys`, `Runner.Pinned`, `Runner.RequireToken`, `ErrUnpinnedKey` and `ErrNoToken`;

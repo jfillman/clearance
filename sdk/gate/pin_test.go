@@ -350,3 +350,34 @@ func unsigned(t *testing.T, raw []byte) []byte {
 	}
 	return out
 }
+
+// A pin stops a false answer, not a blocked one (docs/gate/trust-model.md): when the core cannot be reached after it
+// gave a tier 1 change's tier, the outage rule applies the change and records it, though the core's key is not the
+// pinned one and RequireToken is set. Config.Outage holds the tier instead.
+func TestAPinDoesNotChangeTheOutageRule(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	proxy := coretest.NewProxy(t, core.URL)
+	proxy.Drop(func(r *http.Request) bool { return r.Method == http.MethodGet })
+	run := func(h byte, wait time.Duration, outage map[int]OutageAction) (*Result, *testGate, error) {
+		r, err := New(Config{Core: ClientOptions{BaseURL: proxy.URL, Token: client.StaticToken(coretest.Principal),
+			Provider: coretest.Provider, Timeout: 2 * time.Second, BreakerCooldown: 200 * time.Millisecond}, OutboxDir: t.TempDir(),
+			TrustedKeys: []*ecdsa.PublicKey{newSigner(t).Public()}, RequireToken: true, Outage: outage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := tree(head(h), "pass")
+		res, err := r.Run(ctxFor(t, wait), g)
+		return res, g, err
+	}
+	res, g, err := run('e', 10*time.Second, nil)
+	if err != nil || !res.Applied || !g.grant.Degraded || g.grant.Claims != nil || g.grant.Tier != 1 {
+		t.Fatalf("allow-and-record: %+v %+v %v", res, g.grant, err)
+	}
+	if recs := devRecords(t, core.URL, "deploy.degraded"); len(recs) != 1 || recs[0]["decision"] != "allow" {
+		t.Fatalf("records %v", recs)
+	}
+	res, g, err = run('f', 2*time.Second, map[int]OutageAction{0: OutageHold, 1: OutageHold})
+	if !errors.Is(err, ErrNoDecision) || res.Proceed || g.applied.Load() != 0 {
+		t.Fatalf("configured hold: %+v %v", res, err)
+	}
+}

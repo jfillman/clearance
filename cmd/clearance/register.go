@@ -419,6 +419,7 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	if err != nil {
 		return fail(err)
 	}
+	trust.noteOffFlag("register", stderr)
 	raw, err := marshal(body, false)
 	if err != nil {
 		return fail(err)

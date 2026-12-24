@@ -78,6 +78,7 @@ type tokenTrust struct {
 	prints  []string           // Config.TrustedThumbprints
 	require bool               // Config.RequireToken; always true with a pin
 	pin     *token.Pin         // nil: not pinned
+	offFlag bool               // --require-token=false was given beside a pin: it has no effect
 }
 
 // load reads the options: the flags, else the environment. A key file that does not read, a thumbprint that is not one
@@ -124,7 +125,8 @@ func (t *trustFlags) load(env map[string]string) (*tokenTrust, error) {
 	}
 	tt.pin = pin
 	if pin != nil {
-		tt.require = true // whatever --require-token says: no token is refused like a token of another key
+		tt.require = true // whatever --require-token says: a missing token refuses, like one of another key
+		tt.offFlag = t.require.set && !t.require.v
 	}
 	return tt, nil
 }
@@ -135,6 +137,14 @@ func (tt *tokenTrust) set() bool { return tt.pin != nil || tt.require }
 // noteUntrusted is the one line a gate step with neither option prints when it proceeds.
 func noteUntrusted(name string, stderr io.Writer) {
 	fmt.Fprintf(stderr, "clearance %s: the clearance token is not pinned or required: this gate trusts the core it calls (%s)\n", name, trustModelDoc)
+}
+
+// noteOffFlag says, in one line, that a --require-token=false given beside a pin has no effect. Only the flag counts: a
+// CLEARANCE_REQUIRE_TOKEN=false may be a whole job's setting, and the actions pass the flag only for true.
+func (tt *tokenTrust) noteOffFlag(name string, stderr io.Writer) {
+	if tt.offFlag {
+		fmt.Fprintf(stderr, "clearance %s: --require-token=false has no effect: a pinned key requires a token\n", name)
+	}
 }
 
 // tokenWant is what a gate step binds a token to. root is the subject's root as the gate computed it (the plan file's
