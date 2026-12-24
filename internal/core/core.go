@@ -1301,6 +1301,10 @@ func (c *Core) refreshFeeds(ctx context.Context) {
 	}
 }
 
+// listen opens Run's plain, metrics and verify listeners. A variable so that a test can see which listeners Run opened and on
+// which ports, instead of guessing a free port beforehand.
+var listen = net.Listen
+
 // Run builds the core and serves it on cfg.Listen until ctx ends, then drains requests (ShutdownTimeout), stops
 // the loops and closes the store. ready, when set, gets the bound address once the core is built and serving (the listener itself opens earlier and answers only /healthz and /readyz until then).
 func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr string)) error {
@@ -1315,7 +1319,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	var ln net.Listener
 	if cfg.Listen != tlsutil.Off {
-		if ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+		if ln, err = listen("tcp", cfg.Listen); err != nil {
 			if tlsLn != nil {
 				_ = tlsLn.Close()
 			}
@@ -1371,7 +1375,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	// The opt-in metrics listener opens with the others, so the verify gauges can be scraped while the chain is verified.
 	if cfg.MetricsListen != "" {
-		mln, err := net.Listen("tcp", cfg.MetricsListen)
+		mln, err := listen("tcp", cfg.MetricsListen)
 		if err != nil {
 			shutdown()
 			return fmt.Errorf("core: metrics listen %s: %w", cfg.MetricsListen, err)
@@ -1435,7 +1439,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	// below runs: there is no socket for the public page.
 	var vs *http.Server
 	if cfg.VerifyListen != "" {
-		vln, err := net.Listen("tcp", cfg.VerifyListen)
+		vln, err := listen("tcp", cfg.VerifyListen)
 		if err != nil {
 			stopLoops()
 			<-loopsDone
