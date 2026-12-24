@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
 // Options are the parts a test (or the build) swaps: the HTTP client for the IdP, the clock, the bundle, the secret.
@@ -94,12 +95,17 @@ func New(cfg Config, log *slog.Logger, o Options) (*Server, error) {
 	if cfg.GatewayURL != "" {
 		s.gateway, _ = url.Parse(cfg.GatewayURL)
 	}
+	// CLEARANCE_CA_FILE is for the calls to the api and the core only; the gateway and the IdP keep the system roots.
+	caConf, err := tlsutil.ClientConfig(cfg.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("CLEARANCE_CA_FILE: %w", err)
+	}
 	s.proxies = map[string]*proxy{
-		"/api/read/":  s.newProxy(s.api, false),
-		"/api/write/": s.newProxy(s.core, true),
+		"/api/read/":  s.newProxy(s.api, false, caConf),
+		"/api/write/": s.newProxy(s.core, true, caConf),
 	}
 	if s.gateway != nil {
-		s.proxies["/api/gateway/"] = s.newProxy(s.gateway, false)
+		s.proxies["/api/gateway/"] = s.newProxy(s.gateway, false, nil)
 	}
 	return s, nil
 }
