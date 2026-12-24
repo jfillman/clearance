@@ -272,7 +272,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ### Changed
 
 - The contract documents' `info.version` follows the [version policy](docs/consumers.md#version-policy): an additive
-  change bumps the minor revision. `clearance-core.json` is now 1.1.0 (the Python client's `CONTRACT_VERSION` with
+  change bumps the minor revision. `clearance-core.json` is now 1.2.0 (the Python client's `CONTRACT_VERSION` with
   it) and `clearance-api.json` 1.2.0, and CI refuses a contract change that lacks the revision bump it needs.
 
 - With the opt-in on, the Argo CD agent reports out-of-band writes in a namespace from the moment an Application opts into it, not only after the namespace's first clear: the exception scan also reads the in-cluster, configured destination namespaces of the Applications that ask for protection, attributing findings to the Application's app and environment. Admission still refuses only after the first clear. An install that opted in and has no clear yet starts seeing `deploy.exception` (`out-of-band`) records, including one for the objects already in the namespace (docs/upgrade.md).
