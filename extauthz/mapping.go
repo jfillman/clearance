@@ -162,7 +162,7 @@ func mapMCP(ev *Evaluation, body []byte, truncated bool) {
 	// A partial body is never mapped to its method or tool. What follows the cut can repeat "method" or "name" with
 	// another value that the server reads (the last of a repeated key wins in most JSON readers), so the part that
 	// arrived does not show what will run: the call maps to the unknown action, which the core refuses, and says the
-	// body was cut. Fail closed: raise the filter's max_request_bytes for a route whose calls are larger.
+	// body was cut. Fail closed: raise the filter's max_request_bytes (up to maxBody) for a route whose calls are larger.
 	ev.Action.Properties.ArgsTruncated = true
 }
 

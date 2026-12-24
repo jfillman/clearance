@@ -56,7 +56,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   is taken as the same), the adapter sends `args_truncated: true` and no arguments. A cut JSON-RPC body is never mapped to
   its method or tool: what follows the cut can repeat `"method"` or `"name"` with another value, which the MCP server
   would read, so it maps to action `unknown`, which the core refuses and records. Every truncated MCP call is therefore
-  denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger. A cut model call
+  denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger, up to 1 MiB: the adapter reads no more, so a call with a larger body is always denied. A cut model call
   keeps `model.call` but its model is `unknown`, for the same reason (a second `"model"` could follow the cut). Configure the filter with `with_request_body`
   and `allow_partial_message: true`: without `allow_partial_message` Envoy itself fails the request when the body is
   over the limit. A gateway that sends the size `-1` (unknown) and no partial-body header, as agentgateway does over
