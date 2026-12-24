@@ -167,7 +167,7 @@ networkPolicy:
       - ipBlock: {cidr: 10.0.12.0/24}
 verifiers: ["ci/deploy-gate"]      # your CI job's principal; add providers: [...] for each gateway
 EOF
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 
@@ -220,9 +220,9 @@ Every upgrade, and before a rollback.
 
 ```shell
 # check exits 0: nothing blocks; 1: something does; 2: it could not run. The upgrade runs only on 0.
-clearance upgrade check --to v0.75.0 --url https://clearance.example.com --token-file token \
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
-  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs           # verifies the evidence chain, read-only
 ```
 

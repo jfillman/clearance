@@ -44,7 +44,7 @@ kubectl create namespace clearance
 # The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
 kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
 
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
 

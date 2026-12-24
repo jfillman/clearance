@@ -101,7 +101,7 @@ own once the core is upgraded: its next sync registers again.
 ## `clearance upgrade check`
 
 ```
-clearance upgrade check --to v0.60.0 --url https://clearance.example.com --token-file /path/to/token \
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file /path/to/token \
   --provider argocd-agent=0.58.0
 ```
 

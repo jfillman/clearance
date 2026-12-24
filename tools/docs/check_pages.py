@@ -16,6 +16,10 @@ Size (DOC-14): no page is over 6,000 words, counted as `split_reference.py words
 front matter included), and a page over 5,500 gets a warning. The pages in OVERSIZE may be longer, each up to the
 limit written there.
 
+Versions: an install or upgrade command takes the Clearance version from the build ({{ clearance_version }},
+{{ clearance_tag }}, tools/docs/hooks.py). One that names a fixed version is a finding, because it goes stale with the
+next release. The upgrade notes (VERSION_NOTES) are about named releases, so they may name one.
+
 Diagrams (DOC-2, docs/visuals/STYLE.md): every `<figure class="clr-diagram">` holds an image of an SVG under
 docs/visuals/ with alt text, a <figcaption> and a text description (`<details class="clr-diagram-text">`), and every
 `depth: 2` page has one before its first `##` heading. The depth-2 pages written before the rule are listed in
@@ -62,6 +66,11 @@ OVERSIZE = {
     "statement.md": 6500,
 }
 BRIEF_MAX_WORDS = 150
+# A fixed Clearance version in a command: the chart with --version (in either order), or `clearance upgrade check --to`.
+_VERSION = r"v?\d+\.\d+\.\d+"
+FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b[^\n]*?--version[ =]+%(v)s|--version[ =]+%(v)s\b[^\n]*?charts/clearance"
+                           r"|\bclearance upgrade check\b[^\n]*?--to[ =]+%(v)s" % {"v": _VERSION})
+VERSION_NOTES = ("upgrade/notes-by-release.md",)
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 DEPTHS = ("1", "2", "3")
 COMPONENTS_FILE = Path("visuals") / "components.yaml"  # under the docs directory
@@ -467,6 +476,16 @@ def check_size(path, name, text):
     return [], []
 
 
+def check_versions(path, name, text):
+    """An install or upgrade command that names a fixed Clearance version (name: the page's path under docs/)."""
+    if name in VERSION_NOTES:
+        return []
+    joined = re.sub(r"\\\n", "  ", text)  # a command continued with a backslash is one line; the offsets stay the same
+    return ["%s:%d: a fixed Clearance version in an install or upgrade command: write {{ clearance_version }} (the chart) "
+            "or {{ clearance_tag }} (the release)" % (path, text.count("\n", 0, m.start()) + 1)
+            for m in FIXED_VERSION.finditer(joined)]
+
+
 def nav_titles(mkdocs_text):
     """The navigation title of every entry under `nav:` (a `- Title: file.md` or `- Title:` line)."""
     titles = []
@@ -526,6 +545,7 @@ def main(argv=None):
         findings += check_page(p.as_posix(), text, docs, component_ids(comps))
         too_long, near = check_size(p.as_posix(), p.relative_to(docs).as_posix(), text)
         findings += too_long
+        findings += check_versions(p.as_posix(), p.relative_to(docs).as_posix(), text)
         warnings += near
         fm, _ = parse_front_matter(text)
         if fm and isinstance(fm.get("component"), str):
