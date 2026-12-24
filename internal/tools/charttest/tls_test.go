@@ -140,11 +140,11 @@ func TestTLSRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no certificate source":     {[]string{"--set", "tls.certManager.enabled=false"}, "tls.existingSecrets"},
-		"port clash":                {[]string{"--set", "tls.port=8080"}, "must differ"},
-		"service port clash":        {[]string{"--set", "service.port=8443"}, "must differ from service.port"},
-		"plain off with the web UI": {[]string{"--set", "tls.plainHttp=false", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s"}, "tls.plainHttp false is not supported with web"},
-		"plain off with a route":    {[]string{"--set", "tls.plainHttp=false", "--set", "httpRoutes.core.enabled=true", "--set", "httpRoutes.core.parentRefs[0].name=gw"}, "tls.plainHttp false is not supported with httpRoutes.core"},
+		"no certificate source":            {[]string{"--set", "tls.certManager.enabled=false"}, "tls.existingSecrets"},
+		"port clash":                       {[]string{"--set", "tls.port=8080"}, "must differ"},
+		"service port clash":               {[]string{"--set", "service.port=8443"}, "must differ from service.port"},
+		"plain off with the web UI, no CA": {[]string{"--set", "tls.plainHttp=false", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s"}, "web.tls.caConfigMap"},
+		"plain off with a route":           {[]string{"--set", "tls.plainHttp=false", "--set", "httpRoutes.core.enabled=true", "--set", "httpRoutes.core.parentRefs[0].name=gw"}, "tls.plainHttp false is not supported with httpRoutes.core"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, append(append([]string{}, base...), tc.args...)...)
