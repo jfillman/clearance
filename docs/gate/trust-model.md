@@ -144,9 +144,27 @@ With or without a trusted key, the plugin refuses an answer about another app, e
 than it asked about (`CMP-REFUSED-ANSWER`), serves only tiers 0 and 1 in an outage, and serves nothing the core last
 confirmed more than 24 hours ago.
 
-The agent counts the feeds it refuses because no trusted key signed them ([its metrics](argo-agent.md#the-agents-metrics)).
+The agent counts the feeds it refuses because no trusted key signed them ([its metrics](#the-agents-metrics)).
 `clearance-cmp doctor` warns when no trusted key is set, and fails when the core signs with a key that is not trusted.
 The order to turn it on is in [upgrade.md](../upgrade.md#0770-trusted-keys-for-argo-cd).
+
+### The agent's metrics
+
+Off by default. `metricsListen` (the agent's `--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`), a `host:port` such as `:9103`, serves
+`/metrics` over plain http on the agent's pod, with no authentication. The chart renders no PodMonitor for it: scrape the
+container port `metrics`, or set `podAnnotations`.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `clearance_agent_trusted_keys` | gauge | The keys the feed must be signed by (`trustedKeys`). 0: any key clearance-api serves is taken |
+| `clearance_agent_feed_reads_total` | counter | Reads of the grant feed since the agent started, by `result` (below) |
+| `clearance_agent_feed_verified_timestamp_seconds` | gauge | When the feed last verified. Absent until it has once |
+
+`result` is `verified`; `untrusted_key` (signed by a key that is not trusted, or that clearance-api does not serve); `refused` (any other failed
+check: expired, replayed, incomplete, another cluster's); or `unavailable` (the feed or the keys could not be read). Every result but
+`verified` leaves the grants as they are, and they run out. A rise of `untrusted_key` after the core's key was replaced means the new key
+is not in `trustedKeys` yet; at any other time, find out what answers at `apiURL`. With `ha.enabled` only the replica that holds the
+Lease reads the feed, so take the sum of the counter and the maximum of the time over the pods.
 
 ## When the core does not answer
 

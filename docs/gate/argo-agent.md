@@ -359,7 +359,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
 | `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
-| `metricsListen` | `""` | `host:port` of the listener for [the agent's metrics](#the-agents-metrics), for example `:9103`. Empty: off |
+| `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
 The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
 `--probe-listen` (`:8080`: `/healthz`, `/readyz`, `/metrics`), `--tls-cert-file`, `--tls-key-file`, `--max-cache-age`, `--wait-image`,
@@ -371,21 +371,3 @@ The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew
 **Not verified:** none of this has run on a cluster. Unverified: the webhook's latency under Argo CD's sync bursts on a real cluster (the
 decision is an in-memory lookup), cert-manager's CA injection timing on the first install (the configuration is applied in audit, `Ignore`,
 long before it becomes `Fail`), and the CREATE-only clock on a production API server (proven on envtest 1.36.2 only).
-
-### The agent's metrics
-
-Off by default. `metricsListen` (the agent's `--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`), a `host:port` such as `:9103`, serves
-`/metrics` over plain http on the agent's pod, with no authentication. The chart renders no PodMonitor for it: scrape the
-container port `metrics`, or set `podAnnotations`.
-
-| Metric | Type | Meaning |
-| --- | --- | --- |
-| `clearance_agent_trusted_keys` | gauge | The keys the feed must be signed by (`trustedKeys`). 0: any key clearance-api serves is taken |
-| `clearance_agent_feed_reads_total` | counter | Reads of the grant feed since the agent started, by `result` (below) |
-| `clearance_agent_feed_verified_timestamp_seconds` | gauge | When the feed last verified. Absent until it has once |
-
-`result` is `verified`; `untrusted_key` (signed by a key that is not trusted, or that clearance-api does not serve); `refused` (any other failed
-check: expired, replayed, incomplete, another cluster's); or `unavailable` (the feed or the keys could not be read). Every result but
-`verified` leaves the grants as they are, and they run out. A rise of `untrusted_key` after the core's key was replaced means the new key
-is not in `trustedKeys` yet; at any other time, find out what answers at `apiURL`. With `ha.enabled` only the replica that holds the
-Lease reads the feed, so take the sum of the counter and the maximum of the time over the pods.
