@@ -890,10 +890,11 @@ an auditor also reads every change with its clearance token. `CLEARANCE_API_RECO
 
 Start with `after=-1` to copy the whole chain, or with no cursor to follow from the head, which the stream names first.
 
-**Give the reader its own service account.** A route takes the first role it admits, so a principal that is also a
-`notifier` or a `feed` reader is that on the stream and is refused records. One that is also an `auditor` keeps the
-auditor's read. A person is never a record reader. A glob of `*`, or one with no literal character, is refused at
-start-up (and at render).
+**Give the reader its own service account.** Name that account in the setting: a glob that covers a whole namespace or
+cluster gives every service account there the whole evidence chain, and the start-up check refuses only globs with no
+literal character. A route takes the first role it admits, so a principal that is also a `notifier` or a `feed` reader
+is that on the stream and is refused records. One that is also an `auditor` keeps the auditor's read. A person is never
+a record reader. A glob of `*`, or one with no literal character, is refused at start-up (and at render).
 
 ## The contract
 
