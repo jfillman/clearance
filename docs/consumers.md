@@ -111,6 +111,8 @@ Three words. They say what a release will not change under you.
 **Beta**
 
 - The Python client, `clearance-core-client`.
+- Search and coverage over a mirrored stream: `GET /v1/sync/streams/{id}/evidence` and
+  `GET /v1/sync/streams/{id}/coverage` ([sync.md](sync.md#searching-a-stream-and-its-coverage)), new in this release.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
@@ -287,6 +289,7 @@ in that release's copy of the document, which is also a release asset.
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
+| `clearance-api.json` | 1.5.0 | v0.77.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
 Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
