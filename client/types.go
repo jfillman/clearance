@@ -685,6 +685,26 @@ type ChangeRequest struct {
 	// Subject is a saved Terraform plan (G-TF-1); with it, Cluster and TreeDigest may be empty and Objects is an
 	// empty list (not nil: the core refuses "objects": null).
 	Subject *PlanSubject `json:"subject,omitempty"`
+	// Description is a change of a kind loaded from a signed pack (SDK-2): the description binds it, so the request
+	// carries no subject, objects or definition, and treeDigest is left out of the JSON (the core refuses the key
+	// beside a description). App, Env, Cluster, Repo, PR, Head and Base must be the description's target and source
+	// (they are sent, so an empty one is refused unless the description's is empty too).
+	Description *ChangeDescription `json:"description,omitempty"`
+}
+
+// MarshalJSON is the request as the core reads it: with a Description, the treeDigest key is left out.
+func (r ChangeRequest) MarshalJSON() ([]byte, error) {
+	type plain ChangeRequest
+	raw, err := json.Marshal(plain(r))
+	if err != nil || r.Description == nil {
+		return raw, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	delete(m, "treeDigest")
+	return json.Marshal(m)
 }
 
 // BehindPerson is a person added to a change's excluded set after its first registration (Role: proposer or promoter).

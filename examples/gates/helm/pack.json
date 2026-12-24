@@ -1,0 +1,367 @@
+{
+  "apiVersion": "clearance.kind/v1",
+  "defaultTier": 1,
+  "description": "Example pack for the CLI gate (docs/cli-gate.md): a Helm release applied by `helm upgrade --install`, with no Argo CD. One item per object `helm template` renders: type its kind, id namespace/name, op update (an upgrade applies every object). Workloads are tier 2 (availability); Secrets, RBAC and NetworkPolicies are tier 3; ConfigMaps and Services the default tier 1. A kind not listed is refused (DG-UNBOUND). Copy it, rename it under your own reverse-DNS name, and sign it.",
+  "itemRules": [
+    {
+      "class": [
+        "credential-exposure"
+      ],
+      "name": "helm:secret",
+      "reason": "a Secret's data changes",
+      "tier": 3,
+      "types": [
+        "Secret"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "privilege"
+      ],
+      "name": "helm:rbac",
+      "tier": 3,
+      "types": [
+        "ServiceAccount",
+        "Role",
+        "RoleBinding",
+        "ClusterRole",
+        "ClusterRoleBinding"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "security-boundary"
+      ],
+      "name": "helm:network-policy",
+      "tier": 3,
+      "types": [
+        "NetworkPolicy"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "availability"
+      ],
+      "name": "helm:workload",
+      "tier": 2,
+      "types": [
+        "Deployment",
+        "StatefulSet",
+        "DaemonSet",
+        "Job",
+        "CronJob",
+        "PodDisruptionBudget",
+        "HorizontalPodAutoscaler",
+        "Ingress"
+      ],
+      "when": "true"
+    }
+  ],
+  "itemTypes": [
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Deployment"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "StatefulSet"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "DaemonSet"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Job"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "CronJob"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Service"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "ConfigMap"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Secret"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Ingress"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "ServiceAccount"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "Role"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "RoleBinding"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "ClusterRole"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "ClusterRoleBinding"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "NetworkPolicy"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "PodDisruptionBudget"
+    },
+    {
+      "ops": [
+        "update"
+      ],
+      "type": "HorizontalPodAutoscaler"
+    }
+  ],
+  "name": "com.example.helm-release",
+  "root": "merkle/1",
+  "subjectSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "bind": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "sha256 of the bound files (clearance gate: bind.files)",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "output": {
+            "description": "sha256 of the redacted dry-run output (bind.output)",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "bind"
+    ],
+    "type": "object"
+  },
+  "tests": [
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "Deployment",
+            "id": "web/web",
+            "op": "update"
+          },
+          {
+            "type": "ConfigMap",
+            "id": "web/web-config",
+            "op": "update"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.helm-release",
+          "root": "777f6e5676442f329a29a345a90884cd209b194ce4eeca42604464c823e7981a",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "helm:workload"
+        ],
+        "tier": 2
+      },
+      "name": "a Deployment is tier 2"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "Secret",
+            "id": "web/web-db",
+            "op": "update"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.helm-release",
+          "root": "768164bac4443a74e2b594a2dd2bcacc31124eead118972256f62c7717634988",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "helm:secret"
+        ],
+        "tier": 3
+      },
+      "name": "a Secret is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "ConfigMap",
+            "id": "web/web-config",
+            "op": "update"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.helm-release",
+          "root": "ffe57ffc2b8ff9db5113cf2f7ad04c187a3eeaac063397a2bed437db178299aa",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "tier": 1
+      },
+      "name": "a ConfigMap alone is tier 1"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "type": "CustomThing",
+            "id": "web/x",
+            "op": "update"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.helm-release",
+          "root": "5e3fdf114145e2f12a3a90d6fb80e255f16b81548ef31a609a47fa3d0ba91d32",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "refused": "DG-UNBOUND"
+      },
+      "name": "a kind the pack does not list is refused"
+    }
+  ],
+  "version": 1
+}

@@ -158,6 +158,10 @@ type Server struct {
 	// transaction as the append it guards.
 	outcomeMu sync.Mutex
 
+	// afterForeignGuard, when set (a test's hook, nil otherwise), runs between a foreign evaluation's truncation guard
+	// and its decision.
+	afterForeignGuard func()
+
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
 	// Its wait ends with the request's context (SC-9): a request that gave up leaves without a lookup.

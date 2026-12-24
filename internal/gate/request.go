@@ -103,6 +103,9 @@ type ChangeRequest struct {
 	Description *describe.Description
 	// loaded is the description's kind, set by Register from the kinds in force before it classifies.
 	loaded *kinds.Loaded
+	// modelFrom is where Register filled the From of a plugin's added model values from (CF-43, fillLastModel),
+	// keyed by modelKey; the reason names it. nil when nothing was filled.
+	modelFrom map[string]modelSource
 }
 
 // treeKind says whether the change binds to a manifest tree (a manifest-tree change or a definition release), so

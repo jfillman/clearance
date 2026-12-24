@@ -1,0 +1,124 @@
+# Clearance CLI gate (experimental): hold, release, report or run a change a gate.yaml describes (docs/cli-gate.md).
+# The same shape as the Terraform gate's action: `step: hold` after the dry run's inputs exist, `step: release` just
+# before the apply, `step: report` after it, or `step: run` for all three around the apply command in one step. The
+# calling job needs `permissions: id-token: write` (Clearance accepts the workflow's own OIDC token). Only what the
+# gate.yaml maps leaves the runner: never the dry run's output, never the apply's log.
+name: Clearance CLI gate
+description: Describe a change with a gate.yaml, hold it for Clearance, prove it is the cleared change before the apply, and report the apply's outcome.
+inputs:
+  step:
+    description: hold, release, report or run
+    required: true
+  url:
+    description: Clearance's gateway URL
+    required: true
+  config:
+    description: The gate's clearance.gate/v1 configuration
+    required: false
+    default: gate.yaml
+  clearance:
+    description: The change's id (the `clearance` output of the hold step); required for release and report
+    required: false
+    default: ""
+  exit-code:
+    description: report - the apply step's exit status (for example steps.apply.outcome == 'success' && '0' || '1')
+    required: false
+    default: ""
+  apply-log:
+    description: report - the apply's output, read by report.applied on the runner and never sent
+    required: false
+    default: ""
+  apply:
+    description: run - the apply command, split on spaces (for example flyway migrate)
+    required: false
+    default: ""
+  audience:
+    description: The OIDC token's audience Clearance expects
+    required: false
+    default: clearance
+  args:
+    description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run)
+    required: false
+    default: ""
+outputs:
+  clearance:
+    description: "hold, run - the change's id"
+    value: ${{ steps.run.outputs.clearance }}
+  result:
+    description: "The first line the step printed (hold - the id, state and tier)"
+    value: ${{ steps.run.outputs.result }}
+  state:
+    description: "hold - cleared or holding"
+    value: ${{ steps.run.outputs.state }}
+runs:
+  using: composite
+  steps:
+    # The Go `clearance` binary, built from this action's own checkout (github.action_path is the action's ref, so the
+    # binary is exactly the ref the workflow pinned).
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../go.mod
+        cache-dependency-path: ${{ github.action_path }}/../go.sum
+    - name: Build clearance at this action's ref
+      shell: bash
+      env:
+        SRC: ${{ github.action_path }}/..
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/clearance-gate-bin"
+        mkdir -p "$bin"
+        (cd "$SRC" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath \
+          -ldflags "-s -w -X main.version=${ACTION_REF:-dev}" -o "$bin/clearance" ./cmd/clearance)
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/clearance" version
+    - name: Run the step
+      id: run
+      shell: bash
+      env:
+        CLEARANCE_URL: ${{ inputs.url }}
+        IN_STEP: ${{ inputs.step }}
+        IN_CONFIG: ${{ inputs.config }}
+        IN_CLEARANCE: ${{ inputs.clearance }}
+        IN_EXIT_CODE: ${{ inputs.exit-code }}
+        IN_APPLY_LOG: ${{ inputs.apply-log }}
+        IN_APPLY: ${{ inputs.apply }}
+        IN_AUDIENCE: ${{ inputs.audience }}
+        IN_ARGS: ${{ inputs.args }}
+      run: |
+        # IN_ARGS and IN_APPLY are lists of words, split on purpose.
+        # shellcheck disable=SC2086
+        set +e
+        common=(--audience "$IN_AUDIENCE" --config "$IN_CONFIG")
+        case "$IN_STEP" in
+          hold)
+            out=$(clearance gate hold "${common[@]}" $IN_ARGS)
+            ;;
+          release)
+            out=$(clearance gate release "${common[@]}" --clearance "$IN_CLEARANCE" $IN_ARGS)
+            ;;
+          report)
+            report=(--clearance "$IN_CLEARANCE" --exit-code "$IN_EXIT_CODE")
+            if [ -n "$IN_APPLY_LOG" ]; then report+=(--apply-log "$IN_APPLY_LOG"); fi
+            out=$(clearance gate report "${common[@]}" "${report[@]}" $IN_ARGS)
+            ;;
+          run)
+            if [ -z "$IN_APPLY" ]; then echo "step run needs the apply input" >&2; exit 2; fi
+            out=$(clearance gate run "${common[@]}" $IN_ARGS -- $IN_APPLY)
+            ;;
+          *)
+            echo "step is hold, release, report or run, not '$IN_STEP'" >&2
+            exit 2
+            ;;
+        esac
+        code=$?
+        echo "$out"
+        first=$(echo "$out" | head -1)
+        echo "result=$first" >> "$GITHUB_OUTPUT"
+        if [ "$IN_STEP" = hold ] || [ "$IN_STEP" = run ]; then
+          echo "clearance=$(echo "$first" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "state=$(echo "$first" | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+        fi
+        # 3 = still holding (--no-wait or a wait timeout): not a failure of the hold step; the release step refuses it.
+        if [ "$code" -eq 3 ] && [ "$IN_STEP" = hold ]; then exit 0; fi
+        exit $code
