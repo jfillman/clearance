@@ -25,11 +25,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// fakeAPI is clearance-api's two reads the exporter makes: the newest record and the stream.
+// fakeAPI is clearance-api as a record reader sees it: the stream with types=records, and 403 for everything else.
 type fakeAPI struct {
 	mu      sync.Mutex
 	records []map[string]any // in seq order
-	afters  []string         // the after= of every stream opened
+	afters  []string         // the after= of every stream opened with one
+	heads   int              // streams opened with none, which are told the head
+	other   []string         // every request for anything else
+	forbid  bool             // the account is not a record reader
 }
 
 func (f *fakeAPI) add(r ...map[string]any) {
@@ -44,6 +47,13 @@ func (f *fakeAPI) opened() []string {
 	return slices.Clone(f.afters)
 }
 
+// calls is the streams opened with no cursor, and the requests a record reader may not make.
+func (f *fakeAPI) calls() (heads int, other []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.heads, slices.Clone(f.other)
+}
+
 func seqOf(r map[string]any) int64 { return int64(r["seq"].(int)) }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,32 +64,40 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	records := slices.Clone(f.records)
 	f.mu.Unlock()
-	switch r.URL.Path {
-	case "/v1/evidence":
-		items := []map[string]any{}
-		if n := len(records); n > 0 {
-			items = append(items, records[n-1])
+	q := r.URL.Query()
+	f.mu.Lock()
+	if r.URL.Path != "/v1/stream" || q.Get("types") != "records" || f.forbid {
+		if !f.forbid {
+			f.other = append(f.other, r.URL.String())
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "next": nil})
-	case "/v1/stream":
-		after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-		if err != nil || r.URL.Query().Get("types") != "records" {
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	after := int64(-1)
+	if q.Has("after") {
+		var err error
+		if after, err = strconv.ParseInt(q.Get("after"), 10, 64); err != nil {
+			f.mu.Unlock()
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		f.mu.Lock()
-		f.afters = append(f.afters, r.URL.Query().Get("after"))
-		f.mu.Unlock()
-		fmt.Fprint(w, "retry: 3000\n: clearance stream\n\n")
-		for _, rec := range records {
-			if seqOf(rec) > after {
-				data, _ := json.Marshal(rec)
-				fmt.Fprintf(w, "id: %d\nevent: record\ndata: %s\n\n", seqOf(rec), data)
-			}
-		} // and the stream ends, as the api's does after its lifetime: the exporter reconnects
-	default:
-		w.WriteHeader(http.StatusNotFound)
+		f.afters = append(f.afters, q.Get("after"))
+	} else {
+		f.heads++
+		if n := len(records); n > 0 {
+			after = seqOf(records[n-1])
+		}
+		fmt.Fprintf(w, "id: %d\n", after)
 	}
+	f.mu.Unlock()
+	fmt.Fprint(w, "retry: 3000\n: clearance stream\n\n")
+	for _, rec := range records {
+		if seqOf(rec) > after {
+			data, _ := json.Marshal(rec)
+			fmt.Fprintf(w, "id: %d\nevent: record\ndata: %s\n\n", seqOf(rec), data)
+		}
+	} // and the stream ends, as the api's does after its lifetime: the exporter reconnects
 }
 
 // receiver is an OTLP/HTTP collector that keeps the spans and the raw requests.
@@ -418,6 +436,69 @@ func TestOnlyTheAllowlistLeaves(t *testing.T) {
 		if !strings.Contains(logs, line) {
 			t.Errorf("the log has no %q, so that path was not tested:\n%s", line, logs)
 		}
+	}
+}
+
+// A first start takes the head from the stream's first line and resumes after it, so a record written before the first
+// event is sent. With a position it asks for no head. Nothing else is ever requested.
+func TestTheHeadLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		records []map[string]any
+		head    string
+	}{
+		"an empty chain": {nil, "-1"},
+		"a chain":        {[]map[string]any{decision(0), decision(1)}, "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.api.add(c.records...)
+			stop := h.start()
+			h.wait("a stream after the head", func() bool { return slices.Contains(h.api.opened(), c.head) })
+			if p := h.position(); p != c.head {
+				t.Errorf("position %s before any event, want %s", p, c.head)
+			}
+			next := len(c.records)
+			h.api.add(decision(next))
+			h.wait("the next record", func() bool { return h.position() == strconv.Itoa(next) })
+			stop()
+			if got := h.collector.got(); len(got) != 1 || bySeq(got)[strconv.Itoa(next)] == nil {
+				t.Errorf("%d spans, want only seq %d", len(got), next)
+			}
+			heads, other := h.api.calls()
+			if heads != 1 || len(other) != 0 {
+				t.Errorf("%d streams with no cursor, want 1; other requests %v", heads, other)
+			}
+
+			h.api.add(decision(next + 1))
+			stop = h.start()
+			h.wait("the resumed delivery", func() bool { return h.position() == strconv.Itoa(next+1) })
+			stop()
+			if heads, other := h.api.calls(); heads != 1 || len(other) != 0 {
+				t.Errorf("with a position: %d streams with no cursor in all, want 1; other requests %v", heads, other)
+			}
+		})
+	}
+}
+
+// A 403 is logged with the setting to fix, on a first start and with a position; the position does not change.
+func TestA403NamesTheSetting(t *testing.T) {
+	for name, position := range map[string]string{"a first start": "", "with a position": "0"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.api.forbid = true
+			if position != "" {
+				h.setPosition(position)
+			}
+			stop := h.start()
+			h.wait("the refusal", func() bool {
+				return strings.Contains(h.logs.String(), "answered 403") &&
+					strings.Contains(h.logs.String(), "CLEARANCE_API_RECORD_READERS")
+			})
+			stop()
+			if p := h.position(); p != position {
+				t.Errorf("position %q, want %q", p, position)
+			}
+		})
 	}
 }
 

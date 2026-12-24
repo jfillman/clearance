@@ -1,6 +1,6 @@
 // Command clearance-otel sends an OpenTelemetry span for each runtime decision Clearance records (docs/core/otel.md).
-// It reads the evidence stream of clearance-api as an auditor, so it can read all evidence; what it sends is built from
-// an allowlist (span.go). It never writes to Clearance, and no decision waits for it. It is its own Go module so the
+// It reads the record stream of clearance-api as a record reader, so it can read every evidence record and nothing else;
+// what it sends is built from an allowlist (span.go). It never writes to Clearance, and no decision waits for it. It is its own Go module so the
 // core takes no OpenTelemetry SDK or OTLP dependency. Configuration is the environment.
 package main
 

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,8 @@ import (
 	"time"
 )
 
-// source reads clearance-api. It only ever sends GET.
+// source reads clearance-api. It only ever sends GET, and only to /v1/stream?types=records: the exporter's account is a
+// record reader, which every other request answers with 403.
 type source struct {
 	url       string
 	tokenFile string
@@ -35,6 +35,14 @@ type streamed struct {
 // maxEvent bounds one line of the stream; a record over it is skipped, not buffered.
 const maxEvent = 4 << 20
 
+// recordsPath is the one route the exporter calls.
+const recordsPath = "/v1/stream?types=records"
+
+// refusedRole is what a 403 means: the account is not a record reader at this clearance-api.
+const refusedRole = "clearance-api answered 403: the exporter's service account is not a record reader there. " +
+	"It must be in CLEARANCE_API_RECORD_READERS (chart: otelExport.enabled adds it) of a clearance-api that has " +
+	"that role, and in neither CLEARANCE_API_NOTIFIERS nor CLEARANCE_API_FEED_READERS"
+
 // get sends one authenticated GET. The projected token is read at every call and never held.
 func (s *source) get(ctx context.Context, path string) (*http.Response, error) {
 	tok, err := os.ReadFile(s.tokenFile)
@@ -52,35 +60,35 @@ func (s *source) get(ctx context.Context, path string) (*http.Response, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden {
+			return nil, errors.New(refusedRole)
+		}
 		return nil, fmt.Errorf("clearance-api answered %d", resp.StatusCode)
 	}
 	return resp, nil
 }
 
-// head is the newest record's seq, -1 on an empty chain: where a first start begins.
+// head is the newest record's seq, -1 on an empty chain: where a first start begins. A stream opened with no cursor
+// names it before anything else, on a line "id: <seq>" with no event. The stream is then dropped and opened again after
+// that seq, so a record written from here on is sent.
 func (s *source) head(ctx context.Context) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	resp, err := s.get(ctx, "/v1/evidence?limit=1")
+	resp, err := s.get(ctx, recordsPath)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
-	var page struct {
-		Items []struct {
-			Seq *int64 `json:"seq"`
-		} `json:"items"`
+	line, _, err := readLine(bufio.NewReader(resp.Body), maxEvent)
+	if err != nil {
+		return 0, fmt.Errorf("stream: reading the head of the chain: %w", err)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxEvent)).Decode(&page); err != nil || page.Items == nil {
-		return 0, errors.New("clearance-api: the evidence list is not readable")
+	value, ok := bytes.CutPrefix(line, []byte("id: "))
+	seq, err := strconv.ParseInt(string(value), 10, 64)
+	if !ok || err != nil || seq < -1 {
+		return 0, errors.New("clearance-api: the stream does not begin with the head of the chain (an older clearance-api does not send it)")
 	}
-	if len(page.Items) == 0 {
-		return -1, nil
-	}
-	if page.Items[0].Seq == nil {
-		return 0, errors.New("clearance-api: the newest record has no seq")
-	}
-	return *page.Items[0].Seq, nil
+	return seq, nil
 }
 
 // stream sends the records after seq to out, in order, until the stream or ctx ends. It closes out, and returns the
@@ -91,7 +99,7 @@ func (s *source) stream(ctx context.Context, after int64, out chan<- streamed) e
 	defer cancel()
 	watchdog := time.AfterFunc(s.idle, cancel)
 	defer watchdog.Stop()
-	resp, err := s.get(ctx, "/v1/stream?types=records&after="+strconv.FormatInt(after, 10))
+	resp, err := s.get(ctx, recordsPath+"&after="+strconv.FormatInt(after, 10))
 	if err != nil {
 		return err
 	}
