@@ -172,6 +172,35 @@ func TestGateRequireTokenWithNoSigningKey(t *testing.T) {
 	}
 }
 
+// --require-token=false beside a pin has no effect, and each command says so once (run, which is hold and release,
+// included): only for the flag, given beside a pin.
+func TestGateRequireTokenFalseBesideAPin(t *testing.T) {
+	const line = ": --require-token=false has no effect: a pinned key requires a token\n"
+	priv, pub, tp := keyPair(t)
+	gt := newGateTrust(t, priv)
+	code, out, stderr := gt.hold(t, "--trusted-key-file", pub, "--require-token=false")
+	if code != 0 || strings.Count(stderr, "clearance gate hold"+line) != 1 {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, _, stderr := gt.release(t, id, "--trusted-key-thumbprint", tp, "--require-token=false"); code != 0 || strings.Count(stderr, "clearance gate release"+line) != 1 {
+		t.Fatalf("release: exit %d\n%s", code, stderr)
+	}
+	for _, args := range [][]string{{"--require-token=false"}, {"--trusted-key-file", pub}, {"--trusted-key-file", pub, "--require-token"}} {
+		if code, _, stderr := gt.release(t, id, args...); code != 0 || strings.Contains(stderr, "no effect") {
+			t.Fatalf("release %v: exit %d\n%s", args, code, stderr)
+		}
+	}
+	gt.deps.env = map[string]string{"CLEARANCE_REQUIRE_TOKEN": "false"}
+	if code, _, stderr := gt.release(t, id, "--trusted-key-file", pub); code != 0 || strings.Contains(stderr, "no effect") {
+		t.Fatalf("release, the variable: exit %d\n%s", code, stderr)
+	}
+	gt.deps.env = map[string]string{}
+	if code, _, stderr := gt.apply(t, "--trusted-key-file", pub, "--require-token=false"); code != 0 || gt.ran != 1 || strings.Count(stderr, "no effect") != 1 {
+		t.Fatalf("run: exit %d, %d applies\n%s", code, gt.ran, stderr)
+	}
+}
+
 // A setting that does not read is exit 2 before the dry run, never "not pinned". report checks no token: it takes no
 // trust flag, and a bad environment value does not keep an outcome from being recorded.
 func TestGateTrustUsage(t *testing.T) {

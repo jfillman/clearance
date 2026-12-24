@@ -312,6 +312,7 @@ func gateHold(ctx context.Context, argv []string, deps gateDeps, stdout, stderr 
 	if err != nil {
 		return exitFor("gate hold", err, stderr)
 	}
+	c.trust.noteOffFlag("gate hold", stderr)
 	_, _, code := c.hold(ctx, deps, o, stdout, stderr)
 	return code
 }
@@ -455,6 +456,7 @@ func gateRelease(ctx context.Context, argv []string, deps gateDeps, stdout, stde
 	if err != nil {
 		return exitFor("gate release", err, stderr)
 	}
+	c.trust.noteOffFlag("gate release", stderr)
 	_, code := c.release(ctx, deps, id, stdout, stderr)
 	return code
 }
@@ -630,6 +632,7 @@ func gateRun(ctx context.Context, argv []string, deps gateDeps, stdout, stderr i
 	if err != nil {
 		return exitFor("gate run", err, stderr)
 	}
+	c.trust.noteOffFlag("gate run", stderr)
 	id, _, code := c.hold(ctx, deps, o, stdout, stderr)
 	if code != exitCleared {
 		return code

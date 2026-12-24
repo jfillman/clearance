@@ -37,7 +37,7 @@ inputs:
     required: false
     default: clearance
   trusted-key-file:
-    description: hold, release, run - Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a token from another key, or no token, is refused (a pin implies require-token). Beta (docs/gate/trust-model.md)
+    description: hold, release, run - Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a change with a token from another key, or with none, is refused (a pin implies require-token). Beta (docs/gate/trust-model.md)
     required: false
     default: ""
   trusted-key-thumbprint:
