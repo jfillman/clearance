@@ -39,12 +39,15 @@ from .errors import (
     CoreRequestError,
     CoreUnavailable,
     TokenUnavailable,
+    TokenVerificationError,
+    VerifyUnavailable,
 )
 
 __all__ = [
     "AsyncCoreClient", "BREAKER_OPEN", "BadResponse", "CLOSED", "CONNECTION", "CONTRACT_VERSION",
     "ClearanceClientError", "CoreClient", "CoreRequestError", "CoreUnavailable", "DEFAULT_BREAKER_COOLDOWN",
     "DEFAULT_BREAKER_THRESHOLD", "DEFAULT_RETRIES", "DEFAULT_TIMEOUT", "DecodeError", "HALF_OPEN", "MODELS", "Model",
-    "OPEN", "OPERATIONS", "RECORD_KINDS", "SERVER_ERROR", "TIMEOUT", "TokenUnavailable", "__version__",
+    "OPEN", "OPERATIONS", "RECORD_KINDS", "SERVER_ERROR", "TIMEOUT", "TokenUnavailable",
+    "TokenVerificationError", "VerifyUnavailable", "__version__",
     *MODELS,
 ]

@@ -1,0 +1,636 @@
+{
+  "suite": "clearance.token/v1",
+  "keys": {
+    "key": {
+      "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpkAOMtbNh/uipnlDACpE3JmvClce\nbPvVbi0Z0BMFx7h8oo/n4ZhkgU9jLvPvg/N1YHsnH/766E4+vx4ye60GFg==\n-----END PUBLIC KEY-----\n",
+      "jwks": {
+        "keys": [
+          {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "pkAOMtbNh_uipnlDACpE3JmvClcebPvVbi0Z0BMFx7g",
+            "y": "fKKP5-GYZIFPYy7z74PzdWB7Jx_--uhOPr8eMnutBhY",
+            "kid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "alg": "ES256",
+            "use": "sig"
+          }
+        ]
+      },
+      "thumbprint": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E"
+    },
+    "other": {
+      "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4GgR78ivPSg/tAMPDtFJbvP42/EP\n1R9NeeeOgD2VczbWz9P3y6oc7cMaBH0x6fq12dQG0E2XRH7UHxHDY/EKCg==\n-----END PUBLIC KEY-----\n",
+      "jwks": {
+        "keys": [
+          {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "4GgR78ivPSg_tAMPDtFJbvP42_EP1R9NeeeOgD2VczY",
+            "y": "1s_T98uqHO3DGgR9Men6tdnUBtBNl0R-1B8Rw2PxCgo",
+            "kid": "EAane_KVV4LsNhG3687yXffIHLKXXMJ8MP6if1RuPDI",
+            "alg": "ES256",
+            "use": "sig"
+          }
+        ]
+      },
+      "thumbprint": "EAane_KVV4LsNhG3687yXffIHLKXXMJ8MP6if1RuPDI"
+    }
+  },
+  "tokens": {
+    "manifest-tree": {
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEQCIDqgJYOO94DTPJtU4hALwVuND8Y+bG4IDIdFBo+0ZpUaAiAnSIusW308CNrPcPkaDdqe0x34UhqK7SxcL91BSoL/6w=="
+          }
+        ]
+      },
+      "nonce": "nonce-chg-manifest-1",
+      "claims": {
+        "_type": "clearance.token/v1",
+        "iss": "https://clearance.example.test",
+        "sub": "chg-manifest-1",
+        "iat": 1766000000,
+        "exp": 1766003600,
+        "nonce": "nonce-chg-manifest-1",
+        "clearance": {
+          "id": "chg-manifest-1",
+          "cleared_by": "policy",
+          "decided_at": "2025-12-17T19:33:20Z"
+        },
+        "subjects": {
+          "kind": "manifest-tree",
+          "repo": "example/gitops",
+          "pr": 7,
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "tree_root": "sha256:abababababababababababababababababababababababababababababababab",
+          "images": []
+        },
+        "objects": [],
+        "target": {
+          "cluster": "kind-test",
+          "env": "dev",
+          "app": "web"
+        },
+        "tier": 1,
+        "policy": {
+          "ref": "baseline",
+          "version": "v1",
+          "engine": "none",
+          "verdict": "not-evaluated"
+        },
+        "provenance": {
+          "level": "confirmed-human",
+          "proposer": "alice",
+          "proposer_kind": "person"
+        },
+        "approvals": []
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      }
+    },
+    "other-signer": {
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "EAane_KVV4LsNhG3687yXffIHLKXXMJ8MP6if1RuPDI",
+            "sig": "MEYCIQCG8d3wx3GcTgEvKEPOU9QP/0dQHzW2I2W7jhWuuY4XOwIhAJ9Nmd1X7jvmyazSEfslSeF8EoC2TtUwrRWJIHlPZB+5"
+          }
+        ]
+      },
+      "nonce": "nonce-chg-manifest-1",
+      "claims": {
+        "_type": "clearance.token/v1",
+        "iss": "https://clearance.example.test",
+        "sub": "chg-manifest-1",
+        "iat": 1766000000,
+        "exp": 1766003600,
+        "nonce": "nonce-chg-manifest-1",
+        "clearance": {
+          "id": "chg-manifest-1",
+          "cleared_by": "policy",
+          "decided_at": "2025-12-17T19:33:20Z"
+        },
+        "subjects": {
+          "kind": "manifest-tree",
+          "repo": "example/gitops",
+          "pr": 7,
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "tree_root": "sha256:abababababababababababababababababababababababababababababababab",
+          "images": []
+        },
+        "objects": [],
+        "target": {
+          "cluster": "kind-test",
+          "env": "dev",
+          "app": "web"
+        },
+        "tier": 1,
+        "policy": {
+          "ref": "baseline",
+          "version": "v1",
+          "engine": "none",
+          "verdict": "not-evaluated"
+        },
+        "provenance": {
+          "level": "confirmed-human",
+          "proposer": "alice",
+          "proposer_kind": "person"
+        },
+        "approvals": []
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      }
+    },
+    "terraform-plan": {
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1wbGFuLTEiLCJpYXQiOjE3NjYwMDAwMDAsImV4cCI6MTc2NjAwMzYwMCwibm9uY2UiOiJub25jZS1jaGctcGxhbi0xIiwiY2xlYXJhbmNlIjp7ImlkIjoiY2hnLXBsYW4tMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6InRlcnJhZm9ybS1wbGFuIiwicmVwbyI6ImV4YW1wbGUvZ2l0b3BzIiwicHIiOjcsImNvbW1pdCI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1NjciLCJwbGFuX2RpZ2VzdCI6ImNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2QiLCJpbWFnZXMiOltdfSwib2JqZWN0cyI6W10sInRhcmdldCI6eyJjbHVzdGVyIjoia2luZC10ZXN0IiwiZW52IjoiZGV2IiwiYXBwIjoid2ViIn0sInRpZXIiOjEsInBvbGljeSI6eyJyZWYiOiJiYXNlbGluZSIsInZlcnNpb24iOiJ2MSIsImVuZ2luZSI6Im5vbmUiLCJ2ZXJkaWN0Ijoibm90LWV2YWx1YXRlZCJ9LCJwcm92ZW5hbmNlIjp7ImxldmVsIjoiY29uZmlybWVkLWh1bWFuIiwicHJvcG9zZXIiOiJhbGljZSIsInByb3Bvc2VyX2tpbmQiOiJwZXJzb24ifSwiYXBwcm92YWxzIjpbXX0=",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEYCIQCNGT9MYE2j3WL3Nv9oqXGQ1dLYC+i3ian3v5djxO5SQwIhALgToFng1u6RoEVscf9q6xpo1YzSYxzqAWN5Ya4lRb7Y"
+          }
+        ]
+      },
+      "nonce": "nonce-chg-plan-1",
+      "claims": {
+        "_type": "clearance.token/v1",
+        "iss": "https://clearance.example.test",
+        "sub": "chg-plan-1",
+        "iat": 1766000000,
+        "exp": 1766003600,
+        "nonce": "nonce-chg-plan-1",
+        "clearance": {
+          "id": "chg-plan-1",
+          "cleared_by": "policy",
+          "decided_at": "2025-12-17T19:33:20Z"
+        },
+        "subjects": {
+          "kind": "terraform-plan",
+          "repo": "example/gitops",
+          "pr": 7,
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "plan_digest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "images": []
+        },
+        "objects": [],
+        "target": {
+          "cluster": "kind-test",
+          "env": "dev",
+          "app": "web"
+        },
+        "tier": 1,
+        "policy": {
+          "ref": "baseline",
+          "version": "v1",
+          "engine": "none",
+          "verdict": "not-evaluated"
+        },
+        "provenance": {
+          "level": "confirmed-human",
+          "proposer": "alice",
+          "proposer_kind": "person"
+        },
+        "approvals": []
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-plan-1",
+        "kind": "terraform-plan",
+        "root": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "valid manifest-tree token",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": true
+    },
+    {
+      "name": "valid terraform-plan token",
+      "token": "terraform-plan",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-plan-1",
+        "kind": "terraform-plan",
+        "root": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": true
+    },
+    {
+      "name": "valid within the 30 s leeway after expiry",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766003629,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": true
+    },
+    {
+      "name": "the payload edited after signing",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjowLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEQCIDqgJYOO94DTPJtU4hALwVuND8Y+bG4IDIdFBo+0ZpUaAiAnSIusW308CNrPcPkaDdqe0x34UhqK7SxcL91BSoL/6w=="
+          }
+        ]
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "signature"
+    },
+    {
+      "name": "the signature bit flipped",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEQCIDqgJYOO94DTPJtU4hALwVuND8Y+bG4IDIdFBo+0ZpUaAiAnSIusW308CNrPcPkaDdqe0x34UhqK7SxcL91BSoL/6g=="
+          }
+        ]
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "signature"
+    },
+    {
+      "name": "signed by a key the verifier does not hold",
+      "token": "other-signer",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "the key id relabelled to the verifier's key",
+      "token": "other-signer",
+      "keys": "key",
+      "now": 1766000060,
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEYCIQCG8d3wx3GcTgEvKEPOU9QP/0dQHzW2I2W7jhWuuY4XOwIhAJ9Nmd1X7jvmyazSEfslSeF8EoC2TtUwrRWJIHlPZB+5"
+          }
+        ]
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "signature"
+    },
+    {
+      "name": "another payloadType",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "envelope": {
+        "payloadType": "application/json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": [
+          {
+            "keyid": "fvw3You96KWKKdBYcaPZgz2nHK03J78u_6D0fbClN2E",
+            "sig": "MEQCIDqgJYOO94DTPJtU4hALwVuND8Y+bG4IDIdFBo+0ZpUaAiAnSIusW308CNrPcPkaDdqe0x34UhqK7SxcL91BSoL/6w=="
+          }
+        ]
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "no signatures",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "envelope": {
+        "payloadType": "application/vnd.clearance.token.v1+json",
+        "payload": "eyJfdHlwZSI6ImNsZWFyYW5jZS50b2tlbi92MSIsImlzcyI6Imh0dHBzOi8vY2xlYXJhbmNlLmV4YW1wbGUudGVzdCIsInN1YiI6ImNoZy1tYW5pZmVzdC0xIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDM2MDAsIm5vbmNlIjoibm9uY2UtY2hnLW1hbmlmZXN0LTEiLCJjbGVhcmFuY2UiOnsiaWQiOiJjaGctbWFuaWZlc3QtMSIsImNsZWFyZWRfYnkiOiJwb2xpY3kiLCJkZWNpZGVkX2F0IjoiMjAyNS0xMi0xN1QxOTozMzoyMFoifSwic3ViamVjdHMiOnsia2luZCI6Im1hbmlmZXN0LXRyZWUiLCJyZXBvIjoiZXhhbXBsZS9naXRvcHMiLCJwciI6NywiY29tbWl0IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyIsInRyZWVfcm9vdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiaW1hZ2VzIjpbXX0sIm9iamVjdHMiOltdLCJ0YXJnZXQiOnsiY2x1c3RlciI6ImtpbmQtdGVzdCIsImVudiI6ImRldiIsImFwcCI6IndlYiJ9LCJ0aWVyIjoxLCJwb2xpY3kiOnsicmVmIjoiYmFzZWxpbmUiLCJ2ZXJzaW9uIjoidjEiLCJlbmdpbmUiOiJub25lIiwidmVyZGljdCI6Im5vdC1ldmFsdWF0ZWQifSwicHJvdmVuYW5jZSI6eyJsZXZlbCI6ImNvbmZpcm1lZC1odW1hbiIsInByb3Bvc2VyIjoiYWxpY2UiLCJwcm9wb3Nlcl9raW5kIjoicGVyc29uIn0sImFwcHJvdmFscyI6W119",
+        "signatures": []
+      },
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "the wrong issuer expected",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://elsewhere.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "issuer"
+    },
+    {
+      "name": "expired",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766003631,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "expired"
+    },
+    {
+      "name": "not yet valid",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1765999969,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "not_yet_valid"
+    },
+    {
+      "name": "another change id",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-2",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "another tree root",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "another plan digest",
+      "token": "terraform-plan",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-plan-1",
+        "kind": "terraform-plan",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "a plan token expected as a manifest tree",
+      "token": "terraform-plan",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-plan-1",
+        "kind": "manifest-tree",
+        "root": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "another commit",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0000000000000000000000000000000000000000",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "another cluster",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-prod",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "mismatch"
+    },
+    {
+      "name": "the nonce the core served is not the token's",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "nonce": "another",
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "replay"
+    },
+    {
+      "name": "no nonce served",
+      "token": "manifest-tree",
+      "keys": "key",
+      "now": 1766000060,
+      "nonce": "",
+      "expect": {
+        "issuer": "https://clearance.example.test",
+        "change_id": "chg-manifest-1",
+        "kind": "manifest-tree",
+        "root": "abababababababababababababababababababababababababababababababab",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "scope": "kind-test",
+        "environment": "dev",
+        "app": "web"
+      },
+      "ok": false,
+      "reason": "replay"
+    }
+  ]
+}
