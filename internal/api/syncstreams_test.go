@@ -95,3 +95,40 @@ func TestSyncStreamReadsCheckTheCallerAgainstTheStreamsPrincipals(t *testing.T) 
 		h.status(t, 400, "GET", "/v1/sync/streams/site-a/records?bogus=1", "svc", "")
 	})
 }
+
+// A caller listed only in a stream's readers is answered as a principal is, on that stream and nowhere else, and only as
+// itself (SC-12).
+func TestSyncStreamReadersReadOneStreamAsThemselves(t *testing.T) {
+	seed := seedStream(7, 3)
+	each(t, world{syncSeed: func(tx store.Tx) error {
+		if err := seed(tx); err != nil {
+			return err
+		}
+		sw := tx.(store.SyncWriter)
+		if err := sw.ReplaceSyncRegistration(bg, "site-a", nil, []string{"ns/svc"}, []string{"user:carol", "hangar-prod/clearance-system/*"}); err != nil {
+			return err
+		}
+		return sw.RegisterSyncStream(bg, store.SyncStream{ID: "site-b", Origin: "site-b-log", Principals: []string{"ns/other"},
+			Binding: store.SyncBindingNone, AnchorHash: syncverify.Genesis, AnchorFrontier: []string{}})
+	}}, func(t *testing.T, h *harness) {
+		for _, p := range []string{"/v1/sync/streams/site-b", "/v1/sync/streams/site-b/records", "/v1/sync/streams/nope", "/v1/sync/streams/nope/records"} {
+			for _, tok := range []string{"sync", "carol"} {
+				if r := h.get(p, tok); r.status != 403 {
+					t.Errorf("GET %s as a reader of another stream (%s): %d %s", p, tok, r.status, r.body)
+				}
+			}
+		}
+		h.status(t, 403, "GET", "/v1/evidence", "sync", "")
+		// A delegate acting for a listed person is not that person.
+		h.status(t, 403, "GET", "/v1/sync/streams/site-a", "tower", "user:carol")
+		h.status(t, 403, "GET", "/v1/sync/streams/site-a/records", "tower", "user:carol")
+		for _, p := range []string{"/v1/sync/streams/site-a", "/v1/sync/streams/site-a/records?from=2&limit=4"} {
+			want := h.get(p, "svc")
+			for _, tok := range []string{"sync", "carol"} { // a workload and a person
+				if r := h.get(p, tok); r.status != 200 || string(r.body) != string(want.body) {
+					t.Errorf("GET %s as the reader %s: %d %s, the principal gets %s", p, tok, r.status, r.body, want.body)
+				}
+			}
+		}
+	})
+}

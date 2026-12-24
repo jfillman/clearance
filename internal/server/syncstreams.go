@@ -31,7 +31,8 @@ import (
 const (
 	SyncRecordsPath     = "/v1/sync/records"
 	SyncCheckpointsPath = "/v1/sync/checkpoints"
-	// SyncStreamPattern is PUT (an admin registers a stream) and GET (a stream's principals read its state) of one stream.
+	// SyncStreamPattern is PUT (an admin registers a stream) and GET (a stream's principals and readers read its state) of
+	// one stream.
 	SyncStreamPattern = "/v1/sync/streams/{id}"
 )
 
@@ -40,7 +41,7 @@ const (
 const (
 	// ToolSyncAccepted is the commitment to an accepted batch: one record per batch, in the transaction that stores it.
 	ToolSyncAccepted = "sync.accepted"
-	// ToolSyncStreamRegister is a stream's registration (or a change of its keys or principals).
+	// ToolSyncStreamRegister is a stream's registration (or a change of its keys, principals or readers).
 	ToolSyncStreamRegister = "sync.stream.register"
 )
 
@@ -85,6 +86,7 @@ type SyncStreamRegistration struct {
 	Origin     string      `json:"origin"`
 	VKeys      []string    `json:"vkeys"`
 	Principals []string    `json:"principals"`
+	Readers    []string    `json:"readers,omitempty"`
 	Binding    string      `json:"binding"`
 	Anchor     *SyncAnchor `json:"anchor,omitempty"`
 }
@@ -662,7 +664,8 @@ const (
 
 // checkRegistration validates a registration and returns the stream row it makes.
 func checkRegistration(id string, reg SyncStreamRegistration) (store.SyncStream, string) {
-	st := store.SyncStream{ID: id, Origin: reg.Origin, VKeys: reg.VKeys, Principals: reg.Principals, Binding: reg.Binding,
+	st := store.SyncStream{ID: id, Origin: reg.Origin, VKeys: reg.VKeys, Principals: reg.Principals, Readers: reg.Readers,
+		Binding:    reg.Binding,
 		AnchorHash: syncverify.Genesis, AnchorFrontier: []string{}}
 	switch {
 	case reg.Origin == "" || len(reg.Origin) > 256 || strings.ContainsAny(reg.Origin, "\n\r\t "):
@@ -673,6 +676,8 @@ func checkRegistration(id string, reg SyncStreamRegistration) (store.SyncStream,
 		return st, fmt.Sprintf("vkeys is 1 to %d signed-note verifier keys (a stream with no binding may list none)", maxStreamVKeys)
 	case len(reg.Principals) < 1 || len(reg.Principals) > maxStreamPrincipals:
 		return st, fmt.Sprintf("principals is 1 to %d globs", maxStreamPrincipals)
+	case len(reg.Readers) > maxStreamPrincipals:
+		return st, fmt.Sprintf("readers is 0 to %d globs", maxStreamPrincipals)
 	}
 	for _, k := range reg.VKeys {
 		v, err := note.NewVerifier(k)
@@ -681,8 +686,13 @@ func checkRegistration(id string, reg SyncStreamRegistration) (store.SyncStream,
 		}
 	}
 	for _, g := range reg.Principals {
-		if g == "" || len(g) > maxGlobLen || strings.ContainsAny(g, "\n\r") {
+		if !validGlob(g) {
 			return st, "a principal is a non-empty glob of at most 256 characters"
+		}
+	}
+	for _, g := range reg.Readers {
+		if !validGlob(g) {
+			return st, "a reader is a non-empty glob of at most 256 characters"
 		}
 	}
 	if a := reg.Anchor; a != nil {
@@ -700,6 +710,11 @@ func checkRegistration(id string, reg SyncStreamRegistration) (store.SyncStream,
 		st.AnchorCount, st.AnchorHash, st.AnchorFrontier = a.Count, a.Hash, nonNilStrings(a.Frontier)
 	}
 	return st, ""
+}
+
+// validGlob is the rule of one principal or reader glob.
+func validGlob(g string) bool {
+	return g != "" && len(g) <= maxGlobLen && !strings.ContainsAny(g, "\n\r")
 }
 
 func nonNilStrings(s []string) []string {
@@ -724,9 +739,13 @@ func sameStrings(a, b []string) bool {
 // decodeRegistration reads PUT /v1/sync/streams/{id}'s body: exactly the members of a registration, each of its type.
 func decodeRegistration(body []byte) (SyncStreamRegistration, string) {
 	var reg SyncStreamRegistration
-	m, msg := strictObject(body, "origin", "vkeys", "principals", "binding", "anchor")
+	m, msg := strictObject(body, "origin", "vkeys", "principals", "readers", "binding", "anchor")
 	if msg == "" && (!member(m, "origin", &reg.Origin) || !member(m, "vkeys", &reg.VKeys) || !member(m, "principals", &reg.Principals) || !member(m, "binding", &reg.Binding)) {
-		msg = "the registration is {origin, vkeys, principals, binding, anchor?}"
+		msg = "the registration is {origin, vkeys, principals, readers?, binding, anchor?}"
+	}
+	// readers may be left out, but not null: null decodes to no slice.
+	if _, has := m["readers"]; msg == "" && has && (!member(m, "readers", &reg.Readers) || reg.Readers == nil) {
+		msg = "readers is a list of 0 to 32 globs"
 	}
 	if _, has := m["anchor"]; msg == "" && has {
 		var a SyncAnchor
@@ -744,8 +763,9 @@ func decodeRegistration(body []byte) (SyncStreamRegistration, string) {
 
 // syncRegisterStream is PUT /v1/sync/streams/{id}: an admin (CLEARANCE_ADMINS) registers a stream, recorded in the chain as
 // sync.stream.register in the same transaction. A stream no one registered cannot be created by a first write. Registering
-// an id again with the same origin, binding and anchor replaces its keys and principals (a key rotation), recorded again;
-// with another origin, binding or anchor it is refused: those are what pin the stream's chain.
+// an id again with the same origin, binding and anchor replaces its keys, principals and readers (a key rotation; a body
+// without readers clears them), recorded again; with another origin, binding or anchor it is refused: those are what pin the
+// stream's chain.
 func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 	rcv := s.sync
 	st := &rcv.stats.Streams
@@ -800,11 +820,11 @@ func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 			!sameStrings(cur.AnchorFrontier, want.AnchorFrontier):
 			conflict = "the stream is registered with another origin, binding or anchor: those pin its chain and do not change; register a new stream id"
 			return errRollback
-		case sameStrings(cur.VKeys, want.VKeys) && sameStrings(cur.Principals, want.Principals):
+		case sameStrings(cur.VKeys, want.VKeys) && sameStrings(cur.Principals, want.Principals) && sameStrings(cur.Readers, want.Readers):
 			head = SyncStreamHead{Count: cur.HeadCount, Hash: cur.HeadHash}
 			return errRollback // the same registration again: nothing changes and nothing is recorded
 		default:
-			if err := sw.ReplaceSyncRegistration(r.Context(), id, want.VKeys, want.Principals); err != nil {
+			if err := sw.ReplaceSyncRegistration(r.Context(), id, want.VKeys, want.Principals, want.Readers); err != nil {
 				return err
 			}
 			head = SyncStreamHead{Count: cur.HeadCount, Hash: cur.HeadHash}
@@ -813,6 +833,10 @@ func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 			"vkeys": strAny(want.VKeys), "principals": strAny(want.Principals),
 			"anchor_count": json.Number(strconv.FormatInt(want.AnchorCount, 10)), "anchor_hash": want.AnchorHash,
 			"anchor_frontier": strAny(want.AnchorFrontier)}
+		// Named when there are or were readers, so that clearing them is recorded as [].
+		if len(cur.Readers) > 0 || len(want.Readers) > 0 {
+			sync["readers"] = strAny(want.Readers)
+		}
 		_, err = tx.Append(r.Context(), store.Event{"ts": evidence.ISO(now), "tool": ToolSyncStreamRegister, "boundary": "deployment",
 			"principal": p.ID, "sync": sync}, s.coreWriter(syncStreamVerified))
 		return err
@@ -844,7 +868,8 @@ func strAny(s []string) []any {
 }
 
 // syncGetStream is GET /v1/sync/streams/{id}: the state a sender resumes from. The caller must be one of the stream's
-// principals or an admin; an unknown stream is 403 for anyone else, so the route is no oracle for which streams exist.
+// principals or readers, or an admin; an unknown stream is 403 for anyone else, so the route is no oracle for which streams
+// exist.
 func (s *Server) syncGetStream(w http.ResponseWriter, r *http.Request) {
 	p, ok := syncPrincipal(w, r)
 	if !ok {

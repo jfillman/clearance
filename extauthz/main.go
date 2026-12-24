@@ -139,14 +139,15 @@ const (
 	maxHeaderListSize = 16 << 10
 )
 
-// newGRPCServer is the listener's server with its limits.
-func newGRPCServer(creds grpc.ServerOption, a *admission) *grpc.Server {
-	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams),
-		grpc.MaxHeaderListSize(maxHeaderListSize),
+// newGRPCServer is the listener's server with its limits. extra is for tests: a later option wins. A connection that has
+// not finished its handshake is closed after the admission's connectionTimeout, unless extra names another.
+func newGRPCServer(creds grpc.ServerOption, a *admission, extra ...grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append([]grpc.ServerOption{creds, grpc.MaxRecvMsgSize(maxRecvMsgSize),
+		grpc.MaxConcurrentStreams(maxConcurrentStreams), grpc.MaxHeaderListSize(maxHeaderListSize),
 		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept),
 		grpc.StatsHandler(connContext{}),
 		grpc.ConnectionTimeout(a.connectionTimeout),
-		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: a.maxIdle}))
+		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: a.maxIdle})}, extra...)...)
 }
 
 // certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a
