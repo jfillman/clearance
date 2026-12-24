@@ -49,9 +49,11 @@ Flyway can run SQL that is in no migration, so the gate refuses what it does not
   (`afterMigrate.sql`), subdirectories, links, script configuration, undo, baseline or non-SQL migrations;
 - no file holds `${` (a placeholder, filled with SQL the gate has not read);
 - the only `FLYWAY_*` variables are `FLYWAY_URL`, `FLYWAY_USER`, `FLYWAY_PASSWORD` and `FLYWAY_CONNECT_RETRIES` (so no
-  `initSql`, locations or callbacks). In the home directory and beside Flyway there is no `flyway.toml`, and a
+  `initSql`, locations or callbacks). In the home directory (`$HOME` and the
+  account's, which Java uses) and in the installation's `conf/` there is no `flyway.toml` or `flyway.user.toml`, and a
   `flyway.conf` may hold only blank lines and `#` comments (Flyway 8 and 9, which this gate does not support, ship one
-  that sets `flyway.locations` and is refused). Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
+  that sets `flyway.locations` and is refused). The `flyway` command is the installation's own launcher or a link to it,
+  with `lib/flyway` beside it: a wrapper script elsewhere hides which `conf/` Flyway reads, and is refused. Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
 - Flyway is given a copy of the checked files as its only location. The CLI gate makes it in `checked/`
   (the gate's own directory: it is replaced each time, so keep nothing there, and ignore it in git), binds it, and
   applies it with `db-migration-scan -apply`; running `flyway migrate` yourself goes around the gate.
@@ -71,6 +73,7 @@ go build -o /tmp/dbm/db-migration-scan ./examples/gates/db-migration/cmd/db-migr
 cd examples/gates/db-migration
 PATH=/tmp/dbm:$PATH db-migration-scan -info flyway-info.sample.json   # the statements, as the gate sees them
 # the whole description, as the CLI gate builds it (a stand-in `flyway` on the PATH prints the sample):
+mkdir -p /tmp/dbm/lib/flyway      # the gate expects an installation around the launcher
 printf '#!/bin/sh\ncat "%s"\n' "$PWD/flyway-info.sample.json" > /tmp/dbm/flyway && chmod +x /tmp/dbm/flyway
 PATH=/tmp/dbm:$PATH clearance gate hold --config gate.yaml --dry-run --repo example/app --head $(git rev-parse HEAD) > description.json
 clearance gate test --kind pack.json --input description.json      # tier 3: db:data-loss, with no core

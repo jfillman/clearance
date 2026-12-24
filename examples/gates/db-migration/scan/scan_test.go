@@ -3,7 +3,9 @@ package scan
 import (
 	"context"
 	"os"
+	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -237,11 +239,11 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 		t.Fatal("a snapshot over the migrations was accepted")
 	}
 	for _, env := range []string{"FLYWAY_INIT_SQL=DROP TABLE t", "FLYWAY_PLACEHOLDERS_X=1", "FLYWAY_LOCATIONS=filesystem:/x", "FLYWAY_CONFIG_FILES=/x", "flyway_callbacks=x"} {
-		if err := CheckSetup([]string{env}, "", "no-such-flyway"); err == nil {
+		if err := CheckSetup([]string{env}, nil, "no-such-flyway"); err == nil {
 			t.Errorf("%s was accepted", env)
 		}
 	}
-	if err := CheckSetup([]string{"FLYWAY_URL=jdbc:x", "FLYWAY_USER=u", "FLYWAY_PASSWORD=p"}, "", "no-such-flyway"); err != nil {
+	if err := CheckSetup([]string{"FLYWAY_URL=jdbc:x", "FLYWAY_USER=u", "FLYWAY_PASSWORD=p"}, nil, "no-such-flyway"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -258,7 +260,7 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 	} {
 		h := t.TempDir()
 		write(t, h, "flyway.conf", tc.conf)
-		if err := CheckSetup(nil, h, "no-such-flyway"); (err == nil) != tc.ok {
+		if err := CheckSetup(nil, []string{h}, "no-such-flyway"); (err == nil) != tc.ok {
 			t.Errorf("flyway.conf %q: %v", tc.conf, err)
 		} else if err != nil && !strings.Contains(err.Error(), supportedFlyway) {
 			t.Errorf("flyway.conf %q: the refusal does not name the supported Flyway: %v", tc.conf, err)
@@ -268,12 +270,88 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(unreadable, "flyway.conf"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckSetup(nil, unreadable, "no-such-flyway"); err == nil {
+	if err := CheckSetup(nil, []string{unreadable}, "no-such-flyway"); err == nil {
 		t.Error("a flyway.conf that cannot be read was accepted")
 	}
-	home := t.TempDir()
-	write(t, home, "flyway.toml", "")
-	if err := CheckSetup(nil, home, "no-such-flyway"); err == nil {
-		t.Fatal("a configuration file in the home directory was accepted")
+}
+
+// installed lays out a Flyway installation and returns its directory and launcher.
+func installed(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, d := range []string{"conf", filepath.Join("lib", "flyway")} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher := filepath.Join(dir, "flyway")
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir, launcher
+}
+
+func TestNoTomlConfigurationWhereFlywayLooks(t *testing.T) {
+	writers := map[string]func(path string) error{
+		"a file":             func(p string) error { return os.WriteFile(p, nil, 0o644) },
+		"an unreadable file": func(p string) error { return os.WriteFile(p, []byte("x"), 0) },
+		"a directory":        func(p string) error { return os.Mkdir(p, 0o755) },
+		"a link to nothing":  func(p string) error { return os.Symlink(p+".gone", p) },
+	}
+	for _, name := range []string{"flyway.toml", "flyway.user.toml"} {
+		for _, where := range []string{"the first home", "the second home", "the installation's conf"} {
+			for kind, put := range writers {
+				t.Run(name+" in "+where+" as "+kind, func(t *testing.T) {
+					first, second := t.TempDir(), t.TempDir()
+					install, launcher := installed(t)
+					if err := CheckSetup(nil, []string{first, second}, launcher); err != nil {
+						t.Fatal(err)
+					}
+					d := map[string]string{"the first home": first, "the second home": second, "the installation's conf": filepath.Join(install, "conf")}[where]
+					if err := put(filepath.Join(d, name)); err != nil {
+						t.Fatal(err)
+					}
+					err := CheckSetup(nil, []string{first, second}, launcher)
+					if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), supportedFlyway) {
+						t.Fatalf("got %v", err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestTheInstallationBehindTheCommand(t *testing.T) {
+	install, launcher := installed(t)
+	link := filepath.Join(t.TempDir(), "flyway")
+	if err := os.Symlink(launcher, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSetup(nil, nil, link); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(install, "conf"), "flyway.user.toml", "")
+	if err := CheckSetup(nil, nil, link); err == nil {
+		t.Error("the configuration of the installation a link leads to was not seen")
+	}
+	wrapper := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wrapper, "flyway"), []byte("#!/bin/sh\nexec "+launcher+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckSetup(nil, nil, filepath.Join(wrapper, "flyway"))
+	if err == nil || !strings.Contains(err.Error(), supportedFlyway) {
+		t.Errorf("a wrapper script was accepted: %v", err)
+	}
+}
+
+func TestTheAccountHomeIsCheckedWhateverHOMESays(t *testing.T) {
+	u, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	other := t.TempDir()
+	t.Setenv("HOME", other)
+	if got := homes(); !slices.Contains(got, other) || !slices.Contains(got, u.HomeDir) {
+		t.Fatalf("homes are %v, want %s and %s", got, other, u.HomeDir)
 	}
 }

@@ -154,7 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           for g in cli go; do
-            for s in anything_else_is_tier_1_and_clears_by_policy an_index_is_tier_2_and_clears_for_one_owner \
+            for s in a_flyway.user.toml_in_HOME_is_refused_before_Flyway_starts anything_else_is_tier_1_and_clears_by_policy an_index_is_tier_2_and_clears_for_one_owner \
                      a_dropped_column_is_tier_3_and_needs_two_people a_migration_edited_after_the_hold_is_refused; do
               grep -E "^\s+--- PASS: TestGates/$g/$s " "$RUNNER_TEMP/e2e.log"
             done

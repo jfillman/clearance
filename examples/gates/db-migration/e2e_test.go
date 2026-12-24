@@ -276,9 +276,20 @@ func (p pgTarget) check(t *testing.T, sql string) (int, bool) {
 }
 
 func (p pgTarget) applied(t *testing.T, version string) bool {
+	if n, _ := p.check(t, "select count(*) from information_schema.tables where table_name = 'flyway_schema_history'"); n == 0 {
+		return false
+	}
 	n, _ := p.check(t, "select count(*) from flyway_schema_history where version = '"+version+"' and success")
 	return n == 1
 }
+
+// atHome is a target run with another HOME.
+type atHome struct {
+	target
+	home string
+}
+
+func (a atHome) env() []string { return append(a.target.env(), "HOME="+a.home) }
 
 // newTarget makes the database directory db (migrations/ and the gate's files) and its target.
 func newTarget(t *testing.T, bin, name string) (string, target) {
@@ -300,6 +311,9 @@ func newTarget(t *testing.T, bin, name string) (string, target) {
 		pg := pgTarget{db: name}
 		pg.psql(t, "postgres", "create database "+name)
 		return dir, pg
+	}
+	if err := os.MkdirAll(filepath.Join(bin, "lib", "flyway"), 0o755); err != nil { // the gate looks for an installation
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "flyway"), []byte(fakeFlyway), 0o755); err != nil {
 		t.Fatal(err)
@@ -452,6 +466,25 @@ func TestGates(t *testing.T) {
 		t.Run(g.name, func(t *testing.T) {
 			dir, tg := newTarget(t, bin, "app_"+g.name)
 			n := gi * 10
+
+			t.Run("a flyway.user.toml in HOME is refused before Flyway starts", func(t *testing.T) {
+				home := t.TempDir()
+				toml := "[flyway]\ninitSql = \"CREATE TABLE unread (a int)\"\n"
+				if err := os.WriteFile(filepath.Join(home, "flyway.user.toml"), []byte(toml), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				copyMigration(t, dir, "V1__create_accounts.sql")
+				p := g.start(t, bin, dir, atHome{tg, home}, head(n))
+				if code := p.exit(t); code == 0 || !strings.Contains(p.err.String(), "flyway.user.toml exists") || tg.applied(t, "1") {
+					t.Fatalf("not refused: exit %d\n%s%s", code, p.out.String(), p.err.String())
+				}
+				if changeLine.MatchString(p.out.String()) {
+					t.Fatalf("a change was registered\n%s", p.out.String())
+				}
+				if n, ok := tg.check(t, "select count(*) from information_schema.tables where table_name in ('unread', 'flyway_schema_history')"); ok && n != 0 {
+					t.Fatal("Flyway reached the database")
+				}
+			})
 
 			t.Run("anything else is tier 1 and clears by policy", func(t *testing.T) {
 				copyMigration(t, dir, "V1__create_accounts.sql")

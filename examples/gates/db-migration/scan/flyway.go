@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -112,29 +114,68 @@ func Snapshot(src, dst string) error {
 // allowedEnv is the Flyway configuration the gate accepts from the environment: how to reach the database.
 var allowedEnv = map[string]bool{"FLYWAY_URL": true, "FLYWAY_USER": true, "FLYWAY_PASSWORD": true, "FLYWAY_CONNECT_RETRIES": true}
 
+// configFiles are the TOML files Flyway loads without being asked (ConfigUtils.getDefaultTomlConfigFileLocations in
+// 10.20.1): from the installation's conf directory, the user's home and the directory it runs in, which is Exec's new
+// empty one. Flyway merges them, so any of them can add an initSql or a location.
+var configFiles = []string{"flyway.toml", "flyway.user.toml"}
+
+// homes are the directories Flyway's Java may take for the user's home: it asks the password database, and takes $HOME
+// only where that has no answer, so the two can differ (a CI job container often sets HOME). Both are checked.
+func homes() []string {
+	var out []string
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		out = append(out, h)
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" && !slices.Contains(out, u.HomeDir) {
+		out = append(out, u.HomeDir)
+	}
+	return out
+}
+
+// installation is the directory of the Flyway launcher behind the command: the launcher follows its own links and takes
+// the directory it is in. A wrapper script somewhere else (a package manager's) hides which conf directory Flyway will
+// read, so a directory without the installation's lib/flyway is refused. A command that is not found is left to the run.
+func installation(flyway string) (string, error) {
+	p, err := exec.LookPath(flyway)
+	if err != nil {
+		return "", nil
+	}
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", p, err)
+	}
+	dir := filepath.Dir(r)
+	if s, err := os.Stat(filepath.Join(dir, "lib", "flyway")); err != nil || !s.IsDir() {
+		return "", fmt.Errorf("%s has no lib/flyway beside it, so the gate cannot tell which configuration %s reads: give it the launcher of the installation itself, not a wrapper script", r, supportedFlyway)
+	}
+	return dir, nil
+}
+
 // CheckSetup refuses configuration that could make Flyway run SQL the gate has not read: any other FLYWAY_* variable
-// (initSql, locations, placeholders, callbacks, configFiles), and, in the home directory or beside the flyway command,
-// a flyway.toml or a flyway.conf that sets anything.
-func CheckSetup(environ []string, home, flyway string) error {
+// (initSql, locations, placeholders, callbacks, configFiles), and, in a home directory or the installation's conf
+// directory, a flyway.toml, a flyway.user.toml or a flyway.conf that sets anything.
+func CheckSetup(environ, homes []string, flyway string) error {
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(strings.ToUpper(k), "FLYWAY_") && !allowedEnv[k] {
 			return fmt.Errorf("%s is set: this gate takes only the connection (FLYWAY_URL, FLYWAY_USER, FLYWAY_PASSWORD, FLYWAY_CONNECT_RETRIES) from the environment", k)
 		}
 	}
-	var dirs []string
-	if home != "" {
-		dirs = append(dirs, home)
+	dirs := slices.Clone(homes)
+	install, err := installation(flyway)
+	if err != nil {
+		return err
 	}
-	if p, err := exec.LookPath(flyway); err == nil {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			dirs = append(dirs, filepath.Join(filepath.Dir(r), "conf"))
-		}
+	if install != "" {
+		dirs = append(dirs, filepath.Join(install, "conf"))
 	}
 	for _, d := range dirs {
-		toml := filepath.Join(d, "flyway.toml")
-		if _, err := os.Lstat(toml); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%s exists: this gate runs %s without a configuration file", toml, supportedFlyway)
+		for _, name := range configFiles {
+			// Lstat: a link (even to nothing), a directory or a file that cannot be read is refused like any other.
+			toml := filepath.Join(d, name)
+			if _, err := os.Lstat(toml); !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("%s exists or cannot be checked: this gate runs %s without a configuration file", toml, supportedFlyway)
+			}
 		}
 		if err := setsNothing(filepath.Join(d, "flyway.conf")); err != nil {
 			return err
@@ -169,8 +210,7 @@ func run(ctx context.Context, r Runner, flyway, checked string, args ...string) 
 	if r == nil {
 		r = Exec
 	}
-	home, _ := os.UserHomeDir()
-	if err := CheckSetup(os.Environ(), home, flyway); err != nil {
+	if err := CheckSetup(os.Environ(), homes(), flyway); err != nil {
 		return nil, err
 	}
 	abs, err := filepath.Abs(checked)
