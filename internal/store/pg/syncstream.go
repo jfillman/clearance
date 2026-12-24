@@ -59,20 +59,37 @@ CREATE TABLE IF NOT EXISTS clearance_sync_attestations (
 );
 `
 
+// syncReadersDDL is migration 7: who may read a mirrored stream and never write it. Nullable, so NULL is no readers and a
+// core of the release before, which names its columns, runs on the new schema.
+const syncReadersDDL = `
+ALTER TABLE clearance_sync_streams ADD COLUMN IF NOT EXISTS readers jsonb;
+`
+
 var (
 	_ store.SyncReader = (*Reader)(nil)
 	_ store.SyncReader = (*tx)(nil)
 	_ store.SyncWriter = (*tx)(nil)
 )
 
+// syncStreamCols takes readers out of the row as JSON, not by its column name: clearance-api and `clearance verify
+// --stream` open the database read-only and may be newer than its schema, where a table without the column reads as no
+// readers.
 const syncStreamCols = `SELECT id, origin, vkeys, principals, binding, anchor_count, anchor_hash, anchor_frontier, head_count, head_hash,
-  frontier, attested_count, diverged, created_at FROM clearance_sync_streams WHERE id = $1`
+  frontier, attested_count, diverged, created_at, to_jsonb(s) -> 'readers' FROM clearance_sync_streams s WHERE id = $1`
 
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}
 	}
 	return s
+}
+
+// readersValue is the readers column's value: no readers is NULL.
+func readersValue(readers []string) any {
+	if len(readers) == 0 {
+		return nil
+	}
+	return readers
 }
 
 func syncStream(ctx context.Context, q querier, opt Options, id string, forUpdate bool) (store.SyncStream, error) {
@@ -84,7 +101,7 @@ func syncStream(ctx context.Context, q querier, opt Options, id string, forUpdat
 	}
 	var s store.SyncStream
 	err := q.QueryRow(ctx, sql, id).Scan(&s.ID, &s.Origin, &s.VKeys, &s.Principals, &s.Binding, &s.AnchorCount, &s.AnchorHash,
-		&s.AnchorFrontier, &s.HeadCount, &s.HeadHash, &s.Frontier, &s.AttestedCount, &s.Diverged, &s.CreatedAt)
+		&s.AnchorFrontier, &s.HeadCount, &s.HeadHash, &s.Frontier, &s.AttestedCount, &s.Diverged, &s.CreatedAt, &s.Readers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.SyncStream{}, store.ErrNotFound
 	}
@@ -353,8 +370,9 @@ func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
 	_, err := t.tx.Exec(ctx, `INSERT INTO clearance_sync_streams (id, origin, vkeys, principals, binding, anchor_count, anchor_hash,
-  anchor_frontier, head_count, head_hash, frontier) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6, $7, $8)`,
-		s.ID, s.Origin, nonNil(s.VKeys), nonNil(s.Principals), s.Binding, s.AnchorCount, s.AnchorHash, nonNil(s.AnchorFrontier))
+  anchor_frontier, head_count, head_hash, frontier, readers) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6, $7, $8, $9)`,
+		s.ID, s.Origin, nonNil(s.VKeys), nonNil(s.Principals), s.Binding, s.AnchorCount, s.AnchorHash, nonNil(s.AnchorFrontier),
+		readersValue(s.Readers))
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return store.ErrSyncStreamExists
@@ -365,7 +383,7 @@ func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
 	return nil
 }
 
-func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals []string) error {
+func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals, readers []string) error {
 	ctx = t.ctx
 	if err := t.lock(); err != nil {
 		return err
@@ -373,7 +391,8 @@ func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, prin
 	defer t.mu.Unlock()
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
-	tag, err := t.tx.Exec(ctx, `UPDATE clearance_sync_streams SET vkeys = $2, principals = $3 WHERE id = $1`, id, nonNil(vkeys), nonNil(principals))
+	tag, err := t.tx.Exec(ctx, `UPDATE clearance_sync_streams SET vkeys = $2, principals = $3, readers = $4 WHERE id = $1`,
+		id, nonNil(vkeys), nonNil(principals), readersValue(readers))
 	if err != nil {
 		return fmt.Errorf("pg: replace sync registration: %w", err)
 	}

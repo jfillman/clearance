@@ -27,7 +27,7 @@ import ssl
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from . import _models as m
@@ -42,6 +42,8 @@ from .errors import (
     CoreRequestError,
     CoreUnavailable,
     TokenUnavailable,
+    TokenVerificationError,
+    VerifyUnavailable,
 )
 
 DEFAULT_TIMEOUT = 0.25
@@ -123,6 +125,15 @@ class _Unsent(Exception):
     """The connection could not be made: nothing was sent."""
 
 
+def _verify_module(what: str):
+    """clearance_client._verify, which needs the optional cryptography package."""
+    try:
+        from . import _verify
+    except ImportError as exc:
+        raise VerifyUnavailable(what) from exc
+    return _verify
+
+
 def _token_source(token: str | Callable[[], str] | None, token_file: str | os.PathLike | None):
     if token is not None and token_file is not None:
         raise ValueError("give token or token_file, not both")
@@ -150,6 +161,12 @@ class CoreClient:
     projected service-account token the kubelet rotates). provider is the registered provider name record()
     sends. on_behalf_of_header is the header the core reads a delegate's person from (its
     CLEARANCE_ON_BEHALF_OF_HEADER).
+
+    Clearance tokens (verify_token; needs the `verify` extra): trusted_key_file is a PEM or JWKS file of the core's
+    public key(s) to trust, trusted_thumbprints the RFC 7638 thumbprints of keys to trust, and require_token makes a
+    missing token a refusal. With either pin set, a token verifies only against a pinned key: a file's keys are used
+    directly, and the keys keys() serves only when their recomputed thumbprint is pinned, so a substituted core
+    cannot clear a change by serving its own key. Without a pin the keys the core serves are trusted.
     """
 
     def __init__(
@@ -171,6 +188,9 @@ class CoreClient:
         clock: Callable[[], float] = time.monotonic,
         max_idle: int = 16,
         on_behalf_of_header: str = ON_BEHALF_OF_HEADER,
+        trusted_key_file: str | os.PathLike | None = None,
+        trusted_thumbprints: Iterable[str] | str | None = None,
+        require_token: bool = False,
     ):
         u = urllib.parse.urlsplit(base_url)
         if u.scheme not in ("http", "https") or not u.hostname:
@@ -198,6 +218,23 @@ class CoreClient:
         self._idle_lock = threading.Lock()
         self._max_idle = max_idle
         self._on_behalf_of_header = on_behalf_of_header
+        self.require_token = require_token
+        self._pin_keys: dict[str, Any] = {}
+        self._pin_thumbprints: frozenset[str] = frozenset()
+        self._pinned = trusted_key_file is not None or bool(trusted_thumbprints)
+        if self._pinned:
+            v = _verify_module("trusted_key_file and trusted_thumbprints")
+            if isinstance(trusted_thumbprints, str):
+                trusted_thumbprints = [trusted_thumbprints]
+            thumbs = v.normalize_thumbprints(trusted_thumbprints or ())
+            if trusted_key_file is not None:
+                try:
+                    self._pin_keys = v.load_key_file(os.fspath(trusted_key_file))
+                except (OSError, ValueError) as exc:
+                    raise ValueError(f"trusted_key_file {os.fspath(trusted_key_file)}: {exc}") from exc
+            self._pin_thumbprints = thumbs | frozenset(self._pin_keys)
+            if not self._pin_thumbprints:
+                raise ValueError("trusted_thumbprints names no thumbprint")
 
     # -- the routes ------------------------------------------------------------------------------------------------
 
@@ -288,6 +325,48 @@ class CoreClient:
     def keys(self) -> m.TokenJWKS:
         """The clearance token verification keys (a JWKS); public."""
         return self._call("getKeys", None, retry=_RETRY_ANY)
+
+    def verify_token(self, change_id: str, token: Any, *, expect: Mapping[str, Any],
+                     now: float | None = None) -> dict[str, Any] | None:
+        """Verify a clearance token as the core served it for change_id (a GateTokenView, or its dict), and return its
+        claims. Checks the DSSE signature (ES256, P-256), the issuer, expiry (30 s of leeway), the change id, the
+        nonce the core served with it, and the subject's kind and root, as sdk/gate's VerifyToken does. Raises
+        TokenVerificationError (see its reason) when the token must not be acted on; fail closed on every doubt.
+
+        expect names what the caller knows: issuer, kind (manifest-tree or terraform-plan) and root (the tree root or
+        the plan digest) are required; commit, scope (the cluster), environment and app are checked when given.
+
+        With a pin (trusted_key_file, trusted_thumbprints) only a pinned key's signature is accepted. A missing token
+        (None) raises with require_token and otherwise returns None: the caller proceeds without one. Needs the
+        `verify` extra (VerifyUnavailable names the install line)."""
+        v = _verify_module("verify_token")
+        if token is None:
+            if self.require_token:
+                raise TokenVerificationError("missing", f"{change_id} has no token and require_token is set")
+            return None
+        served: list[Any] = []
+        state = {"unpinned": False}
+
+        def lookup(kid: str):
+            if self._pinned:
+                if kid not in self._pin_thumbprints:
+                    state["unpinned"] = True
+                    return None
+                if kid in self._pin_keys:
+                    return self._pin_keys[kid]
+            if not served:
+                try:
+                    served.append(v.keys_from_jwks(self.keys().to_dict()))
+                except (ValueError, TypeError, AttributeError) as exc:
+                    raise TokenVerificationError("keys", str(exc)) from exc
+            return served[0].get(kid)
+
+        try:
+            return v.verify(change_id, token, expect=expect, keys=lookup, now=time.time() if now is None else now)
+        except TokenVerificationError as exc:
+            if exc.reason == "unknown_key" and state["unpinned"]:
+                raise TokenVerificationError("unpinned_key", "the token's key is not pinned") from None
+            raise
 
     def verify_provenance(self, request: Mapping[str, Any]) -> m.ProvenanceVerdict:
         """A pull request's agent-identity and agent-scope verdicts; the caller is a verifier."""

@@ -16,7 +16,7 @@ import (
 )
 
 func init() {
-	cli.Register(cli.Command{Name: "behaviour report", Summary: "report what each agent did over a period, from the verified evidence chain: refusals and what followed, escalations, approval latency (read-only)", Run: behaviourReport})
+	cli.Register(cli.Command{Name: "behaviour report", Summary: "report what each agent did over a period, from the verified evidence chain: refusals and what followed, escalations, approval latency, and a widen/hold/narrow recommendation (read-only)", Run: behaviourReport})
 }
 
 // behaviourReport is `clearance behaviour report`: internal/behaviour over a database opened read-only, or a dump.

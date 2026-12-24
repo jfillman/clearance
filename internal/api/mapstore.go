@@ -274,7 +274,7 @@ func (s *PG) CountBuckets(ctx context.Context, f EvidenceFilter, v *Viewer, by s
 	if !ok {
 		return nil, fmt.Errorf("api: count by %q", by)
 	}
-	b := &q{}
+	b := &q{perTask: s.perTaskFor(ctx, v, f)}
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	b.add("e.record->>'ts' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'")

@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
 
 func TestBehaviourRoute(t *testing.T) {
 	each(t, world{events: fixtureEvents()}, func(t *testing.T, h *harness) {
@@ -17,7 +21,11 @@ func TestBehaviourRoute(t *testing.T) {
 			t.Errorf("report: %v", v)
 		}
 		if len(v["agents"].([]any)) == 0 {
-			t.Errorf("no agents: %v", v)
+			t.Fatalf("no agents: %v", v)
+		}
+		rec := v["agents"].([]any)[0].(map[string]any)["recommendation"].(map[string]any)
+		if rec["rule"] == "" || len(rec["figures"].([]any)) == 0 || v["digest"] == "" {
+			t.Errorf("recommendation: %v, digest %v", rec, v["digest"])
 		}
 	})
 }
@@ -28,4 +36,29 @@ func TestBehaviourRouteRefusesABrokenChain(t *testing.T) {
 	each(t, world{raw: stored}, func(t *testing.T, h *harness) {
 		h.status(t, 409, "GET", "/v1/behaviour", "audit", "")
 	})
+}
+
+// The route is a read, and nothing in the program that serves it can publish a definition: that is the core's.
+func TestBehaviourRouteIsReadOnly(t *testing.T) {
+	var seen int
+	for _, rt := range Routes() {
+		if strings.HasPrefix(rt.Path, "/v1/behaviour") {
+			seen++
+			if rt.Method != "GET" {
+				t.Errorf("%s %s", rt.Method, rt.Path)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no behaviour route")
+	}
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		if dep == "github.com/jfillman/clearance/internal/server" || dep == "github.com/jfillman/clearance/internal/core" {
+			t.Errorf("clearance-api depends on %s", dep)
+		}
+	}
 }
