@@ -386,8 +386,8 @@ that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatev
 names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first
 registration: that fails safe, since the tier and the hold do not depend on the read, and a model from further back may
 long since have been replaced. The field is not
-`model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's; the revision number is the next
-free one at the time the change merges.
+`model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's
+([the CLI gate's outcome members](#the-cli-gates-outcome-members-revision-13-sdk-8)).
 
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
@@ -439,6 +439,20 @@ A gateway ties its own span to the record the other way round: the answer's `dec
 sets it as an attribute of the span that made the call (for example `clearance.decision_id`), and a person goes from
 that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
 way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
+
+## The CLI gate's outcome members (revision 13: SDK-8)
+
+Two optional members of `outcome`, the deployment result object, additive (`x-clearance-revision` is 13; the `schema`
+string is unchanged, so a record is still `clearance.evidence/v1`). The CLI gate ([cli-gate.md](cli-gate.md)) writes
+them on every `deploy.outcome` it reports:
+
+| Member | On | Tag |
+|---|---|---|
+| `outcome.mode` | a `deploy.outcome` from `clearance gate report` (`steps`) or `clearance gate run` (`run`) | claimed |
+| `outcome.exit_code` | the same: the apply's exit status, an integer (127 when the apply did not start) | claimed |
+
+`outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
+status beside it. Both are the gate's word, like every member of `outcome`.
 
 ## Versioning rule
 

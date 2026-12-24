@@ -76,7 +76,7 @@ func tierName(t int) string {
 
 // PolicyView is api.py policy_view for the engine: each rule names the bundle it came from ("core" for the core's).
 func (s *Server) PolicyView() PolicyDoc {
-	e := s.opt.Engine
+	e := s.opt.Engine.Snapshot() // rules, tools and bundle names of one policy
 	doc := PolicyDoc{Rules: []PolicyRule{}, Tools: []PolicyTool{}, Packs: []string{"core"}}
 	for _, r := range e.Rules() {
 		pack := "core"
@@ -215,12 +215,13 @@ func DryRunRequest(d *profile.AgentDefinition, person, tool string, args json.Ra
 }
 
 // Explain is api.py explain: Decide and Trace on the dry-run request. Nothing is recorded or spent.
-func Explain(r *http.Request, e *decide.Engine, d *profile.AgentDefinition, person, tool string, args json.RawMessage,
+func Explain(r *http.Request, eng *decide.Engine, d *profile.AgentDefinition, person, tool string, args json.RawMessage,
 	now time.Time) (*Explanation, error) {
 	req, err := DryRunRequest(d, person, tool, args, now)
 	if err != nil {
 		return nil, err
 	}
+	e := eng.Snapshot() // the decision, the trace and known_tool agree
 	res := e.Decide(r.Context(), req)
 	all := e.Trace(r.Context(), req)
 	path := all

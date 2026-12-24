@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/url"
@@ -56,7 +57,7 @@ func TestTheGatewaysCertificateIdentityComesFromMTLS(t *testing.T) {
 	_, _, cli := issue(t, ca, caKey, &x509.Certificate{Subject: pkix.Name{CommonName: "envoy"}, URIs: []*url.URL{uri}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 	write := func(n string, b []byte) string { p := filepath.Join(dir, n); os.WriteFile(p, b, 0o600); return p }
 	cfg := config{tlsCert: write("c", srvCert), tlsKey: write("k", srvKey), clientCA: write("ca", caPEM)}
-	creds, err := serverCreds(cfg)
+	creds, err := serverCreds(cfg, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
