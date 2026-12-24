@@ -58,7 +58,7 @@ With a pin, a token verifies only against a pinned key:
   from its `kid`, is pinned.
 
 A token signed by any other key is refused, even when the core serves that key (`not signed by a pinned key`;
-`ErrUnpinnedKey` in the SDK). So a substituted core, or its `/v1/keys`, cannot clear a change. The SDK applies the
+`ErrUnpinnedKey` in the SDK). So a substituted core, or its `/v1/keys`, cannot clear a change the real core never cleared. The SDK applies the
 same rule to the signed grant feed (`VerifyFeed`).
 
 The token is then checked as the SDK always checked it: the issuer (`clearance`), expiry, the nonce the core served

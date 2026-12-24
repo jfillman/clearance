@@ -5,7 +5,7 @@
   separated) and `CLEARANCE_REQUIRE_TOKEN`; the `terraform` and `register` actions take `trusted-key-file`,
   `trusted-key-thumbprint` and `require-token`. With a pin, a token verifies only against a pinned key (a key the core
   serves counts only when its recomputed thumbprint is pinned) and a change without a token is refused, so a
-  substituted core cannot clear a change; `--require-token` alone refuses a change whose token is missing or does not
+  substituted core cannot clear a change the real core never cleared; `--require-token` alone refuses a change whose token is missing or does not
   verify (exit 1). A `--require-token=false`
   given beside a pin has no effect, and the command says so. `release` now verifies the token against the plan
   file's digest when either option is set. With neither, the gates behave as before and print one line on stderr saying
