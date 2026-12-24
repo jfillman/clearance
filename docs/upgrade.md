@@ -188,6 +188,17 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
+Migration 7 (`change-ever-cleared`, release 0.76.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
+and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
+reads it to name only a model that ran in a held model change's reason ([subjects.md](gate/subjects.md)). The index is built by the
+migration, before the core serves; it holds each existing change once, so plan for a short wait at the first start on a large
+`clearance_changes`. The rows already there are then backfilled in the background, after the core is serving, in batches small
+enough for the statement timeout (a batch that fails is retried smaller; one that still fails is logged and the next start goes on),
+from each change's state and the chain's `deploy.clear` records; until a row is done, the read answers from the same records. A core
+of the release before runs on the new schema (it never reads the column; rows it writes stay unset until the next start of this
+release backfills them), so rolling back works. A change cleared by that older core after its row was backfilled keeps the value the
+backfill gave it, so after a rollback and a return a held model change can name an older model than the one that last ran.
+
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
 The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that
