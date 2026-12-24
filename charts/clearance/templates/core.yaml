@@ -10,6 +10,8 @@
 {{- include "clearance.syncSendGuards" . -}}
 {{- include "clearance.syncReceiveGuards" . -}}
 {{- include "clearance.modeGuards" . -}}
+{{- /* OC-3: a hashed business_ref is keyed. The message is the core's (internal/correlation.ErrNoKey). */ -}}
+{{- with .Values.core.correlation }}{{ if and .businessKey (not (.hmacKey | default dict).existingSecret) }}{{ fail "core.correlation.businessKey (CLEARANCE_CORRELATION_BUSINESS_KEY) is set without core.correlation.hmacKey.existingSecret (CLEARANCE_CORRELATION_HMAC_KEY_FILE): business_ref is an HMAC-SHA-256 under that key" }}{{ end }}{{ end -}}
 {{- include "clearance.tlsGuards" . -}}
 {{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
@@ -110,6 +112,9 @@ spec:
               mountPath: /etc/clearance/hcp-run-task-config
               readOnly: true
             {{- end }}
+            {{- with include "clearance.correlationKeyMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.signing.existingSecret }}
             - name: signing-key
               mountPath: /etc/clearance/signing
@@ -187,6 +192,9 @@ spec:
         - name: hcp-run-task-config
           configMap:
             name: {{ include "clearance.fullname" . }}-hcp-run-task
+        {{- end }}
+        {{- with include "clearance.correlationKeyVolume" . }}
+        {{- . | nindent 8 }}
         {{- end }}
         {{- if .Values.signing.existingSecret }}
         - name: signing-key
@@ -340,6 +348,9 @@ spec:
             - name: CLEARANCE_CORRELATION_BUSINESS_KEY
               value: {{ . | quote }}
             {{- end }}{{- end }}
+            {{- with include "clearance.correlationKeyEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.core.packetReadsPerHour }}
             - name: CLEARANCE_PACKET_READS_PER_HOUR
               value: {{ . | quote }}

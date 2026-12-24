@@ -61,8 +61,10 @@ type Options struct {
 	Definitions *Definitions
 	// GatewayURL and CoreURL are where writes go, named in /v1/contract.
 	GatewayURL, CoreURL string
-	Clock               func() time.Time
-	Log                 *slog.Logger
+	// CorrelationHMACKey hashes the raw value of GET /v1/evidence?business= (OC-3). Nil: the filter is refused.
+	CorrelationHMACKey []byte
+	Clock              func() time.Time
+	Log                *slog.Logger
 	// StreamPoll is how often the stream hub reads the chain's head (0: StreamPoll).
 	StreamPoll time.Duration
 	// CoverageConcurrency bounds the coverage computations in flight at once; a read past it is answered 503 with

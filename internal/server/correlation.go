@@ -1,12 +1,11 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/jfillman/clearance/internal/correlation"
 )
 
 // Trace and business correlation (OC-1, ADR 0009 decision 10). A gateway that sits in front of an agent has a trace of
@@ -19,23 +18,24 @@ import (
 const (
 	// maxBaggage bounds the baggage header the core reads (W3C Baggage: at most 8192 bytes in all).
 	maxBaggage = 8192
-	// maxBusinessRef is the longest business value the core keeps (the evidence schema's business_ref bound).
-	maxBusinessRef = 256
 )
 
 // Correlation is what a request said about its trace and the business object it concerns.
 type Correlation struct {
 	TraceID, SpanID string
-	// BusinessRef is the value recorded: the SHA-256 (hex) of the business value, or the value itself when the caller
-	// is a provider whose intent_capture is "full".
+	// BusinessRef is the value recorded: the HMAC-SHA-256 (hex) of the business value, or the value itself when the
+	// caller is a provider whose intent_capture is "full".
 	BusinessRef string
+	// BusinessRefKey is the id of the key BusinessRef was hashed with; "" when the value is kept as it is.
+	BusinessRefKey string
 	// Noted lists the headers that were present and ignored, for the log: "traceparent", "baggage".
 	Noted []string
 }
 
 // correlationOf reads the request's correlation headers. key is core.correlation.businessKey ("" reads no baggage);
-// full is whether the caller's provider records with intent_capture "full" (the business value itself, not its hash).
-func correlationOf(h http.Header, key string, full bool) Correlation {
+// hmacKey hashes the value (with none, no hashed value is recorded); full is whether the caller's provider records
+// with intent_capture "full" (the business value itself, not its hash).
+func correlationOf(h http.Header, key string, hmacKey []byte, full bool) Correlation {
 	var c Correlation
 	if vs := h.Values("Traceparent"); len(vs) > 0 {
 		if len(vs) == 1 {
@@ -52,9 +52,8 @@ func correlationOf(h http.Header, key string, full bool) Correlation {
 			case !ok:
 			case full:
 				c.BusinessRef = v
-			default:
-				sum := sha256.Sum256([]byte(v))
-				c.BusinessRef = hex.EncodeToString(sum[:])
+			case len(hmacKey) > 0:
+				c.BusinessRef, c.BusinessRefKey = correlation.Ref(hmacKey, v), correlation.KeyID(hmacKey)
 			}
 			if !ok && baggageNames(vs, key) {
 				c.Noted = append(c.Noted, "baggage")
@@ -71,6 +70,9 @@ func (c Correlation) fields(ev map[string]any) {
 	}
 	if c.BusinessRef != "" {
 		ev["business_ref"] = c.BusinessRef
+	}
+	if c.BusinessRefKey != "" {
+		ev["business_ref_key"] = c.BusinessRefKey
 	}
 }
 
@@ -132,13 +134,8 @@ func baggageValue(header, key string) (string, bool) {
 		}
 		v, _, _ = strings.Cut(v, ";") // drop the member's properties
 		v, err := url.PathUnescape(strings.TrimSpace(v))
-		if err != nil || v == "" || len(v) > maxBusinessRef || !utf8.ValidString(v) {
+		if err != nil || !correlation.Usable(v) {
 			return "", false
-		}
-		for _, r := range v {
-			if r < 0x20 || r == 0x7f {
-				return "", false
-			}
 		}
 		return v, true
 	}
@@ -147,7 +144,7 @@ func baggageValue(header, key string) (string, bool) {
 
 // correlate reads the correlation of a request from provider prov, and logs what it ignored.
 func (s *Server) correlate(r *http.Request, prov *Provider) Correlation {
-	c := correlationOf(r.Header, s.opt.CorrelationBusinessKey, prov != nil && prov.IntentCapture == "full")
+	c := correlationOf(r.Header, s.opt.CorrelationBusinessKey, s.opt.CorrelationHMACKey, prov != nil && prov.IntentCapture == "full")
 	if len(c.Noted) > 0 {
 		s.log.InfoContext(r.Context(), "evaluation: a correlation header was malformed and is ignored", "headers", c.Noted)
 	}

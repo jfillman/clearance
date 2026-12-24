@@ -580,3 +580,20 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
 3. For a contract migration, make sure the shape is in `unused` with the release that stopped using it, a release before.
 4. `go test ./internal/store/pg` runs the rules; a contract release's CHANGELOG section says no-rollback and names the
    migration.
+
+## 0.77.0: `core.correlation.businessKey` needs an HMAC key
+
+Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`
+is now an HMAC-SHA-256 under a key you hold, and there is no unkeyed fallback: without the key the chart does not render
+and the core does not start. **Add the Secret before you upgrade:**
+
+```sh
+openssl rand 32 > hmac-key
+kubectl -n <namespace> create secret generic clearance-correlation --from-file=hmac-key
+rm hmac-key
+```
+
+and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A program run without the chart sets
+`CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
+already written keep their unsalted SHA-256, and `?business=` does not find them
+([evidence.md](evidence.md#trace-and-business-correlation-oc-1)).

@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/gate"
@@ -113,6 +114,9 @@ type Options struct {
 	// CorrelationBusinessKey is the one baggage key (CLEARANCE_CORRELATION_BUSINESS_KEY, core.correlation.businessKey)
 	// whose value an evaluation's record keeps as business_ref (OC-1). Empty (the default): no baggage is read.
 	CorrelationBusinessKey string
+	// CorrelationHMACKey is the key business_ref is hashed with (CLEARANCE_CORRELATION_HMAC_KEY_FILE, OC-3). Required
+	// with CorrelationBusinessKey.
+	CorrelationHMACKey []byte
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
@@ -238,6 +242,9 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	}
 	if opt.MaxClockSkew == 0 {
 		opt.MaxClockSkew = DefaultMaxClockSkew
+	}
+	if opt.CorrelationBusinessKey != "" && len(opt.CorrelationHMACKey) == 0 {
+		return nil, fmt.Errorf("server: %w", correlation.ErrNoKey)
 	}
 	s := &Server{opt: opt, log: opt.Log, mux: http.NewServeMux()}
 	if err := opt.RecordsLimit.Check(); err != nil {

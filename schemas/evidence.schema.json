@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 12,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (OC-3) adds business_ref_key and makes a hashed business_ref a keyed hash, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 13,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -1497,7 +1497,13 @@
       "minLength": 1,
       "maxLength": 256,
       "x-clearance-group": "provenance",
-      "description": "Revision 12 (OC-1): optional, an identifier of the business object the call concerns (a ticket, an order, a case), as the gateway reported it. Claimed, never verified: it feeds no rule or control assertion."
+      "description": "Revision 12 (OC-1), redescribed by revision 13 (OC-3): optional, the business object the call concerns (a ticket, an order, a case), as the gateway reported it: the HMAC-SHA-256 (hex) of the value under the core's correlation key, or the value itself for a caller whose provider has intent_capture full. A revision 12 record without business_ref_key that was hashed holds an unsalted SHA-256. Claimed, never verified: it feeds no rule or control assertion."
+    },
+    "business_ref_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "x-clearance-group": "provenance",
+      "description": "Revision 13 (OC-3): on a record whose business_ref is hashed, the id of the key it was hashed with (the first 16 hex of SHA-256 over the key), so a rotation shows on the chain. Verified: the core's own. It feeds no rule or control assertion."
     }
   },
   "$defs": {
