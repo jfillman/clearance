@@ -54,9 +54,26 @@ class: a capacity change is `availability` (the class table above) and an exposu
 - An **added** `InferenceService` has no before, so its reason names the model it is being changed to: `InferenceService
   ns/name: model is "s3://models/llama/v2" (/spec/predictor/model/storageUri)`. The Argo CD plugin registers its rendered
   tree as added objects with no base render, so on that path every `InferenceService` is added: the plugin sends, as
-  `objects[].values`, each model field's new value (`from` empty), and the reason shows the new model only, never the old
-  one. `clearance register` shows old and new, because it diffs the two rendered trees. Every other kind is tiered as
-  before, and the plugin's values are not a new trust source: the core classifies the object as it always did.
+  `objects[].values`, each model field's new value (`from` empty). `clearance register` shows old and new, because it
+  diffs the two rendered trees. Every other kind is tiered as before, and the plugin's values are not a new trust source:
+  the core classifies the object as it always did.
+- **The model an added `InferenceService` replaces (CF-43).** Every registration record (`deploy.request`, and
+  `deploy.recorded` in record-only mode) carries `serving_models`: per `InferenceService` of the change, its key and each
+  model field's new value, redacted as above
+  ([evidence.md](../evidence.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
+  pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
+  object (group, kind, namespace and name, across API versions), the newest admitted registration of a pushed commit of
+  the same app, environment and cluster whose `serving_models` names it: a `deploy.request` whose change was not denied,
+  or a record-only `deploy.recorded`. A pull request's check registration, a denied registration and the change's own
+  earlier records (a re-registration of the same commit) are not read, and a newer registration that names only other
+  objects does not hide it. For each model field that record names, the core fills `from` with the value recorded
+  there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
+  (/spec/predictor/model/storageUri; from the model last registered, ch-…)`, or `last recorded in record-only mode, ch-…`
+  when the record was a record-only one. No such record, none naming the field, or the same value: `model is` as above.
+  The read is bounded: it looks only at the target's newest 500 registrations that carry `serving_models`
+  (`store.LatestModelWindow`), so an object last named further back also reads `model is`. The tier and the hold do not
+  depend on this read.
+  A `from` the verifier sent is never replaced. The filled `from` is stored on the change's objects like any other.
 
 **Unknown cluster-scoped kinds.** A changed object with no namespace whose kind no table names (not a tier-3 kind, not a kind
 in `opclass.json`) is tier 2 by default, as before. `CLEARANCE_UNKNOWN_CLUSTER_TIER=3` (chart value
