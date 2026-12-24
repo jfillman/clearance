@@ -520,12 +520,16 @@ func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode
 		return exitFor(name, usagef("%s", err), stderr)
 	}
 	digest, matched := d.Subject.Root, true
+	var missing []string
 	if c.g.Config.Bind != nil && len(c.g.Config.Bind.Files) > 0 {
-		files, err := c.g.FileDigests()
+		// A bound file gone after the hold (deleted by the apply or by tampering) is a mismatch: the digest is of the
+		// files that are left, and the outcome and the digest-mismatch exception are still recorded (fail closed).
+		files, gone, err := c.g.BoundFileDigests()
 		if err != nil {
 			return exitFor(name, err, stderr)
 		}
-		if fd, _ := generic.FilesDigest(files); fd != generic.BoundFiles(d) {
+		missing = gone
+		if fd, _ := generic.FilesDigest(files); len(missing) > 0 || fd != generic.BoundFiles(d) {
 			rb, err := generic.Rebound(d, files)
 			if err != nil {
 				return exitFor(name, err, stderr)
@@ -545,8 +549,12 @@ func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode
 		return exitDenied
 	}
 	if !matched {
+		result := "the bound files changed after the hold: what was applied is not what was cleared"
+		if len(missing) > 0 {
+			result = "a bound file is gone after the hold (" + strings.Join(missing, ", ") + " matches no file): what was applied is not what was cleared"
+		}
 		rep := gate.Report{Principal: c.prov.Proposer, Target: d.Subject.Kind + ":" + d.Subject.Root, App: d.Target.App,
-			Result: "the bound files changed after the hold: what was applied is not what was cleared", ChangeID: id,
+			Result: result, ChangeID: id,
 			Destination: gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}}
 		if err := r.DigestMismatch(tctx, rep, d.Subject.Root, digest); err != nil {
 			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
@@ -558,6 +566,9 @@ func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode
 	}
 	fmt.Fprintf(stdout, "%s outcome recorded: applied=%t matched=%t mode %s\n", id, applied, matched, mode)
 	if !matched {
+		if len(missing) > 0 {
+			fmt.Fprintf(stderr, "clearance %s: bind.files: %s matches no file\n", name, strings.Join(missing, ", "))
+		}
 		fmt.Fprintf(stderr, "clearance %s: the bound files are not the cleared ones (digest %s): the gate recorded a digest-mismatch exception\n", name, digest)
 		return exitDenied
 	}

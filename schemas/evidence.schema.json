@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-10) adds apply_path (the apply path a gate declared and what the core found of it) to every record of a change whose registration declared one, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 13,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-8) declares mode and exit_code, the CLI gate's members of a deploy.outcome's outcome object, both optional and claimed, also additive. Revision 14 (CF-43) adds serving_models (on a registration record, deploy.request and deploy.recorded: per serving object of the change, its key and each model field's new value, redacted) and would_have.reasons (on deploy.recorded: the classification's reason texts at the change's tier), also additive. Revision 16 (SDK-10) adds apply_path (the apply path a gate declared, recorded as claimed for now) to every record of a change whose registration declared one, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 16,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -306,6 +306,93 @@
       "x-clearance-group": "source",
       "description": "The gate's view of a change (deployment records): id, app, env, cluster, head, tree, tier, state, objects, and ownerMissing when the change has no owner group."
     },
+    "serving_models": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "apiVersion",
+          "kind",
+          "name",
+          "values"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "The model field's JSON pointer (storageUri, runtime or modelFormat)."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The value the change sets, redacted: a URL's login and query values never shown."
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-clearance-group": "source",
+      "description": "Optional (revision 14: CF-43): on a registration record (deploy.request, deploy.recorded), per serving object of the change (an InferenceService added or changed), its key and the value each model field is set to, redacted as the change's object values are. The core reads back the newest admitted registration of a pushed commit (pr 0) of the same target that names an object, so an Argo CD plugin registration's reason says which model it replaces. Claimed: the values are what the verifier sent. Not model, which is a run's model."
+    },
+    "would_have": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "hold",
+            "deny"
+          ],
+          "description": "The decision the core would have taken in enforce mode."
+        },
+        "tier": {
+          "type": "integer",
+          "description": "The tier it would have taken it at."
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule that set it, when one did."
+        },
+        "text": {
+          "type": "string",
+          "description": "The same in words, for example record-only: would hold at tier 2 by rule kind:InferenceService."
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Revision 14 (CF-43): the classification's reason texts at the change's tier, so the record says which model it would hold."
+        }
+      },
+      "x-clearance-group": "decision",
+      "description": "On deploy.recorded, a record-only registration (OS-3): the decision the core would have taken in enforce mode. Verified: the core's own classification. reasons is revision 14 (CF-43)."
+    },
     "source": {
       "type": "object",
       "properties": {
@@ -510,7 +597,7 @@
             "failed",
             "none"
           ],
-          "description": "What the core found: verified (it saw the path hold), claimed (declared, and it could not look), failed (it looked and the path does not hold), none (the gate declared none)."
+          "description": "What the core recorded: claimed (declared, and the core saw it hold or could not look), failed (it looked and the path does not hold), none (the gate declared none). verified is reserved for a later revision; the core does not record it yet."
         },
         "environment": {
           "type": "string",
@@ -524,7 +611,7 @@
         }
       },
       "x-clearance-group": "assurance",
-      "description": "Revision 13 (SDK-10): the apply path the registration declared and what the core found of it, on every record of a change whose registration declared one (absent otherwise). Verified: status is the core's own finding, from the caller's verified token and the core's GitHub App; declared is the gate's declaration, which status qualifies."
+      "description": "Revision 16 (SDK-10): the apply path the registration declared and what the core found of it, on every record of a change whose registration declared one (absent otherwise). Claimed: a path the core saw hold is recorded claimed for now, a path it saw fail is failed; declared is the gate's declaration, which status qualifies."
     },
     "policy": {
       "type": "object",
@@ -718,6 +805,18 @@
         },
         "health": {
           "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "steps",
+            "run"
+          ],
+          "description": "Optional (revision 13, SDK-8): on a deploy.outcome from the CLI gate, the gate's mode: steps (hold, release and report as separate steps) or run (clearance gate run). Claimed."
+        },
+        "exit_code": {
+          "type": "integer",
+          "description": "Optional (revision 13, SDK-8): on a deploy.outcome from the CLI gate, the apply's exit status (127 when the apply did not start). Claimed."
         },
         "rollback": {
           "type": "object",

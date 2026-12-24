@@ -44,6 +44,8 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Image `clearance-witness` | `ghcr.io/<owner>/clearance-witness:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-slack` | `ghcr.io/<owner>/clearance-slack:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-grc` | `ghcr.io/<owner>/clearance-grc:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-extauthz` (the Envoy ext_authz adapter, beta) | `ghcr.io/<owner>/clearance-extauthz:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-docs` (the docs MCP server, experimental) | `ghcr.io/<owner>/clearance-docs:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-vanta-mock` (a test double for the GRC push, for tests only) | `ghcr.io/<owner>/clearance-vanta-mock:vX.Y.Z` | `cosign verify`, as above | Internal |
 | Chart `clearance` | `oci://ghcr.io/<owner>/charts/clearance`, version `X.Y.Z` | `cosign verify ghcr.io/<owner>/charts/clearance@<digest>`; the digest is in the release notes and the signed image manifest | Stable (published values keys) |
 | Chart `clearance-argocd-agent` | `oci://ghcr.io/<owner>/charts/clearance-argocd-agent`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
@@ -51,7 +53,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Chart `clearance-observe-aws` | `oci://ghcr.io/<owner>/charts/clearance-observe-aws`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
 | Chart `clearance-witness` | `oci://ghcr.io/<owner>/charts/clearance-witness`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
 | Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
-| Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, `sdk/gate` (the [Go gate SDK](gate-sdk.md)), and `providers/argocd/crd` (embedded installer YAML); `contract/clearance-core.json`, `contract/clearance-api.json`, `contract/sync.schema.json` and `schemas/*.schema.json` are published as release assets, and the Go packages of `contract` and `schemas` are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`sdk/gate`, `providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
+| Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, `sdk/gate` (the [Go gate SDK](gate-sdk.md)) and `sdk/gate/gatetest` (its test kit), and `providers/argocd/crd` (embedded installer YAML); `contract/clearance-core.json`, `contract/clearance-api.json`, `contract/sync.schema.json` and `schemas/*.schema.json` are published as release assets, and the Go packages of `contract` and `schemas` are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`sdk/gate`, `sdk/gate/gatetest`, `providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
 | Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
 | Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind, policy, clearance-yaml, agent-definition, gate) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
 | Agent-definition schema | Release asset `agent-definition.schema.json`, from the `schemas/` directory: Clearance's schema for an agent definition. Its profile names the sections the core reads; any other profile key must be an object and the core passes it through unread, so a platform may add its own sections and check them with a stricter schema of its own; a definition review counts adding, changing or removing such a section as a change in authority (tier 2). The same holds for a trigger whose `type` is a lower-case word other than `manual`, `interval`, `alert` and `event`: its other fields are free, the core passes it through unread, and a definition review counts any change to it as a change in authority | `sha256sum -c SHA256SUMS` | Beta |
@@ -112,6 +114,10 @@ Three words. They say what a release will not change under you.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
+- The gate SDK's test kit, `sdk/gate/gatetest` ([gate-sdk.md](gate-sdk.md#the-test-kit-gatetest)), and the
+  conformance suite's gate role, `clearance conformance --role gate --kind <kind> [--level L1|L2]`
+  ([provider-protocol.md](provider-protocol.md#gate-sdk-4)): the kit's exported API, the role's flags, its assertion
+  ids and levels, and the report's `kind`, `level` and `want`. New in this release.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
@@ -275,12 +281,21 @@ Each contract document keeps its own `info.version` as an **API revision**, sepa
 revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
 in that release's copy of the document, which is also a release asset.
 
-| Contract document | Current revision | First shipped in |
+| Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
+| `clearance-core.json` | 1.1.0 | v0.76.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
+| `clearance-api.json` | 1.2.0 | v0.76.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
+Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
+routes and fields.
+
+CI checks each pull request's two documents against the base branch's (`internal/tools/contractcheck`). An additive
+change fails without a new minor revision. A breaking one fails without a new major revision: a route, field or component
+removed, a field newly required in a request or newly optional in a response, a response's type or set of values changed,
+a request's narrowed, and any change the check cannot show to be additive.
 (`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
 
 While the core is 0.x:
@@ -319,6 +334,28 @@ Clients released before this change are strict by default. They already have an 
 without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
 ignored.
+
+### The evaluation request's two shapes (GW-8)
+
+In [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json) the
+request body of `POST /access/v1/evaluation` is `anyOf` two schemas. `DecideEvaluationRequest`, the native shape, is
+closed (`additionalProperties: false`, as its parser is strict). `DecideForeignRequest`, the shape of
+[the foreign profile](core/binary-api.md#the-foreign-profile-gw-2), is open (the core ignores a member it does not know)
+and requires `subject.id`, `action.name` and, unless the action is an MCP protocol method, `resource.id`; every other
+member may be absent or null. A body that mixes the two is therefore accepted from a `foreign` provider and refused from
+a native one. The core reads a body by the provider's profile, never by its shape.
+
+The schema is shape only, and where it and a parser differ the core's parser decides:
+
+- The native schema does not say that `subject.type` is `principal`, that `context.now` is there, or which resource type
+  an action takes.
+- The core matches a member name in any case, the schema in one.
+- The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
+  behind a good `action.properties.args` is ignored, while the schema checks both.
+
+The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
+clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
+its parts and `Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
 
 ## Deprecation
 

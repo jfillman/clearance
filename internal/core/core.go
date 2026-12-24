@@ -40,7 +40,8 @@
 //	CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
 //	                              comma-separated [<kind glob>:]<cluster glob>/<env glob> entries (SDK-10, experimental):
 //	                              the targets where a registration at tier 2 or above must show a verified apply path,
-//	                              or is refused DG-APPLY-PATH. Unset: none
+//	                              or is refused DG-APPLY-PATH. The core records apply paths as claimed for now,
+//	                              so every such registration is refused. Unset: none
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
@@ -919,10 +920,8 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 	if !cfg.Gate.Off && len(cfg.Gate.RequireVerifiedApplyPath) > 0 {
 		c.log.InfoContext(ctx, "gate: a verified apply path is required at tier 2 and above", "targets", cfg.Gate.RequireVerifiedApplyPath)
-		if cfg.GitHubApp == nil {
-			c.log.WarnContext(ctx, "gate: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set and no GitHub App is configured: no apply path "+
-				"can be verified, so every registration it names at tier 2 and above is refused DG-APPLY-PATH")
-		}
+		c.log.WarnContext(ctx, "gate: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set and the core records every apply path as claimed "+
+			"for now, so every registration it names at tier 2 and above is refused DG-APPLY-PATH")
 	}
 	if cfg.Ledger != nil {
 		lst, ok := c.Store.(store.Ledger)
@@ -1319,6 +1318,10 @@ func (c *Core) refreshFeeds(ctx context.Context) {
 	}
 }
 
+// listen opens Run's plain, metrics and verify listeners. A variable so that a test can see which listeners Run opened and on
+// which ports, instead of guessing a free port beforehand.
+var listen = net.Listen
+
 // Run builds the core and serves it on cfg.Listen until ctx ends, then drains requests (ShutdownTimeout), stops
 // the loops and closes the store. ready, when set, gets the bound address once the core is built and serving (the listener itself opens earlier and answers only /healthz and /readyz until then).
 func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr string)) error {
@@ -1333,7 +1336,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	var ln net.Listener
 	if cfg.Listen != tlsutil.Off {
-		if ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+		if ln, err = listen("tcp", cfg.Listen); err != nil {
 			if tlsLn != nil {
 				_ = tlsLn.Close()
 			}
@@ -1389,7 +1392,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	// The opt-in metrics listener opens with the others, so the verify gauges can be scraped while the chain is verified.
 	if cfg.MetricsListen != "" {
-		mln, err := net.Listen("tcp", cfg.MetricsListen)
+		mln, err := listen("tcp", cfg.MetricsListen)
 		if err != nil {
 			shutdown()
 			return fmt.Errorf("core: metrics listen %s: %w", cfg.MetricsListen, err)
@@ -1453,7 +1456,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	// below runs: there is no socket for the public page.
 	var vs *http.Server
 	if cfg.VerifyListen != "" {
-		vln, err := net.Listen("tcp", cfg.VerifyListen)
+		vln, err := listen("tcp", cfg.VerifyListen)
 		if err != nil {
 			stopLoops()
 			<-loopsDone

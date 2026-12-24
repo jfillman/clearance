@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/applypath"
@@ -76,13 +77,15 @@ func applyPathOf(t *testing.T, f *fixture, tool string) map[string]any {
 	}
 	ap, _ := r["apply_path"].(map[string]any)
 	if ap != nil {
+		// A-129 b: the field is claimed for now, so it is never in the record's verified list.
 		ver, _ := r["verified"].([]any)
-		found := false
 		for _, v := range ver {
-			found = found || v == "apply_path"
+			if v == "apply_path" {
+				t.Fatalf("apply_path is listed verified on %s: %v", tool, ver)
+			}
 		}
-		if !found {
-			t.Fatalf("apply_path is not listed verified on %s: %v", tool, ver)
+		if ap["status"] == applypath.Verified {
+			t.Fatalf("the %s record says verified: %v", tool, ap)
 		}
 	}
 	return ap
@@ -101,21 +104,25 @@ func jsonRoundTrip(t *testing.T, v any) any {
 	return out
 }
 
-// Done when 1: a gate declaring github-environment, run in an environment with Clearance's protection rule, shows verified.
-func TestApplyPathGitHubEnvironmentIsVerifiedByTheCore(t *testing.T) {
+// Done when 1 (as A-129 b decided): a gate declaring github-environment, run in an environment with Clearance's
+// protection rule, is read by the core and recorded claimed, the detail saying the core saw the rule; a later card
+// records it verified.
+func TestApplyPathGitHubEnvironmentSeenByTheCoreIsRecordedClaimed(t *testing.T) {
 	f, rules := apGate(t)
 	c := f.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
-	if c.ApplyPath == nil || c.ApplyPath.Status != applypath.Verified || c.ApplyPath.Environment != "prod" {
+	if c.ApplyPath == nil || c.ApplyPath.Status != applypath.Claimed || c.ApplyPath.Environment != "prod" ||
+		!strings.Contains(c.ApplyPath.Detail, "has Clearance's deployment protection rule") ||
+		!strings.Contains(c.ApplyPath.Detail, "recorded as claimed") {
 		t.Fatalf("view %+v", c.ApplyPath)
 	}
 	ap := applyPathOf(t, f, "deploy.request")
-	if ap["declared"] != applypath.GitHubEnvironment || ap["status"] != applypath.Verified || ap["environment"] != "prod" {
+	if ap["declared"] != applypath.GitHubEnvironment || ap["status"] != applypath.Claimed || ap["environment"] != "prod" {
 		t.Fatalf("record %v", ap)
 	}
 	if rules.asked != 1 {
 		t.Fatalf("GitHub asked %d times", rules.asked)
 	}
-	if got := f.get(t, c.ID).ApplyPath; got == nil || got.Status != applypath.Verified {
+	if got := f.get(t, c.ID).ApplyPath; got == nil || got.Status != applypath.Claimed {
 		t.Fatalf("stored %+v", got)
 	}
 }
@@ -171,7 +178,8 @@ func TestApplyPathAValueOutsideTheEnumIsRefused(t *testing.T) {
 }
 
 // Done when 2 (negative): where the target requires a verified apply path, a tier 2+ registration that does not show
-// one is refused DG-APPLY-PATH and nothing is written; a verified one registers; below tier 2 nothing is required.
+// one is refused DG-APPLY-PATH and nothing is written. Since the core records every apply path claimed for now
+// (A-129 b), that includes a github-environment path whose rule the core saw; below tier 2 nothing is required.
 func TestApplyPathRequiredAtTier2AndAbove(t *testing.T) {
 	f, _ := apGate(t, "*/prod")
 	for _, c := range []struct {
@@ -183,6 +191,7 @@ func TestApplyPathRequiredAtTier2AndAbove(t *testing.T) {
 		{"not declared", workflow("prod"), ""},
 		{"claimed", workflow("prod"), applypath.RoleTrust},
 		{"failed", workflow("staging"), applypath.GitHubEnvironment},
+		{"seen by the core, recorded claimed", workflow("prod"), applypath.GitHubEnvironment},
 	} {
 		before := len(f.records(t, ""))
 		_, err := f.svc.Register(f.ctx, c.p, apChange(c.declared, nil))
@@ -193,9 +202,11 @@ func TestApplyPathRequiredAtTier2AndAbove(t *testing.T) {
 			t.Fatalf("%s: a refused registration wrote %d records", c.name, after-before)
 		}
 	}
-	c := f.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
-	if c.Tier < gate.RequireApplyPathTier || c.State != "holding" || c.ApplyPath.Status != applypath.Verified {
-		t.Fatalf("verified: tier %d %s %+v", c.Tier, c.State, c.ApplyPath)
+	// Off the list, the same registration holds at tier 2+ with its path recorded claimed.
+	off, _ := apGate(t)
+	c := off.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
+	if c.Tier < gate.RequireApplyPathTier || c.State != "holding" || c.ApplyPath.Status != applypath.Claimed {
+		t.Fatalf("not required: tier %d %s %+v", c.Tier, c.State, c.ApplyPath)
 	}
 	// Tier 1 (a docs-only change): nothing is required.
 	low := f.registerBy(t, workflow("prod"), apChange(applypath.None, map[string]any{"objects": []any{}, "head": "0000000000000000000000000000000000000abc"}))
@@ -222,5 +233,18 @@ func TestApplyPathRecordOnlyIsNeverRefused(t *testing.T) {
 	}
 	if ap := applyPathOf(t, f, "deploy.recorded"); ap["status"] != applypath.NoPath {
 		t.Fatalf("record %v", ap)
+	}
+}
+
+// A-129 b: RecordedStatus records a path the core saw hold as claimed, and every other status as found.
+func TestApplyPathRecordedStatusNeverVerified(t *testing.T) {
+	got := gate.RecordedStatus(applypath.Result{Declared: applypath.GitHubEnvironment, Status: applypath.Verified, Detail: "seen"})
+	if got.Status != applypath.Claimed || !strings.HasPrefix(got.Detail, "seen; recorded as claimed") {
+		t.Fatalf("%+v", got)
+	}
+	for _, s := range []string{applypath.Claimed, applypath.Failed, applypath.NoPath} {
+		if got := gate.RecordedStatus(applypath.Result{Status: s, Detail: "d"}); got.Status != s || got.Detail != "d" {
+			t.Fatalf("%s: %+v", s, got)
+		}
 	}
 }

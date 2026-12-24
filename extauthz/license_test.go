@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,11 @@ import (
 func TestEveryDependencyHasAnAllowedLicense(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}", ".").Output()
 	if err != nil {
-		t.Skipf("go list: %v", err)
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			t.Fatalf("go list: %v: %s", err, ee.Stderr)
+		}
+		t.Fatalf("go list: %v", err) // never a skip: a broken module graph must not pass the licence check
 	}
 	seen := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {

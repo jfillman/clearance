@@ -134,7 +134,7 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 			if wr.Verified == nil {
 				wr.Verified = maps.Clone(evidence.ProviderVerified)
 			}
-			wr.Verified["operational_class"], wr.Verified["class_mapping"], wr.Verified["kind"], wr.Verified["apply_path"] = true, true, true, true
+			wr.Verified["operational_class"], wr.Verified["class_mapping"], wr.Verified["kind"] = true, true, true // apply_path stays claimed (SDK-10)
 		}
 		rec, err := tx.Append(ctx, ev, wr)
 		if err != nil {

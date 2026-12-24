@@ -13,10 +13,15 @@ import (
 // Actions token (its repository and environment claims) and its own GitHub App's read of that environment's
 // deployment protection rules. A status is never the provider's word about itself.
 //
+// For now the core records a path it saw hold as claimed, not verified (RecordedStatus): the field apply_path is
+// claimed in the evidence record, and a later card raises it to verified. It still records failed when its read shows
+// the path does not hold.
+//
 // CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (Config.RequireVerifiedApplyPath) names the targets that require a
 // verified path, in CLEARANCE_PROTECTED_ENVIRONMENTS' grammar ([<kind glob>:]<cluster glob>/<env glob>); empty
 // requires it nowhere. A registration for such a target classified at tier 2 or above whose path is not verified
-// is refused DG-APPLY-PATH (403), and nothing is written.
+// is refused DG-APPLY-PATH (403), and nothing is written. Since no recorded status is verified yet, every such
+// registration at tier 2 or above is refused while the list names its target.
 
 // RequireApplyPathTier is the lowest tier at which a target that requires a verified apply path refuses one that
 // is not.
@@ -40,7 +45,7 @@ func (s *Service) assessApplyPath(ctx context.Context, p authn.Principal, req Ch
 		if s.ApplyPathRules != nil {
 			rules = s.ApplyPathRules
 		}
-		return ptrResult(applypath.EnvironmentRule(ctx, rules, s.ApplyPathAppID, lower(repo), env))
+		return ptrResult(RecordedStatus(applypath.EnvironmentRule(ctx, rules, s.ApplyPathAppID, lower(repo), env)))
 	case applypath.RoleTrust:
 		return &applypath.Result{Declared: req.ApplyPath, Status: applypath.Claimed,
 			Detail: "the registration names no role, so the core cannot read its trust; clearance doctor gate checks it"}
@@ -51,6 +56,17 @@ func (s *Service) assessApplyPath(ctx context.Context, p authn.Principal, req Ch
 }
 
 func ptrResult(r applypath.Result) *applypath.Result { return &r }
+
+// RecordedStatus is the status the core records for what it found: verified is recorded as claimed for now (the
+// core's own GitHub read is not yet the evidence a verified field needs; a later card raises it). Every other status
+// is recorded as found.
+func RecordedStatus(r applypath.Result) applypath.Result {
+	if r.Status == applypath.Verified {
+		r.Status = applypath.Claimed
+		r.Detail += "; recorded as claimed: the core does not record an apply path as verified yet"
+	}
+	return r
+}
 
 // RequiresVerifiedApplyPath says whether the deployment requires a verified apply path for a change of kind to
 // env on cluster: an entry of CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH names it. An empty list requires none.
@@ -80,8 +96,8 @@ func (s *Service) applyPathRefusal(req ChangeRequest, tier int) error {
 	}
 	return gerr("DG-APPLY-PATH", fmt.Sprintf("%s/%s requires a verified apply path at tier %d and above; this change is tier %d and %s",
 		orStar(req.Cluster), req.Env, RequireApplyPathTier, tier, why),
-		"Run the gate in a GitHub environment with Clearance's deployment protection rule and declare applyPath: github-environment "+
-			"(clearance doctor gate shows what is missing; docs/cli-gate.md, The apply path).", 403)
+		"The core records every apply path as claimed for now, so no registration meets this requirement yet: take the target off "+
+			"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (clearance doctor gate checks the path from your side; docs/cli-gate.md, The apply path).", 403)
 }
 
 func orStar(s string) string {

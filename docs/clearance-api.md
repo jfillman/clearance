@@ -93,6 +93,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | (new) getKeys | `GET /v1/keys` | **new** (C-1): the clearance token verification keys, a JWKS, from `clearance_signing_keys`; public |
 | (new) getGrantFeed | `GET /v1/grant-feeds/{cluster}` | **new** (C-10): the cluster's **signed** grant feed, for grant-sync (below) |
 | (new) listInstallations | `GET /v1/github/installations` | **new** (C-10): the GitHub App's installations as the records name them |
+| (new) getBehaviour | `GET /v1/behaviour` | **new**, beta, auditor only: the [behaviour report](behaviour.md), per agent over a period, from the verified chain |
 | (new) streamEvents | `GET /v1/stream` | **new** (C-10): server-sent events of new records and gate state changes |
 
 ### Observations and the coverage statement (O-1)
@@ -857,7 +858,7 @@ and counted.
 
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.1.0), generated from the Go
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.3.0), generated from the Go
 route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may

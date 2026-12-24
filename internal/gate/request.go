@@ -110,6 +110,9 @@ type ChangeRequest struct {
 	// applyPath is the declared apply path as the core found it, set by Register before it classifies (nil when none
 	// is declared).
 	applyPath *applypath.Result
+	// modelFrom is where Register filled the From of a plugin's added model values from (CF-43, fillLastModel),
+	// keyed by modelKey; the reason names it. nil when nothing was filled.
+	modelFrom map[string]modelSource
 }
 
 // treeKind says whether the change binds to a manifest tree (a manifest-tree change or a definition release), so

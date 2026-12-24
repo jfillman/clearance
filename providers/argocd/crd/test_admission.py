@@ -145,7 +145,10 @@ class Apiserver:
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def kubectl(self, args, doc=None, as_user=None):
-        cmd = [shutil.which("kubectl") or "kubectl", "--kubeconfig", self.kubeconfig]
+        # A cache of this API server's own. kubectl keys its default discovery cache (~/.kube/cache) by host and port for
+        # hours, so a server given an earlier one's port would resolve "clearancegrant" to that one's API group (a later step
+        # of the same CI job, say, after test_domain.py's CRDs in another domain).
+        cmd = [shutil.which("kubectl") or "kubectl", "--kubeconfig", self.kubeconfig, "--cache-dir", str(self.dir / "kube-cache")]
         if as_user:
             cmd += ["--as", as_user, "--as-group", "system:serviceaccounts", "--as-group", "system:authenticated"]
         r = subprocess.run(cmd + args, input=json.dumps(doc) if doc is not None else None, capture_output=True, text=True)

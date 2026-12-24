@@ -424,7 +424,8 @@ clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
 `failed` per item: the GitHub environment's protection rule through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
 `CLEARANCE_GITHUB_APP_KEY_FILE`), and for `role-trust` the apply role's trust policy through `iam:GetRole`. It exits 0
 when no item failed, 1 when one did or the file is invalid, and 2 for usage
-([cli-gate.md](cli-gate.md#the-apply-path)).
+([cli-gate.md](cli-gate.md#the-apply-path)). Its `verified` is the doctor's own reading; the core records apply paths
+as `claimed` for now.
 
 ## Exit codes
 

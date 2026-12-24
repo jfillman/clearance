@@ -64,6 +64,7 @@ nav:
       - Verifying images, offline and from a mirror: verify-images.md
       - Assurance providers and receipts: assurance.md
       - The sampling call: sampling.md
+      - The behaviour report: behaviour.md
       - The verification statement and the hosted verify page: statement.md
       - GRC push, Vanta first: grc-push.md
   - Using Clearance with AI:

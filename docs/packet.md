@@ -134,7 +134,7 @@ subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's vari
 `revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
-from its records, and the PDF prints `<change>: apply path <declared> (verified|claimed|failed)`, or
+from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
 
 **Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the

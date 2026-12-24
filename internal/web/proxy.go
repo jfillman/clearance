@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,8 +44,10 @@ type call struct {
 }
 
 // newProxy forwards to target. write marks the core (every call carries the via header).
-func (s *Server) newProxy(target *url.URL, write bool) *proxy {
+// tlsConf nil trusts the system roots only; otherwise it also trusts the CA file it was built from (a private in-cluster CA).
+func (s *Server) newProxy(target *url.URL, write bool, tlsConf *tls.Config) *proxy {
 	tr := &http.Transport{
+		TLSClientConfig:       tlsConf,
 		Proxy:                 nil, // egress is to the three configured upstreams only; never an ambient HTTP(S)_PROXY
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,

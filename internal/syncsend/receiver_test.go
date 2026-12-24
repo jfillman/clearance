@@ -77,7 +77,7 @@ func newChain(t testing.TB, withLedger bool) *chain {
 	srv := httptest.NewServer(w)
 	t.Cleanup(srv.Close)
 	cfg := ledger.Config{
-		Log: ledger.LogConfig{Dir: t.TempDir(), Key: ledger.LogKey{Signer: signer, Verifiers: []note.Verifier{verifier}},
+		Log: ledger.LogConfig{Dir: logDir(t), Key: ledger.LogKey{Signer: signer, Verifiers: []note.Verifier{verifier}},
 			Policy:             []byte(fmt.Sprintf("witness lab %s %s\nquorum lab\n", wcosig, srv.URL)),
 			CheckpointInterval: 100 * time.Millisecond, WitnessTimeout: 2 * time.Second, BatchAge: 10 * time.Millisecond},
 		PollEvery: 20 * time.Millisecond,
@@ -90,7 +90,6 @@ func newChain(t testing.TB, withLedger bool) *chain {
 		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
 		defer cancel()
 		_ = c.led.Close(ctx)
-		time.Sleep(300 * time.Millisecond) // Tessera's publisher may still be finishing a write into the volume
 	})
 	return c
 }
@@ -121,6 +120,32 @@ func (c *chain) witnessed() {
 		c.led.Step(bg)
 		time.Sleep(30 * time.Millisecond)
 	}
+}
+
+// logDir is the ledger volume of a test. Not t.TempDir: Close cancels Tessera's publisher and batch goroutines but cannot wait
+// for them (Tessera offers no join), so a write already under way can land while the volume is being removed, and TempDir fails
+// the test on that. The removal is tried again instead; the cancelled goroutines end by themselves.
+func logDir(t testing.TB) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "syncsend-log-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // registered before the log's Close, so it runs after it
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("the ledger volume could not be removed: %v", err)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	return dir
 }
 
 func (c *chain) log() syncLedger {

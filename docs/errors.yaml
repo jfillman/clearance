@@ -11,8 +11,8 @@ codes:
     component: gate
     where: HTTP 403 on registering a change
     meaning: "The target requires a verified apply path at tier 2 and above, and the change does not show one."
-    cause: "CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH lists the target, the change is tier 2 or above, and its declared apply path is claimed, failed or none, or none is declared."
-    fix: "Run the gate in a GitHub environment with Clearance's deployment protection rule and declare applyPath: github-environment; clearance doctor gate shows what is missing (docs/cli-gate.md, The apply path)."
+    cause: "CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH lists the target and the change is tier 2 or above. The core records every apply path as claimed for now (failed or none when it saw no path), never verified, so every such registration is refused."
+    fix: "Take the target off CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH until the core records verified apply paths; clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path)."
     source: internal/gate/applypath.go
   - code: DG-APPROVER-AUTOMATION
     component: gate

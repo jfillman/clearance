@@ -159,11 +159,13 @@ can apply without running the gate makes the hold advice. `applyPath:` declares 
 **What the core records.** `clearance gate hold` sends the value as the registration's `applyPath`. Before it writes
 anything, the core checks what it can from what it established itself, never the gate's word about itself, and
 records the result as `apply_path` `{declared, status, environment, detail}` on every record of the change (evidence
-revision 13, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-13-sdk-10-experimental)). The hold prints it.
+revision 16, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
+**For now the recorded status is never `verified`:** a path the core saw hold is recorded `claimed` (its `detail`
+says the core saw the rule), and the field is claimed in the record. A later version records `verified`.
 
 | Declared | The core's check | Status |
 | --- | --- | --- |
-| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `verified`. `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable) |
+| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `claimed` (recorded so for now even when the core saw the rule). `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable) |
 | `role-trust` | None: the registration names no role | `claimed`. `clearance doctor gate` checks it |
 | `admission` | None | `claimed` |
 | `none` | — | `none` ("no apply path" in the packet) |
@@ -172,9 +174,9 @@ revision 13, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-13-sd
 path, in the grammar of `CLEARANCE_PROTECTED_ENVIRONMENTS` (`[<kind glob>:]<cluster glob>/<env glob>`, comma-separated).
 Unset requires none. A registration for a listed target classified at tier 2 or above whose apply path is not
 `verified` (claimed, failed, `none`, or not declared at all) is refused `DG-APPLY-PATH` (403) and nothing is written;
-the hold exits 1. Below tier 2 nothing is required, and a record-only registration is never refused by it. With no
-GitHub App configured nothing can be verified, so every listed registration at tier 2 and above is refused; the core
-logs a warning at start.
+the hold exits 1. Below tier 2 nothing is required, and a record-only registration is never refused by it. Since the
+core records no apply path as `verified` yet, every listed registration at tier 2 and above is refused today, whatever
+it declares; the core logs a warning at start. Leave the setting unset until a later version records `verified`.
 
 **Checking it before you rely on it.** `clearance doctor gate --config gate.yaml` checks the declared path from the
 operator's side and prints `verified`, `claimed` or `failed` per item (exit 1 when one failed):
@@ -193,7 +195,9 @@ clearance doctor gate --config db/gate.yaml --repo example-org/db --environment 
   does a statement with no `sub` condition. Statements for other principals are not judged.
 - `admission` is `claimed`; `none` prints "no apply path".
 
-The packet prints each change's apply path, `verified`, `claimed` or `failed`, or "no apply path".
+The packet prints each change's apply path as its records carry it (`claimed` or `failed` today), or "no apply path".
+`clearance doctor gate` may print `verified` for what it checked itself; that is the doctor's own reading, not what the
+core records.
 
 ## Examples
 
