@@ -299,6 +299,24 @@ type Change struct {
 	ClearVerified bool `json:"clear_verified"`
 	// Agent is the agent that proposed the change, when one did (claimed by the registration).
 	Agent string `json:"agent,omitempty"`
+	// ApplyPath is the apply path the change's gate declared and what the core found of it (SDK-10), from its
+	// records' apply_path; absent when none was declared.
+	ApplyPath *ApplyPath `json:"apply_path,omitempty"`
+}
+
+// ApplyPathLine is how the packet prints an apply path: "no apply path" for none, else "apply path <declared>
+// (<status>)".
+func ApplyPathLine(ap *ApplyPath) string {
+	if ap.Declared == "none" || ap.Status == "none" {
+		return "no apply path"
+	}
+	return "apply path " + ap.Declared + " (" + ap.Status + ")"
+}
+
+// ApplyPath is a change's declared apply path and its status: verified, claimed, failed, or none (no apply path).
+type ApplyPath struct {
+	Declared string `json:"declared"`
+	Status   string `json:"status"`
 }
 
 // Outcome is what a deployment reported and what was compared.

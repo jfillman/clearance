@@ -250,3 +250,40 @@ func subjectOnly(op, v, want string) bool {
 	}
 	return strings.EqualFold(v, want)
 }
+
+// TrustReader reads an IAM role's trust policy (the doctor's AWS reader, internal/applypath/awsiam).
+type TrustReader interface {
+	TrustPolicy(ctx context.Context, roleARN string) (string, error)
+}
+
+// RoleTrustCheck checks the role-trust path: roleARN's trust policy lets only repo's environment assume it through
+// GitHub (TrustNamesEnvironment). A reader that cannot answer (nil, or an error) leaves the path claimed.
+func RoleTrustCheck(ctx context.Context, r TrustReader, roleARN, repo, environment string) Result {
+	res := Result{Declared: RoleTrust, Environment: environment}
+	switch {
+	case roleARN == "":
+		res.Status, res.Detail = Claimed, "no apply role was named, so its trust was not read"
+		return res
+	case r == nil:
+		res.Status, res.Detail = Claimed, "no AWS credentials to read the role's trust"
+		return res
+	case repo == "" || environment == "":
+		res.Status, res.Detail = Claimed, "a repository and an environment are needed to read the role's trust"
+		return res
+	}
+	doc, err := r.TrustPolicy(ctx, roleARN)
+	if err != nil {
+		res.Status, res.Detail = Claimed, "the role's trust could not be read: "+short(err.Error())
+		return res
+	}
+	ok, why, err := TrustNamesEnvironment(doc, repo, environment)
+	switch {
+	case err != nil:
+		res.Status, res.Detail = Failed, err.Error()
+	case ok:
+		res.Status, res.Detail = Verified, why
+	default:
+		res.Status, res.Detail = Failed, why
+	}
+	return res
+}

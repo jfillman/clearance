@@ -249,6 +249,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-NO-OWNER` | clear, 403 | the change has no owner group (its app has no owner in the directory and no fallback answered), so no one can give its owner clear; set the app's owner and register the change again ([directory.md](../directory.md#an-app-with-no-owner)) |
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
+| `DG-APPLY-PATH` | `POST /v1/clearances`, 403 | the target is on `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH`, the change is tier 2 or above and its apply path is not verified; nothing was registered ([cli-gate.md](../cli-gate.md#the-apply-path)) |
 | `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
 | `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](subjects.md#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |

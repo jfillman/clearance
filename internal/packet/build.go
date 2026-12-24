@@ -569,6 +569,10 @@ func (b *builder) changesSection(pk *Packet) {
 		if a := str(r, "agent"); a != "" && c.Agent == "" {
 			c.Agent = a
 		}
+		if ap := obj(r, "apply_path"); ap != nil && str(ap, "declared") != "" {
+			// The newest record's: a re-registration of a holding change is assessed again.
+			c.ApplyPath = &ApplyPath{Declared: str(ap, "declared"), Status: str(ap, "status")}
+		}
 		switch tool {
 		case "deploy.request":
 			c.Request = ptr(seqOf(r))

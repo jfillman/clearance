@@ -4,8 +4,9 @@
 // password. The interface is what keeps the pool code independent of any one cloud: a second provider is a second
 // TokenSource, selected by name (CLEARANCE_DB_IAM_PROVIDER), with no change to the pools.
 //
-// This package is the only one in the module that imports the AWS SDK (TestOnlyIamauthImportsTheAWSSDK checks it), and
-// the SDK is reached only for the aws-rds provider, only when database.auth=iam. A token is never cached, written or
+// This package and internal/applypath/awsiam (clearance doctor gate's IAM trust read, SDK-10) are the only ones in the
+// module that import the AWS SDK (TestOnlyIamauthImportsTheAWSSDK checks it); here the SDK is reached only for the
+// aws-rds provider, only when database.auth=iam. A token is never cached, written or
 // logged: Token returns one and keeps no copy.
 package iamauth
 

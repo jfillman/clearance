@@ -124,7 +124,7 @@ applyPath: none
 | `bind.output` | Also bind the redacted output: `facts.bind.output` |
 | `apply.check` | `rebind`, the only value: what `release` does |
 | `report.applied` | CEL over `exitCode` (int) and `log` (the apply's output, `--apply-log` or what `run` captured): whether the apply ran to completion. Default `exitCode == 0` |
-| `applyPath` | How applies are forced through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8). Accepted and printed; recording and checking it is SDK-10 |
+| `applyPath` | What forces every apply through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8; experimental). The hold sends it and the core records what it found; see [The apply path](#the-apply-path) |
 | `readback` | Reserved for readback after the apply (SDK-11). Refused until it is built |
 
 **The `bind` fact.** A pack used with the CLI gate declares the fact the gate writes, so the core binds the change to
@@ -143,6 +143,57 @@ sha256 of the canonical JSON of the redacted output.
 **Test a configuration before it is signed.** `clearance gate hold --dry-run` prints the description;
 `clearance gate test --kind pack.json --input <that description>` tiers it locally with the pack's rules, and
 `clearance kinds lint pack.json` runs the pack's own fixture tests.
+
+## The apply path
+
+*Experimental, off by default (SDK-10).* A gate is only as strong as whatever forces applies through it: a job that
+can apply without running the gate makes the hold advice. `applyPath:` declares what does:
+
+| Value | What forces applies through the gate |
+| --- | --- |
+| `github-environment` | The gate's job runs in a GitHub environment that has Clearance's deployment protection rule (the GitHub App, [provenance-app.md](provenance-app.md)), so the job cannot start until Clearance answers |
+| `role-trust` | The apply needs a cloud role whose trust lets only that environment's workflows assume it |
+| `admission` | The target's own admission control refuses an apply Clearance did not clear |
+| `none` | Nothing the gate names |
+
+**What the core records.** `clearance gate hold` sends the value as the registration's `applyPath`. Before it writes
+anything, the core checks what it can from what it established itself, never the gate's word about itself, and
+records the result as `apply_path` `{declared, status, environment, detail}` on every record of the change (evidence
+revision 13, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-13-sdk-10-experimental)). The hold prints it.
+
+| Declared | The core's check | Status |
+| --- | --- | --- |
+| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `verified`. `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable) |
+| `role-trust` | None: the registration names no role | `claimed`. `clearance doctor gate` checks it |
+| `admission` | None | `claimed` |
+| `none` | — | `none` ("no apply path" in the packet) |
+
+**Requiring it.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core lists the targets that require a verified apply
+path, in the grammar of `CLEARANCE_PROTECTED_ENVIRONMENTS` (`[<kind glob>:]<cluster glob>/<env glob>`, comma-separated).
+Unset requires none. A registration for a listed target classified at tier 2 or above whose apply path is not
+`verified` (claimed, failed, `none`, or not declared at all) is refused `DG-APPLY-PATH` (403) and nothing is written;
+the hold exits 1. Below tier 2 nothing is required, and a record-only registration is never refused by it. With no
+GitHub App configured nothing can be verified, so every listed registration at tier 2 and above is refused; the core
+logs a warning at start.
+
+**Checking it before you rely on it.** `clearance doctor gate --config gate.yaml` checks the declared path from the
+operator's side and prints `verified`, `claimed` or `failed` per item (exit 1 when one failed):
+
+```
+clearance doctor gate --config db/gate.yaml --repo example-org/db --environment prod \
+  [--role arn:aws:iam::<account>:role/db-apply] [--read-role arn:aws:iam::<account>:role/clearance-read]
+```
+
+- The environment's protection rule, through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
+  `CLEARANCE_GITHUB_APP_KEY_FILE`, as the core has them; the webhook secret is not needed). Without them: `claimed`.
+- For `role-trust`, the apply role's trust policy through `iam:GetRole`, with the AWS credential chain or through
+  `--read-role`, a read-only role it assumes. Every `Allow` statement that lets GitHub's OIDC provider
+  (`token.actions.githubusercontent.com`) assume the role must pin `token.actions.githubusercontent.com:sub` to
+  `repo:<repo>:environment:<environment>` and nothing else. A wildcard, a branch or another environment fails, and so
+  does a statement with no `sub` condition. Statements for other principals are not judged.
+- `admission` is `claimed`; `none` prints "no apply path".
+
+The packet prints each change's apply path, `verified`, `claimed` or `failed`, or "no apply path".
 
 ## Examples
 
@@ -198,6 +249,6 @@ packs and dry-runs the hold of both examples (a real `helm template`, a stand-in
 ## What is not built
 
 - `clearance conformance --role gate` and conformance levels (SDK-4).
-- Recording and checking `applyPath` (SDK-10); readback and drift (SDK-11).
+- Readback and drift (SDK-11). The core's own check of `role-trust` and `admission` (both recorded as claimed).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.

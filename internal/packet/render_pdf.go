@@ -124,6 +124,10 @@ func PDF(pk *Packet) []byte {
 		if len(c.OperationalClass) > 0 {
 			d.para(c.ID + ": operational class " + strings.Join(c.OperationalClass, ", ") + orEmpty(c.ClassMapping, " (mapping ", ")"))
 		}
+		// SDK-10: printed only for a change whose gate declared an apply path.
+		if ap := c.ApplyPath; ap != nil {
+			d.para(c.ID + ": " + ApplyPathLine(ap))
+		}
 	}
 
 	if keep["human_cleared_changes"] {

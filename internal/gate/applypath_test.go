@@ -224,4 +224,3 @@ func TestApplyPathRecordOnlyIsNeverRefused(t *testing.T) {
 		t.Fatalf("record %v", ap)
 	}
 }
-

@@ -133,7 +133,9 @@ subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's vari
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
 `revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
-as failed after a rollback.
+as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
+from its records, and the PDF prints `<change>: apply path <declared> (verified|claimed|failed)`, or
+`<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
 
 **Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
