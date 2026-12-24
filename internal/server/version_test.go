@@ -92,9 +92,9 @@ func TestACoreOlderThanTheSchemaRefusesToBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(context.Background())
-	// What a later release's contract migration leaves behind.
+	// What a later release's contract migration leaves behind: the version after the last one this core carries.
 	if _, err := conn.Exec(context.Background(), `INSERT INTO clearance_schema (version, name, kind, release, min_core, checksum, core)
-VALUES (7, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
+VALUES ($1, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`, len(pg.Migrations())+1); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config(t, dsn)
