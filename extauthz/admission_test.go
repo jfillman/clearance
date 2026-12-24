@@ -254,6 +254,17 @@ func TestAHeldCallStaysInsideItsMemoryFigure(t *testing.T) {
 	}
 }
 
+func TestABodyThatIsNotUTF8IsNotRead(t *testing.T) {
+	req := fixture(t, "mcp-tools-call")
+	h := req.Attributes.Request.Http
+	h.Body, h.RawBody = "", []byte("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"\xff\"}}")
+	delete(h.Headers, "content-length")
+	h.Size = int64(len(h.RawBody))
+	if ev := Map(req, "", settings); ev.Action.Name != unknownAction || ev.Resource.ID != unknownResource {
+		t.Errorf("mapped %q on %q", ev.Action.Name, ev.Resource.ID)
+	}
+}
+
 func TestOversizedMetadataIsRefused(t *testing.T) {
 	core := &fakeCore{answer: func(Evaluation) (*Answer, error) { return answer(true, "1", "", "", ""), nil }}
 	client, _ := serveBounded(t, core, newAdmission(1, time.Second, slog.Default()))

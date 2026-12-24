@@ -39,7 +39,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
   method other than `tools/call` keeps its name as the action. The core allows and records the MCP protocol methods
   (`initialize`, `ping`, `tools/list`, `notifications/*`) and refuses the rest as `unsupported-action`, recorded too;
-  the adapter lets nothing through on its own. A body that does not parse maps to action `unknown`, which the core refuses the same way.
+  the adapter lets nothing through on its own. A body that does not parse, or is not valid UTF-8, maps to action `unknown`, which the core refuses the same way.
   Keys are read exactly as written: a body whose top-level or `params` keys repeat, or differ only in case (`"name"` and
   `"Name"`), or that have a key with a non-ASCII character (Go folds `"argumentſ"` to `"arguments"`), maps to action
   `unknown` too, since the core and the MCP server behind the gateway could read different values from it. So does a key

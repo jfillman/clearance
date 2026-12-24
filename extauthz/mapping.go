@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 )
@@ -282,6 +283,12 @@ func looksLikeJSONRPC(b []byte, truncated bool) bool {
 // may read the first, or only the exact key: `"name":"repo.delete","Name":"catalog.read"` would be judged as one tool
 // and run as another. So an object whose keys repeat, or differ only in case, is not read (ok false).
 func exactObject(b []byte) (map[string]json.RawMessage, bool) {
+	// JSON is UTF-8. The decoder would replace each other byte with a three-byte U+FFFD, so the name sent to the core would
+	// not be the one the server reads, and would cost three times its size while the call is held (callMemory). Only a
+	// gateway that sends raw_body can deliver such bytes.
+	if !utf8.Valid(b) {
+		return nil, false
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, false
