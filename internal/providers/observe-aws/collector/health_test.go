@@ -240,3 +240,29 @@ func TestAccountTrailsUnreadable(t *testing.T) {
 		t.Fatal(st, failed)
 	}
 }
+
+// A reader role that cannot be assumed: blind at once, and nothing that needs the role is asked for.
+func TestRoleNotAssumedIsBlindAndReadsNothing(t *testing.T) {
+	g := newHealth(t)
+	g.h.Ctl.RoleARN = "arn:aws:iam::111122223333:role/observe-reader"
+	refused := errors.New("the reader role arn:aws:iam::111122223333:role/observe-reader was refused: AccessDenied")
+	var roleErr error
+	g.h.Ctl.Role = func(context.Context) error { return roleErr }
+	if st, failed := g.post(t); st != observe.Healthy {
+		t.Fatal(st, failed)
+	}
+	roleErr = refused
+	g.st.DataBuckets = nil // the bucket's events are then looked for on the account's own trails, which need the role
+	g.h.Ctl.DataTrails = func(context.Context) ([]TrailState, error) {
+		t.Error("the account's trails were read")
+		return nil, nil
+	}
+	g.h.Ctl.Recorders = func(context.Context) ([]RecorderState, error) { t.Error("the recorders were read"); return nil, nil }
+	g.h.Ctl.Rules = func(context.Context, []string) ([]RuleState, error) { t.Error("the rules were read"); return nil, nil }
+	st, failed := g.post(t)
+	const not = "not read: the role could not be assumed"
+	if st != observe.Blind || failed["role-assumed"] != refused.Error() || failed["recorder-running"] != not || failed["rules-enabled"] != not ||
+		!strings.Contains(failed["event-selectors"], "the account's trails could not be read: the role could not be assumed") {
+		t.Fatal(st, failed)
+	}
+}
