@@ -64,7 +64,7 @@ parts:
     page: start/the-agent-path.md
     about: "the agent path: what an AI agent gateway asks the core before a call, and the outcome it reports after"
     summary: what an AI agent gateway asks and reports
-    paths: [internal/boundary, internal/authn, internal/federate, internal/docscope, internal/profile]
+    paths: [internal/boundary, internal/authn, internal/federate, internal/docscope, internal/profile, extauthz]
   - id: observe
     label: Observe
     short: Observe
