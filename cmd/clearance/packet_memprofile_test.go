@@ -318,8 +318,8 @@ func TestPacketProcessMemory(t *testing.T) {
 		var pk struct {
 			Header struct {
 				Chain struct {
-					Window  int `json:"window"`
-					Carried int `json:"carried"`
+					Window  int `json:"records_in_window"`
+					Carried int `json:"records_carried"`
 				} `json:"chain"`
 			} `json:"header"`
 		}
