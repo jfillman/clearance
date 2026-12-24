@@ -159,6 +159,11 @@ page reads `/auth/session` for the CSRF token and sends it as `X-CSRF-Token` on 
   release's `<release>-api` and `<release>-core` Services (`web.apiURL`, `web.coreURL` override); `web.gatewayURL` turns on
   `/api/gateway/*`; `web.sessionTTL`, `idleTimeout`, `freshMaxAge`, `requestTimeout`, `maxSessions`, `maxBodyBytes`,
   `maxResponseBytes` are optional. TLS is the Gateway's: the chart sets no `CLEARANCE_WEB_TLS_*`.
+- **Core and api over https**: with `tls.plainHttp: false` the default URLs are `https://<release>-core...:<tls.port>` and the api's
+  likewise, and the chart refuses to render unless `web.tls.caConfigMap` (a ConfigMap in this namespace) holds the CA that signed
+  their certificates, under `web.tls.caKey` (default `ca.crt`). It is mounted at `/etc/clearance-ca` and read as
+  `CLEARANCE_CA_FILE`; only the calls to the core and the api trust it (the people IdP and `web.gatewayURL` keep the system roots),
+  and the web pod's NetworkPolicy egress to them moves to `tls.port`. See [tls.md](tls.md). Not set: the system roots only.
 - **NetworkPolicy** (`networkPolicy.enabled`): ingress only from `networkPolicy.web.from` (your Gateway); egress only DNS, the
   api and the core pods, the IdP (`networkPolicy.web.idp.to` and `.ports`, an `ipBlock` or the in-cluster IdP's pods;
   NetworkPolicy has no host names), the gateway (`networkPolicy.web.gateway`, when `web.gatewayURL` is set) and

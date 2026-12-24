@@ -1,0 +1,32 @@
+# The gateway conformance test (tools/gateway-conformance/run.sh): the core, clearance-api and clearance-extauthz on
+# kind with a plain Postgres. The pod clearance-gw4/client reads the evidence as an auditor, and is a second foreign
+# provider so that the core's own decision latency can be measured without the gateway in the way.
+productDomain: clearance.example
+database:
+  existingSecret: clearance-db
+agents:
+  configMap: clearance-gw4-agents
+providers:
+  - {name: conformance-client, version: "0.1.0", principals: ["clearance-gw4/client"], profile: foreign,
+     subjects: ["spiffe://cluster.local/ns/agents/sa/*"]}
+api:
+  auditors: ["clearance-gw4/client"]
+extauthz:
+  enabled: true
+  subjects: ["spiffe://cluster.local/ns/agents/sa/*"]
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-gw4}}
+        podSelector: {matchLabels: {app: client}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-gw4}}
+        podSelector: {matchLabels: {app: client}}
+  extauthz:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-gw4}}
+        podSelector: {matchLabels: {app: agentgateway}}
+  postgres:
+    to:
+      - podSelector: {matchLabels: {app: postgres}}
