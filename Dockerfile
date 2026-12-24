@@ -26,6 +26,8 @@ COPY internal/ internal/
 COPY pkg/ pkg/
 COPY client/ client/
 COPY schemas/ schemas/
+# The gate SDK, which `clearance gate` builds on (SDK-8).
+COPY sdk/gate/ sdk/gate/
 # The gate's CRD and admission policy as data (`clearance product-domain`, N-7).
 COPY providers/argocd/crd/crd.go providers/argocd/crd/clearancegrant-crd.yaml providers/argocd/crd/admission.yaml providers/argocd/crd/
 COPY tools/installtest/ tools/installtest/

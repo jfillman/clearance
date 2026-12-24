@@ -404,6 +404,21 @@ stops. Its exit codes are its own, and are not the table below ([the gate flow](
 The `register` GitHub Action treats 3 as a pass, because the deployment protection rule keeps the deploy job waiting
 until people clear the change ([source: `cmd/clearance/register.go`](https://github.com/jfillman/clearance/blob/main/cmd/clearance/register.go)).
 
+## `clearance gate hold`, `release`, `report` and `run` (CI steps, beta)
+
+The generic CLI gate ([cli-gate.md](cli-gate.md)): a `gate.yaml` (`clearance.gate/v1`) describes a change of a kind
+loaded from a signed pack from a dry run's output, and the four commands hold it, prove it is the cleared change
+before the apply, report the apply's outcome, or do all three around the apply (`run -- <apply...>`). Their exit
+codes are the Terraform gate's, not the table below: 0 cleared (or released, recorded), 3 holding, 1 refused, failed
+or unreachable, 2 usage.
+
+```
+clearance gate hold    --config gate.yaml [--no-wait] [--wait-timeout d] [--dry-run]
+clearance gate release --config gate.yaml --clearance <id>
+clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]
+clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
+```
+
 ## Exit codes
 
 | Code | Meaning |

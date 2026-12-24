@@ -85,11 +85,13 @@ The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that 
 ## What the core registers today
 
 The core loads kind packs (SDK-2) and takes a description of a loaded kind as `description` on `POST /v1/clearances`
-([change-description.md](change-description.md#kind-packs-sdk-2-beta)); this package does not send one yet. A description of
-`manifest-tree` or `terraform-plan` is registered through the request the core takes today, built with the core's own
-mapping from items back to objects and resource changes, so it describes back to the same description (a test holds
-this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`, and so is a token for one (`VerifyToken` knows how the two built-in kinds
-bind their token); the hashing and the inclusion proofs work for every kind already.
+([change-description.md](change-description.md#kind-packs-sdk-2-beta)). A description of any kind but the two
+built-in ones is registered that way (SDK-8): the description is the registration, its target and source are the
+request's app, env, cluster, repo, pr, head and base, and the request carries no `treeDigest` (the client leaves the
+key out beside a description). A kind the core has not loaded is refused there (`DG-UNBOUND`), never cleared. A
+description of `manifest-tree` or `terraform-plan` is registered through the request those kinds take, built with the
+core's own mapping from items back to objects and resource changes, so it describes back to the same description (a
+test holds this over the core's whole subject corpus). `ErrKindNotRegistrable` is deprecated: nothing returns it.
 
 Before anything is sent the description is validated as the core validates it, and a `merkle/1` root is recomputed:
 a description whose root is not its items' is refused locally.
@@ -172,6 +174,14 @@ own), and two flushing at once may both send a report, which the core records on
 | `UntracedApply(ctx, rep, actor)` | `untraced-apply` | the principal behind the write |
 | `DigestMismatch(ctx, rep, expected, observed)` | `digest-mismatch` | the change (`rep.ChangeID`) and both digests |
 
+`Outcome(ctx, OutcomeReport{ChangeID, Description, Applied, Digest, Extra})` reports what an apply did as a
+`deploy.outcome` record, through the same outbox: the record names the change, its subject (kind and root) and its
+destination and app from the cleared description, and `outcome {applied, digests {sha256}}`, with `Digest` the
+digest of what was applied (the description's root when empty). The core attaches it to the change and sets
+`matched` when that digest is the cleared one; a gate that sees a difference also reports `DigestMismatch`. `Extra`
+adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like every member, they are claimed.
+`Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends.
+
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
 and what the core does with them are in [gate.md](gate/exceptions.md#exceptions-deployexception). A helper returns nil once the
@@ -184,8 +194,8 @@ report the core refuses during the same flush is moved to `rejected/`, not named
 `VerifyToken(ctx, changeID, description, token)` checks the token the core served for a change against what the gate
 described: the signature (against `GET /v1/keys`), the issuer (`Config.Issuer`, default `clearance`), expiry with 30 s
 leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id, the
-commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree`,
-`plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
+commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
+for a kind loaded from a pack, `plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
 
 The key set is fetched and kept for 5 minutes. A token or a feed signed with a key id the cached set does not hold
 refetches it at once (concurrent misses share one fetch): a core that rotated its signing key is followed, and a
