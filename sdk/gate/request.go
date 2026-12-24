@@ -1,16 +1,19 @@
 package gate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/jfillman/clearance/client"
 	gatecore "github.com/jfillman/clearance/internal/gate"
 )
 
-// ErrKindNotRegistrable is a description of a kind the core cannot register yet: until the core loads kind packs
-// (SDK-2), POST /v1/clearances takes the two built-in kinds only, manifest-tree and terraform-plan.
+// ErrKindNotRegistrable was the error for a description of a kind other than the two built-in ones, before the core
+// loaded kind packs (SDK-2).
+//
+// Deprecated: a change of any other kind is now registered as its description (a kind loaded from a signed pack),
+// and its token is verified against the description's root; nothing returns this error. It will be removed.
 var ErrKindNotRegistrable = errors.New("gate: the core registers manifest-tree and terraform-plan changes only")
 
 // changeRequest is the registration of d: the request the core takes today, built with the core's own mapping from
@@ -73,9 +76,32 @@ func changeRequest(d *Description, p Provenance) (*client.ChangeRequest, error) 
 		}
 		req.Subject = s
 	default:
-		return nil, fmt.Errorf("%w (this is %s)", ErrKindNotRegistrable, d.Subject.Kind)
+		// A kind loaded from a signed pack (SDK-2): the description itself is the registration. The core takes the
+		// target and source from it, binds it to the root (recomputed there) and refuses a kind it has not loaded
+		// (DG-UNBOUND).
+		desc, err := wireDescription(d)
+		if err != nil {
+			return nil, err
+		}
+		req.Description = desc // app, env, cluster, repo, pr, head and base are already the description's
 	}
 	return req, nil
+}
+
+// wireDescription is d as the client sends it: the same JSON, so the core reads the description the gate hashed.
+func wireDescription(d *Description) (*client.ChangeDescription, error) {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	// Numbers stay as written (json.Number), so facts and attrs re-encode to the bytes the root was computed over.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var out client.ChangeDescription
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // planSubject is a terraform-plan description's request subject: its facts as the core maps them (planJsonDigest,

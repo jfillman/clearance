@@ -202,8 +202,13 @@ func TestRegistrationRefusesWhatTheCoreCannotTake(t *testing.T) {
 	other.Subject = Subject{Kind: "io.example.db-migration", Version: 1, RootFn: RootMerkle1}
 	other.Items = []Item{{Type: "table", ID: "public.t", Op: OpDelete}}
 	other.Subject.Root, _ = Root(other.Items, nil)
-	if _, err := changeRequest(&other, g.p); !errors.Is(err, ErrKindNotRegistrable) {
-		t.Fatalf("a third-party kind: %v", err)
+	// A kind loaded from a pack registers as its description, with no treeDigest key (SDK-8).
+	req, err := changeRequest(&other, g.p)
+	if err != nil || req.Description == nil || req.Description.Subject.Root != other.Subject.Root || req.Subject != nil {
+		t.Fatalf("a third-party kind: %+v %v", req, err)
+	}
+	if raw, _ := json.Marshal(req); strings.Contains(string(raw), "treeDigest") || !strings.Contains(string(raw), `"description":`) {
+		t.Fatalf("the wire request: %s", raw)
 	}
 	wrongRoot := other
 	wrongRoot.Subject.Root = strings.Repeat("0", 64)

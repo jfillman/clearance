@@ -418,6 +418,20 @@ sets it as an attribute of the span that made the call (for example `clearance.d
 that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
 way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
 
+## The CLI gate's outcome members (revision 13: SDK-8)
+
+Two optional members of `outcome`, the deployment result object, additive (`x-clearance-revision` is 13; the `schema`
+string is unchanged, so a record is still `clearance.evidence/v1`). The CLI gate ([cli-gate.md](cli-gate.md)) writes
+them on every `deploy.outcome` it reports:
+
+| Member | On | Tag |
+|---|---|---|
+| `outcome.mode` | a `deploy.outcome` from `clearance gate report` (`steps`) or `clearance gate run` (`run`) | claimed |
+| `outcome.exit_code` | the same: the apply's exit status, an integer (127 when the apply did not start) | claimed |
+
+`outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
+status beside it. Both are the gate's word, like every member of `outcome`.
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field
