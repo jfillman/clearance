@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/token"
@@ -43,7 +44,7 @@ const fileManifest = "MANIFEST.json"
 // last, since it may be a mount. Nothing is left when Write fails or ctx ends. A killed job leaves the hidden directory.
 func Write(ctx context.Context, dir string, res *Result, formats []string, signer token.Signer) (Manifest, error) {
 	if ents, err := os.ReadDir(dir); err == nil && len(ents) > 0 {
-		return Manifest{}, fmt.Errorf("packet: %s is not empty", dir)
+		return Manifest{}, notEmpty(dir, ents)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Manifest{}, err
 	}
@@ -92,6 +93,19 @@ func Write(ctx context.Context, dir string, res *Result, formats []string, signe
 		return Manifest{}, errors.Join(err, s.undo())
 	}
 	return s.m, nil
+}
+
+// notEmpty refuses dir, and says what to do when all that is in it is what a killed job left.
+func notEmpty(dir string, ents []os.DirEntry) error {
+	names := make([]string, len(ents))
+	for i, e := range ents {
+		if !strings.HasPrefix(e.Name(), stagePrefix) {
+			return fmt.Errorf("packet: %s is not empty", dir)
+		}
+		names[i] = filepath.Join(dir, e.Name())
+	}
+	return fmt.Errorf("packet: %s is not empty: it holds only %s, which an earlier job left when it was killed, or which another job is writing now. "+
+		"Delete it if no other job is running", dir, strings.Join(names, ", "))
 }
 
 // packet writes every file but the manifest.

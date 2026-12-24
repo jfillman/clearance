@@ -208,6 +208,24 @@ func TestAKilledJobLeavesNoPacket(t *testing.T) {
 				if _, err := ReadDir(filepath.Join(in, left[0])); err == nil {
 					t.Error("what is left reads as a packet")
 				}
+				if !made {
+					return
+				}
+				// The next job refuses the directory, names what is in it, and leaves it alone.
+				c, p := proofChain(t)
+				hidden := filepath.Join(out, left[0])
+				if err := makePacket(t.Context(), c, p, out); err == nil || !strings.Contains(err.Error(), hidden) || !strings.Contains(err.Error(), "no other job is running") {
+					t.Errorf("the next job: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(out, "other"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := makePacket(t.Context(), c, p, out); err == nil || strings.Contains(err.Error(), "Delete") {
+					t.Errorf("with somebody's file beside it: %v", err)
+				}
+				if _, err := os.Stat(hidden); err != nil {
+					t.Errorf("the hidden directory was touched: %v", err)
+				}
 			})
 		}
 	}

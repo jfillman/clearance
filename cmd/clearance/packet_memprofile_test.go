@@ -12,17 +12,24 @@ package main
 // At each point it forces a collection, prints HeapAlloc (and what it gained over the point 00-base) and TotalAlloc
 // since 00-base, and writes a heap profile. The points come from the job itself (packet.WithProbe): of the pages of the
 // chain every fiftieth is one, of the proofs every tenth thousand; the last line gives the largest of a run.
+//
+// TestPacketProcessMemory, under the same setting, runs the built command as a process of its own and prints the most
+// memory the system says it had (docs/packet.md gives the number). CLEARANCE_PACKET_MEM_BIN names another clearance
+// binary to run instead, an older one for example.
 
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -283,4 +290,64 @@ func TestPacketMemoryProfile(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestPacketProcessMemory(t *testing.T) {
+	if os.Getenv("CLEARANCE_PACKET_MEM") != "1" {
+		t.Skip("set CLEARANCE_PACKET_MEM=1")
+	}
+	bin := os.Getenv("CLEARANCE_PACKET_MEM_BIN")
+	if bin == "" {
+		bin = filepath.Join(t.TempDir(), "clearance")
+		if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	const n = 100_000
+	run := func(t *testing.T, source ...string) {
+		out := filepath.Join(t.TempDir(), "p")
+		cmd := exec.Command(bin, append([]string{"packet", "--from", "2026-10-10", "--to", "2026-11-09", "--out", out}, source...)...)
+		start := time.Now()
+		if said, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, said)
+		}
+		raw, err := os.ReadFile(filepath.Join(out, "packet.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pk struct {
+			Header struct {
+				Chain struct {
+					Window  int `json:"window"`
+					Carried int `json:"carried"`
+				} `json:"chain"`
+			} `json:"header"`
+		}
+		if err := json.Unmarshal(raw, &pk); err != nil || pk.Header.Chain.Window != n || pk.Header.Chain.Carried != n {
+			t.Fatalf("the packet is not of %d records: %+v, %v", n, pk.Header.Chain, err)
+		}
+		most := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
+		if runtime.GOOS != "darwin" {
+			most *= 1024 // kilobytes there, bytes on macOS
+		}
+		t.Logf("%d records on %s/%s: the process had %.0f MiB at most, in %s", n, runtime.GOOS, runtime.GOARCH, float64(most)/(1<<20), time.Since(start).Round(time.Second))
+	}
+	t.Run("file", func(t *testing.T) {
+		st := memory.New()
+		defer st.Close()
+		goldAppend(t, st, goldGenerated(n))
+		file := filepath.Join(t.TempDir(), "chain.jsonl")
+		goldDump(t, file, st, n)
+		run(t, "--file", file)
+	})
+	t.Run("postgres, with a checkpoint", func(t *testing.T) {
+		dsn := goldScratchDSN(t)
+		if dsn == "" {
+			t.Skip("CLEARANCE_TEST_DSN not set")
+		}
+		st, _ := goldOpenPG(t, dsn)
+		recs, _ := goldAppend(t, st, goldGenerated(n))
+		goldCheckpoint(t, st, recs, n)
+		run(t, "--dsn", dsn)
+	})
 }

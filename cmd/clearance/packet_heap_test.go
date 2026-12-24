@@ -19,17 +19,14 @@ import (
 	"github.com/jfillman/clearance/pkg/syncverify"
 )
 
-// ===== NOT SET YET: these two are set from the first measured run. =====
-// The test prints both figures. Until they are set it holds the packet to goldHeapCeiling only.
+// The limits are about a third over what was first measured (2026-12-24): 47.2 MiB for 100,000 records, and 488 bytes a
+// record between 10,000 and 100,000.
 const (
 	// goldHeapLimit is the most the job may hold at any point of a packet of 100,000 records, in bytes.
-	goldHeapLimit = 0
+	goldHeapLimit = 64 << 20
 	// goldHeapPerRecord is the most that may grow by, in bytes a record, from 10,000 records to 100,000.
-	goldHeapPerRecord = 0
+	goldHeapPerRecord = 640
 )
-
-// goldHeapCeiling is what goldHeapLimit must stay under, whatever is measured.
-const goldHeapCeiling = 200 << 20
 
 // goldGenerating is goldGenerated's chain made as it is read, with a checkpoint of all of it: the test never holds it.
 type goldGenerating struct {
@@ -151,17 +148,10 @@ func TestPacketHeapIsBounded(t *testing.T) {
 	perRecord := (large - small) / (many - few)
 	t.Logf("%d records: %.1f MiB (at %q); %d records: %.1f MiB (at %q); %d bytes a record between them",
 		few, float64(small)/(1<<20), smallAt, many, float64(large)/(1<<20), largeAt, perRecord)
-	if large >= goldHeapCeiling {
-		t.Errorf("%d bytes for %d records, the ceiling is %d", large, many, int64(goldHeapCeiling))
-	}
-	if goldHeapLimit == 0 || goldHeapPerRecord == 0 {
-		t.Log("goldHeapLimit and goldHeapPerRecord are NOT SET: only the ceiling was checked")
-		return
-	}
 	if large > goldHeapLimit {
-		t.Errorf("%d bytes for %d records, the limit is %d", large, many, int64(goldHeapLimit))
+		t.Errorf("%d bytes for %d records, the limit is %d", large, many, goldHeapLimit)
 	}
 	if perRecord > goldHeapPerRecord {
-		t.Errorf("%d bytes a record, the limit is %d", perRecord, int64(goldHeapPerRecord))
+		t.Errorf("%d bytes a record, the limit is %d", perRecord, goldHeapPerRecord)
 	}
 }

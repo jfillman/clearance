@@ -87,7 +87,8 @@ The job reads the chain once and does not hold it. Give it disk instead, in two 
 
 A job that fails, or is told to end by an interrupt, `SIGTERM` or a hangup, removes what it made. One that is killed
 (`SIGKILL`, out of memory) cannot: it leaves the hidden directory. Delete it. While it is inside `--out`, that directory is
-not empty and the next run refuses it.
+not empty and the next run refuses it, with the hidden directory's name in the error. No run deletes it: another job may
+be writing there.
 
 What memory still grows with:
 

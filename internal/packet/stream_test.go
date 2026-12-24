@@ -2,6 +2,7 @@ package packet_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -476,6 +477,74 @@ func TestStreamPacketIsRefused(t *testing.T) {
 	m.after = map[string]func(){"peek": func() { m.row = func(s *store.SyncStream) { s.Diverged = true } }}
 	if _, err := packet.BuildStream(bg, m, "site-a", params(t)); err == nil || !strings.Contains(err.Error(), "diverged") {
 		t.Errorf("diverged meanwhile: %v", err)
+	}
+}
+
+// rewritten gives rs with record seq changed and every record after it sealed again: a chain that verifies, of the same
+// length, with another head.
+func rewritten(t *testing.T, rs []store.SyncRecord, seq int64) []store.SyncRecord {
+	t.Helper()
+	out, prev := slices.Clone(rs), ""
+	for i := range out {
+		if out[i].Seq < seq {
+			continue
+		}
+		v, err := canon.Parse(out[i].Raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := v.(map[string]any)
+		if out[i].Seq == seq {
+			r["result"] = "rewritten"
+		} else {
+			r["prev_hash"] = prev
+		}
+		delete(r, "hash")
+		raw, err := canon.Canonical(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		prev = hex.EncodeToString(sum[:])
+		r["hash"] = prev
+		if raw, err = canon.Canonical(r); err != nil {
+			t.Fatal(err)
+		}
+		out[i].Raw, out[i].Hash = raw, prev
+	}
+	return out
+}
+
+// The stream is read twice, to verify it and to make the packet. Records that change between the two, their number
+// being the same, make no packet: an altered one breaks the chain, and a whole chain written again has another head.
+func TestStreamPacketIsRefusedWhenTheRecordsChangeBetweenTheReads(t *testing.T) {
+	src, _ := labChain(t)
+	snd := newSender(t, src)
+	n := int64(len(snd.recs))
+	for name, c := range map[string]struct {
+		recs func([]store.SyncRecord) []store.SyncRecord
+		want string
+	}{
+		"one altered": {func(rs []store.SyncRecord) []store.SyncRecord {
+			rs = slices.Clone(rs)
+			for i := range rs {
+				if rs[i].Seq == 4 {
+					rs[i].Raw = []byte(strings.Replace(string(rs[i].Raw), `"allow"`, `"deny"`, 1))
+				}
+			}
+			return rs
+		}, "does not verify"},
+		"written again": {func(rs []store.SyncRecord) []store.SyncRecord { return rewritten(t, rs, 4) }, "changed after they were verified"},
+	} {
+		m := &meddled{SyncReader: snd.receiver(n, n)}
+		m.after = map[string]func(){"peek": func() { m.recs = c.recs }}
+		res, err := packet.BuildStream(bg, m, "site-a", params(t))
+		if err == nil || res != nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+		if len(m.after) != 0 {
+			t.Errorf("%s: the change never came", name)
+		}
 	}
 }
 
