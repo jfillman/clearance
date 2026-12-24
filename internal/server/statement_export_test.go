@@ -340,7 +340,6 @@ func (s *Server) SyncRevokedStatementKeysForTest(ctx context.Context) error {
 
 // SetReceiptPageSizeForTest makes the receipt index's pages n records long; the returned func restores it.
 func SetReceiptPageSizeForTest(n int) func() {
-	old := receiptPageSize
-	receiptPageSize = n
-	return func() { receiptPageSize = old }
+	old := receiptPageSize.Swap(int64(n))
+	return func() { receiptPageSize.Store(old) }
 }
