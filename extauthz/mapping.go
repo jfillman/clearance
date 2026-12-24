@@ -226,13 +226,14 @@ func shorterThanDeclared(headers map[string]string, body []byte) bool {
 	return err == nil && n > len(body)
 }
 
-// cutWithoutASign is a cut body that says nothing about it: some gateways (agentgateway over gRPC) send the size -1
-// (unknown) and no partial-body header, and a chunked request has no content-length. With the size unknown, a body that
-// reaches maxBody, or a JSON object or array that ends before it is complete, is taken as cut. A gateway limit below
-// maxBody that happens to cut right after a complete value cannot be seen.
+// cutWithoutASign is a cut body with no partial-body header and no content-length to show it: some gateways
+// (agentgateway over gRPC) send the size -1 (unknown), others may leave it unset (0), and a chunked request has no
+// content-length. A known size longer than the body is a cut. With the size unknown (not above 0), a body that reaches
+// maxBody, or a JSON object or array that ends before it is complete, is taken as cut. A gateway limit below maxBody
+// that happens to cut right after a complete value cannot be seen.
 func cutWithoutASign(size int64, body []byte) bool {
-	if size != -1 {
-		return false
+	if size > 0 {
+		return size > int64(len(body))
 	}
 	if len(body) >= maxBody {
 		return true

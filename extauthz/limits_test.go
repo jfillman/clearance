@@ -182,6 +182,12 @@ func TestACutBodyWithUnknownSizeIsMarkedTruncated(t *testing.T) {
 		{"at the limit, known size", "/mcp", full, int64(maxBody), false},
 		{"not JSON, unknown size", "/mcp", "hello", -1, false},
 		{"no body, unknown size", "/mcp", "", -1, false},
+		{"complete, size unset", "/mcp", whole, 0, false},
+		{"cut, size unset", "/mcp", whole[:len(whole)-10], 0, true},
+		{"cut model call, size unset", "/v1/messages", `{"model":"m","messages":[{"content":"ab`, 0, true},
+		{"at the limit, size unset", "/mcp", full, 0, true},
+		{"no body, size unset", "/mcp", "", 0, false},
+		{"known size longer than the body", "/mcp", whole, int64(len(whole)) + 1, true},
 	} {
 		req := fixture(t, "mcp-tools-call")
 		h := req.Attributes.Request.Http

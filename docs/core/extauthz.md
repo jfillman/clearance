@@ -59,8 +59,9 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger, up to 1 MiB: the adapter reads no more, so a call with a larger body is always denied. A cut model call
   keeps `model.call` but its model is `unknown`, for the same reason (a second `"model"` could follow the cut). Configure the filter with `with_request_body`
   and `allow_partial_message: true`: without `allow_partial_message` Envoy itself fails the request when the body is
-  over the limit. A gateway that sends the size `-1` (unknown) and no partial-body header, as agentgateway does over
-  gRPC, gives a chunked request no sign of a cut: the adapter then takes a body of 1 MiB or more, or a JSON object or
+  over the limit. A size longer than the body is taken as a cut. A gateway that sends the size `-1` (unknown, as
+  agentgateway does over gRPC) or leaves it unset (`0`), and no partial-body header, gives a chunked request no sign of a
+  cut: the adapter then takes a body of 1 MiB or more, or a JSON object or
   array that ends early, as cut. A lower gateway limit that cuts right after a complete value cannot be seen.
 - **Limits.** The adapter reads at most 1 MiB of a body; a longer one is treated as truncated. It accepts a gRPC message
   of at most 2 MiB: a larger one is a gRPC error, which the gateway takes as a deny, and nothing is recorded, so keep
