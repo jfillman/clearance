@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jfillman/clearance/client"
@@ -23,6 +24,9 @@ type Core interface {
 	ReportProtection(ctx context.Context, cluster string, req *client.ProtectionRequest) (*client.ProtectionResult, error)
 	// ProtectionSeq is the sequence number of the last report the core took for the cluster (0: none), and its pairs.
 	ProtectionSeq(ctx context.Context, cluster string) (int64, []client.ProtectedPair, error)
+	// ReportGranted reports the cleared changes an active grant now lists (PUT /v1/grant-reports/{cluster}, CF-38): the
+	// PreSync wait Job waits for it. The answer says which cleared changes are not reported yet and how many are held.
+	ReportGranted(ctx context.Context, cluster string, req *client.GrantReportRequest) (*client.GrantReportResult, error)
 }
 
 // Window is an open break-glass window (GET /v1/breakglass).
@@ -53,8 +57,11 @@ type Config struct {
 	Version                               string // the agent's version: argocd-agent/<version> on every record
 
 	GrantInterval time.Duration // grant sync, default 30 s
-	ScanInterval  time.Duration // exception scan, default 60 s
-	ResyncEvery   time.Duration // outcomes re-list, default 2 min (a post that failed is retried by it)
+	// GrantFastInterval is the grant sync's interval while the core says a change is held for people or cleared and not
+	// yet granted (CF-38), default 5 s: a clear then reaches a grant within it, not within GrantInterval.
+	GrantFastInterval time.Duration
+	ScanInterval      time.Duration // exception scan, default 60 s
+	ResyncEvery       time.Duration // outcomes re-list, default 2 min (a post that failed is retried by it)
 
 	ArgoNamespace string   // where the Applications live
 	Projects      []string // the protected Argo CD projects ("*": every project)
@@ -91,6 +98,7 @@ func (c *Config) Defaults() {
 		}
 	}
 	set(&c.GrantInterval, 30*time.Second)
+	set(&c.GrantFastInterval, 5*time.Second)
 	set(&c.ScanInterval, time.Minute)
 	c.OptIn.defaults()
 	if c.GrantCRD == "" {
@@ -169,8 +177,12 @@ type Agent struct {
 	optMu    sync.Mutex // optS's creation
 	warnMu   sync.Mutex // optS.warned (both loops warn)
 	optS     *optState  // the opt-in's memory (the opt-in loop's own)
-	repMu    sync.Mutex // rep
-	rep      report     // the last set of protected pairs the core took
+	// hurry: the core's last answer to the granted report said a change is held or cleared and not yet granted (CF-38), so
+	// the next grant pass comes after GrantFastInterval. grantWarn: the last refusal of a granted report was logged.
+	hurry     atomic.Bool
+	grantWarn atomic.Bool
+	repMu     sync.Mutex // rep
+	rep       report     // the last set of protected pairs the core took
 	// reportUnknown: the last report got no answer (or a server error), so the core may hold a set other than the one last
 	// acknowledged; until a report is acknowledged no pair counts as held (pairAccepted) and rep is not reused.
 	reportUnknown bool
@@ -333,7 +345,8 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		}()
 	}
-	tick(a.cfg.GrantInterval, "grants", a.SyncGrants)
+	wg.Add(1)
+	go func() { defer wg.Done(); a.runGrants(ctx) }()
 	tick(a.cfg.ScanInterval, "exceptions", a.ScanExceptions)
 	if a.cfg.Product.Active() {
 		tick(a.cfg.ScanInterval, "product-domain", func(ctx context.Context) error { _, err := a.DomainPass(ctx); return err })
@@ -381,6 +394,12 @@ func (t *answerTracker) Breakglass(ctx context.Context, cluster string) ([]Windo
 
 func (t *answerTracker) ReportProtection(ctx context.Context, cluster string, req *client.ProtectionRequest) (*client.ProtectionResult, error) {
 	r, err := t.Core.ReportProtection(ctx, cluster, req)
+	t.note(ctx, err)
+	return r, err
+}
+
+func (t *answerTracker) ReportGranted(ctx context.Context, cluster string, req *client.GrantReportRequest) (*client.GrantReportResult, error) {
+	r, err := t.Core.ReportGranted(ctx, cluster, req)
 	t.note(ctx, err)
 	return r, err
 }

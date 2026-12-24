@@ -137,10 +137,24 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 
 | Exit | When |
 | --- | --- |
-| 0 | `cleared` |
+| 0 | `cleared`, and the agent has reported that an active grant lists the change (`granted: true`); or `cleared` for `--granted-timeout` (default 2 minutes) with no such report, with a warning on the last line |
 | 1 | `denied`, `expired`, `superseded` or any other state that will not clear; or the core refused the call (403, 404: not retried) |
 | 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait can read its `/readyz` (through `--status-url`, or directly), in which case it stops at once (below); with neither, a chain-suspect core is out of the core Service's endpoints and the wait times out without that reason |
 | 3 | a usage error |
+
+**Cleared is not yet granted (CF-38).** The admission policy refuses a write the active grant does not list, and the agent writes the
+grant on its grant pass, so a sync that starts the moment the change clears can arrive first and fail. The agent therefore reports,
+after each grant pass, the changes an active grant lists (`PUT /v1/grant-reports/{cluster}`, which the provider's `protection` entry
+for the cluster allows), and the core answers `granted: true` for them on `GET /v1/clearances/{id}` and its wait route. On `cleared`
+with `granted: false`, the wait reads the change every 2 seconds until it is granted, then exits 0, so Argo CD syncs only once the
+grant is in the cluster. It gives up waiting at `--granted-timeout` (`CLEARANCE_GRANTED_TIMEOUT`; negative: do not wait for the grant):
+it exits 0 with a warning, because the admission policy, not the wait, is the control. If `--timeout` ends first while the
+grant is awaited, the wait reads the change once more and exits 0 only if it is still `cleared` (a change revoked in the last
+interval exits 1). A core that answers no `granted` field (one
+older than this) is not waited on. While the core holds a change for people or has a cleared change not yet granted, the agent runs
+its grant pass every `--grant-fast-interval` (default 5 s) instead of every `--grant-interval` (30 s), so a clear becomes a grant
+within seconds. The flag is the agent's only new setting; the chart needs no value for it. Upgrade the core and the agent before the
+wait image: a new wait image with an agent that does not report waits out `--granted-timeout` on every held change.
 
 While it waits, at most once every 30 s, it also reads the same core's `GET /readyz`. If the core answers 503 with
 `"state":"chain-suspect"`, it records no decision and none can follow until an operator clears it, so the wait stops at once

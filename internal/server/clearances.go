@@ -29,6 +29,8 @@ func (s *Server) getClearance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the stored token could not be read")
 		return
 	}
+	granted := s.grantReports.has(c.Cluster, c.ID)
+	out.Granted = &granted
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -153,6 +155,8 @@ func (s *Server) waitClearance(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "the stored token could not be read")
 			return
 		}
+		granted := s.grantReports.has(c.Cluster, c.ID)
+		out.Granted = &granted
 		writeJSON(w, http.StatusOK, WaitAnswer{ClearanceAnswer: out, Changed: changed})
 		return
 	}

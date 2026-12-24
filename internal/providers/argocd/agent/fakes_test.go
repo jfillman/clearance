@@ -290,6 +290,28 @@ type fakeCore struct {
 	// duplicate answers every record as one the core already holds (duplicate: true, the first record's reference).
 	duplicate bool
 	posts     int // the records the agent posted, new or repeated
+	// granted: every set of change ids the agent reported granted (CF-38), and what the "core" answers to each.
+	granted      [][]string
+	grantAnswer  client.GrantReportResult
+	grantRefused error
+}
+
+func (c *fakeCore) ReportGranted(_ context.Context, cluster string, req *client.GrantReportRequest) (*client.GrantReportResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.down {
+		return nil, errors.New("core unreachable")
+	}
+	if c.grantRefused != nil {
+		return nil, c.grantRefused
+	}
+	if cluster != "hangar-prod" {
+		c.t.Errorf("a granted report for cluster %s: the agent reports its own", cluster)
+	}
+	c.granted = append(c.granted, append([]string{}, req.Changes...))
+	res := c.grantAnswer
+	res.Cluster, res.Granted = cluster, len(req.Changes)
+	return &res, nil
 }
 
 func (c *fakeCore) ProtectionSeq(context.Context, string) (int64, []client.ProtectedPair, error) {
