@@ -185,6 +185,9 @@ type EvaluationResult struct {
 	Context    DecisionContext `json:"context"`
 	DecisionID *string         `json:"decision_id"`
 	Record     *RecordRef      `json:"record,omitempty"`
+	// TraceID is the W3C trace id of the request's traceparent header, echoed by the core (OC-1). Empty when the request
+	// had no valid one. It is the caller's own claim.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // DecisionContext explains the decision and carries the spend the caller must apply.
@@ -490,6 +493,22 @@ type ProtectionResult struct {
 	Added         []ProtectedPair `json:"added"`
 	Removed       []ProtectedPair `json:"removed"`
 	StaticRemoved []ProtectedPair `json:"static_removed"`
+}
+
+// -- PUT /v1/grant-reports/{cluster} ------------------------------------------------------------------------------
+
+// GrantReportRequest is the change ids a cluster's active grants list (the whole set; nil is sent as []).
+type GrantReportRequest struct {
+	Changes []string `json:"changes"`
+}
+
+// GrantReportResult is what a report did: how many reported changes the core took, the cluster's cleared changes no
+// report lists yet (Pending) and how many of its changes are held for people (Holding).
+type GrantReportResult struct {
+	Cluster string   `json:"cluster"`
+	Granted int      `json:"granted"`
+	Pending []string `json:"pending"`
+	Holding int      `json:"holding"`
 }
 
 // -- PUT /v1/definitions -------------------------------------------------------------------------------------------
@@ -1294,6 +1313,9 @@ type ClearanceAnswer struct {
 	// Outcome is what the deploy reported for the change (null before one did).
 	Outcome *ChangeOutcome `json:"outcome"`
 	Token   *TokenView     `json:"token"`
+	// Granted is true once the cluster's agent has reported that an active grant lists the change's objects (CF-38). nil: the
+	// core predates the signal (the wait then does not wait for it).
+	Granted *bool `json:"granted,omitempty"`
 }
 
 // WaitAnswer is the wait route's answer (server.WaitAnswer): the change and its token, and whether its state

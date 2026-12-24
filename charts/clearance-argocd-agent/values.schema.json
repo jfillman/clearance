@@ -141,6 +141,20 @@
           }
         }
       }
+    },
+    "exceptions": {
+      "type": "object",
+      "description": "The exception scan. ignoreManagers are field managers whose writes are not reported as out-of-band (CF-39).",
+      "properties": {
+        "ignoreManagers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
