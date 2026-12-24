@@ -1,0 +1,6 @@
+[
+  {"api": "apps/v1", "kind": "Deployment", "namespace": "shop", "name": "web", "change": "MODIFIED"},
+  {"api": "v1", "kind": "ConfigMap", "namespace": "shop", "name": "web-config", "change": "MODIFIED"},
+  {"api": "v1", "kind": "Service", "namespace": "shop", "name": "web-canary", "change": "ADDED"},
+  {"api": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "namespace": "", "name": "web-reader", "change": "REMOVED"}
+]

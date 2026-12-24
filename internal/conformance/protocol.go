@@ -84,8 +84,8 @@ type Info struct {
 	// Stamps (pushed-tree) are the annotations the provider adds to the objects it applies after it took their
 	// digest; the target leaves them out when it digests what it received.
 	Stamps []string `json:"stamps,omitempty"`
-	// Kinds (gate) are the subject kinds the gate puts through; omitted, the kind its flow implies (manifest-tree, or
-	// terraform-plan for FlowTerraformPlan).
+	// Kinds (gate) are the subject kinds the gate puts through; omitted, the kind its flow implies (manifest-tree,
+	// terraform-plan for FlowTerraformPlan, the run's pack kind for FlowDescribed).
 	Kinds []string `json:"kinds,omitempty"`
 	// Outage (gate) is the gate's own action per tier while the core is unreachable, "0" to "3" to hold or
 	// allow-and-record. A tier it omits has the baseline (allow-and-record for 0 and 1, hold for 2 and 3); it may only

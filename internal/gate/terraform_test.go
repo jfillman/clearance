@@ -317,7 +317,7 @@ func TestARegisteredPlanIsRecordedWithItsSubject(t *testing.T) {
 	if stored.Subject == nil || stored.Subject.PlanJSONDigest != planJSON || stored.Subject.Summary.Update != 1 {
 		t.Fatalf("stored %+v", stored.Subject)
 	}
-	for _, rec := range f.records(t, "") {
+	for _, rec := range f.changeRecords(t) {
 		subj, _ := rec["subject"].(map[string]any)
 		d, _ := subj["digests"].(map[string]any)
 		if subj["kind"] != "terraform-plan" || subj["name"] != "network/lab" || d["sha256"] != planDigest ||

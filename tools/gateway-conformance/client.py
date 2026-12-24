@@ -16,6 +16,7 @@ API = ("clearance-api.clearance.svc", 8080)
 SERVER = ("sample-mcp.clearance-gw4.svc", 8000)
 AGENT = "spiffe://cluster.local/ns/agents/sa/demo-agent"
 ADAPTER = "clearance-extauthz"
+INIT_TRIES = 6  # open_session
 P99_TARGET_MS = 50.0  # ADR 0009 decision 11: the core's decision for a foreign call
 
 failed = 0
@@ -97,8 +98,19 @@ def call(tool, session, conn=None):
 
 def open_session(prefix):
     """initialize and notifications/initialized: the session id, and the record id of each."""
-    status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                         "clientInfo": {"name": "conformance", "version": "1"}})
+    # Just after the rollout the gateway may not reach the MCP server's Service yet. That one answer, a 500 with "failed
+    # to send message", is tried again, at most INIT_TRIES times with a doubling wait, and each retry is logged.
+    for attempt in range(1, INIT_TRIES + 1):
+        status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                             "clientInfo": {"name": "conformance", "version": "1"}})
+        error = body.get("error") if isinstance(body, dict) else None
+        unsent = status == 500 and isinstance(error, dict) and error.get("message") == "failed to send message"
+        if not unsent or attempt == INIT_TRIES:
+            break
+        wait = 2 ** (attempt - 1)
+        print(f"RETRY {prefix}initialize: 500 failed to send message (try {attempt} of {INIT_TRIES}), "
+              f"again in {wait}s", flush=True)
+        time.sleep(wait)
     check(f"{prefix}initialize", status == 200 and "result" in (body or {}), (status, body))
     session = h.get("mcp-session-id")
     status2, h2, body2 = mcp("notifications/initialized", session=session, notify=True)

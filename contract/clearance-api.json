@@ -521,6 +521,9 @@
               }
             ]
           },
+          "recommendation": {
+            "$ref": "#/components/schemas/BehaviourRecommendation"
+          },
           "refusals": {
             "$ref": "#/components/schemas/BehaviourRefusals"
           },
@@ -543,6 +546,7 @@
           "approval_latency",
           "decisions",
           "exceptions",
+          "recommendation",
           "refusals",
           "sessions",
           "tier3_escalations",
@@ -645,6 +649,25 @@
         ],
         "type": "object"
       },
+      "BehaviourFigure": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "BehaviourForeign": {
         "properties": {
           "decisions": {
@@ -711,6 +734,28 @@
         ],
         "type": "object"
       },
+      "BehaviourRecommendation": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourFigure"
+            },
+            "type": "array"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "figures",
+          "rule"
+        ],
+        "type": "object"
+      },
       "BehaviourRefusals": {
         "properties": {
           "denied": {
@@ -737,6 +782,9 @@
           "chain": {
             "$ref": "#/components/schemas/BehaviourChain"
           },
+          "digest": {
+            "type": "string"
+          },
           "from": {
             "type": "string"
           },
@@ -756,6 +804,7 @@
         "required": [
           "agents",
           "chain",
+          "digest",
           "from",
           "retry_window_seconds",
           "schema",
@@ -5370,7 +5419,7 @@
             "bearer": []
           }
         ],
-        "summary": "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is verified from genesis as it is read; a chain that does not verify gives 409 and no report",
+        "summary": "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a recommendation (widen, hold, narrow) with its rule and figures; it changes nothing. The report's digest names the document",
         "x-clearance-roles": [
           "auditor"
         ]
@@ -8059,7 +8108,7 @@
             "bearer": []
           }
         ],
-        "summary": "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one of the stream's registered principals or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the route is no oracle for which streams exist",
+        "summary": "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one of the stream's registered principals or readers, or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the route is no oracle for which streams exist",
         "x-clearance-roles": [
           "person",
           "delegate",
@@ -8164,7 +8213,7 @@
             "bearer": []
           }
         ],
-        "summary": "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller must be one of the stream's registered principals or an admin (403 otherwise)",
+        "summary": "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
         "x-clearance-roles": [
           "person",
           "delegate",

@@ -280,6 +280,16 @@ func (g *Gate) mapItems(out any) ([]describe.Item, error) {
 	if len(entries) > describe.MaxItems {
 		return nil, fmt.Errorf("describe.items gives %d items: a description has at most %d", len(entries), describe.MaxItems)
 	}
+	if p := g.Config.Describe.Map.Preset; p != nil {
+		items, err := p.Items(entries)
+		if err != nil {
+			return nil, fmt.Errorf("describe.map (preset %s): %w", p.Preset, err)
+		}
+		if items == nil {
+			items = []describe.Item{}
+		}
+		return items, nil
+	}
 	items := make([]describe.Item, 0, len(entries))
 	for i, e := range entries {
 		vars := map[string]any{"output": out, "entry": e}
