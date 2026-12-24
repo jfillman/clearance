@@ -406,7 +406,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] && !recordReadersEnv(t)[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}

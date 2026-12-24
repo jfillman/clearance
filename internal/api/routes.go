@@ -183,7 +183,9 @@ var routeTable = []Route{
 			"days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within " +
 			"window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, " +
 			"tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is " +
-			"verified from genesis as it is read; a chain that does not verify gives 409 and no report",
+			"verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a " +
+			"recommendation (widen, hold, narrow) with its rule and figures; it changes nothing. The report's digest names " +
+			"the document",
 		Response: behaviour.Report{}, Errors: []int{400, 401, 403, 409, 503}, serve: (*Server).getBehaviour},
 	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: EvidenceRoles,
 		Params: []string{"by", "per", "task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since",
@@ -322,14 +324,14 @@ var routeTable = []Route{
 	{OperationID: "getSyncStream", Method: "GET", Path: "/v1/sync/streams/{id}", Roles: SyncRoles, Params: []string{},
 		Summary: "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified " +
 			"checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one " +
-			"of the stream's registered principals or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
+			"of the stream's registered principals or readers, or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
 			"route is no oracle for which streams exist",
 		Response: syncstream.State{}, Errors: []int{401, 403, 404, 503}, serve: (*Server).getSyncStream},
 	{OperationID: "listSyncRecords", Method: "GET", Path: "/v1/sync/streams/{id}/records", Roles: SyncRoles, Params: []string{"from", "limit"},
 		Summary: "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the " +
 			"stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified " +
 			"checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller " +
-			"must be one of the stream's registered principals or an admin (403 otherwise)",
+			"must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).listSyncRecords},
 	{OperationID: "getGrantFeed", Method: "GET", Path: "/v1/grant-feeds/{cluster}", Roles: []string{RoleFeed, RoleAuditor},
 		Params: []string{},
@@ -345,13 +347,16 @@ var routeTable = []Route{
 			"action of the last app.installation record, the status it leaves, the records by tool, their seq and ts " +
 			"bounds, and the repositories its checks ran on",
 		Response: InstallationList{}, Errors: []int{401, 403, 503}, serve: (*Server).listInstallations},
-	{OperationID: "streamEvents", Method: "GET", Path: "/v1/stream", Roles: NotifierChangeRoles,
+	{OperationID: "streamEvents", Method: "GET", Path: "/v1/stream", Roles: StreamRoles,
 		Params: []string{"types", "after"}, Stream: true,
 		Summary: "Server-sent events of new evidence records (event: record, the record as getEvidence serves it) and " +
 			"gate state changes (event: clearance: the deploy.* record's seq, tool and ts and the change summary it " +
 			"recorded), each with id: <seq>. Resume with Last-Event-ID (or after=<seq>); without either the stream " +
 			"starts at the head. types=records,clearances (default both). The same scoping as the reads: a person sees " +
-			"the records and changes they may read; a feed reader only clearance events of its clusters. A comment " +
+			"the records and changes they may read; a feed reader only clearance events of its clusters. Beta: a record " +
+			"reader (CLEARANCE_API_RECORD_READERS, machine principals only) reads every record here, only with types=records " +
+			"(anything else is 403), and no other route. Beta: a stream with types=records that an auditor or a record reader opens with neither " +
+			"Last-Event-ID nor after begins with a line id: <seq>, with no event or data: the head it starts from (-1 for an empty chain), to resume from. A comment " +
 			"every 15 s keeps it open; the server ends it after 10 minutes (reconnect with Last-Event-ID)",
 		Response: StreamEvent{}, Errors: []int{400, 401, 403, 503}, serve: (*Server).stream},
 	{OperationID: "whoami", Method: "GET", Path: "/v1/whoami", Roles: AnyCaller, Params: []string{},

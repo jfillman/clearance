@@ -131,6 +131,7 @@ key in a non-Secret object is not recognised.
 **What bounds a coverage read.** Coverage is the heaviest read (a statement is six record reads and a health read per scope; the scope-less form is one statement per scope), so it is bounded on every side:
 
 - A statement reads each record without its `state_change` and `correlation` (the objects a provider reports, up to 128 KiB an observation, which `observe.Build` never reads): the database drops them (`EvidenceFilter.Slim`), so they are never sent or parsed. The statement is identical to one built from whole records (a test builds both). A statement still holds at most 10000 records of each kind, then says `truncated`.
+- Every read of a statement is bounded by seq as well as by time, so its cost is the window's records, not the chain's or the time since the window: the record pages from the seq of the record written an hour (the clock margin) before the window (and, for the kinds that end at `to`, up to the one written an hour after it), and the health look-back before the window (each feed's last healthy record and what follows it) below the seq of the record written an hour after the window's `from`. A window weeks in the past costs what a recent one does.
 - The request's context reaches every query and is checked between pages, between kinds and between scopes: a client that goes away, or the 25 s handler deadline, ends the work instead of finishing it for nobody.
 - At most `CLEARANCE_API_COVERAGE_CONCURRENCY` (default 2) coverage computations run at once per replica. A read past the bound waits for a slot for up to `CLEARANCE_API_COVERAGE_WAIT_SECONDS` (default 3, 0 to 10; 0 refuses at once), so a page that asks for several scopes at once is served, not refused. The wait ends at once if the client goes away, and at most 4 reads per slot wait (past that a read is refused at once), so waiters cannot pile up. A read that does not get a slot is answered `503`, `Retry-After: 5` and `{"error": "coverage reads are at their limit; retry shortly"}`. A caller that polls should back off on it; `clearance coverage` retries it ([cli.md](cli.md)).
 - Optional cache, off by default: with `CLEARANCE_API_COVERAGE_CACHE_SECONDS` above 0 (at most 300), an answer is reused for that long. The key is the route's `scope`, `names`, `from` and `to` as sent, so every read with no `from` and no `to` shares one entry; it does not include the caller, because coverage is read as an auditor whoever asks and carries no per-person redaction. Staleness: a reused answer is up to that many seconds old, and says so in the `Age` header (seconds since it was computed) and `Cache-Control: private, max-age=<seconds left>`; its `to` is the moment it was computed for, so the body shows the window end it speaks for. A computed answer sends `Age: 0`. Only successful answers are cached, and a refusal (400, 503) never is. With the cache off no `Age` or `Cache-Control` is sent. A `from` or `to` that changes on every call (a browser sending `now`-minus-a-window) never hits the cache, and a caller that varies the raw strings (the same instant spelled differently, or a fresh timestamp each time) fills the 64-entry cache with entries nobody reuses and evicts the oldest ones, so the entries that would have hit are lost: send the same `from` or none.
@@ -396,7 +397,7 @@ ran on (from `provenance.verify` targets). It is the deployment's operator view:
 gateway, never by the App), the receipts of pull requests that installation checked (a `provenance.verify` by
 `app:<id>` targets their `repo#pr`). Viewer scoping applies first, as on every read.
 
-**The stream**, `GET /v1/stream` (`text/event-stream`; person roles and `feed`):
+**The stream**, `GET /v1/stream` (`text/event-stream`; person roles, `notifier`, `feed` and, beta, `record-reader`):
 
 - `event: record`, `data:` a record as `getEvidence` serves it; `event: clearance`, `data:` `{seq, tool, ts, change}`
   with the change summary the `deploy.*` record carried (id, app, env, cluster, head, tree, tier, state, objects, and
@@ -405,10 +406,15 @@ gateway, never by the App), the receipts of pull requests that installation chec
   second, so a reconnect at that id has both.
 - Resume with `Last-Event-ID` (or `after=<seq>`); with neither the stream starts at the head. `types=records`,
   `types=clearances` or both (the default). Delivery is at least once: dedupe by seq.
+- **The head (beta).** A stream with `types=records` that an `auditor` or a `record-reader` opens with neither
+  `Last-Event-ID` nor `after` begins with a line `id: <seq>`, with no `event` or `data`: the seq it starts after (`-1`
+  for an empty chain). A client that keeps it and loses the stream before its first event resumes from it and misses
+  nothing.
 - Scoping is the reads': records as `/v1/evidence` shows them to the viewer, clearance events for changes the
   viewer may read (`changeVisible`, on the change as stored). A **feed reader** gets clearance events of its clusters
   only (a cue to re-read its signed feed sooner than its interval; the feed stays the authority), and
-  `types=records` is 403 for it.
+  `types=records` is 403 for it (and for a `notifier`). A **record reader** (beta) gets every record and asks for
+  `types=records` ([below](#the-record-reader-role-beta)).
 - Cost and bounds: one poller per replica reads the chain's head every second while any stream is open (an indexed
   `ORDER BY seq DESC LIMIT 1`) and wakes the streams only when it moves; each stream then reads what is new for its
   viewer in batches of 200 by `seq`. At most 64 streams per replica and 8 per caller (503 with `Retry-After`), a
@@ -501,6 +507,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
 | `CLEARANCE_API_SESSION_READERS` | none | principal globs: the `session-reader` role, a gateway that reads the evidence of the tasks it opened (`GET /v1/evidence`, `/v1/evidence/{seq}`, `/v1/evidence/counts`) and nothing else; `*` or a glob with no literal character is refused at start-up (GW-6) |
+| `CLEARANCE_API_RECORD_READERS` | none | beta. Principal globs: the `record-reader` role, a service account that reads every evidence record by `GET /v1/stream?types=records` and nothing else; `*` or a glob with no literal character is refused at start-up |
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
 | `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers (C-1) |
 | `CLEARANCE_ADMINS` | none | principal globs (`user:<login>`), the core's own list: `GET /v1/whoami` reports `admin` from it (the chart sets it for both) |
@@ -804,14 +811,21 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
 | `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
+| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([below](#the-record-reader-role-beta)) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
-route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`; a route that admits none
+route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`, `record-reader`; a route that admits none
 of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
 not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
 needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
 `observer`; listing one there changes nothing.
+
+### Mirrored streams
+
+`GET /v1/sync/streams/{id}` and `/v1/sync/streams/{id}/records` take no role from this table: the caller must be an admin, or be
+named in that stream's `principals` or read-only `readers` ([sync.md](sync.md#reading-a-stream)). A `readers` entry reads that
+one stream and nothing else here, and a delegate acting for a listed person is `403`.
 
 ### The session-reader role (GW-6)
 
@@ -820,19 +834,24 @@ read evidence only as an auditor (every record) or as a delegate naming a person
 (chart: `api.sessionReaders`) lists principal globs, as `CLEARANCE_API_AUDITORS` does, and a principal that matches one
 may read:
 
-- **only the records whose `task_id` belongs to a task its own principal opened.** A task is opened by the first
-  `session.open` record of that `task_id`; the role keys on that record's verified `caller.principal`
-  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not on the claimed `principal`. It is the
-  task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
-  opened is not, even when the person it ran for (`principal`) is the same;
+- **only its own records of the tasks its own principal opened.** Ownership is per caller: a task, for this role, is the
+  pair of a verified `caller.principal`
+  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not the claimed `principal`, and a `task_id`.
+  A record is visible when its own `caller.principal` is the reader's and a `session.open` record with that caller and
+  that `task_id` exists. Every session spawned under the task is included, since a gateway spawns under its own caller.
+  A task another gateway opened is not, even when the person it ran for (`principal`) is the same, and two gateways that
+  use the same `task_id` have two separate tasks, whichever opened it first. A record of the task that another caller
+  wrote, or that carries no `caller`, is not visible to this role.
   A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
-  tasks it opens by either path. A second `session.open` of the same task by another gateway does not move the task: the
-  first open's caller keeps it;
+  tasks it opens by either path;
+- **so choose task ids at random**: at least 128 bits from a cryptographically secure random number generator (for
+  example 32 hex characters). Two sessions of one gateway that share an id are one task. When a `session.open` asks for
+  no `task_id`, the core uses `t-<session id>` (a leading `s-` removed), which is only as unguessable as the session id
+  the caller sent, so choose session ids the same way;
 - **not a record with no `task_id`.** A refused `session.open` from an evaluation and a call made with no live session carry
   no `task_id`, so no task owns them and this role does not see them (an auditor does). A `session.open` a gateway writes
-  through `POST /v1/records` with a `task_id` is the task's open whatever its `decision`, so the gateway that wrote it
-  owns the task if it is the first open of that `task_id`. A record written before the core recorded
-  `caller` has no owner either;
+  through `POST /v1/records` with a `task_id` opens the task whatever its `decision`, for the gateway that wrote it. A
+  record written before the core recorded `caller` has no owner either;
 - **through three routes:** `listEvidence`, `getEvidence` (a record outside its tasks is a 404) and `countEvidence`
   (`by=cost` and `scope` are refused with a 403: they are the cost and the observation reads). Every other route, the
   change, person, cost and observation reads included, is a 403 for this role, and it may not name a person in the
@@ -855,6 +874,27 @@ Application, not an app, so none yet). Records are hashed into the chain, so old
 visibility starts with the release that records `app` (v0.13.0); the owner and team rules cover the rest. A portal's per-app tabs can use it for an
 "Agent activity" view (`GET /v1/evidence?app=<app>`). Reads are not themselves recorded as evidence (they change nothing); they are logged
 and counted.
+
+### The record-reader role (beta)
+
+A program that copies the evidence chain elsewhere follows the record stream. An `auditor` credential would do it, but
+an auditor also reads every change with its clearance token. `CLEARANCE_API_RECORD_READERS` (chart:
+`api.recordReaders`, empty by default) lists principal globs of service accounts that may:
+
+- **read `GET /v1/stream?types=records`**: every record, as stored, with no viewer scoping. Records only: no clearance
+  event, change, token or grant feed. Records name people and what they did, so give the role only where that may go;
+- **nothing else.** Any other `types`, or none, is a 403, as is every other route, `whoami` included. The routes that
+  ask no token (the contract and the public keys) answer it as they answer anyone. It may not name a person in the
+  on-behalf-of header. It reads a mirrored stream only if that stream's registration names it, as any caller would
+  ([sync.md](sync.md#reading-a-stream)).
+
+Start with `after=-1` to copy the whole chain, or with no cursor to follow from the head, which the stream names first.
+
+**Give the reader its own service account.** Name that account in the setting: a glob that covers a whole namespace or
+cluster gives every service account there the whole evidence chain, and the start-up check refuses only globs with no
+literal character. A route takes the first role it admits, so a principal that is also a `notifier` or a `feed` reader
+is that on the stream and is refused records. One that is also an `auditor` keeps the auditor's read. A person is never
+a record reader. A glob of `*`, or one with no literal character, is refused at start-up (and at render).
 
 ## The contract
 
