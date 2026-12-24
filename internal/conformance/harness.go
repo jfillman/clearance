@@ -851,6 +851,8 @@ func (h *harness) evaluation(session string, permitted bool) json.RawMessage {
 	return raw
 }
 
+// The session ids here ("s-"+the test's name) are fixed test ids, deliberately readable and not random: a real gateway
+// chooses session and task ids with at least 128 random bits (docs/evidence.md, the caller of a decision).
 func (h *harness) runtimeApply(id string, permitted bool) ApplyRequest {
 	a := h.applyReq(id)
 	a.Evaluation = h.evaluation("s-"+id, permitted)

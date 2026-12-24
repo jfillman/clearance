@@ -70,6 +70,10 @@ var MapIndexes = []struct{ Name, DDL string }{
 	// record of every task, in the order its DISTINCT ON wants. Without it each such read scanned the whole chain.
 	{"clearance_evidence_session_open", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open ON clearance_evidence ((record->>'task_id'), seq)
   WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
+	// The same for a session reader, whose tasks are keyed on (verified caller, task_id): api's `openedByCaller` in the
+	// order its DISTINCT ON wants, and its per-task probe, which must not walk other callers' opens of the same id.
+	{"clearance_evidence_session_open_caller", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open_caller ON clearance_evidence ((record->'caller'->>'principal'), (record->>'task_id'), seq)
+  WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
 }
 
 // indexBuildTimeout bounds one index build (its own bound, not the statement timeout).

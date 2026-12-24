@@ -324,8 +324,14 @@ writes for definitions, targets, protection and outcomes). Revision 11 adds it t
 gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
 core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
 (a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
-reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the
-next free one at the time the change merges.
+reads the tasks its own principal opened. The revision number is the next free one at the time the change merges.
+
+Task ownership is per caller: the session reader's task is the pair (`caller.principal`, `task_id`), so two callers that
+use the same `task_id` have two separate tasks, and a record is visible only to the caller it names. The caller chooses
+the id, so choose it at random, with at least 128 bits from a cryptographically secure random number generator (for
+example 32 hex characters). A `session.open` that asks for no `task_id` gets `t-<session id>` (a leading `s-` removed),
+which is only as unguessable as the session id the caller sent. A person's read is keyed differently: the claimed
+`principal` of the first `session.open` of the `task_id`, whichever caller wrote it.
 
 ## The audit.event kind (C-23)
 
