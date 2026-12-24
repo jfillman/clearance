@@ -51,6 +51,7 @@ nav:
           - Opt-in order of operations, crashes and RBAC: gate/annotation-safety.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The generic CLI gate, clearance gate (Beta): cli-gate.md
+      - What a gate trusts, the pinned key and the required token: gate/trust-model.md
       - The change description and subject kinds: change-description.md
       - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md

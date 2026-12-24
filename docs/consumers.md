@@ -122,6 +122,14 @@ Three words. They say what a release will not change under you.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
+- A gate's trust in the clearance token (SDK-19, new in this release, off by default;
+  [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
+  `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
+  `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
+  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register` and on `clearance gate hold`, `release` and
+  `run`; the inputs `trusted-key-file`,
+  `trusted-key-thumbprint` and `require-token` of the `terraform` and `register` actions (in the table below, whose
+  rows are otherwise Stable). The `gate` action takes the same inputs and is Experimental as a whole.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -218,6 +226,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `register` | input | `after` | yes | |
 | `register` | input | `before` | no | `""` |
 | `register` | input | `audience` | no | `clearance` |
+| `register` | input | `trusted-key-file` | no | `""` |
+| `register` | input | `trusted-key-thumbprint` | no | `""` |
+| `register` | input | `require-token` | no | `false` |
 | `register` | input | `args` | no | `""` |
 | `register` | output | `result` | | |
 | `terraform` | input | `step` | all steps | |
@@ -233,6 +244,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `terraform` | input | `json` | no | `""` |
 | `terraform` | input | `apply-log` | report | `""` |
 | `terraform` | input | `audience` | no | `clearance` |
+| `terraform` | input | `trusted-key-file` | hold, release | `""` |
+| `terraform` | input | `trusted-key-thumbprint` | hold, release | `""` |
+| `terraform` | input | `require-token` | hold, release | `false` |
 | `terraform` | input | `args` | no | `""` |
 | `terraform` | output | `clearance` | | |
 | `terraform` | output | `result` | | |
@@ -245,6 +259,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `gate` | input | `apply-log` | no | `""` |
 | `gate` | input | `apply` | run | `""` |
 | `gate` | input | `audience` | no | `clearance` |
+| `gate` | input | `trusted-key-file` | hold, release, run | `""` |
+| `gate` | input | `trusted-key-thumbprint` | hold, release, run | `""` |
+| `gate` | input | `require-token` | hold, release, run | `false` |
 | `gate` | input | `args` | no | `""` |
 | `gate` | output | `clearance` | | |
 | `gate` | output | `result` | | |

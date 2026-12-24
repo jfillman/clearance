@@ -71,6 +71,7 @@ type registerArgs struct {
 	pathsFromGit, dryRun                                              bool
 	linesChanged                                                      int64
 	checks                                                            []string
+	trust                                                             trustFlags
 }
 
 func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (*registerArgs, int) {
@@ -103,6 +104,7 @@ func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (
 	fs.Int64Var(&a.linesChanged, "lines-changed", 0, "lines the diff changes")
 	fs.Func("check", "name=value, e.g. ci=pass (repeatable)", func(s string) error { a.checks = append(a.checks, s); return nil })
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the request body and stop")
+	a.trust.bind(fs, registerTrustWhen)
 	if err := fs.Parse(argv); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, 0
@@ -178,6 +180,19 @@ type registerBody struct {
 	Checks       checksBody      `json:"checks"`
 	Base         string          `json:"base,omitempty"`
 	Owner        string          `json:"owner,omitempty"`
+}
+
+// tokenWant is what the token of this change must be for: what this step sends, not what the core answers. A
+// registration without a pull request (pr 0: a pushed commit) may be answered with the change that cleared the same
+// tree for the same target and repository on its pull request, whose commit is another (G-ARGO-4), so there the commit
+// is not checked. The tree, the target and the repository always are.
+func (b *registerBody) tokenWant() tokenWant {
+	w := tokenWant{kind: gateKindManifestTree, root: b.TreeDigest, commit: b.Head, cluster: b.Cluster, env: b.Env,
+		app: b.App, repo: b.Repo}
+	if b.PR == 0 {
+		w.commit = ""
+	}
+	return w
 }
 
 func githubEvent(env map[string]string) map[string]any {
@@ -413,6 +428,11 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	if err != nil {
 		return fail(err)
 	}
+	trust, err := a.trust.load(env)
+	if err != nil {
+		return fail(err)
+	}
+	trust.noteOffFlag("register", stderr)
 	raw, err := marshal(body, false)
 	if err != nil {
 		return fail(err)
@@ -476,7 +496,8 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	}
 	fmt.Fprintln(stdout, line)
 	if state == "cleared" {
-		return exitCleared
+		// The token, when the gate pins or requires one: signed by a trusted key, for this change and this tree.
+		return checkClearedToken(ctx, "register", a.url, token, pycompat.Str(out["id"]), body.tokenWant(), trust, stderr)
 	}
 	if state == "holding" {
 		req, _ := out["requirement"].(map[string]any)

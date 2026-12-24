@@ -451,6 +451,9 @@ clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--ap
 clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
 ```
 
+`hold`, `release` and `run` also take `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`,
+which a pin implies ([What a gate trusts](gate/trust-model.md)).
+
 `clearance doctor gate --config gate.yaml [--repo owner/name] [--environment E] [--role ARN] [--read-role ARN]`
 (experimental) checks the apply path the gate declares from the operator's side and prints `verified`, `claimed` or
 `failed` per item: the GitHub environment's protection rule through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
