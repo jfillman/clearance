@@ -21,7 +21,7 @@ then the prompt, then your questions:
 | Checking evidence | [`/llms/audit.txt`](https://docs.clearancehq.dev/llms/audit.txt) |
 
 A bundle holds its audience's short pages in full and long reference pages as a summary and a link. For a question
-about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install.md`).
+about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install/chart.md`).
 
 ## The prompt
 

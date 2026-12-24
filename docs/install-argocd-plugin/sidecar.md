@@ -71,7 +71,7 @@ plugin runs is fenced in:
   that go nowhere and refuse every git transport, and a private network namespace as well where the kernel allows it
   (`CLEARANCE_CMP_NETNS`; with the default `try` and no namespace they can still reach the pod's loopback). The plugin's
   own fetches (`git`, `helm pull`) run outside the namespace and reach only the allow-listed chart repositories
-  (below). No step gets a credential in its environment or reads a symlink out of its repository.
+  ([below](settings.md)). No step gets a credential in its environment or reads a symlink out of its repository.
 
 ## Outline
 
@@ -116,7 +116,7 @@ The sidecar is a container of the repo-server pod:
 - **volumes**: `var-files` at `/var/run/argocd` and `plugins` at `/home/argocd/cmp-server/plugins` (both are defined by
   Argo CD's own repo-server; this is how the repo-server finds the plugin's socket), a writable emptyDir at `/tmp`
   (the render's work directory and the cache), and the projected token at `/var/run/secrets/tokens` (read-only);
-- **settings**: environment variables (below).
+- **settings**: environment variables ([below](settings.md)).
 
 Only this container mounts the clearance token. The Argo CD containers do not.
 

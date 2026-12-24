@@ -916,9 +916,11 @@ R7. Images and charts that are not Clearance's (Postgres, nginx, Argo CD) are no
 STEPS
 1. Read the docs. Read https://docs.clearancehq.dev/llms/operate.txt (the operate bundle). It carries long
    pages as a summary only, so also read the full Markdown copies of
-   https://docs.clearancehq.dev/install.md, https://docs.clearancehq.dev/verify-images.md,
+   https://docs.clearancehq.dev/install/chart.md, https://docs.clearancehq.dev/install/values.md,
+   https://docs.clearancehq.dev/install/values-workloads.md, https://docs.clearancehq.dev/verify-images.md,
    https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
-   for shape A, https://docs.clearancehq.dev/install-argocd-plugin.md. For shape A also read, at the release
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md and
+   https://docs.clearancehq.dev/install-argocd-plugin/settings.md. For shape A also read, at the release
    tag, https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/hack/quickstart-kind.sh and
    https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
    If you cannot fetch something, ask me for the file. Then ask me which shape:
@@ -980,7 +982,7 @@ STEPS
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
        --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
        --create-namespace --wait --timeout 8m.
-       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin.md shows): it must end "0 fail".
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/sidecar.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
    4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
@@ -1077,7 +1079,7 @@ then the prompt, then your questions:
 | Checking evidence | [`/llms/audit.txt`](https://docs.clearancehq.dev/llms/audit.txt) |
 
 A bundle holds its audience's short pages in full and long reference pages as a summary and a link. For a question
-about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install.md`).
+about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install/chart.md`).
 
 ## The prompt
 

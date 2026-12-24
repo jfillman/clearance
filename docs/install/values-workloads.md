@@ -58,7 +58,7 @@ component: install
 | `auth.workload.mode`, `auth.workload.issuer`, `auth.workload.maxTokenAge`, `auth.workload.keyRefresh`, `auth.workload.keyMaxStale` | `tokenreview`, none, `1h`, `5m`, `1h` | `jwks` verifies callers' tokens locally against the cluster's own issuer keys, so the chart renders **no cluster-scoped object** and a namespace-scoped install authenticates callers. It needs `issuer` (this cluster's service-account issuer, exactly as in its tokens). The cost: a deleted pod's token is not refused until it expires, so tokens longer-lived than `maxTokenAge` are refused; an install that needs instant revocation stays on `tokenreview` ([core.md](../core/decisions-and-auth.md#workload-authentication)). The cluster's signing keys are fetched again every `keyRefresh` by a timer (no traffic needed) and trusted at most `keyMaxStale` after the last successful fetch, then no workload token is accepted until a fetch succeeds ([core.md](../core/decisions-and-auth.md#signing-key-refresh)). |
 
 The api is also given `CLEARANCE_CORE_URL` (the core's Service, where writes go) and the shared identity, Backstage,
-pack and definition variables above.
+pack and definition variables [above](values.md).
 
 ## Evidence ledger
 

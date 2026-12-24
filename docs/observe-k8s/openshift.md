@@ -17,7 +17,7 @@ Status: **Built, not verified on a cluster.** The receiver, its tests and the ch
 below was done from Red Hat's and the collector's documentation, not on a running OpenShift; every claim in it that is not about
 this code is marked **to confirm** and is listed in the PR as a live check owed.
 
-OpenShift does not let an operator set kube-apiserver flags, so the audit webhook backend of the sections above cannot be
+OpenShift does not let an operator set kube-apiserver flags, so the audit webhook backend of the [sections above](collector.md) cannot be
 configured. The platform's own route to the same events is OpenShift Logging: a `ClusterLogForwarder` with an `audit` input reads the
 kube-apiserver and openshift-apiserver audit logs on the control-plane nodes and sends them on. observe-k8s is the receiver at the
 other end of an `http` output.
