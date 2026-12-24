@@ -572,14 +572,14 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
   now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
   the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
 
-## 0.76.0: the Go module path is `clearancehq.dev/clearance`
+## The rename release (version to be named when it is cut): the Go module path is `clearancehq.dev/clearance`
 
-SEP-19 renames the module from `github.com/jfillman/clearance` to `clearancehq.dev/clearance`. A program that imports the
+SEP-19 renames the module from `clearancehq.dev/clearance` to `clearancehq.dev/clearance`. A program that imports the
 client, the gate SDK or `pkg/syncverify` changes `go.mod` and its imports, and nothing else:
 
 ```
-go mod edit -droprequire github.com/jfillman/clearance
-find . -name '*.go' -exec sed -i 's#github.com/jfillman/clearance#clearancehq.dev/clearance#g' {} +
+go mod edit -droprequire clearancehq.dev/clearance
+find . -name "*.go" -exec perl -pi -e 's#github\.com/jfillman/clearance#clearancehq.dev/clearance#g' {} +
 go get clearancehq.dev/clearance@vX.Y.Z && go mod tidy
 ```
 

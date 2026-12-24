@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // Trace and business correlation (OC-1): the claimed trace_id, span_id and business_ref a record keeps, native and foreign.
