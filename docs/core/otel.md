@@ -22,7 +22,10 @@ The span is made from the record, so it cannot disagree with it.
 **The exporter's service account can read all evidence.** `otelExport.enabled` adds it to `CLEARANCE_API_AUDITORS`,
 because no narrower role reads every record. Whoever can use that account's projected token, create a pod that runs as
 it, or change the image it runs, can read everything clearance-api serves an auditor. Guard the namespace, the account
-and the image as you would any other auditor. What the exporter *sends* is much narrower (below), but that is a
+and the image as you would any other auditor.
+
+An auditor reads more than evidence: every change of the deployment gate, **including the live clearance token of a
+cleared change** (`GET /v1/clearances/{id}`, and the feed of a cluster). The exporter calls neither. What the exporter *sends* is much narrower (below), but that is a
 property of its code, not a limit on the account.
 
 ## Turning it on

@@ -976,7 +976,7 @@ extauthz:
 #
 # IT CAN READ ALL EVIDENCE. Turning it on adds its service account to CLEARANCE_API_AUDITORS, because no narrower role
 # reads every record: whoever can use that account's token, or change its image, can read everything clearance-api
-# serves an auditor. What it sends to the collector is an allowlist of attributes (never reason, intent, business_ref,
+# serves an auditor, which includes the live clearance tokens of cleared changes. What it sends to the collector is an allowlist of attributes (never reason, intent, business_ref,
 # principal, or arguments or their digest), but the collector still learns tool and agent names and every verdict.
 otelExport:
   enabled: false
