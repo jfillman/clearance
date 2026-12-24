@@ -1556,6 +1556,16 @@ Full page: https://docs.clearancehq.dev/core/decisions-and-auth.md
 
 ---
 
+# The ext_authz adapter
+
+Source: https://docs.clearancehq.dev/core/extauthz.md (depth 3)
+
+clearance-extauthz, the Envoy ext_authz adapter: it maps each check to the foreign AuthZEN profile and every failure is a deny.
+
+Full page: https://docs.clearancehq.dev/core/extauthz.md
+
+---
+
 # The store, building and testing
 
 Source: https://docs.clearancehq.dev/core/store.md (depth 3)

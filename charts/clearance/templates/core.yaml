@@ -305,6 +305,10 @@ spec:
             {{- /* clearance-grc registers itself for its own two record kinds and nothing else (docs/grc-push.md). */}}
             {{- $providers = append $providers (dict "name" .Values.grc.providerName "version" .Chart.AppVersion "principals" (list (include "clearance.grcPrincipal" .)) "kinds" (list "grc.push" "grc.report")) }}
             {{- end }}
+            {{- if .Values.extauthz.enabled }}
+            {{- /* clearance-extauthz is a foreign-profile provider: it may assert only the agent identities in extauthz.subjects (ADR 0009). */}}
+            {{- $providers = append $providers (dict "name" .Values.extauthz.providerName "version" .Chart.AppVersion "principals" (list (include "clearance.extauthzPrincipal" .)) "profile" "foreign" "subjects" .Values.extauthz.subjects) }}
+            {{- end }}
             {{- with $providers }}
             - name: CLEARANCE_PROVIDERS
               value: {{ toJson . | quote }}
@@ -332,6 +336,10 @@ spec:
             - name: CLEARANCE_MAX_CLOCK_SKEW
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.core.correlation }}{{- with .businessKey }}
+            - name: CLEARANCE_CORRELATION_BUSINESS_KEY
+              value: {{ . | quote }}
+            {{- end }}{{- end }}
             {{- with .Values.core.packetReadsPerHour }}
             - name: CLEARANCE_PACKET_READS_PER_HOUR
               value: {{ . | quote }}
