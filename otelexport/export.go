@@ -78,10 +78,11 @@ func (e *exporter) run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		switch {
-		case next > seq: // progress: reconnect soon
+		// A stream the api closed (its lifetime) or one that delivered something: reconnect soon. A failure that
+		// moved nothing: wait longer each time.
+		if err == nil || next > seq {
 			wait = e.minWait
-		default:
+		} else {
 			wait = min(wait*2, e.maxWait)
 		}
 		seq = next
