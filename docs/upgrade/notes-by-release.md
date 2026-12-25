@@ -461,17 +461,22 @@ helm template clearance oci://ghcr.io/jfillman/charts/clearance --version 0.78.0
 ```
 
 No output means the values are accepted. Do the same for each other Clearance chart you run, with its name and its
-values. A values file that still holds `gate.flightRegistries`, a setting of an old release, prints:
+values. Two settings of the clearance chart are gone in this release: `signing.kms` and
+`gate.requireVerifiedApplyPath`. Both were reserved for features that are not built. A values file that still holds them,
+even empty, prints:
 
 ```text
 Error: values don't meet the specifications of the schema(s) in the following chart(s):
 clearance:
-- at '/gate': additional properties 'flightRegistries' not allowed
+- at '/signing': additional properties 'kms' not allowed
+- at '/gate': additional properties 'requireVerifiedApplyPath' not allowed
 ```
 
 `at` is the map that holds the name, and `''` is the top level. Remove the name or correct its spelling. A value of the
 wrong type is refused the same way, for example a word where the chart wants true or false.
 
+- **`helm upgrade --reuse-values`** carries the old chart's defaults, which include `signing.kms` and
+  `gate.requireVerifiedApplyPath`, so it is refused. Use `--reset-then-reuse-values`, or pass your values file.
 - **`global`** is shared between charts, so your own names under it are accepted.
 - **A chart that has this one as a dependency** passes its values under the dependency's key (`clearance:`, or its
   alias). `enabled` is accepted there, for the `condition`. Any other name the chart does not have is refused.

@@ -311,9 +311,6 @@
         "protectedEnvironments": {
           "type": "array"
         },
-        "requireVerifiedApplyPath": {
-          "type": "array"
-        },
         "kindPacks": {
           "type": "array"
         },
@@ -372,9 +369,6 @@
           "type": "string"
         },
         "key": {
-          "type": "string"
-        },
-        "kms": {
           "type": "string"
         }
       },

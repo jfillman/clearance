@@ -217,11 +217,13 @@ func TestAnUnknownNameIsRefused(t *testing.T) {
 	refused("clearance-observe-aws", "/workspaces/0", "buckets", "--set-json", `workspaces=[{"name":"a","buckets":"b"}]`)
 }
 
-// signing.kms and gate.requireVerifiedApplyPath sound like protection and are not built: a value is refused, never ignored.
+// signing.kms and gate.requireVerifiedApplyPath sound like protection and are not built. The chart does not have them,
+// so it refuses them by name, with a value or empty.
 func TestTheReservedSettingsAreRefused(t *testing.T) {
-	for want, set := range map[string]string{
-		"signing.kms cannot be met":                   "signing.kms=awskms:///arn:aws:kms:us-east-1:111122223333:key/k",
-		"gate.requireVerifiedApplyPath cannot be met": "gate.requireVerifiedApplyPath[0]=*/prod",
+	for set, want := range map[string]string{
+		"signing.kms=awskms:///arn:aws:kms:us-east-1:111122223333:key/k": "at '/signing': additional properties 'kms' not allowed",
+		"signing.kms=": "at '/signing': additional properties 'kms' not allowed",
+		"gate.requireVerifiedApplyPath[0]=*/prod": "at '/gate': additional properties 'requireVerifiedApplyPath' not allowed",
 	} {
 		if out, err := chartHelm(t, "clearance", "--set", set); err == nil || !strings.Contains(out, want) {
 			t.Errorf("%s: want %q, got %v\n%.600s", set, want, err, out)

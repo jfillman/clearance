@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: callers, policy and the gate
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 96 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 94 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -106,7 +106,6 @@ More: [The deployment gate](../../gate.md).
 | `gate.runtimeImagesExtra` | list | `[]`, not used until you set it | 4 | More images an agent's release may run in. |
 | `gate.trustedRegistries` | list | `[]`, any registry is trusted | 4 | Registries, each ending in `/`, a tier 1 image change may come from. |
 | `gate.unknownClusterScopedTier` | number | `2` | 4 | The tier of a cluster-wide object whose kind the gate does not know: 2 or 3. |
-| `gate.requireVerifiedApplyPath` | list | `[]`, not used until you set it | 4 | Reserved. The chart refuses a value here. |
 | `gate.kindPacks` | list | `[]`, only the built-in kinds | 3, Kind packs | Signed files that teach the gate more kinds of change. `gate.kindSigners` must name a signer. |
 | `gate.kindSigners` | list | `[]`, **you fill it in**, with `gate.kindPacks` | 3, Kind packs | Who may sign a kind pack: a public key file, or an identity and its issuer. |
 | `gate.kindTrustedRoot` | text | `""`, not used until you set it | 3, Kind packs | The Sigstore trusted root file, for a signer named by identity. |
@@ -127,7 +126,6 @@ More: [The clearance token](../../core/tokens.md#the-clearance-token).
 |---|---|---|---|---|
 | `signing.existingSecret` | text | `""`, no token is made, and a gate that needs one admits nothing | 2, the signing key | Your Secret with the private key that signs each cleared change's token. |
 | `signing.key` | text | `signing-key.pem` | 4, the signing key | The key's name in that Secret. |
-| `signing.kms` | text | `""`, not used until you set it | 4, the signing key | Reserved for a key service. The core does not start with a value here. |
 | `token.ttl` | duration | `""`, then `15m` | 4, the signing key | How long a token lives, 1m to 24h. |
 | `token.issuer` | text | `""`, then `clearance` | 4, the signing key | The issuer name in each token. Its verifiers check it. |
 | `attestation.existingSecret` | text | `""`, no attestations, unless keyless is on | 3, Attestations | Your Secret with a fixed key that signs attestations. Use this or keyless, not both. |
