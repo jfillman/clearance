@@ -176,9 +176,8 @@ Three words. They say what a release will not change under you.
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
 - The comparison with the witnesses at a start (new in this release;
   [core.md](core/ledger.md#the-witnesses-are-asked-at-every-start)): `ledger.comparison` in `/readyz`,
-  `ledger.requireWitnessAtStart`, `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START` and the 503 code
-  `witness-not-confirmed`. A chain-suspect state can now come from a start, with a reason that begins with `core
-  start:`.
+  `ledger.requireWitnessAtStart` and `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`. A chain-suspect state can now come
+  from a start, with a reason that begins with `core start:`.
 - Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
   `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
 

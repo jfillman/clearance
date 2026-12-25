@@ -182,7 +182,7 @@ install, there is nothing to ask about: the state is `not-possible` and the core
 
 **To wait for the witnesses**, set `ledger.requireWitnessAtStart` (`CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`). The
 core then refuses every write until each witness has answered. Reads work, `/readyz` answers 503 with the names, and
-every request other than a GET or HEAD gets a 503 with code `witness-not-confirmed` and `Retry-After`. Writes open
+every request other than a GET or HEAD gets a 503 with `Retry-After`. Writes open
 without a restart. The price: a witness that is down when the core starts stops the gate. A witness that refuses the
 question counts as one that has not answered. So before you use this with a rotated log key, check that each witness
 still trusts the key that signed the last checkpoint.

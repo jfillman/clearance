@@ -666,9 +666,6 @@ func (s *Server) modeGate(next *http.ServeMux) http.Handler {
 	})
 }
 
-// CodeWitnessNotConfirmed is the code of the 503 every write is answered with while the core waits for its witnesses.
-const CodeWitnessNotConfirmed = "witness-not-confirmed"
-
 // writesHeld refuses every request but a GET or a HEAD while the core waits for its witnesses (store.WriteHolder). The store
 // refuses the writes themselves, those behind a GET included; this gives them all one answer that a client retries, and lets
 // no webhook be taken in and then forgotten.
@@ -682,7 +679,7 @@ func (s *Server) writesHeld(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Retry-After", "10")
-		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "the core waits for the ledger's witnesses to answer after its start and refuses writes until then; GET /readyz names them", Code: CodeWitnessNotConfirmed})
+		writeError(w, http.StatusServiceUnavailable, "the core waits for the ledger's witnesses to answer after its start and refuses writes until then; GET /readyz names them")
 	})
 }
 

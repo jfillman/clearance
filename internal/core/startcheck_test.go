@@ -29,6 +29,7 @@ import (
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
+	"github.com/jfillman/clearance/internal/syncsend"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -129,6 +130,7 @@ type startOpt struct {
 	dirFile string
 	logs    io.Writer
 	off     bool
+	sync    *syncsend.Config
 }
 
 func (r *startRig) config(dsn string, o startOpt) Config {
@@ -163,6 +165,7 @@ func (r *startRig) config(dsn string, o startOpt) Config {
 	}
 	cfg := Config{DSN: dsn, Listen: "127.0.0.1:0", Auth: DevAuthenticator(), Version: "test", ExpireEvery: 100 * time.Millisecond, MaxClockSkew: -1,
 		DirectoryFile: o.dirFile, Providers: []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}}}}
+	cfg.SyncSend = o.sync
 	if o.signer != nil {
 		cfg.Signer = o.signer
 	}
@@ -590,8 +593,16 @@ func TestRequiredWitnessesHoldTheWrites(t *testing.T) {
 	c := r.run(r.dsn, startOpt{require: true, signer: sg, dirFile: dir})
 	closed := func(names ...string) {
 		t.Helper()
-		if code := c.post(); code != 503 {
-			t.Fatalf("a write while held: %d", code)
+		resp, err := http.Post("http://"+c.addr+"/v1/records", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refusal map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&refusal)
+		resp.Body.Close()
+		if msg, _ := refusal["error"].(string); err != nil || resp.StatusCode != 503 || resp.Header.Get("Retry-After") != "10" ||
+			len(refusal) != 1 || !strings.Contains(msg, "witnesses") {
+			t.Fatalf("a write while held: %d %v %v", resp.StatusCode, refusal, err)
 		}
 		code, rd := c.readyz()
 		if code != 503 || rd.OK || rd.State != "" || rd.Ledger.Comparison.State != ledger.ComparisonUnconfirmed || !slices.Equal(rd.Ledger.Comparison.Unconfirmed, names) {
