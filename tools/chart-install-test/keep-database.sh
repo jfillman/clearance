@@ -173,7 +173,7 @@ cat > "$work/probe/templates/all.yaml" <<'Y'
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: anchor}
-{{- if .Values.on }}
+{{- if .Values.both }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -184,7 +184,7 @@ kind: ConfigMap
 metadata: {name: helm-keep, annotations: {helm.sh/resource-policy: keep}}
 {{- end }}
 Y
-echo 'on: true' > "$work/probe/values.yaml"
+echo 'both: true' > "$work/probe/values.yaml"
 helm package "$chart" --version 0.0.1 -d "$work/repo" >/dev/null
 helm package "$work/probe" -d "$work/repo" >/dev/null
 helm repo index "$work/repo" --url http://charts.keep-charts.svc:8080
@@ -266,7 +266,7 @@ pass "argocd: the core starts on the database it had before"
 
 step "probe: Helm's keep alone, under Argo CD"
 ns=keep-probe
-echo 'on: true' > "$work/probe-on.yaml"; echo 'on: false' > "$work/probe-off.yaml"
+echo 'both: true' > "$work/probe-on.yaml"; echo 'both: false' > "$work/probe-off.yaml"
 observe() { if gone $ns configmap/helm-keep; then echo "deleted"; else echo "kept"; fi; }
 app $ns probe "$work/probe-on.yaml"
 until_ok 180 "probe: created" kubectl -n $ns get configmap plain helm-keep
