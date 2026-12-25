@@ -40,7 +40,9 @@ metadata:
     helm.sh/chart: "clearance-witness-0.0.0-dev"
   annotations:
     # The witness's memory of what it cosigned: do not lose it with a helm uninstall by accident.
+    # A prune by Argo CD does not look at Helm's annotation, only at its own.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   resources:
