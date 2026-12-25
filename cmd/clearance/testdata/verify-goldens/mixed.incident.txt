@@ -1,0 +1,45 @@
+== no trust inputs
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               none
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 16 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists.
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1
+
+== the log's key supplied
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 16 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists.
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1
