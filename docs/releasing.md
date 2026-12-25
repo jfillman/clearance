@@ -37,6 +37,10 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.
 
+**When an image job fails after the tag** (`provider-images`: a build, a signature or its check), there is no GitHub
+Release, but the tag, the `clearance` chart and the images pushed until then can already be public. Fix the cause on
+`main` and release a new patch version; never move or reuse the tag.
+
 ## A patch release line
 
 A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor version `X.Y` after `main` has moved on.
