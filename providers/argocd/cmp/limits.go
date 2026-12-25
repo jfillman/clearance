@@ -67,21 +67,28 @@ const coreMargin = 250 * time.Millisecond
 // Only a call that failed because this window ended is converted: the error must itself be a context error, and the
 // window's own cause (errCoreWindow) must be what ended it, not the run's deadline or a cancellation. An answer the core
 // gave (a refusal, a bad response) is never reclassified, even when the window closed just after it arrived.
-func registerInTime(ctx context.Context, core Core, req *client.ChangeRequest) (*client.Change, error) {
+func registerInTime(ctx context.Context, core Core, req *client.ChangeRequest) (*client.RegisteredChange, error) {
+	return inTime(ctx, "registerChange", func(ctx context.Context) (*client.RegisteredChange, error) {
+		return core.RegisterChangeWithToken(ctx, req)
+	})
+}
+
+// inTime is registerInTime for any call to the core.
+func inTime[T any](ctx context.Context, op string, call func(context.Context) (*T, error)) (*T, error) {
 	cctx := ctx
 	if dl, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
 		cctx, cancel = context.WithDeadlineCause(ctx, dl.Add(-coreMargin), errCoreWindow)
 		defer cancel()
 	}
-	ch, err := core.RegisterChange(cctx, req)
+	out, err := call(cctx)
 	if err != nil && !errors.Is(err, client.ErrCoreUnavailable) &&
 		(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) &&
 		errors.Is(context.Cause(cctx), errCoreWindow) {
-		return nil, &client.UnavailableError{Op: "registerChange", Reason: client.ReasonTimeout,
+		return nil, &client.UnavailableError{Op: op, Reason: client.ReasonTimeout,
 			Err: fmt.Errorf("the core did not answer within the time left in the run: %w", err)}
 	}
-	return ch, err
+	return out, err
 }
 
 // errCoreWindow is the cause of a core call's window closing coreMargin before the run's end.

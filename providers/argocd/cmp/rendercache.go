@@ -332,7 +332,10 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 		}
 		return Cleared, true, nil
 	}
-	te, tok := d.Cache.Get(cfg.App, cfg.Env, cfg.Cluster, e.Tree, now)
+	if !checkStream(d, cfg, sub, e) {
+		return "", false, nil
+	}
+	te, tok := recall(ctx, d, cfg, e.Tree, now)
 	if tok && te.ID != e.ID || e.Request == nil {
 		os.Remove(d.Cache.entryPath(sub, e.Key)) // stamped with a change the tree cache no longer names: render and ask
 		return "", false, nil
@@ -341,14 +344,13 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 		return serve("the tree cache confirmed it within " + cfg.CacheTTL.String())
 	}
 	started := time.Now()
-	ch, err := registerInTime(ctx, d.Core, e.Request)
-	d.Stats.coreCall(err)
+	ch, err := ask(ctx, d, cfg, e.Tree, e.Request)
 	if err != nil {
 		if errors.Is(err, client.ErrCoreUnavailable) {
 			// Read the tree cache again, as the uncached path does after the failure: a hold another render met while
 			// this call was pending has removed the clearance.
-			te, tok = d.Cache.Get(cfg.App, cfg.Env, cfg.Cluster, e.Tree, d.Now())
-			if tok && te.ID == e.ID && te.Outage == "allow-and-record" {
+			te, tok = recall(ctx, d, cfg, e.Tree, d.Now())
+			if tok && te.ID == e.ID && te.servesInOutage() {
 				fmt.Fprintf(d.Stderr, "clearance: the core is unreachable (%v); serving %s from the cache (tier %d, allow-and-record)\n", err, te.ID, te.Tier)
 				return serve("outage policy")
 			}
@@ -357,11 +359,7 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 		return "", true, classifyCore(err)
 	}
 	if ch.State == "cleared" && ch.ID == e.ID {
-		exp, _ := time.Parse(time.RFC3339Nano, ch.ExpiresAt)
-		if exp.IsZero() {
-			exp = now.Add(cfg.CacheTTL)
-		}
-		d.Cache.PutUndecided(cfg.App, cfg.Env, cfg.Cluster, CacheEntry{ID: ch.ID, Tier: ch.Tier, Outage: ch.Outage, Tree: e.Tree, CachedAt: now, ExpiresAt: exp}, started)
+		d.Cache.PutUndecided(cfg.App, cfg.Env, cfg.Cluster, ch.Entry, started)
 		if d.Cache.decidedSince(cfg.App, cfg.Env, cfg.Cluster, e.Tree, started) {
 			// A hold or denial of this tree was recorded while the call was pending: the answer is older than it.
 			os.Remove(d.Cache.entryPath(sub, e.Key))

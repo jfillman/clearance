@@ -597,3 +597,25 @@ func TestNewRefusesAllowAndRecordWithARequiredToken(t *testing.T) {
 		t.Errorf("neither setting: %v", err)
 	}
 }
+
+// A render statement of the pinned key, for the very change, is no clearance: only the Argo CD plugin takes one.
+func TestARenderStatementIsNoClearanceToken(t *testing.T) {
+	s := newSigner(t)
+	srv, _ := keysServer(t, s)
+	d := packDescription()
+	now := time.Now()
+	env, err := token.SignRender(context.Background(), s, token.Render{Issuer: DefaultIssuer, ChangeID: "ch-1", TreeRoot: d.Subject.Root, App: d.Target.App,
+		Env: d.Target.Environment, Cluster: d.Target.Scope, Repo: "acme/infra", Tier: 1, IssuedAt: now.Unix(), Expires: now.Add(10 * time.Minute).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(env)
+	tv := &TokenView{Nonce: "nonce-1", KeyID: thumb(t, s)}
+	if err := json.Unmarshal(raw, &tv.DSSE); err != nil {
+		t.Fatal(err)
+	}
+	r := pinnedRunner(t, srv.URL, []*ecdsa.PublicKey{s.Public()}, nil)
+	if _, err := r.VerifyToken(ctxFor(t, 5*time.Second), "ch-1", &d, tv); !errors.Is(err, token.ErrMalformed) {
+		t.Fatalf("a render statement: %v", err)
+	}
+}

@@ -215,7 +215,7 @@ func TestRequireTokenFalseBesideAPin(t *testing.T) {
 
 // substitutedCore answers every registration with a genuine token, signed by the key at priv, for the content that was
 // registered but with the claims changed by edit, and with an answer that agrees with the token.
-func substitutedCore(t *testing.T, priv string, edit func(*token.Claims)) string {
+func substitutedCore(t *testing.T, priv string, edit func(*token.Claims), instead ...func(token.Signer, token.Claims) token.Envelope) string {
 	t.Helper()
 	signer, err := token.LoadKeyFile(priv)
 	if err != nil {
@@ -251,6 +251,9 @@ func substitutedCore(t *testing.T, priv string, edit func(*token.Claims)) string
 		tok, err := token.Issue(context.Background(), signer, c)
 		if err != nil {
 			t.Error(err)
+		}
+		for _, f := range instead {
+			tok.Envelope = f(signer, c)
 		}
 		answer, _ = json.Marshal(map[string]any{"id": c.Subject, "state": "cleared", "tier": 1, "cleared_by": "policy",
 			"app": c.Target.App, "env": c.Target.Env, "cluster": c.Target.Cluster, "repo": c.Subjects.Repo,
@@ -318,6 +321,32 @@ func TestPinnedGateBindsTheTokenToWhatItRegistered(t *testing.T) {
 				t.Errorf("%s, another %s: exit %d, want %d\n%s\n%s", s.name, name, code, want, out, stderr)
 			}
 		}
+	}
+}
+
+// A render statement of the pinned key for the very change is no clearance token: only the Argo CD plugin takes one.
+func TestPinnedGateRefusesARenderStatement(t *testing.T) {
+	priv, pub, _ := keyPair(t)
+	tokFile := filepath.Join(t.TempDir(), "tok")
+	os.WriteFile(tokFile, []byte(tfRunner), 0o600)
+	t.Setenv("GITHUB_REPOSITORY", "example/infra")
+	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
+	t.Setenv("GITHUB_ACTOR", "dana")
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	after := t.TempDir()
+	os.WriteFile(filepath.Join(after, "cm.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: shop}\ndata: {k: v}\n"), 0o600)
+	url := substitutedCore(t, priv, func(*token.Claims) {}, func(s token.Signer, c token.Claims) token.Envelope {
+		env, err := token.SignRender(context.Background(), s, token.Render{Issuer: c.Issuer, ChangeID: c.Subject, TreeRoot: c.Subjects.TreeRoot, App: c.Target.App,
+			Env: c.Target.Env, Cluster: c.Target.Cluster, Repo: c.Subjects.Repo, Tier: c.Tier, IssuedAt: c.IssuedAt, Expires: c.Expires})
+		if err != nil {
+			t.Error(err)
+		}
+		return env
+	})
+	code, out, stderr := cliRun(t, "register", "--app", "shop", "--env", "prod", "--cluster", "prod-1", "--after", after, "--pr", "7",
+		"--url", url, "--token-file", tokFile, "--trusted-key-file", pub)
+	if code != 1 || !strings.Contains(stderr, "the clearance token does not verify") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, stderr)
 	}
 }
 

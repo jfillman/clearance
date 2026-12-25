@@ -157,6 +157,7 @@ jobs:
   # (tools/chart-install-test/gate.sh). SDK-19: the same core then clears a Terraform plan, and `clearance release
   # --require-token` refuses it with a wrong pinned key and releases it with the core's key pinned; `clearance gate` does
   # the same for a change of a kind pack signed here with cosign.
+  # The agent, given a trusted key, writes a grant only when the key is the core's.
   gate:
     runs-on: ubuntu-latest
     needs: render

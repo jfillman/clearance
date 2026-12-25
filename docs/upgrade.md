@@ -645,6 +645,28 @@ field changes.
 4. `go test ./internal/store/pg` runs the rules; a contract release's CHANGELOG section says no-rollback and names the
    migration.
 
+## 0.77.0: trusted keys for Argo CD
+
+Optional. The Argo CD plugin, its wait Job and the agent can be given the core's public signing key, and then act only on
+a clearance token it signed ([trust-model.md](gate/trust-model.md#argo-cd-the-plugin-the-wait-job-and-the-agent)). An install
+that sets no key works as before, with one warning on each plugin run and one when the agent starts. Upgrade in this order:
+
+1. **The core.** From 0.77.0 a registration's answer carries the token. A plugin with a trusted key refuses every change of an
+   older core, or of a core without a signing key (`tokenSigning.enabled` in `/readyz`).
+2. **The agent chart**, with the admission policy and the grant-expiry webhook: they then accept the wait Job a plugin with
+   a trusted key writes.
+3. **The wait image** (`CLEARANCE_WAIT_IMAGE`, `waitJob.image`). An older image does not know the new arguments and fails the sync.
+4. **The plugin**, still without a key. Run `clearance-cmp doctor`.
+5. **The key**: on the agent (`trustedKeys`), then on one plugin, then on all. Take it from the key's source, not from the
+   core you are about to check ([getting the pin](gate/trust-model.md#getting-the-pin)).
+
+To go back, remove the key first, from the plugins and then from the agent, and only then downgrade.
+
+Three plugin checks need no key and apply to every install: an answer about another app, environment, cluster, repository or
+tree is refused (`CMP-REFUSED-ANSWER`); while the core is unreachable a remembered tree is served only at tiers 0 and 1; and
+nothing is served more than 24 hours after the core last confirmed it. **An install whose own outage policy set tier 2 or 3 to
+`allow-and-record` holds those tiers in an outage from this release.**
+
 ## 0.77.0: `core.correlation.businessKey` needs an HMAC key
 
 Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`

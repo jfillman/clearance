@@ -633,6 +633,13 @@ codes:
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the render; quote the scalar."
     source: providers/argocd/cmp/errors.go (CodeRenderTree) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-ANSWER
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-ANSWER: <summary>"
+    meaning: "The core answered about another app, environment, cluster, repository or tree than the plugin asked about."
+    cause: "Something other than your core answers at CLEARANCE_URL, or a proxy in between mixes up its answers. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check that `CLEARANCE_URL` is your core."
+    source: providers/argocd/cmp/errors.go (CodeRefusedAnswer) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-BY-CORE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
@@ -690,6 +697,13 @@ codes:
     fix: "Sync the newer commit."
     source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin.md
   # ---- R: the decide engine's rule ids, a denied call's context.rule (internal/decide/core.json and sessions.go; R021 and later belong to policy packs that are not in this repository) ----
+  - code: CMP-REFUSED-TOKEN
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-TOKEN: <summary>"
+    meaning: "The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository."
+    cause: "The core's signing key was replaced and the plugin's trusted key was not, the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token."
+    source: providers/argocd/cmp/errors.go (CodeRefusedToken) and the error-code table in docs/install-argocd-plugin.md
   - code: R000
     component: agent-path
     where: "a denied call: context.rule in the decision, and the rule in the evidence record"

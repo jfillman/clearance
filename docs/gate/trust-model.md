@@ -6,7 +6,7 @@ brief: >-
   answers for it, could therefore clear a change. A gate can pin the core's token signing key (a public key file or
   RFC 7638 thumbprints) so that only a token signed by a pinned key counts and a missing token refuses, or require a
   verified token without a pin. The page covers what each option adds, how to get the pin, how to rotate it,
-  and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
+  the Argo CD agent's metrics for its trusted keys, and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
 audience: [operate, author]
 depth: 3
 component: trust
@@ -15,8 +15,9 @@ component: trust
 # What a gate trusts
 
 **Status: Beta, off by default.** The Terraform gate (`clearance hold`, `clearance release`), `clearance register`,
-the CLI gate (`clearance gate hold`, `release` and `run`, [cli-gate.md](../cli-gate.md)), their GitHub actions and the
-Go gate SDK (`sdk/gate`) take the options below.
+the CLI gate (`clearance gate hold`, `release` and `run`, [cli-gate.md](../cli-gate.md)), their GitHub actions, the Go
+gate SDK (`sdk/gate`) and the Argo CD plugin, its wait Job and the Argo CD agent
+([below](#argo-cd-the-plugin-the-wait-job-and-the-agent)) take the options below.
 
 ## By default: the core it calls
 
@@ -108,6 +109,62 @@ Where each command checks:
 - `clearance gate release` checks on every run, like `clearance release`. `clearance gate hold` checks once the change is
   cleared; with either option that includes `--no-wait`, which otherwise leaves the check to `release`. `clearance gate
   run` does both and starts the apply only after the check passes. `clearance gate report` checks no token.
+
+## Argo CD: the plugin, the wait Job and the agent
+
+Without a trusted key the plugin acts on the state the core answers, and prints one warning on each run. The agent checks
+signatures, but with the keys that clearance-api, which also serves the feed, gives it. Set the same keys on both.
+
+| | Setting | With a trusted key |
+| --- | --- | --- |
+| Plugin sidecar | `CLEARANCE_TRUSTED_KEY_FILE` (a read-only mount) or `CLEARANCE_TRUSTED_KEY_THUMBPRINTS`; `CLEARANCE_TOKEN_ISSUER` when the core sets one | a cleared change is acted on only with a token that a trusted key signed, for the tree the plugin has just rendered and its own app, environment, cluster and repository. The tier and the expiry are the token's |
+| Wait Job | nothing: the plugin passes it the thumbprints, and the tree and target to check | it ends only on such a token for the change it waits for |
+| Agent chart | `trustedKeys.configMap` (and `key`) or `trustedKeys.thumbprints` | a grant is written only from a feed and tokens that a trusted key signed |
+
+- **The tree and not the commit.** A token names the pull request's head and Argo CD syncs the merge commit, so the rendered
+  tree is what binds the two. A merge commit whose tree was cleared on its pull request still syncs.
+- **No token, or one that does not verify**: the plugin writes no manifests and fails with `CMP-REFUSED-TOKEN`, so Argo CD
+  shows a ComparisonError and syncs nothing. The last-known-good render never answers it.
+- **What the plugin remembers** is kept with its token and checked again on every use. A remembered render is used only when
+  its manifests still hash to the cleared tree.
+- **A change cleared more than 7 days ago** (its [horizon](../core/tokens.md#nonce-replay-and-a-new-head)), or before the core had a signing
+  key, has no live token, but its app is still rendered. For it the core answers the plugin's registration with a signed statement
+  that this tree is cleared for this target and may be rendered (`render`). It is not a clearance token: the wait Job, the agent and
+  the other gates refuse it, and no grant follows from it.
+  On a cluster without the agent and its [admission rule](argo-agent.md), rendering is applying: Argo CD syncs what the plugin
+  writes. There, a change that was cleared and never applied can still be applied after its 7 days, with or without a trusted
+  key, as in earlier releases. The agent and the admission rule are what stop it.
+- **While the core is unreachable** a tree already cleared is served only while its token is valid (`CLEARANCE_TOKEN_TTL`, 15
+  minutes by default) and only at tiers 0 and 1. After that Argo CD shows `CMP-REFUSED-OUTAGE-HOLD` and syncs nothing
+  new. Running workloads are not touched.
+- `CLEARANCE_REQUIRE_TOKEN=true` without a trusted key checks the token with the keys the core serves. It catches a mix-up and
+  proves nothing about who answered. The wait Job and the agent do not take it.
+
+With or without a trusted key, the plugin refuses an answer about another app, environment, cluster, repository or tree
+than it asked about (`CMP-REFUSED-ANSWER`), serves only tiers 0 and 1 in an outage, and serves nothing the core last
+confirmed more than 24 hours ago.
+
+The agent counts the feeds it refuses because no trusted key signed them ([its metrics](#the-agents-metrics)).
+`clearance-cmp doctor` warns when no trusted key is set, and fails when the core signs with a key that is not trusted.
+The order to turn it on is in [upgrade.md](../upgrade.md#0770-trusted-keys-for-argo-cd).
+
+### The agent's metrics
+
+Off by default. `metricsListen` (the agent's `--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`), a `host:port` such as `:9103`, serves
+`/metrics` over plain http on the agent's pod, with no authentication. The chart renders no PodMonitor for it: scrape the
+container port `metrics`, or set `podAnnotations`.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `clearance_agent_trusted_keys` | gauge | The keys the feed must be signed by (`trustedKeys`). 0: any key clearance-api serves is taken |
+| `clearance_agent_feed_reads_total` | counter | Reads of the grant feed since the agent started, by `result` (below) |
+| `clearance_agent_feed_verified_timestamp_seconds` | gauge | When the feed last verified. Absent until it has once |
+
+`result` is `verified`; `untrusted_key` (signed by a key that is not trusted, or that clearance-api does not serve); `refused` (any other failed
+check: expired, replayed, incomplete, another cluster's); or `unavailable` (the feed or the keys could not be read). Every result but
+`verified` leaves the grants as they are, and they run out. A rise of `untrusted_key` after the core's key was replaced means the new key
+is not in `trustedKeys` yet; at any other time, find out what answers at `apiURL`. With `ha.enabled` only the replica that holds the
+Lease reads the feed, so take the sum of the counter and the maximum of the time over the pods.
 
 ## When the core does not answer
 

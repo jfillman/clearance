@@ -139,6 +139,20 @@ tls:
   caConfigMap: ""
   caKey: ca.crt
 
+# The keys the grant feed and every clearance token in it must be signed by (docs/gate/trust-model.md): the core's public
+# signing keys (`clearance keys thumbprint --out`) in a ConfigMap in this namespace, under `key`, or their RFC 7638
+# thumbprints. Empty: any key clearance-api serves, which proves nothing about who answered. Pin the old and the new key
+# while the core's key is replaced: with a wrong pin no grant is written, and the ones there are run out.
+trustedKeys:
+  configMap: ""
+  key: core-keys.pem
+  thumbprints: []
+
+# host:port of a separate plain http listener for the agent's own /metrics (docs/gate/argo-agent.md, "The agent's metrics"), for
+# example ":9103": how many keys are trusted, and what became of each read of the grant feed. Empty: off. The port must be a
+# number. Unauthenticated; it names no app and no person. Set, the container declares that port (metrics).
+metricsListen: ""
+
 grantInterval: 30s
 scanInterval: 1m
 

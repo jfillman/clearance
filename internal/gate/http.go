@@ -167,7 +167,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpjson.Write(w, http.StatusOK, out)
+	httpjson.Write(w, http.StatusOK, h.Svc.withToken(r.Context(), out))
 }
 
 func (h *Handler) clear(w http.ResponseWriter, r *http.Request) {

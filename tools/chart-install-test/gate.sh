@@ -13,7 +13,9 @@
 #   5. (SDK-19) the Terraform gate pins the core's token key: `clearance release --require-token` with a wrong pin
 #      refuses (exit 1) and with the right pin, as a key file or a thumbprint, releases. The CLI runs from the image;
 #   6. (SDK-19) the CLI gate does the same for a change of a signed pack's kind (examples/gates/helm): `clearance gate
-#      release`, and `clearance gate run`, which starts the apply only with the right pin.
+#      release`, and `clearance gate run`, which starts the apply only with the right pin;
+#   7. the agent with a trusted key (trustedKeys): with another key's thumbprint it writes no grant for a newly cleared change and
+#      its metrics say why; with the core's key it writes the grant.
 #
 #   CHART, IMAGE_REPO, IMAGE_TAG          the clearance chart and image (loaded into kind, pullPolicy Never)
 #   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   the agent chart and image (loaded into kind)
@@ -345,6 +347,64 @@ if [ -n "$gateid" ]; then
   fi
 else
   echo "$hold_out"; note "FAIL clearance gate hold: the change of the pack's kind was not cleared"; fail=1
+fi
+
+# 7. The agent trusts one key. The same object is cleared at a new hash; its grant is written only once the key is the core's.
+rendered2="sha256:$(printf 'gate-demo rendered v2' | sha256sum | cut -d' ' -f1)"
+head2=$(printf 'gate-demo head v2' | sha256sum | cut -c1-40)
+tree2="sha256:$(printf 'gate-demo tree v2' | sha256sum | cut -d' ' -f1)"
+trusts() { # THUMBPRINT: the agent with that trusted key
+  helm upgrade clearance-argocd-agent "$AGENT_CHART" -n clearance-system -f "$here/gate-agent-values.yaml" \
+    --set productDomain="$domain" --set image.repository="$AGENT_IMAGE_REPO" --set image.tag="$AGENT_IMAGE_TAG" \
+    --set-json "trustedKeys.thumbprints=[\"$1\"]" --wait --timeout 3m >/dev/null
+}
+feed_reads() { # RESULT: the running agent's count of feed reads with that result (Recreate: there is one pod once the old is gone)
+  local pod
+  pod=$(kubectl -n clearance-system get pod --field-selector=status.phase=Running -o name | grep clearance-argocd-agent | head -n 1)
+  kubectl get --raw "/api/v1/namespaces/clearance-system/${pod/pod/pods}:9103/proxy/metrics" 2>/dev/null |
+    sed -n "s/^clearance_agent_feed_reads_total{result=\"$1\"} //p"
+}
+granted_at() { # HASH: a valid grant of the app lists the object at that hash
+  kubectl -n "$app" get clearancegrants."$domain" -o json | python3 -c '
+import json, sys
+print(any(g.get("status", {}).get("valid") and g.get("spec", {}).get("objects", {}).get("/ConfigMap/gate-demo", {}).get("rendered") == sys.argv[1]
+          for g in json.load(sys.stdin)["items"]))' "$1" | grep -qx True
+}
+core_tp=$(cli keys thumbprint --key-file /w/core-key.pem)
+other_tp=$(cli keys thumbprint --key-file /w/other-key.pem)
+trusts "$other_tp"
+kubectl -n clearance-test create token fake-provider --audience clearance --duration 10m > "$tfwork/tok"
+state2=$(curl -sS -H "Authorization: Bearer $(cat "$tfwork/tok")" -H 'Content-Type: application/json' -d @- http://127.0.0.1:18080/v1/clearances <<EOF |
+{"app": "gate-demo", "env": "prod", "cluster": "gate-kind", "repo": "example/gitops", "pr": 2, "head": "$head2",
+ "proposer": "user:gate-proposer", "proposerKind": "person", "owner": "group:default/gate-owners", "protected": true,
+ "treeDigest": "$tree2", "paths": ["$app/gate-demo.yaml"], "linesChanged": 1,
+ "objects": [{"apiVersion": "v1", "kind": "ConfigMap", "namespace": "$app", "name": "gate-demo", "op": "changed",
+              "fields": ["/metadata/labels/release"], "digest": "$rendered2"}],
+ "checks": {"ci": "pass", "provenance": "not-agent", "render": "ok"}}
+EOF
+  python3 -c 'import json, sys; print(json.load(sys.stdin).get("state", "-"))' || echo "-")
+[ "$state2" = cleared ] || { note "FAIL the second change was not cleared (state $state2)"; fail=1; }
+untrusted=0
+for _ in $(seq 1 40); do # three passes (grantInterval 10s) after the change was cleared
+  untrusted=$(feed_reads untrusted_key || true)
+  [ "${untrusted:-0}" -ge 4 ] && break
+  sleep 3
+done
+if [ "${untrusted:-0}" -ge 4 ] && [ "$(feed_reads verified)" = 0 ] && ! granted_at "$rendered2"; then
+  note "PASS the agent with another key trusted wrote no grant for a cleared change, and counted $untrusted feeds of an untrusted key"
+else
+  note "FAIL the agent with another key trusted: ${untrusted:-no} feeds of an untrusted key counted, or a grant was written"; fail=1
+fi
+trusts "$core_tp"
+granted2=""
+for _ in $(seq 1 40); do
+  if granted_at "$rendered2"; then granted2=1; break; fi
+  sleep 3
+done
+if [ -n "$granted2" ] && [ "$(feed_reads untrusted_key)" = 0 ]; then
+  note "PASS the agent with the core's key trusted wrote the grant"
+else
+  note "FAIL the agent with the core's key trusted wrote no grant, or refused a feed"; fail=1
 fi
 rm -rf "$tfwork"
 rm -f "$manifest" "$manifest.legacy"

@@ -233,3 +233,13 @@ plugin name these keys under it. */ -}}
 {{- $r := include "agent.repo" (dict "ctx" .ctx "repo" .image.repository "name" .name) -}}
 {{- if .image.digest -}}{{ $r }}@{{ .image.digest }}{{- else -}}{{ $r }}:{{ .image.tag | default (printf "v%s" .ctx.Chart.AppVersion) }}{{- end -}}
 {{- end -}}
+
+{{/* The port of metricsListen, as a decimal number: the value ends in ":<port>" with a numeric port from 1 to 65535 (a named port
+     cannot be declared on the container). */}}
+{{- define "agent.metricsPort" -}}
+{{- $v := toString .Values.metricsListen -}}
+{{- if not (regexMatch ":[0-9]{1,5}$" $v) }}{{ fail (printf "metricsListen %q must end in a numeric port such as :9103" $v) }}{{ end -}}
+{{- $p := regexFind "[0-9]+$" $v | atoi -}}
+{{- if or (lt $p 1) (gt $p 65535) }}{{ fail (printf "metricsListen %q: the port must be from 1 to 65535" $v) }}{{ end -}}
+{{- $p -}}
+{{- end -}}

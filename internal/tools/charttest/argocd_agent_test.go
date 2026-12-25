@@ -466,17 +466,26 @@ func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
 }
 
 // withoutPreviousImagePin puts the policy's image test back to the one 0.66.0 rendered: since then the exemption also accepts
-// waitJob.previousImage, which that render's values set (TestAdmissionPinsThePreviousWaitImage covers it).
+// waitJob.previousImage, which that render's values set (TestAdmissionPinsThePreviousWaitImage covers it), and the
+// arguments a plugin with a trusted key adds to the wait Job (the policy's envtest suite covers them).
 func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
 	vars, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec", "variables").([]any)
 	for _, v := range vars {
 		if o, _ := v.(obj); o != nil && o["name"] == "exempt" {
 			e, _ := o["expression"].(string)
-			o["expression"] = previousImagePin.ReplaceAllString(e, "variables.waitctr.image == '$1' ")
+			o["expression"] = previousImagePin.ReplaceAllString(withoutTrustArgs(e), "variables.waitctr.image == '$1' ")
 		}
 	}
 	return docs
 }
+
+// withoutTrustArgs takes the arguments a plugin with a trusted key adds out of the wait Job's rule.
+func withoutTrustArgs(e string) string {
+	e = strings.Replace(e, "variables.waitctr.args.size() in [4, 18] &&", "variables.waitctr.args.size() == 4 &&", 1)
+	return waitTrustArgs.ReplaceAllString(e, "")
+}
+
+var waitTrustArgs = regexp.MustCompile(`(?s)\(variables\.waitctr\.args\.size\(\) == 4 \|\|\s.*?--trusted-key-thumbprints.*?\)\)\) &&\s+`)
 
 var previousImagePin = regexp.MustCompile(`variables\.waitctr\.image in \['([^']+)', 'registry\.invalid/clearance-wait@sha256:1{64}'\] `)
 
@@ -606,5 +615,36 @@ func TestTheAgentChartIgnoreManagersGuards(t *testing.T) {
 	}
 	if out, err := helmAgent(t, "--set-json", "exceptions=null"); err != nil || strings.Contains(out, "--ignore-manager") {
 		t.Errorf("a missing exceptions map does not render clean: %v", err)
+	}
+}
+
+// The agent's own metrics are off by default, and a port puts the listener and the container port in step.
+func TestTheAgentsMetricsAreOptIn(t *testing.T) {
+	render := func(args ...string) string {
+		out, err := helmAgent(t, args...)
+		if err != nil {
+			t.Fatal(err, out)
+		}
+		return out
+	}
+	if out := render(); strings.Contains(out, "--metrics-listen") || strings.Contains(out, "name: metrics") {
+		t.Error("the agent serves metrics by default")
+	}
+	if out := render("--set", "metricsListen=:9103"); !strings.Contains(out, "- --metrics-listen=:9103\n") || !strings.Contains(out, "{name: metrics, containerPort: 9103}") {
+		t.Error("metricsListen does not set the listener and the port")
+	}
+	for _, bad := range []string{":http", "9103", ":0", ":70000"} {
+		if out, err := helmAgent(t, "--set-string", "metricsListen="+bad); err == nil || !strings.Contains(out, "metricsListen") {
+			t.Errorf("%s: %v %q; want a refusal naming metricsListen", bad, err, out)
+		}
+	}
+}
+
+// A release whose stored values are an older chart's (helm upgrade --reuse-values) has no such maps, and still renders.
+func TestTheAgentChartRendersWithoutAnOlderChartsMissingMaps(t *testing.T) {
+	for _, k := range []string{"trustedKeys", "metricsListen"} {
+		if out, err := helmAgent(t, "--set-json", k+"=null"); err != nil {
+			t.Errorf("without %s: %v: %s", k, err, out)
+		}
 	}
 }
