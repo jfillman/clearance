@@ -41,7 +41,7 @@ exit 3
 ```
 
 **If you do not.** Exit 0 is good news: the change was cleared. Exit 1 means denied, refused or no answer, and exit 2 means an error in what
-you gave it. Add `--dry-run` to see the request without sending it.
+you gave it, such as no token: in GitHub Actions give the job `permissions: id-token: write`, elsewhere pass `--token-file`. Add `--dry-run` to see the request without sending it.
 
 **Read more:** [the command and its options](../cli.md#clearance-register-ci-step)
 

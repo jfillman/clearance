@@ -145,7 +145,7 @@ read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic cl
 
 ```shell
 kubectl apply -f clearance/bootstrap.yaml
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
 kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
@@ -163,7 +163,8 @@ Synced Healthy {{ clearance_version }}
 ok <count> head <hash>
 ```
 
-**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If the core does not start,
+**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If there is no such application,
+ask for `clearance-apps` instead, which makes it. If the core does not start,
 `kubectl -n clearance logs deploy/clearance-core` says why.
 
 **Read more:** [installing with Argo CD, with every file](https://docs.clearancehq.dev/install/argocd.md)
@@ -259,7 +260,8 @@ Synced Healthy {{ clearance_version }}
 ok <count> head <hash>
 ```
 
-**If you do not.** Exit 1 from the check means that something blocks the upgrade, and exit 2 that the check could not run: it says what. To roll
+**If you do not.** Exit 1 from the check means that something blocks the upgrade, or that it could not reach the core or read the release's
+files: it says which. Exit 2 is a mistake in the command. To roll
 back, revert the commit; past a no-rollback release, restore the backup instead.
 
 **Read more:** [upgrading with Argo CD, step by step](https://docs.clearancehq.dev/install/argocd.md#upgrade)
@@ -702,7 +704,7 @@ exit 3
 ```
 
 **If you do not.** Exit 0 is good news: the change was cleared. Exit 1 means denied, refused or no answer, and exit 2 means an error in what
-you gave it. Add `--dry-run` to see the request without sending it.
+you gave it, such as no token: in GitHub Actions give the job `permissions: id-token: write`, elsewhere pass `--token-file`. Add `--dry-run` to see the request without sending it.
 
 **Read more:** [the command and its options](https://docs.clearancehq.dev/cli.md#clearance-register-ci-step)
 
@@ -802,7 +804,7 @@ last 7 days by default.
 
 When you decide who may clear what, or a change is held and you need to know why. A repository's `clearance.yaml` can
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
-Clearing a tier 3 change asks for a terminal and a second person.
+Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
 ## Three things that go wrong
 

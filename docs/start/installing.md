@@ -38,7 +38,7 @@ read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic cl
 
 ```shell
 kubectl apply -f clearance/bootstrap.yaml
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
 kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
@@ -56,7 +56,8 @@ Synced Healthy {{ clearance_version }}
 ok <count> head <hash>
 ```
 
-**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If the core does not start,
+**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If there is no such application,
+ask for `clearance-apps` instead, which makes it. If the core does not start,
 `kubectl -n clearance logs deploy/clearance-core` says why.
 
 **Read more:** [installing with Argo CD, with every file](../install/argocd.md)

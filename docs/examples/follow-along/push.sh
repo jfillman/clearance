@@ -14,7 +14,8 @@ for app in clearance-apps clearance clearance-argocd-agent witness; do
   state=""
   for try in $(seq 1 120); do
     if [ $((try % 12)) = 1 ]; then # ask, and ask again each minute
-      kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=normal --overwrite > /dev/null 2>&1 || break # not here yet
+      err=$(kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=normal --overwrite 2>&1 > /dev/null) ||
+        case "$err" in *NotFound*) break ;; *) echo "$app: $err" >&2; exit 1 ;; esac # NotFound: a later step adds it
     fi
     sleep 5
     state=$(kubectl -n argocd get application "$app" -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision} {.status.sync.revisions}')

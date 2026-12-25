@@ -161,7 +161,7 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
 After the first apply, wait for Argo CD to make the Application, sync it, and start the core:
 
 ```shell
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done     # the parent makes it
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
 kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```

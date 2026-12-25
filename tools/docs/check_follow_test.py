@@ -65,10 +65,10 @@ class CheckFollow(unittest.TestCase):
         self.finds(self.run_check(follow=step(see=bad)), "is followed by the text block it prints")
 
     def test_a_comment_in_a_command_fails(self):
-        for command in ("make it   # your name here", "# first\nmake it"):
+        for command in ("make it   # your name here", "# first\nmake it", "make it #now", "#TODO", "make it;#now", "echo 'a' # b"):
             do = "**What you do.** Run it.\n\n```shell\n%s\n```\n" % command
             self.finds(self.run_check(follow=step(do=do)), "has a comment (#) in a command in **What you do.**")
-        fine = "**What you do.** Run it.\n\n```shell\nmake it#1 '#x' ${#y}\n```\n"
+        fine = "**What you do.** Run it.\n\n```shell\nmake it#1 '#x' ${#y}\nprint 'keep # this' \"and # this\"\n```\n"
         self.assertEqual(self.run_check(follow=step(do=fine)), [])
 
     def test_other_text_and_another_order_fail(self):
@@ -94,6 +94,9 @@ class CheckFollow(unittest.TestCase):
     def test_the_way_back(self):
         self.finds(self.run_check(page="# Page\n\n## A\n\n[back](start/follow-along.md#step-1)\n"), "leads back to step 1")
         self.finds(self.run_check(page="# Page\n\n[back](start/follow-along.md#step-2)\n\n## A\n"), "leads back to step 1")
+        code = "```text\n## not a section\n```\n\n"
+        self.assertEqual(self.run_check(page="# Page\n\n" + code + "[back](start/follow-along.md#step-1)\n\n## A\n"), [])
+        self.finds(self.run_check(page="# Page\n\n```text\n[back](start/follow-along.md#step-1)\n```\n\n## A\n"), "leads back to step 1")
 
     def test_the_home_page_links_it_above_the_doors(self):
         below = "<div class=\"grid clr-doors\">\n[Go](start/follow-along.md)\n"

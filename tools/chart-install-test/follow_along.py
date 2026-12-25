@@ -172,7 +172,7 @@ def do_step(term, step):
                 got = term.see(command)
                 if matches(text, got):
                     break
-                if time.time() > end:
+                if time.time() + SEE_EVERY > end:  # every attempt starts within the time the page gives
                     show("What it printed", got)
                     raise Failed("after %d seconds the output is not what the page shows" % wait)
                 time.sleep(SEE_EVERY)

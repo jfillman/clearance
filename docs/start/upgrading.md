@@ -45,7 +45,8 @@ Synced Healthy {{ clearance_version }}
 ok <count> head <hash>
 ```
 
-**If you do not.** Exit 1 from the check means that something blocks the upgrade, and exit 2 that the check could not run: it says what. To roll
+**If you do not.** Exit 1 from the check means that something blocks the upgrade, or that it could not reach the core or read the release's
+files: it says which. Exit 2 is a mistake in the command. To roll
 back, revert the commit; past a no-rollback release, restore the backup instead.
 
 **Read more:** [upgrading with Argo CD, step by step](../install/argocd.md#upgrade)

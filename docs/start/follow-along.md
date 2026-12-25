@@ -114,7 +114,7 @@ openssl ecparam -name prime256v1 -genkey -noout |
   kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=/dev/stdin
 kubectl apply -f clearance/practice/postgres.yaml
 kubectl apply -f clearance/bootstrap.yaml
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
 kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
@@ -133,8 +133,8 @@ Synced Healthy {{ clearance_version }}
 ok <count> head <hash>
 ```
 
-**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If it cannot read your
-repository, give Argo CD access to it. If the core does not start, `kubectl -n clearance logs deploy/clearance-core` says why.
+**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If there is no such application,
+ask for `clearance-apps` instead, which makes it. If it cannot read your repository, give Argo CD access to it. If the core does not start, `kubectl -n clearance logs deploy/clearance-core` says why.
 
 **Read more:** [installing with Argo CD, with your own database](../install/argocd.md)
 
@@ -271,8 +271,8 @@ web-prod --show-labels`. To go back to warn mode, remove the label: `kubectl lab
 database. For an install you keep, run the witness somewhere else and make a backup every day.
 
 ```shell
-KEEP=~/clearance-practice; mkdir -m 700 "$KEEP"
-clearance ledger keygen --name example-log --out "$KEEP/ledger-key" > "$KEEP/log-keys.txt"
+KEEP=~/clearance-practice; mkdir -m 700 "$KEEP" &&
+clearance ledger keygen --name example-log --out "$KEEP/ledger-key" > "$KEEP/log-keys.txt" &&
 clearance ledger keygen --witness --name example-witness --out "$KEEP/witness-key" > "$KEEP/witness.pub"
 export LOG_KEY=$(cat "$KEEP/log-keys.txt") WITNESS_KEY=$(cat "$KEEP/witness.pub")
 perl -pi -e 's|LOG_PUBLIC_KEY|$ENV{LOG_KEY}|; s|WITNESS_PUBLIC_KEY|$ENV{WITNESS_KEY}|' clearance/steps/8-*.yaml
@@ -284,7 +284,8 @@ clearance/push.sh "Add a witness"
 kubectl -n clearance exec deploy/postgres -- pg_dump -U clearance --format=custom clearance > "$KEEP/clearance.dump"
 ```
 
-**What you should see.** The witness has signed, and the backup holds the evidence. The witness signs once a minute: ask again until
+**What you should see.** The witness has signed, and the backup lists the table with the evidence. Only a restore shows
+that a backup works. The witness signs once a minute: ask again until
 the first line is there, for up to 3 minutes.
 
 ```shell
@@ -298,7 +299,7 @@ kubectl -n clearance exec -i deploy/postgres -- pg_restore --list < "$KEEP/clear
 ```
 
 **If you do not.** If something exists already, an earlier try made it. If that try did not reach the push, remove what it made and
-start this step again: `rm -r ~/clearance-practice; git restore clearance/steps; kubectl delete namespace clearance-witness
+start this step again (this deletes the backup and the packet in that folder too): `rm -r ~/clearance-practice; git restore clearance/steps; kubectl delete namespace clearance-witness
 --ignore-not-found; kubectl -n clearance delete secret clearance-ledger-key --ignore-not-found`. After the push, the core has started
 its log with the first key and does not accept a second one: do step 10, then begin again in a new folder with an empty repository.
 Otherwise, `kubectl -n clearance logs deploy/clearance-core | grep ledger` says what the core is waiting for. Check that
@@ -346,7 +347,7 @@ shows what it should, and make a new packet.
 
 ## 10. Remove it all {#step-10}
 
-**What you do.** Sign out, close the connections, and delete the cluster and the practice keys. What you pushed stays in your Git
+**What you do.** Sign out, close the connections, and delete the cluster and the folder `~/clearance-practice`, with the keys, the backup and the packet. What you pushed stays in your Git
 repository, and the folder `follow-along` stays on this computer: delete them yourself.
 
 ```shell
