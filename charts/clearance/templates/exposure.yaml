@@ -1,18 +1,19 @@
+{{- include "clearance.values" . -}}
 {{- /* OpenShift Routes and networking.k8s.io/v1 Ingresses for core, api, web and slack, beside the Gateway API HTTPRoutes (httproutes.yaml). Each is
-       off by default; nothing here renders unless route.<component>.enabled or ingress.<component>.enabled is true. */}}
+       off by default; nothing here renders unless openshiftRoutes.<component>.enabled or ingress.<component>.enabled is true. */}}
 {{- range $component := list "core" "api" "web" "slack" }}
 {{- $on := or (eq $component "core") (and (eq $component "api") $.Values.api.enabled) (and (eq $component "web") $.Values.web.enabled) (and (eq $component "slack") $.Values.slack.enabled) }}
-{{- $rt := index $.Values.route $component }}
+{{- $rt := index $.Values.openshiftRoutes $component }}
 {{- $ig := index $.Values.ingress $component }}
 {{- $svc := printf "%s-%s" (include "clearance.fullname" $) $component }}
 {{- if and $rt.enabled $on }}
 {{- $term := $rt.tls.termination | default "edge" }}
-{{- if not (has $term (list "edge" "reencrypt")) }}{{ fail (printf "route.%s.tls.termination must be edge or reencrypt, got %q" $component $term) }}{{ end }}
+{{- if not (has $term (list "edge" "reencrypt")) }}{{ fail (printf "openshiftRoutes.%s.tls.termination must be edge or reencrypt, got %q" $component $term) }}{{ end }}
 {{- $port := "http" }}
 {{- if eq $term "reencrypt" }}
-{{- if not (and (has $component (list "core" "api")) (include "clearance.tlsOn" $)) }}{{ fail (printf "route.%s.tls.termination reencrypt needs tls.enabled and the core or the api: the other components serve plain http only" $component) }}{{ end }}
+{{- if not (and (has $component (list "core" "api")) (include "clearance.tlsOn" $)) }}{{ fail (printf "openshiftRoutes.%s.tls.termination reencrypt needs tls.enabled and the core or the api: the other components serve plain http only" $component) }}{{ end }}
 {{- $port = "https" }}
-{{- else if not $.Values.tls.plainHttp }}{{ fail (printf "tls.plainHttp false is not supported with route.%s edge termination: the route's backend is the plain port; use reencrypt" $component) }}{{ end }}
+{{- else if not $.Values.tls.plainHttp }}{{ fail (printf "tls.plainHttp false is not supported with openshiftRoutes.%s edge termination: the route's backend is the plain port; use reencrypt" $component) }}{{ end }}
 ---
 apiVersion: route.openshift.io/v1
 kind: Route

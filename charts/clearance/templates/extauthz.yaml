@@ -1,7 +1,8 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.extauthz.enabled }}
 {{- $x := .Values.extauthz }}
 {{- if not $x.subjects }}{{ fail "extauthz.subjects is required with extauthz.enabled: the globs of the agent identities the adapter may assert (ADR 0009); the core refuses a foreign provider without them" }}{{ end }}
-{{- if and $x.tls.clientCAConfigMap (not $x.tls.secretName) }}{{ fail "extauthz.tls.clientCAConfigMap needs extauthz.tls.secretName: mTLS is TLS" }}{{ end }}
+{{- if and $x.tls.clientCAConfigMap (not $x.tls.existingSecret) }}{{ fail "extauthz.tls.clientCAConfigMap needs extauthz.tls.existingSecret: mTLS is TLS" }}{{ end }}
 {{- if or (lt (int $x.maxCallsInFlight) 1) (gt (int $x.maxCallsInFlight) 10000) }}{{ fail "extauthz.maxCallsInFlight is from 1 to 10000" }}{{ end }}
 {{- if lt (int $x.replicas) 1 }}{{ fail "extauthz.replicas is at least 1" }}{{ end }}
 apiVersion: apps/v1
@@ -65,7 +66,7 @@ spec:
             {{- include "clearance.securityContext" . | nindent 12 }}
           volumeMounts:
             - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
-            {{- if $x.tls.secretName }}
+            {{- if $x.tls.existingSecret }}
             - {name: listener-tls, mountPath: /etc/clearance-extauthz/tls, readOnly: true}
             {{- end }}
             {{- if $x.tls.clientCAConfigMap }}
@@ -82,12 +83,12 @@ spec:
             sources:
               - serviceAccountToken:
                   path: clearance
-                  audience: {{ .Values.audience | quote }}
+                  audience: {{ .Values.auth.workload.audience | quote }}
                   expirationSeconds: 3600
-        {{- if $x.tls.secretName }}
+        {{- if $x.tls.existingSecret }}
         - name: listener-tls
           secret:
-            secretName: {{ $x.tls.secretName | quote }}
+            secretName: {{ $x.tls.existingSecret | quote }}
             defaultMode: 0440
         {{- end }}
         {{- if $x.tls.clientCAConfigMap }}
@@ -124,7 +125,7 @@ spec:
   selector:
     {{- include "clearance.selector" (dict "ctx" . "component" "extauthz") | nindent 4 }}
   ports:
-    - {name: grpc, port: {{ $x.port }}, targetPort: grpc, protocol: TCP, appProtocol: {{ if $x.tls.secretName }}https{{ else }}kubernetes.io/h2c{{ end }}}
+    - {name: grpc, port: {{ $x.port }}, targetPort: grpc, protocol: TCP, appProtocol: {{ if $x.tls.existingSecret }}https{{ else }}kubernetes.io/h2c{{ end }}}
 {{- end }}
 {{- define "clearance.extauthz.env" }}
 {{- $out := include "clearance.extauthz.envList" . }}{{ include "clearance.uniqueEnv" (dict "component" "extauthz" "env" $out) }}{{- end }}
@@ -145,7 +146,7 @@ spec:
             {{- if $x.modelPaths }}
             - {name: CLEARANCE_EXTAUTHZ_MODEL_PATHS, value: {{ include "clearance.csv" $x.modelPaths | quote }}}
             {{- end }}
-            {{- if $x.tls.secretName }}
+            {{- if $x.tls.existingSecret }}
             - {name: CLEARANCE_EXTAUTHZ_TLS_CERT_FILE, value: /etc/clearance-extauthz/tls/tls.crt}
             - {name: CLEARANCE_EXTAUTHZ_TLS_KEY_FILE, value: /etc/clearance-extauthz/tls/tls.key}
             {{- end }}

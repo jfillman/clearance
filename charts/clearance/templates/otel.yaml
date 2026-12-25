@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.otelExport.enabled }}
 {{- $o := .Values.otelExport }}
 {{- if not $o.endpoint }}{{ fail "otelExport.endpoint is required with otelExport.enabled: the OTLP/HTTP receiver's base URL (docs/core/otel.md)" }}{{ end }}
@@ -88,7 +89,7 @@ spec:
             sources:
               - serviceAccountToken:
                   path: clearance
-                  audience: {{ .Values.audience | quote }}
+                  audience: {{ .Values.auth.workload.audience | quote }}
                   expirationSeconds: 3600
         - name: position
           persistentVolumeClaim:

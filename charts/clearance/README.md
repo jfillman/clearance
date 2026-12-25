@@ -42,7 +42,7 @@ Values are checked by `values.schema.json`.
 ### Exposure
 
 Each of core, api, web and slack can be exposed by any mix of a Gateway API `HTTPRoute` (`httpRoutes.<component>`), an OpenShift
-`Route` (`route.<component>`) and a Kubernetes `Ingress` (`ingress.<component>`). All are off by default, and `parentRefs` is
+`Route` (`openshiftRoutes.<component>`) and a Kubernetes `Ingress` (`ingress.<component>`). All are off by default, and `parentRefs` is
 required only when the HTTPRoute is on.
 
 ```
@@ -59,5 +59,5 @@ Edge termination sends plain http to the pod, so `tls.plainHttp` stays true; `re
 takes `tls.destinationCACertificate` for the CA that signed it. With `networkPolicy.enabled`, allow the router in
 `networkPolicy.<component>.from` (on OpenShift, a namespaceSelector on `network.openshift.io/policy-group: ingress`).
 
-The verify page has the same three choices: `verifyPage.httpRoute.enabled` (default true), `verifyPage.route` and
+The verify page has the same three choices: `verifyPage.httpRoute.enabled` (default true), `verifyPage.openshiftRoute` and
 `verifyPage.ingress`. A host is required for the Route and the Ingress, and only `/s/` reaches the pod.

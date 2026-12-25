@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.ledger.enabled }}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}
 {{- /* The signing key is not here: with ledger.key.source file it is the existing Secret ledger.key.existingSecret; with minted the core makes it (the Role below lets it). */}}

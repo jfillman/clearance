@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 # Readiness reads only. This Service keeps the core's endpoints while the core is not ready (publishNotReadyAddresses),
 # so a client can still read GET /readyz from a core that answers 503 (chain-suspect): the core's own Service drops it.
 # Ordinary clients keep using the core Service; nothing should send requests that change anything through this one.

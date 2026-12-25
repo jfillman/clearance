@@ -2,7 +2,7 @@
 # an Ingress for the core, and the verify page exposed by a Route and no HTTPRoute. example.test names are placeholders.
 podSecurity:
   ids: platform
-route:
+openshiftRoutes:
   core:
     enabled: true
     host: clearance.apps.example.test
@@ -14,7 +14,7 @@ ingress:
 verifyPage:
   httpRoute:
     enabled: false
-  route:
+  openshiftRoute:
     enabled: true
     host: verify.apps.example.test
 # DNS: OpenShift's DNS pods are in openshift-dns and also listen on 5353. One rule, to that namespace's DNS pods, 53 and 5353.

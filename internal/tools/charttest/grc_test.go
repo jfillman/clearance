@@ -156,7 +156,7 @@ func TestGRCRefusals(t *testing.T) {
 		"no secret":      {"grc.existingSecret=", "grc.existingSecret is required"},
 		"no link base":   {"grc.linkBase=", "grc.linkBase is required"},
 		"http link base": {"grc.linkBase=http://c.example", "grc.linkBase is an https URL"},
-		"http hub":       {"grc.vanta.baseUrl=http://api.vanta.com", "grc.vanta.baseUrl is an https URL"},
+		"http hub":       {"grc.vanta.baseURL=http://api.vanta.com", "grc.vanta.baseURL is an https URL"},
 		"no client id":   {"grc.vanta.clientId=", "grc.vanta.clientId is required"},
 		"no resource":    {"grc.vanta.evidenceResourceId=", "grc.vanta.evidenceResourceId is required"},
 		"no api":         {"api.enabled=false", "grc.enabled needs api.enabled"},
@@ -192,7 +192,7 @@ func TestGRCPrivateCA(t *testing.T) {
 	if vol, e := has(render(t, "-f", valuesFile("grc-values.yaml"))); vol || e != "" {
 		t.Errorf("default: vanta-ca volume %v, SSL_CERT_FILE %q", vol, e)
 	}
-	objs := render(t, "-f", valuesFile("grc-values.yaml"), "--set", "grc.vanta.baseUrl=https://vanta-mock.example.com:8443", "--set", "grc.vanta.caSecret.name=mock-ca")
+	objs := render(t, "-f", valuesFile("grc-values.yaml"), "--set", "grc.vanta.baseURL=https://vanta-mock.example.com:8443", "--set", "grc.vanta.caSecret.name=mock-ca")
 	if vol, e := has(objs); !vol || e != "/etc/clearance-grc/ca/ca.crt" {
 		t.Errorf("with a CA: vanta-ca volume %v, SSL_CERT_FILE %q", vol, e)
 	}

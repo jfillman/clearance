@@ -92,12 +92,11 @@ oidc:
   allowedUsers: ["*@example.test"]
   userClaim: email
   jwksURL: https://dex.example.test/keys
-foreignCluster:
-  issuer: https://tower.example.test
-  cluster: hangar-prod
-  serviceAccounts: ["backstage/backstage"]
-  jwksURL: https://tower.example.test/openid/v1/jwks
 foreignClusters:
+  - cluster: hangar-prod
+    issuer: https://tower.example.test
+    serviceAccounts: ["backstage/backstage"]
+    jwksURL: https://tower.example.test/openid/v1/jwks
   - cluster: eks-prod
     issuer: https://prod.example.test
     serviceAccounts: ["clearance-system/clearance-argocd-agent", "argocd-apps/argocd-apps-repo-server"]

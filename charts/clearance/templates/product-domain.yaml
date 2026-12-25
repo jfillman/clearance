@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- /* SEP-5 (docs/product-domain.md): the chart renders nothing without a product domain, so Helm and Argo CD stop before
 they touch an object. The core and the api take their names from it (the predicate type the core signs with, the one the
 api accepts beside the legacy type); a default would change them on an install that relied on it. Rendered from

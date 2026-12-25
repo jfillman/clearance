@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.web.enabled }}
 {{- $w := .Values.web }}
 {{- $_ := required "web.publicURL is required when web.enabled" $w.publicURL }}
@@ -125,7 +126,7 @@ spec:
             - name: CLEARANCE_WEB_ISSUER
               value: {{ $w.issuer | quote }}
             - name: CLEARANCE_WEB_CLIENT_ID
-              value: {{ $w.clientID | quote }}
+              value: {{ $w.clientId | quote }}
             - name: CLEARANCE_WEB_CLIENT_SECRET_FILE
               value: /etc/clearance/web/client-secret
             - name: CLEARANCE_WEB_API_URL

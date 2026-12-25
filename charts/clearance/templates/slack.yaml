@@ -1,7 +1,8 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.slack.enabled }}
 {{- $s := .Values.slack }}
 {{- $_ := required "slack.existingSecret is required (a Secret with bot-token, app-token, client-secret and dsn: docs/slack.md)" $s.existingSecret }}
-{{- $_ := required "slack.publicUrl is required (the https URL of the link pages)" $s.publicUrl }}
+{{- $_ := required "slack.publicURL is required (the https URL of the link pages)" $s.publicURL }}
 {{- $_ := required "slack.slackClientId is required (Sign in with Slack)" $s.slackClientId }}
 {{- $_ := required "slack.idpClientId is required (the IdP client of the link page)" $s.idpClientId }}
 {{- $_ := required "oidc.issuer is required with slack.enabled: the link page signs people in at the same IdP the core trusts" .Values.oidc.issuer }}
@@ -101,7 +102,7 @@ spec:
             sources:
               - serviceAccountToken:
                   path: clearance
-                  audience: {{ .Values.audience | quote }}
+                  audience: {{ .Values.auth.workload.audience | quote }}
                   expirationSeconds: 3600
         {{- if ($s.tls | default dict).caConfigMap }}
         - name: clearance-ca
@@ -159,7 +160,7 @@ spec:
             {{- end }}
             - {name: CLEARANCE_SLACK_LISTEN, value: ":8080"}
             - {name: CLEARANCE_SLACK_TRANSPORT, value: {{ $s.transport | quote }}}
-            - {name: CLEARANCE_SLACK_PUBLIC_URL, value: {{ $s.publicUrl | quote }}}
+            - {name: CLEARANCE_SLACK_PUBLIC_URL, value: {{ $s.publicURL | quote }}}
             - {name: CLEARANCE_SLACK_CLIENT_ID, value: {{ $s.slackClientId | quote }}}
             - {name: CLEARANCE_SLACK_IDP_CLIENT_ID, value: {{ $s.idpClientId | quote }}}
             - {name: CLEARANCE_SLACK_BOT_TOKEN_FILE, value: /etc/clearance-slack/secrets/bot-token}
@@ -194,7 +195,7 @@ spec:
             {{- with .Values.vocabulary.onBehalfOfHeader }}
             - {name: CLEARANCE_ON_BEHALF_OF_HEADER, value: {{ . | quote }}}
             {{- end }}
-            {{- with $s.webUrl }}
+            {{- with $s.webURL }}
             - {name: CLEARANCE_SLACK_WEB_URL, value: {{ . | quote }}}
             {{- end }}
             - {name: CLEARANCE_SLACK_CLEAR_MAX_TIER, value: {{ $s.clearMaxTier | quote }}}

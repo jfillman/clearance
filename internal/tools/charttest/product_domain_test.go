@@ -373,6 +373,11 @@ func TestTheLegacyDomainAndACustomGrantAPIRenderThePreviousRelease(t *testing.T)
 	}
 	compared := 0
 	for _, c := range domainCases(t) {
+		// ci/keysets-values.yaml now lists its other cluster in foreignClusters, which renders another variable than the
+		// block it used to set. The comparison keeps the file as the previous release had it, old names and all.
+		if last := len(c.args) - 1; strings.HasSuffix(c.args[last], "clearance/ci/keysets-values.yaml") {
+			c.args = append(c.args[:last:last], "testdata/previous-release-keysets-values.yaml")
+		}
 		if b, _ := os.ReadFile(c.args[len(c.args)-1]); strings.Contains(string(b), "\nproductDomain: clearance.example\n") {
 			continue
 		}
