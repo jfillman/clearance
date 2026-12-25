@@ -184,6 +184,9 @@ Two kinds of packet need more, because part of them is read again in the way tha
 - When the records are not in `seq` order, or the header writes its times in another form than the records do, the
   observation records are held.
 
+If you verify packets from people you do not trust, run the verifier with a memory limit. If it runs out of memory, the packet
+has not passed.
+
 **A file over 1 GiB is refused**, and the packet then fails. `clearance packet` prints a warning when it writes such a file.
 Make packets of shorter windows instead.
 
