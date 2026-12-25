@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 dist/
 internal/web/static/assets/
+internal/web/static/THIRD-PARTY-LICENSES.txt
 # Binaries a plain `go build` leaves in a package directory (tools/trackedbins/check.sh refuses tracked ones).
 /cmd/clearance/clearance
 /cmd/clearance-grc/clearance-grc

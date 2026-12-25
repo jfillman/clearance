@@ -127,13 +127,13 @@ The UI is the standalone [clearance-ui](https://github.com/jfillman/clearance-ui
    links or devices, no duplicates, size and entry caps, and an `index.html` at the root. Only then does it replace the
    contents of `internal/web/static/` (a refused archive changes nothing).
 
-The extracted files are not committed: `assets/` is gitignored, and `index.html` shows as modified until
+The extracted files are not committed: `assets/` and `THIRD-PARTY-LICENSES.txt` are gitignored, and `index.html` shows as modified until
 `make web-ui-clean` restores the placeholder. `make web-ui-verify` checks the pin without extracting;
 `make build-release` is the step, the embed test and `go build`.
 
 **Where it runs.** The `Dockerfile`'s build stage runs `go run ./tools/webui` before `go build`, then
 `TestReleaseBundleIsTheUI` with `CLEARANCE_REQUIRE_UI_BUNDLE=1`, which fails the build if the embedded `index.html` is
-still the placeholder or the bundle has no `assets/`. The release workflow builds the image from that Dockerfile, so every
+still the placeholder, or the bundle has no `assets/` or no licence texts of its libraries. The release workflow builds the image from that Dockerfile, so every
 released `clearance` image carries the pinned UI. CI's `web-ui` job does the same on every pull request (verify the pin, extract,
 run that test, `go build`), so a bad pin or a broken bundle fails the PR and not the release.
 

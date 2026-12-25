@@ -58,7 +58,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | Command | Does | Exit |
 | --- | --- | --- |
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
-| `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description | 0 released, 1 refused or unreachable, 2 usage |
+| `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description. The app, environment, cluster and repository are compared too, with or without a token | 0 released, 1 refused or unreachable, 2 usage |
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
 | `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
@@ -97,13 +97,13 @@ with the SDK against the description (kind, root, commit, target, repository, no
 - **Required** (`--require-token` alone): a change without a token is refused (exit 1). A token is checked against the
   core's own keys.
 
-A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
-the core answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared
-change's token too, and `run` never starts the apply when the check refuses. These commands land nothing without the
-core's answer, with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the
-core is unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the
-outage policy. What each option adds, how to get the pin and how to rotate it:
-[What a gate trusts](gate/trust-model.md).
+A core with no signing key issues no token, and a change has no live one 7 days (the default) after it was cleared.
+With neither option the gate then holds to the change's state and root (and, on `release`, its target) as the core
+answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared change's token
+too, and `run` never starts the apply when the check refuses. These commands land nothing without the core's answer,
+with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the core is
+unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the outage
+policy. What each option adds, how to get the pin and how to rotate it: [What a gate trusts](gate/trust-model.md).
 
 ## `gate.yaml`: `clearance.gate/v1`
 

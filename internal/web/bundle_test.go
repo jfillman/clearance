@@ -31,6 +31,9 @@ func TestReleaseBundleIsTheUI(t *testing.T) {
 	if !strings.Contains(string(idx), "assets/") {
 		t.Error("the embedded index.html does not reference assets/: not the UI's entry page")
 	}
+	if l, err := fs.ReadFile(b, "THIRD-PARTY-LICENSES.txt"); err != nil || !strings.Contains(string(l), "react@") {
+		t.Errorf("the bundle has no licence texts of its libraries: %v", err)
+	}
 	n := 0
 	_ = fs.WalkDir(b, "assets", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {

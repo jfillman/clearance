@@ -28,7 +28,7 @@ here is the generated client, `clients/python` (`clearance-core-client`).
 ## Install
 
 **Built and deployed.** Clearance ships as one image,
-`ghcr.io/jfillman/clearance` (amd64 and arm64, a static Go binary on distroless nonroot, under 40 MB, with an SPDX
+`ghcr.io/jfillman/clearance` (amd64 and arm64, a static Go binary on distroless nonroot, under 50 MB, with an SPDX
 SBOM and a keyless signature), and one Helm chart,
 `oci://ghcr.io/jfillman/charts/clearance`. It installs on any cluster with a Postgres database: no Airframe,
 Glidepath or Autopilot. The main way to install it is [with Argo CD](docs/install/argocd.md), from your own Git repository;
