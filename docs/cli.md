@@ -125,6 +125,8 @@ arguments may be mixed (`changes show c-1 -o json`).
 | `evidence [--trace --business --tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
 | `watch [--types --app --change --tool --count --after]` | `GET /v1/stream` (server-sent events) |
 
+A filter with no value, such as `--app "$APP"` when `APP` is not set, is refused (exit 2): it would match everything.
+
 `--since` takes an RFC 3339 time, a date, or a span back from now (`30m`, `24h`, `7d`). `--limit` is 1 to 200 per page;
 `--all` follows the cursor (at most 2000 items).
 

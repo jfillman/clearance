@@ -286,7 +286,9 @@ func parseStored(text, assurance string) (Record, error) {
 // from the collector's, so no caller's clock matters, only the difference between the core's clock and the database's.
 // written_at is the database's now(), the start of the transaction: it can be a little earlier than ts, or later by the
 // time the write waited for its turn, and a step of the database's clock can put it out of order with seq. An hour is far
-// past all of them, and costs a read at most the records of one more hour at each end.
+// past all of them, and costs a read at most the records of one more hour at each end. A write that waited longer than that
+// is the exception: a read of a window in the past (Coverage, HealthBefore) then leaves out that record, a health record
+// included, though it is in the chain and every read by seq returns it.
 const seqMargin = time.Hour
 
 // SeqBounds is the seq of the last record written more than seqMargin before since (0, the chain's first, when there is

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/mod/sumdb/note"
 
@@ -712,9 +713,9 @@ func checkRegistration(id string, reg SyncStreamRegistration) (store.SyncStream,
 	return st, ""
 }
 
-// validGlob is the rule of one principal or reader glob.
+// validGlob is the rule of one principal or reader glob. Its length is in characters, as the published schema's maxLength is.
 func validGlob(g string) bool {
-	return g != "" && len(g) <= maxGlobLen && !strings.ContainsAny(g, "\n\r")
+	return g != "" && utf8.RuneCountInString(g) <= maxGlobLen && !strings.ContainsAny(g, "\n\r")
 }
 
 func nonNilStrings(s []string) []string {
