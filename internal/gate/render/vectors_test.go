@@ -119,6 +119,29 @@ data:
 apiVersion: v1
 binaryData: {}
 `
+	vecEscapes = `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: escapes
+  namespace: shop
+data:
+  text: "line one\nline two\ttab \"quoted\" back\\slash \x01 \x7f end\n"
+`
+	vecScalars = `apiVersion: example.com/v1
+kind: Settings
+metadata:
+  name: scalars
+  namespace: shop
+spec:
+  fraction: 0.5
+  negative: -7
+  enabled: true
+  disabled: false
+  nothing: null
+  emptyText: ""
+  emptyMap: {}
+  emptyList: []
+`
 )
 
 func stream(docs ...string) []byte { return []byte(strings.Join(docs, "---\n")) }
@@ -132,6 +155,8 @@ var treeVectorInputs = []rootVector{
 	{Name: "two API versions of one kind", Artifact: stream(vecHPAv2, vecHPAv1)},
 	{Name: "a non-ASCII value", Artifact: stream(vecNonASCII)},
 	{Name: "keys out of order", Artifact: stream(vecUnsortedKeys)},
+	{Name: "a string that needs escapes", Artifact: stream(vecEscapes)},
+	{Name: "scalars that are not text", Artifact: stream(vecScalars)},
 }
 
 var planVectorInputs = []rootVector{

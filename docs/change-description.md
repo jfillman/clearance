@@ -132,7 +132,8 @@ byte:
 | `tree-v1.json` (beta) | for `tree/1`: an artifact (base64 of a YAML stream of objects) and its root |
 | `plan-v1.json` (beta) | for `plan/1`: an artifact (base64 of a saved plan file's bytes) and its root |
 
-No value in a `tree/1` artifact reads differently under YAML 1.1 and 1.2.
+No value in a `tree/1` artifact reads differently under YAML 1.1 and 1.2. The `tree/1` vectors do not cover a float with
+no fraction (`1.0`), an integer above 2^53, an empty stream, or the same object twice in one stream.
 
 `internal/describe` checks the first two in Go, and `clients/python/tests/test_vectors.py` checks them again in Python
 from the standard library alone, written from this page. `internal/gate/render` checks the other two, and the
