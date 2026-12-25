@@ -289,7 +289,7 @@ packs and dry-runs the hold of both examples (a real `helm template`, a stand-in
 To run the suite on your own gate from a shell, give `clearance conformance` your signed pack. It reads the core's
 variables ([configuration](core/configuration.md)). Your gate also serves the suite's test-only control interface
 ([provider-protocol.md](provider-protocol.md#gate-sdk-4)) from an adapter you write; here it listens on port 9090.
-The examples ship no such adapter in the `clearance` binary.
+The example gates' adapters are in the repository's tests, not in the `clearance` binary.
 
 This signs a copy of the Flyway example's pack with a throwaway key (stock cosign,
 [signing a pack](change-description.md#kind-packs-sdk-2-beta)). Run it from a checkout of the repository. Never list
