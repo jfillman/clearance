@@ -3,7 +3,7 @@ summary: "A scratch gallery of the docs' diagram library (DOC-3): every diagram 
 brief: >-
   The diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
   tiers, the evidence chain, install shapes, the gate flow with exit codes, the agent path, outage behaviour by tier,
-  upgrade and rollback, trust and signing, protection, and the product-domain migration. Each has a caption and a text
+  upgrade and rollback, trust and signing, protection, the product-domain migration, and what a base install turns on. Each has a caption and a text
   description. This page is for authors; the diagrams move to their readers' pages in later changes.
 audience: [author]
 depth: 3
@@ -150,5 +150,15 @@ A target is protected in one of three ways. The core's protected environments li
 <figcaption>The product-domain migration: three steps, each checked before the next and each reversible.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
 Every program and chart needs the product domain named; none is assumed. A new install names its domain and goes straight to step 3. A running install keeps its legacy names until it moves in steps, each its own release. First the core and api take the new domain, and a packet signed before still verifies, because verifiers accept the legacy attestation type forever. Step 1: the new grant CRD beside the old, the agent writes every grant to both groups, objects keep the old stamp. Move on when the grants in both API groups match, compared by hand. Step 2: objects are stamped with both, and the new group is the agent's primary; sync every protected application. Move on when legacyOnlyObjects is 0. Step 3: objects carry the new stamp only, and the agent removes the old grants and then the old CRD, checking before each delete that no object is stamped only with the old domain and no admission policy reads the old grants. Each step rolls back to the one before by setting the step back.
+</details>
+</figure>
+
+## 13. What is on after a base install
+
+<figure class="clr-diagram" markdown>
+![What is on after a base install, and what is off until you turn it on](settings-features.svg)
+<figcaption>After a base install three things are on. Everything else waits until you turn it on.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+On after a base install: the core, which decides and records each decision in the evidence chain, except the refusal of a model call to a deployment with no model routes; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, OpenTelemetry, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.
 </details>
 </figure>

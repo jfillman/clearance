@@ -8,6 +8,7 @@ Python's standard library only.
 import http.client
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -19,6 +20,7 @@ SERVER = ("sample-mcp.clearance-gw4.svc", 8000)
 AGENT = "spiffe://cluster.local/ns/agents/sa/demo-agent"
 ADAPTER = "clearance-extauthz"
 INIT_TRIES = 6  # open_session
+CONNECT_TRIES = 6  # wait_for_gateway
 # The core's decision p99 for a foreign call (ADR 0009 decision 11, spec Q-5), not the end-to-end time. A shared CI runner
 # cannot hold the target reliably, so the pull request run only warns above it and fails above the limit; the scheduled
 # run (--strict, .github/workflows/gateway-latency.yaml) fails at the target itself.
@@ -136,7 +138,23 @@ def check_record(name, seq, **want):
           {"profile": rec.get("profile"), "provider": caller, "agent": rec.get("agent")})
 
 
+def wait_for_gateway():
+    """Until the gateway's Service accepts a TCP connection: just after the rollout it may not route to the pod yet. It
+    sends no request, so no answer of the gateway is ever asked for twice."""
+    for attempt in range(1, CONNECT_TRIES + 1):
+        try:
+            socket.create_connection(GATEWAY, timeout=20).close()
+            return
+        except ConnectionRefusedError:
+            if attempt == CONNECT_TRIES:
+                raise
+        wait = 2 ** (attempt - 1)
+        print(f"RETRY connect to the gateway: refused (try {attempt} of {CONNECT_TRIES}), again in {wait}s", flush=True)
+        time.sleep(wait)
+
+
 def handshake():
+    wait_for_gateway()
     session, records = open_session("")
     for method in ("tools/list", "ping"):
         status, h, body = mcp(method, session=session)

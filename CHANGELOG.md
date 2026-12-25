@@ -13,6 +13,319 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-25
+
+### Breaking
+
+- **An install whose own outage policy sets tier 2 or 3 to `allow-and-record` for the Argo CD plugin must expect those tiers to
+  hold while the core is unreachable** ([the upgrade notes](docs/upgrade/notes-by-release.md)). The plugin then serves a
+  remembered tree only at tiers 0 and 1, whatever the policy says for a higher tier, and nothing the core last confirmed more
+  than 24 hours ago. It also refuses an answer of the core about another app, environment, cluster, repository or tree than it
+  asked about (`CMP-REFUSED-ANSWER`).
+
+- **A script that passes an empty filter to mean "everything" must leave the filter out** ([the upgrade notes](docs/upgrade/notes-by-release.md)).
+  The person commands refuse a filter that is given with no value, such as `--app "$APP"` when `APP` is not set: exit 2,
+  before any call. It was left out of the query and matched everything, for `exceptions resolve --all-matching` too. This
+  is for `changes list`, `exceptions list`, `exceptions resolve`, `evidence`, `coverage`, `watch` and `breakglass list`
+  ([docs/cli.md](docs/cli.md)).
+
+- **An install that sets `core.correlation.businessKey` must add a Secret before it upgrades.** Without it the chart does not
+  render and the core does not start ([the upgrade notes](docs/upgrade/notes-by-release.md)).
+  `business_ref` is now a keyed hash (evidence revision 15): the value is recorded
+  as its HMAC-SHA-256 under a key you provide (`CLEARANCE_CORRELATION_HMAC_KEY_FILE`, chart
+  `core.correlation.hmacKey.existingSecret` and `.key`), with `business_ref_key` naming the key.
+  `GET /v1/evidence?business=<value>` and `clearance evidence --business <value>` find records by the raw value under the
+  current key. `clearance-api.json` is revision 1.2.0.
+
+- **A job that runs `clearance packet` needs a writable `$TMPDIR`** ([the upgrade notes](docs/upgrade/notes-by-release.md)).
+  The command no longer holds the chain in memory. It reads the source once and puts the records from the window's
+  start on in a temporary file, so the job needs disk in `$TMPDIR` for about their size (in a pod, an `emptyDir`). The
+  packet is written in a hidden directory beside `--out` and renamed when it is whole: a job that fails or is told to end
+  leaves nothing, and a hangup (`SIGHUP`) now ends it that way too, unless it is ignored (`nohup`). The packet's bytes,
+  the flags and what is refused are unchanged; the wording of a chain error from `--file` differs
+  ([docs/packet.md](docs/packet.md#memory-and-disk)).
+
+### Added
+
+- Behaviour report (beta): each agent now has a recommendation, widen, hold or narrow, with the rule that produced it
+  and the figures it read, and the report has a digest a definition review can cite. It changes nothing: a wider limit
+  still goes through `POST /v1/definitions/review`. The thresholds are fixed
+  (50 verified decisions to widen, more than 2 pressed refusals to narrow). clearance-api contract 1.3.0.
+
+- The Argo CD plugin, its wait Job and the agent can be given the core's public signing key (Beta, off by default;
+  [docs/gate/trust-model.md](docs/gate/trust-model.md)): `CLEARANCE_TRUSTED_KEY_FILE` or
+  `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` on the plugin, `trustedKeys` in the agent chart. With a key, the plugin writes and
+  remembers manifests only for a change whose clearance token that key signed for the rendered tree, app, environment, cluster and
+  repository, the wait Job ends only on such a token, and the agent writes grants only from a feed the key signed. A registration's
+  answer now carries the token of a cleared change (`token`, as `GET /v1/clearances/{id}` serves it; `RegisterChangeWithToken` in the Go
+  client). A cleared change that is past its 7 days has no token, and the answer then has a signed statement that its tree may
+  still be rendered (`render`), which only the plugin takes. `CLEARANCE_REQUIRE_TOKEN` and `CLEARANCE_TOKEN_ISSUER` are new on the plugin, and `clearance-cmp doctor` checks the
+  key. The agent can serve metrics of its own (`metricsListen` in its chart, off by default): how many keys it
+  trusts, and how many feeds it refused because no trusted key signed them. Upgrade order: [docs/upgrade.md](docs/upgrade.md).
+
+- `argocd.additionalApplicationControllers` in the Argo CD agent chart: the cluster's other Argo CD application controllers, each
+  `{serviceAccount: <namespace>/<name>, requireGrant: false}`. The admission policies matched one controller, so a second
+  instance could delete a protected Namespace or take its label off. Every listed controller is now held to
+  `clearance-argocd-limits`; one with `requireGrant: true` also to `clearance-protected-writes` and the grant-expiry webhook.
+  Default empty: the render is unchanged. The webhook's `--argocd-user` (`CLEARANCE_ARGOCD_USER`) takes a comma-separated list,
+  and an empty element is a start error. `grantExpiry.argocdUser` stays one username: the render refuses a comma, quote,
+  backslash or line break in it. With `grantExpiry.enabled`, a `requireGrant: true` entry and an `image.tag` that is a version
+  before 0.77.0 are refused together: that webhook would match no controller.
+
+- Docs site: a switch in the page header with three positions, as the computer, light and dark. The choice is kept in
+  the browser, and the diagrams and the "you are here" map follow it.
+
+- An agent quickstart ([docs/quickstart-agent.md](docs/quickstart-agent.md), `hack/quickstart-agent.sh`): on kind,
+  agentgateway in front of a sample MCP server, one tool call allowed and one refused, both records read back with
+  `clearance evidence` and verified offline with `clearance verify`. The gateway conformance job runs the same script.
+
+- `clearance-extauthz` bounds the calls one pod holds at once, over all connections: chart value
+  `extauthz.maxCallsInFlight` (`CLEARANCE_EXTAUTHZ_MAX_CALLS`), default 16. A call over the bound is refused with gRPC
+  `RESOURCE_EXHAUSTED`, which the gateway takes as a deny, and logged; nothing is recorded. Before this, only each
+  connection was bounded (16 streams), so a pod could hold more than 16 calls at once: if the log shows refusals under
+  ordinary load, raise the value and the memory limit together.
+- `clearance-extauthz` now takes at most 128 connections a pod, and closes a connection after 256 calls refused on it
+  with no short `grpc-timeout`. It closes a connection that has not finished its handshake after 10 seconds (was 120),
+  and one with no call in flight for 5 minutes (was never). gRPC metadata is limited to 16 KiB (was 16 MiB).
+- `clearance-extauthz` denies a tool or model call whose body is not valid UTF-8, with the reason `body-not-utf8`
+  (possible only with a gateway that sends `raw_body`).
+
+- **The OpenTelemetry exporter, `clearance-otel` (beta, new public surface).** An optional image, built from its own Go
+  module (`otelexport/`) so the core takes no OpenTelemetry SDK or OTLP dependency, that reads clearance-api's record
+  stream and sends a span for each runtime decision over OTLP/HTTP, with attributes built from an allowlist (the
+  `clearance.*` names and the GenAI conventions' operation, tool and agent names; never `reason`, `intent`,
+  `business_ref`, `principal` or arguments). The chart deploys it with `otelExport.enabled` (default `false`), which
+  adds its service account to `CLEARANCE_API_RECORD_READERS`: **it can read every evidence record**, which names people and
+  what they did, and no clearance token, change or anything else. Names over 256 bytes are cut, and
+  a record the receiver refuses with 400 or 413, while it accepts others, is skipped, logged by its seq and counted.
+  [docs/core/otel.md](docs/core/otel.md).
+
+- `clearance packet --stream <id>` makes an evidence packet from a mirrored stream, after verifying it, up to the head
+  read at the start. The packet names the stream and the sender's log in `header.chain.stream`. Unknown, anchored,
+  diverged and failing streams are refused. ([docs/packet.md](docs/packet.md#a-packet-of-a-mirrored-stream))
+  `clearance verify` of such a packet exits 2 when a carried record comes after the sender's last checkpoint.
+
+- Beta: the `record-reader` role for service accounts (`CLEARANCE_API_RECORD_READERS`, chart `api.recordReaders`,
+  default empty) reads every evidence record by `GET /v1/stream?types=records` and nothing else, so a program that
+  follows the chain needs no auditor credential. A record stream that an auditor or a record reader opens with no
+  `Last-Event-ID` or `after` now begins with a line `id: <seq>`, with no event or data: the head it starts from.
+  clearance-api contract 1.6.0.
+
+- The AWS collector can assume a **reader role** in the account it observes (beta, off by default), so that account trusts a
+  role with an external id and needs no identity provider for the cluster. Chart `aws.reader.roleARN` and `.externalId`, and
+  `aws.trailReader.*` for the logging account in place of `aws.trailRoleARN`; `aws.roleARN` is then the collector's own identity.
+  A role that cannot be assumed is never replaced by the own identity: the new health check `role-assumed` fails and the
+  account is blind on the next health record. Commercial AWS Regions only: a reader role in GovCloud (US) or China is refused.
+  `ruleRegions` checks the EventBridge rules and the Config recorder in several
+  regions. **If you pin `image.tag`:** the image must be this release or newer before you set `aws.reader`; an older image ignores
+  it and reads with its own identity. See [Onboarding an account](docs/observe-aws.md#onboarding-an-account).
+
+- The apply path a gate declares (SDK-10, experimental, off by default; [cli-gate.md](docs/cli-gate.md#the-apply-path)).
+  `clearance gate hold` sends `gate.yaml`'s `applyPath` (`github-environment`, `role-trust`, `admission`, `none`) as
+  the registration's new optional `applyPath` (Go client `ChangeRequest.ApplyPath`, `sdk/gate`
+  `Provenance.ApplyPath`). Before it writes, the core checks `github-environment` from the caller's verified GitHub
+  Actions token and its own GitHub App's read of that environment's deployment protection rules. Every record of the
+  change carries `apply_path` `{declared, status, environment, detail}`, claimed (evidence revision 16; the status is
+  `claimed`, `failed` or `none`: a path the core saw hold is recorded `claimed` for now, a later version records
+  `verified`), and so do the change's view (`apply_path`) and the packet's change rows (the PDF prints "no apply path" for `none`).
+  The GitHub reads share one 5-second deadline; past it the path is recorded `claimed`.
+  `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` (chart: `gate.requireVerifiedApplyPath`) is reserved: nothing is recorded
+  verified yet, so the chart does not render and the core does not start with a value. The contracts move to
+  clearance-core.json 1.4.0 and clearance-api.json 1.5.0 (additive).
+  `clearance doctor gate --config gate.yaml` checks the path from the operator's side, including an AWS apply role's trust policy through `iam:GetRole`: `verified` only when nobody but that
+  environment can assume the role, and `claimed`, naming each, when the trust also names other principals. That read adds the module `github.com/aws/aws-sdk-go-v2/service/iam` (D-11).
+
+- Readback and drift for CLI kinds (SDK-11, experimental;
+  [cli-gate.md](docs/cli-gate.md#readback-and-drift-sdk-11-experimental)). A pack declares per item type the fields whose
+  after-values matter (`itemTypes[].values`, a sensitive one compared by presence only); a description's item carries
+  `valueDigests`, bound by its `merkle/1` digest only when non-empty (every existing vector unchanged; a new one). The
+  CLI gate maps them with `describe.map.values`, and a `gate.yaml` `readback` block (`command` or `input`, `items`,
+  `map`, `inventory: hold | dryRun`) makes `report` read the target back after an applied outcome, fold the pre-apply
+  inventory and every change recorded applied on the target in chain order, and record `digest-mismatch` (this
+  change's own items) or `untraced-apply` (a difference no cleared change explains), exiting 1. `clearance gate drift`
+  records every difference from a local baseline and the changes applied since as one `drift` exception, naming the
+  change that set the expectation. The core's `GET /v1/clearances?target=<scope>/<environment>&applied=true
+  &since=&until=[&kind=]` (D-12) lists a target's applied changes in outcome order, for a principal its provider's
+  `protection` entries name for the scope; the Go client gains `AppliedChanges`, and `sdk/gate` gains
+  `Runner.AppliedChanges` and `Report.Addresses` (sent by `DigestMismatch` and `UntracedApply`). The Flyway example
+  declares its value fields and reads back. `gate.yaml` `sensitive` lists secret fields' pointers: the gate sends `present`
+  or nothing for them, and refuses a value before any request.
+
+- Beta: rule tables in `clearance.kind/v1`. A kind's `rows` are rules written as a table (`when` with `type`, `op`,
+  `fieldsUnder`, `attr` and `fact`; a `tier`, or a `raise` with a `floor`), compiled at load to the same CEL rules, so
+  they run in the one evaluator. `clearance kinds fmt <pack>` prints a pack's rules back as rows where it can, and
+  `clearance kinds explain <pack> --table` prints a kind's item type, op, tier and why (`terraform-plan` prints the
+  Terraform baseline as rows). `rows` in `schemas/kind.schema.json` is additive.
+- Experimental: mapping presets (`operations`, `diff`) for common dry-run output shapes; `describe.map` in a
+  `clearance.gate/v1` config may be a preset (`{preset: operations, ...}`) instead of CEL members (additive in
+  `schemas/gate.schema.json`). `clearance gate init --tool <name> --sample <file>` writes a `gate.yaml`, a kind pack
+  with a starter table (every item type at tier 2) and one fixture per sample, which pass `kinds lint`, `gate test`
+  and `gate hold --dry-run` as written.
+
+- Beta: the conformance suite's gate role takes a kind loaded from a signed pack (SDK-17). With the run's packs in
+  `conformance.Options.KindPacks`, `Kind` may name a kind in them: the harness loads the packs as the core does, the
+  gate declares the `described` flow, it is asked for changes of tiers 1 to 3 (and 0 when the kind has an item rule of
+  tier 0), `gate.kind-fixtures` runs the loaded pack's own fixture tests, and `gate.describe-deterministic` checks
+  that each `merkle/1` root recomputes. Both CLI gate examples (`examples/gates/flyway`, `examples/gates/helm`) reach
+  L1 for their pack kinds through the real `clearance gate hold`, `release` and `report`. `clearance conformance` has
+  no flag for kind packs yet, so a pack kind's run is from Go.
+
+- The generic CLI gate can pin the core's token signing key and require a verified clearance token (Beta, off by
+  default; [docs/gate/trust-model.md](docs/gate/trust-model.md)). `clearance gate hold`, `release` and `run` take
+  `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`, or the same environment variables as
+  `clearance hold`; the experimental `gate` action takes `trusted-key-file`, `trusted-key-thumbprint` and
+  `require-token`. With a pin, a change exits 1 when its token is missing or signed by any other key, even one the core
+  serves; `--require-token` alone refuses a change whose token is missing or does not verify; `run` then never starts
+  the apply. A `--require-token=false` given beside a pin has no effect, and the command says so. With either option
+  `hold --no-wait` checks a cleared change's token too. With neither, the commands behave as before and print one line
+  on stderr saying the token is not pinned or required.
+
+- Gates can pin the core's token signing key and require a verified clearance token (Beta, off by default;
+  [docs/gate/trust-model.md](docs/gate/trust-model.md)). `clearance hold`, `clearance release` and `clearance register`
+  take `--trusted-key-file` (a PEM public key or JWKS file), `--trusted-key-thumbprint` (RFC 7638, repeatable) and
+  `--require-token`, or `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` (comma separated) and
+  `CLEARANCE_REQUIRE_TOKEN`; the `terraform` and `register` actions take `trusted-key-file`, `trusted-key-thumbprint`
+  and `require-token`. With a pin, a token verifies only against a pinned key (a key the core serves counts only when
+  its recomputed thumbprint is pinned) and a change without a token is refused, so a substituted core cannot clear a
+  change the real core never cleared; `--require-token` alone refuses a change whose token is missing or does not verify
+  (exit 1). A `--require-token=false` given beside a pin has no effect, and the command says so. `release` now verifies
+  the token against the plan file's digest when either option is set. With neither, the gates behave as before and print
+  one line on stderr saying the token is not pinned or required. `sdk/gate` (Beta API change): `Config.TrustedKeys`,
+  `TrustedThumbprints` and `RequireToken`, `LoadTrustedKeys`, `Runner.Pinned`, `Runner.RequireToken`, `ErrUnpinnedKey`
+  and `ErrNoToken`; `VerifyFeed` follows the pin too, and `VerifyToken` checks tokens of kinds loaded from a pack (bound
+  to their root as `tree_root`) instead of refusing them. With a pin or `RequireToken`, `Run` holds every tier while the
+  core is unreachable, tiers 0 and 1 included, unless the gate already holds a valid signed token for that exact change,
+  and `New` refuses a `Config.Outage` of `allow-and-record`: the tier is the core's unsigned word.
+
+- Python client: `CoreClient.verify_token(change_id, token, expect=...)` verifies a clearance token (DSSE signature, ES256
+  P-256; issuer, expiry, change id, the served nonce, and the subject's root, as `sdk/gate` does), with the options
+  `trusted_key_file`, `trusted_thumbprints` and `require_token`. When a pin is configured, keys from `keys()` are used only
+  when their recomputed RFC 7638 thumbprint is pinned. It needs `cryptography`, the optional extra `clearance-core-client[verify]`; the base
+  install stays dependency-free, and a client with no pin and no `require_token` behaves as before (beta, off by
+  default). Shared vectors for Go and Python: `schemas/vectors/token-v1.json`.
+
+- Search and coverage over a mirrored stream (beta): `GET /v1/sync/streams/{id}/evidence` and
+  `GET /v1/sync/streams/{id}/coverage` on clearance-api, for the stream's principals, readers and admins
+  ([docs/sync/search.md](docs/sync/search.md)). Migration 9 adds two derived tables. With streams held,
+  the core indexes them in the background after the first start, and both routes answer `503` until a stream is done. An
+  install that manages its own database grants must add `clearance_sync_index` and `clearance_sync_index_state`
+  ([docs/upgrade.md](docs/upgrade.md)).
+
+- A mirrored stream's registration takes an optional `readers` list (beta): callers that may read that stream and never write
+  it. An update without the field clears the list. The `sync.stream.register` record names it, and migration 7 adds one
+  nullable column. Upgrade a receiver before sending it the field ([docs/sync.md](docs/sync.md#registering-a-stream)).
+  After a rollback and a return, send each registration again if a reader was meant to be removed
+  ([docs/upgrade.md](docs/upgrade.md)).
+
+- `pkg/syncverify` has `RecordBytes`: a record's canonical JSON with its `hash`, the line a packet's
+  `evidence/records.jsonl` has for it. A record whose hash does not match is an error
+  ([docs/consumers.md](docs/consumers.md)).
+
+### Changed
+
+- The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change (not only the Argo CD plugin's), in either
+  enforcement mode: `enforcement` set, no `previous_enforcement`, result "enforcement is enforce (first registration from
+  this principal)". Before, a principal that only ever ran in `enforce` never had its mode on the chain, and the first
+  switch record named a previous mode no record showed. A switch still writes one record with both fields; the same mode
+  twice writes nothing. A stored config record with no `enforcement` string counts as no record, so the next registration
+  writes a first record. No new field. Upgrade note: an existing install gets one `deploy.config` for each registering principal
+  with no stored mode, at its first registration after the upgrade, with no previous mode.
+
+- Docs: Argo CD is now the main way to install and upgrade Clearance, and Helm the second. A new page,
+  [Installing with Argo CD](docs/install/argocd.md), and an example folder to copy, `docs/examples/argocd/`: one Application
+  that takes the published chart by version, your values in your own Git repository, and no secret in Git. CI installs and
+  upgrades the folder with a real Argo CD and compares the result with `helm install`. The docs check refuses a fixed
+  Clearance version in an Application too.
+
+- Docs: the Argo CD plugin guide, the install guide, the upgrade guide and the Kubernetes audit collector's page are
+  each split into pages, with the text moved and not reworded. The old addresses stay, and a link into an old section
+  moves to the new page. New upgrade notes go in `docs/upgrade/notes-by-release.md`. No page under `docs/` may now be
+  over 6,000 words; nine pages have their own limits for now.
+
+- A packet of a chain that accepted mirrored streams now lists them in `header.mirrored_streams_not_read`, says in the
+  coverage statement and the PDF that their records are not in it, and `clearance packet` prints the same on stderr.
+  A receiver's packet of the same window therefore has a new id. Packets of other chains are unchanged.
+
+- The Terraform tier table runs on the kind engine (SDK-6): it is the rules and fixtures of the embedded kind
+  `terraform-plan` (`builtin: true` dropped), and a `GatePolicy` that sets its own tier-3 types, tag-only fields or
+  tier-2 types replaces the matching rules. No behaviour change: every recorded Terraform plan gives the same tiers and
+  reasons, and `clearance hold`, `release`, `report` and `terraform/action.yml` are unchanged. `clearance kinds lint`
+  and the conformance check `gate.kind-fixtures` now run the kind's 14 fixtures. One new refusal: a
+  `workspaces.tiers` glob in `clearance.yaml` over 256 characters is `DG-POLICY`, and the file's schema refuses
+  it too. Argo CD's `manifest-tree` stays in Go
+  ([The terraform-plan subject](docs/gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
+
+### Fixed
+
+- A scoped evidence read of a few records (a page, one record, one task or session) by a person or a session reader
+  looks up the first `session.open` of those records' tasks only, instead of first listing the first open of every
+  task on the chain. It no longer grows slower with every session ever opened. Counts over more than one task or
+  session, and the Map, work as before.
+
+- The `session-reader` role keys task ownership on the pair (verified caller, `task_id`). Before, whichever caller opened
+  a `task_id` first owned it, so one gateway could take another's task by guessing its id. Now two callers that use the
+  same id have two separate tasks, and a session reader sees only the records that name it as their caller. Choose task
+  and session ids at random, at least 128 bits (for example 32 hex characters). The core builds one more index,
+  `clearance_evidence_session_open_caller`, in the background after the upgrade.
+
+- **A held model change names only a model that ran (CF-45).** The reason of an Argo CD plugin's held model change
+  (CF-43) said `model changed from` the newest registered model of the object, even one whose change was held and then
+  denied, expired or superseded, so it never ran. It now reads the newest registration whose change was ever cleared (a
+  change cleared and later superseded counts) or that was recorded in record-only mode. The store keeps whether a change
+  was ever cleared (`clearance_changes.ever_cleared`, migration 8, `change-ever-cleared`, an expand migration); the
+  changes already there are backfilled in the background after the core starts. No evidence or API change.
+
+- All five charts render as a dependency of a chart that keeps its own values under `global`. Helm passes a parent's whole
+  `global` to every dependency, and the charts refused each key there that was not `imageRegistry` or `imagePullSecrets`.
+  Other keys are now ignored; those two are checked as before.
+
+- Docs site: the install and upgrade commands name the latest release, also when that is a patch release. The site is
+  published again when a new release becomes the latest.
+
+- The docs site has a search box again. The theme drew none, and a second search script failed on every page.
+
+- Docs: the `helm install`, `helm upgrade` and `clearance upgrade check` commands name the release the docs were built
+  for. Three pages still named 0.75.0 after 0.76.0 was out. The docs check now refuses a fixed version there.
+
+- A mirrored stream's `principals` and `readers` globs may be 256 characters long, as the schema says. The core counted
+  bytes.
+- The clearance chart quotes the name in `core.correlation.hmacKey.existingSecret`, so a name that YAML reads as another
+  type, such as `null`, works.
+- `POST /v1/records` answers an identifier too long for an index with a `400`, not a `503`, also when the database's messages
+  are not in English.
+
+- A change under a kind pack (beta) is no longer recorded with the operational class `none` when it has items and no
+  rule that fired names a class, or no rule fired. It is recorded as `availability`, the mapping's fallback, as a
+  Kubernetes kind the mapping does not name already is. The pack format and the mapping version do not change, and
+  records already written keep their class. `clearance kinds lint` warns about a rule with no `class`; its exit code
+  does not change ([The clearance.kind/v1 format](docs/change-description.md)).
+- A held change of a pack kind that is registered again names the operational-class mapping its new classes were
+  computed with (`class_mapping`). It kept the mapping it was first stored with, or none.
+
+- A packet now carries the core's monitoring flips that are still in force when its window starts, beside the last
+  health record before the window. Before, when a degraded or blind collector record followed a flip before the window,
+  `clearance verify` could refuse an honest packet because its coverage statement did not recompute. Make such a packet
+  again; packets that verify today still do.
+
+- A packet now carries the health record that directly precedes, by `seq`, a health record of its window when that one
+  is dated before the window. Before, when records were dated out of `seq` order around the window's start,
+  `clearance verify` could refuse an honest packet because its coverage statement did not recompute. Make such a packet
+  again; packets that verify today still do.
+
+- `sdk/gate` (Beta): a verified `Grant` carries the tier from the signed clearance token, and `Run` refuses a cleared
+  change whose answered tier differs from it. `VerifyToken`, and with it `clearance gate`, also refuses a token for
+  another repository than the description's (compared without case).
+
+- `sdk/gate` accepts the clearance token of a pushed merge commit whose manifest tree was cleared on its pull request.
+  `VerifyToken` compared the commit, which is the pull request's head in that token, and refused the change. For a
+  `manifest-tree` described with no pull request it now compares the tree, target and repository, as the core does when
+  it looks the change up. Every other token still has to name the commit.
+
+- `GET /v1/coverage` for a window in the past no longer fails with `503 {"error": "read failed"}`: the health look-back
+  before the window was bounded only below, so it read every health record written since the window (past the
+  statement timeout for a window two weeks back on a chain of millions of records). It is now bounded above by seq too,
+  and a past window costs what a recent one does.
+
 ## [0.76.1] - 2026-12-25
 
 ### Fixed

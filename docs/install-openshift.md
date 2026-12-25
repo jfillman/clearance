@@ -84,7 +84,8 @@ its DSN as a Secret (key `uri`; never in a values file). Put the database's addr
 `networkPolicy.postgres.to` of the values file.
 
 ```shell
-oc -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:<password>@<host>:5432/clearance'
+# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown
+read -rs DSN && printf %s "$DSN" | oc -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
 ```
 
 **CloudNativePG from OperatorHub.** Install the CloudNativePG operator from OperatorHub, then set `cnpg.enabled: true` in the
@@ -105,7 +106,8 @@ provider. In the provider (Okta, for example), create one confidential web appli
 - note its client ID and secret, and create the secret in the cluster (never in a values file):
 
 ```shell
-oc -n clearance create secret generic clearance-web-client --from-literal=client-secret='<the client secret>'
+# paste the client secret; it is not shown
+read -rs SECRET && printf %s "$SECRET" | oc -n clearance create secret generic clearance-web-client --from-file=client-secret=/dev/stdin; unset SECRET
 ```
 
 The web UI forwards the person's ID token to the core, and the core requires its audience to be `oidc.audience`. The example
@@ -436,6 +438,10 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 
 ## Moving to enforce
 
+**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
+its change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
+covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next
 ([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):
@@ -555,7 +561,8 @@ order that keeps the cluster safe, and was not run:
    `helm uninstall` leaves it and every grant in place; remove it yourself when no grant is wanted (`oc delete crd clearancegrants.<group>`; `clearance product-domain names` prints the group), and any
    namespace label the agent set (its `protected-by` label says which are its).
 4. `helm uninstall clearance -n clearance`. **The evidence chain is in Postgres and stays there**: drop the database only when
-   you have exported what you must keep (`clearance packet`, [packet.md](packet.md)). The core's signing key and the web client's
+   you have exported what you must keep (`clearance packet`, [packet.md](packet.md)). With `cnpg.enabled` the chart's
+   `Cluster` stays too, and is deleted by name ([chart.md](install/chart.md#removing-the-release-keeps-the-database)). The core's signing key and the web client's
    Secrets are yours to remove.
 5. Remove the `ClusterLogForwarder`, the observe-k8s release and the `APIServer` audit profile if you set them.
 

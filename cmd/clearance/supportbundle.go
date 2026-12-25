@@ -70,7 +70,7 @@ func supportBundle(ctx context.Context, args []string, stdout, stderr io.Writer)
 		{"README.txt", []byte(bundleReadme(now))},
 		{"version.txt", []byte(versionText())},
 		{"settings.txt", []byte(settingsText(settings))},
-		{"doctor.txt", []byte(doctorText(ctx))},
+		{"doctor.txt", []byte(doctorText())},
 	}
 	var errLines string
 	switch *logs {
@@ -387,12 +387,12 @@ func settingsText(settings []setting) string {
 	return b.String()
 }
 
-// doctorText runs the doctor checks this release has, in-process, and keeps what they print.
-func doctorText(ctx context.Context) string {
+// doctorText runs the doctor checks this release has, in-process, and keeps what they print, without the names of people.
+func doctorText() string {
 	var b strings.Builder
 	b.WriteString("# The general `clearance doctor` is not built yet; these are the checks that exist.\n\n$ clearance doctor directory\n")
 	var out, errb bytes.Buffer
-	code := doctorDirectory(ctx, nil, &out, &errb)
+	code := directoryChecks(nil, &out, &errb, false)
 	b.Write(out.Bytes())
 	b.Write(errb.Bytes())
 	fmt.Fprintf(&b, "(exit %d)\n", code)
