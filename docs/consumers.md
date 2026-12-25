@@ -322,6 +322,8 @@ CI checks each pull request's two documents against the base branch's (`internal
 change fails without a new minor revision. A breaking one fails without a new major revision: a route, field or component
 removed, a field newly required in a request or newly optional in a response, a response's type or set of values changed,
 a request's narrowed, and any change the check cannot show to be additive.
+A response that names another component is additive when that component promises all that the old one did, and the old one
+stays in the document.
 (`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
 
 While the core is 0.x:
