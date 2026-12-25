@@ -150,7 +150,7 @@ class CheckPages(unittest.TestCase):
         docs = Path(__file__).resolve().parents[2] / "docs"
         page_text = (docs / "install" / "argocd.md").read_text(encoding="utf-8")
         blocks = re.findall(r"^```yaml\n(.*?)^```$", page_text, re.S | re.M)
-        for name in ("apps/clearance.yaml", "values/clearance.yaml"):
+        for name in ("apps/clearance-app.yaml", "values/clearance-values.yaml"):
             text = (docs / "examples" / "argocd" / name).read_text(encoding="utf-8")
             text = text.replace(check_pages.EXAMPLE_VERSION, "{{ clearance_version }}")
             lines = [re.sub(r"(^|\s+)#.*$", "", x) for x in text.split("\n")]

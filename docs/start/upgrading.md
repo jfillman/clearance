@@ -41,7 +41,7 @@ clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example
   --provider argocd-agent=0.74.0
 ```
 
-Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance.yaml`, merge it, and check the result:
+Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
 
 ```shell
 kubectl -n argocd get application clearance                                    # Synced, Healthy

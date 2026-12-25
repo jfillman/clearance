@@ -82,7 +82,7 @@ next are in [Installing with Argo CD](../install/argocd.md).
 The same namespace, Secret and values file, with no Argo CD:
 
 ```shell
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 

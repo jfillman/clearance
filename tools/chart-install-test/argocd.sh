@@ -111,10 +111,10 @@ open(path, "w").write(text.replace(old, new))
 PY
 }
 fill bootstrap.yaml https://git.example.com/platform/gitops.git "$git_url"
-fill apps/clearance.yaml https://git.example.com/platform/gitops.git "$git_url"
-fill apps/clearance.yaml "targetRevision: CLEARANCE_VERSION" "targetRevision: $PREV_VERSION"
-fill values/clearance.yaml 10.0.12.0/24 "$pod_cidr"
-values=$gitops/clearance/values/clearance.yaml
+fill apps/clearance-app.yaml https://git.example.com/platform/gitops.git "$git_url"
+fill apps/clearance-app.yaml "targetRevision: CLEARANCE_VERSION" "targetRevision: $PREV_VERSION"
+fill values/clearance-values.yaml 10.0.12.0/24 "$pod_cidr"
+values=$gitops/clearance/values/clearance-values.yaml
 commit() { # MESSAGE: commit everything and push it, which is all that a change to the install is
   git -C "$gitops" add -A
   git -C "$gitops" -c user.name=ci -c user.email=ci@example.test -c commit.gpgsign=false commit -q -m "$1"
@@ -332,15 +332,15 @@ fi
 
 # ---- 3. the upgrade to the chart in this checkout ---------------------------------------------------------------------
 step "Argo CD: the same version from the test's registry"
-fill apps/clearance.yaml "repoURL: $published " "repoURL: $registry/charts "
+fill apps/clearance-app.yaml "repoURL: $published " "repoURL: $registry/charts "
 commit "Take the chart from the test's registry"
 wait_synced "$registry/charts" "$PREV_VERSION"
 
 step "Argo CD: the upgrade, by a changed version in Git"
-fill apps/clearance.yaml "targetRevision: $PREV_VERSION" "targetRevision: $CANDIDATE"
+fill apps/clearance-app.yaml "targetRevision: $PREV_VERSION" "targetRevision: $CANDIDATE"
 commit "Clearance $CANDIDATE"
 changed=$(git -C "$gitops" diff --numstat HEAD~1)
-[ "$changed" = "$(printf '1\t1\tclearance/apps/clearance.yaml')" ] || { echo "the upgrade commit is more than one line: $changed"; exit 1; }
+[ "$changed" = "$(printf '1\t1\tclearance/apps/clearance-app.yaml')" ] || { echo "the upgrade commit is more than one line: $changed"; exit 1; }
 wait_synced "$registry/charts" "$CANDIDATE"
 same_as_helm "$CANDIDATE"
 after=$(chain --anchor "$recorded")

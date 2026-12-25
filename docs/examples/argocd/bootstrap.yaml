@@ -1,5 +1,5 @@
 # Applied once by hand: it makes Argo CD keep every file in clearance/apps/ applied, so a version changed there in Git
-# is what upgrades Clearance. If you already have a parent (an app of apps, an ApplicationSet), add apps/clearance.yaml
+# is what upgrades Clearance. If you already have a parent (an app of apps, an ApplicationSet), add apps/clearance-app.yaml
 # to it and leave this file out.
 #
 #   kubectl apply -f clearance/bootstrap.yaml

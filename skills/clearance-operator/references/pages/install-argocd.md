@@ -22,12 +22,12 @@ Git repository as `clearance/`:
 | File | What it is |
 |---|---|
 | `clearance/bootstrap.yaml` | An Application that keeps `clearance/apps/` applied. You apply it once |
-| `clearance/apps/clearance.yaml` | The Application for the core and the read API |
-| `clearance/values/clearance.yaml` | The chart's values |
+| `clearance/apps/clearance-app.yaml` | The Application for the core and the read API |
+| `clearance/values/clearance-values.yaml` | The chart's values |
 | `clearance/secrets/clearance-db.yaml` | Optional: an ExternalSecret for the database Secret |
 
 Replace four things: `git.example.com/platform/gitops.git` with your repository (in `bootstrap.yaml` and
-`apps/clearance.yaml`), `CLEARANCE_VERSION` with `{{ clearance_version }}`, the database's address range, and the callers. The
+`apps/clearance-app.yaml`), `CLEARANCE_VERSION` with `{{ clearance_version }}`, the database's address range, and the callers. The
 files name Argo CD's namespace as `argocd`; change it if yours differs.
 
 ## 1. What must exist first
@@ -65,7 +65,7 @@ files name Argo CD's namespace as `argocd`; change it if yours differs.
 
 ## 2. The core and the read API
 
-The Application, `clearance/apps/clearance.yaml`. Its first source is the published chart, by version. Its second is your
+The Application, `clearance/apps/clearance-app.yaml`. Its first source is the published chart, by version. Its second is your
 repository, named `values`, so that `$values` in `valueFiles` is that repository's root:
 
 ```yaml
@@ -85,7 +85,7 @@ spec:
       targetRevision: {{ clearance_version }}
       helm:
         valueFiles:
-          - $values/clearance/values/clearance.yaml
+          - $values/clearance/values/clearance-values.yaml
     - repoURL: https://git.example.com/platform/gitops.git
       targetRevision: main
       ref: values
@@ -95,7 +95,7 @@ spec:
       selfHeal: true
 ```
 
-The values, `clearance/values/clearance.yaml`:
+The values, `clearance/values/clearance-values.yaml`:
 
 ```yaml
 productDomain: clearancehq.dev
@@ -117,7 +117,7 @@ Commit and push the folder, then apply the bootstrap once:
 kubectl apply -f clearance/bootstrap.yaml
 ```
 
-If you already have a parent (an app of apps or an ApplicationSet), add `apps/clearance.yaml` to it and leave
+If you already have a parent (an app of apps or an ApplicationSet), add `apps/clearance-app.yaml` to it and leave
 `bootstrap.yaml` out.
 
 - **The registry has no `oci://`.** With `chart:` set, Argo CD reads a `repoURL` with no scheme as an OCI registry
@@ -147,7 +147,7 @@ string from a place that can reach the database.
 
 Add these when the core is Healthy. Each calls the core, so it only fails and retries before that.
 
-1. **The audit collectors**, the [Kubernetes](https://docs.clearancehq.dev/observe-k8s.md) and [AWS](https://docs.clearancehq.dev/observe-aws.md) ones: copy `apps/clearance.yaml` to a new
+1. **The audit collectors**, the [Kubernetes](https://docs.clearancehq.dev/observe-k8s.md) and [AWS](https://docs.clearancehq.dev/observe-aws.md) ones: copy `apps/clearance-app.yaml` to a new
    file in `apps/`, and change the Application's name, the `chart` (`clearance-observe-k8s`), the values file and the
    destination namespace. Give each chart the same `productDomain`.
 2. **The gate for your applications**: the `clearance-argocd-agent` chart the same way, then the plugin, which is a sidecar
@@ -179,7 +179,7 @@ An upgrade is a changed version in Git. The sync is automatic, so the check come
 
 2. Read [the release's notes](https://docs.clearancehq.dev/upgrade/notes-by-release.md). If the check names a no-rollback release,
    [take a backup](https://docs.clearancehq.dev/backup.md).
-3. On exit 0, change `targetRevision` in `clearance/apps/clearance.yaml`, and merge it. Argo CD polls Git about every
+3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and merge it. Argo CD polls Git about every
    three minutes unless you have a webhook.
 4. [Check it](#3-check-it) again.
 

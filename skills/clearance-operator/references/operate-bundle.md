@@ -187,7 +187,7 @@ next are in [Installing with Argo CD](https://docs.clearancehq.dev/install/argoc
 The same namespace, Secret and values file, with no Argo CD:
 
 ```shell
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 
@@ -247,7 +247,7 @@ clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example
   --provider argocd-agent=0.74.0
 ```
 
-Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance.yaml`, merge it, and check the result:
+Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
 
 ```shell
 kubectl -n argocd get application clearance                                    # Synced, Healthy

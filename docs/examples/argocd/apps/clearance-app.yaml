@@ -17,7 +17,7 @@ spec:
       targetRevision: CLEARANCE_VERSION
       helm:
         valueFiles:
-          - $values/clearance/values/clearance.yaml
+          - $values/clearance/values/clearance-values.yaml
     - repoURL: https://git.example.com/platform/gitops.git   # your Git repository
       targetRevision: main
       ref: values
