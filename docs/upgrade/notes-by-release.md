@@ -374,3 +374,15 @@ change.
   stream that holds records.
 - **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
   meanwhile.
+
+## 0.78.0: the owner fallback comes before the outside group {#owner-fallback-wins}
+
+This is for an install that sets both `vocabulary.gateOwnerFallback` and `vocabulary.gateOutsideGroups`, and only for apps that
+have no owner in the change request or the directory. Until now such a change was owned by the first outside group, and the
+fallback was ignored. From 0.78.0 the fallback owns it.
+
+- **Before you upgrade**, check that the fallback group exists in your directory and has people in it: they give the owner clear
+  from now on. People who are only in the outside group can no longer give it; they still give the outside clear of a tier 3
+  change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
+- **A holding change** keeps its owner until it is registered again, and then takes the fallback group. A change that is already
+  decided keeps its owner and its decision.

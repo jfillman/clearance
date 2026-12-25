@@ -380,8 +380,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		req.Owner = s.Owners.OwnerOf(ctx, req.App)
 	}
 	if req.Owner == "" {
+		// The fallback an operator sets wins; the first outside group stands in only when there is none.
 		req.Owner = vocab.Get().OwnerFallback
-		if len(s.Policy.OutsideGroups) > 0 {
+		if req.Owner == "" && len(s.Policy.OutsideGroups) > 0 {
 			req.Owner = s.Policy.OutsideGroups[0]
 		}
 	}

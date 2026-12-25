@@ -109,7 +109,8 @@ vocabulary:
   # CLEARANCE_BASELINE_DENY_PATHS (default CODEOWNERS, **/CODEOWNERS, .github/**) and _FIELDS (default none)
   baselineDenyPaths: []
   baselineDenyFields: []
-  # CLEARANCE_GATE_OUTSIDE_GROUPS (default none) and CLEARANCE_GATE_OWNER_FALLBACK (default none)
+  # CLEARANCE_GATE_OUTSIDE_GROUPS (default none) and CLEARANCE_GATE_OWNER_FALLBACK (default none: the
+  # first outside group owns a change nobody names an owner for)
   gateOutsideGroups: []
   # CLEARANCE_GATE_RELEASE_STAMPS: JSON pointers of what a release stamps on its objects, not counted as changes
   # (default the app.kubernetes.io/version label, on the object and its pod template)

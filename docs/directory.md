@@ -112,11 +112,12 @@ in force, the refusal is logged, no record is written, and `GET /readyz` carries
 
 ## Where a change's owner comes from, and how it changes
 
-Clearance stores no owner for an app. The owner group is set on each change when it is registered (`Service.Register`, `internal/gate/service.go`, about lines 342 to 352). It is the first of these that answers:
+Clearance stores no owner for an app. The owner group is set on each change when it is registered (`Service.Register`, `internal/gate/service.go`). It is the first of these that answers:
 
 1. The `owner` field of the change request ([`schemas/change-request.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/change-request.schema.json)).
 2. The directory's owner for the app: the Backstage Component's `spec.owner`, or the `apps:` map of the directory file.
-3. The owner fallback (`CLEARANCE_GATE_OWNER_FALLBACK`), or the policy's first outside group when there is one.
+3. The owner fallback (`CLEARANCE_GATE_OWNER_FALLBACK`).
+4. The policy's first outside group. A tier 3 change then needs two people of that one group, so set a fallback that is another group.
 
 What happens when the same change is registered again (same repository, pull request and head):
 
@@ -128,7 +129,7 @@ No API route, CLI command or admin tool changes an owner. To change who owns an 
 
 ## An app with no owner
 
-When none of the three answers (no `owner` in the request, no owner for the app in the directory, no fallback and no
+When none of the four answers (no `owner` in the request, no owner for the app in the directory, no fallback and no
 outside group), the change is still registered, with an empty owner group. A tier 0 change needs no person and clears as
 usual. The core logs a warning naming the app, and the change summary on every `deploy.*` record and stream event
 carries `ownerMissing: true`, so the UI, Slack and the CLI can show it.
