@@ -20,8 +20,9 @@ Applier); the package owns everything protocol-shaped:
     known tier and hold for an unknown one, or for every tier when the gate pins
     the core's key or requires a token, unless it already holds a valid signed
     token for that exact change;
-  - a durable outbox for the gate's reports (deploy.exception, deploy.degraded):
-    one fsynced file per report, replayed in order, never disabled.
+  - a durable outbox for the gate's reports (deploy.outcome, deploy.readback,
+    deploy.exception, deploy.degraded): one fsynced file per report, replayed in
+    order, never disabled.
 
 A gate, end to end:
 
@@ -44,17 +45,30 @@ The change description's types are aliases of the core's (internal/describe),
 and the client's types are aliases of package client's, so a value means the
 same thing on both sides. A description of manifest-tree or terraform-plan
 is registered through those kinds' own request shapes; a description of any
-other kind (one the core loads from a signed pack, SDK-2) is registered as the
-description itself. Outcome reports what an apply did (deploy.outcome, through
-the outbox). docs/gate-sdk.md is the guide; `clearance gate` (docs/cli-gate.md)
-is a gate built on this package. Config.TrustedKeys and TrustedThumbprints pin
-the core's token key (docs/gate/trust-model.md).
+other kind (one the core loads from a signed pack, SDK-2) is registered as
+the description itself. Outcome reports what an apply did (deploy.outcome,
+through the outbox) and Readback what a check of the target after it
+found (deploy.readback). docs/gate-sdk.md is the guide; `clearance gate`
+(docs/cli-gate.md) is a gate built on this package. Config.TrustedKeys and
+TrustedThumbprints pin the core's token key (docs/gate/trust-model.md).
 
 Stability: Beta (docs/consumers.md): usable and kept working, but the exported
 API may change in a minor release with a CHANGELOG entry and no deprecation
 period.
 
 CONSTANTS
+
+const (
+	ReadbackInventoryMissing          = client.ReadbackInventoryMissing          // the state from before the apply is not there or not readable
+	ReadbackCommandFailed             = client.ReadbackCommandFailed             // the command that reads the target failed
+	ReadbackOutputUnreadable          = client.ReadbackOutputUnreadable          // what it gave could not be read or mapped
+	ReadbackAppliedChangesUnavailable = client.ReadbackAppliedChangesUnavailable // the core did not list the target's applied changes
+	ReadbackAppliedChangesIncomplete  = client.ReadbackAppliedChangesIncomplete  // it listed only part of them
+	ReadbackTimeout                   = client.ReadbackTimeout                   // the gate's own time ran out
+	ReadbackOther                     = client.ReadbackOther
+)
+    Why a readback failed (ReadbackReport.Failed): a closed list. An error's own
+    text is never sent: it can hold what the readback's command printed.
 
 const (
 	RootMerkle1 = describe.RootMerkle1
@@ -172,6 +186,16 @@ type Applier interface {
 type Change = client.Change
     The client's types the SDK's API uses: aliases of package client's, so the
     example and any gate need import only this package.
+
+type CheckedValue struct {
+	Type, ID, Pointer string
+	Matched           bool
+}
+    CheckedValue is one value a readback compared with the target: a field
+    (a JSON pointer in the item's ValueDigests) of an item of the change,
+    and whether it is what was cleared. For a field the description holds
+    as present, Matched says only that the field is there: its value was not
+    checked, and the record says so.
 
 type Claims = token.Claims
     Claims are what a verified clearance token says.
@@ -350,6 +374,38 @@ type Provenance struct {
     Provenance is what a registration says about where a change came from,
     beside its description.
 
+type ReadbackReport struct {
+	// ChangeID is the change that was applied (ch-...); required.
+	ChangeID string
+	// Description is the change as it was cleared: the record's app and destination, and how each value was checked,
+	// come from it; required.
+	Description *Description
+	// At is when the gate read the target; the zero time is now.
+	At time.Time
+	// Values are the values the readback compared, and only those: a value that is not listed reads as not checked. A
+	// value the change set and a later change set again belongs to that change's readback, not here.
+	Values []CheckedValue
+	// Failed says the readback was due and compared nothing, and why: one of the Readback reasons. "" is a readback that
+	// ran. A failed one has no Values.
+	Failed string
+}
+    ReadbackReport is what a gate's readback checked after it applied a change,
+    for its deploy.readback record (docs/provider-protocol.md, Report the
+    outcome).
+
+type RefusedReport struct {
+	Name, Kind string
+	Err        error
+	// Has unexported fields.
+}
+    RefusedReport is a report the core refused for good: its name in rejected/,
+    its kind (deploy.outcome, ...) and why. Flush's error joins one for each
+    report it saw refused.
+
+func (e *RefusedReport) Error() string
+
+func (e *RefusedReport) Unwrap() []error
+
 type Report struct {
 	Principal   string
 	Target      string
@@ -437,6 +493,17 @@ func (r *Runner) Outcome(ctx context.Context, rep OutcomeReport) error
 func (r *Runner) Pinned() bool
     Pinned says whether the gate pins the core's key (Config.TrustedKeys or
     TrustedThumbprints).
+
+func (r *Runner) Readback(ctx context.Context, rep ReadbackReport) error
+    Readback puts a deploy.readback report in the outbox and sends the outbox.
+    Send it after the change's Outcome: the core takes it only for a change
+    with an outcome that says it was applied, and only from the provider that
+    registered the change. It carries names and results, never a value or a
+    digest. A list over 2,000 values or 200 KiB is cut, the values that differ
+    kept first, and the record says it was. nil means the report is on disk and
+    either recorded or waiting for the core; an error means it is not on disk,
+    or the core refused it (one older than the record's kind does). The record
+    changes no state: report a difference with DigestMismatch as well.
 
 func (r *Runner) Register(ctx context.Context, d *Description, p Provenance) (*Change, error)
     Register describes nothing itself: it registers d with p through POST
