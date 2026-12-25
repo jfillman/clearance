@@ -1,0 +1,4 @@
+{{ include "observe-aws.values" . -}}
+{{- with include "observe-aws.renamed" . }}
+DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
+{{- end }}

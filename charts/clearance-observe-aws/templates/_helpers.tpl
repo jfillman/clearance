@@ -64,3 +64,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 true
 {{- end -}}
 {{- end -}}
+{{- /* The image: by image.digest when set, else by tag (which may itself carry a digest). */ -}}
+{{- define "observe-aws.image" -}}
+{{- $repo := include "observe.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-observe-aws") -}}
+{{- if .Values.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) -}}{{- fail "image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (toString (.Values.image.tag | default (printf "v%s" .Chart.AppVersion))) -}}
+{{- end -}}
+{{- end -}}

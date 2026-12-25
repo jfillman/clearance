@@ -1,3 +1,4 @@
+{{- include "observe-aws.values" . -}}
 {{- if not .Values.account }}{{ fail "account is required (the observed AWS account)" }}{{ end }}
 {{- if not .Values.apiURL }}{{ fail "apiURL is required (clearance-api)" }}{{ end }}
 {{- if not .Values.coreURL }}{{ fail "coreURL is required (the core)" }}{{ end }}
@@ -11,4 +12,4 @@
 {{- $trailReader := include "observe-aws.role" (dict "ctx" . "key" "trailReader") }}
 {{- if and .Values.trail.bucket (not .Values.aws.trailRoleARN) (not $trailReader) }}{{ fail "aws.trailRoleARN is required when trail.bucket is set (the logging account's read role), or aws.trailReader" }}{{ end }}
 {{- if and .Values.trail.bucket (not .Values.trail.prefix) }}{{ fail "trail.prefix is required when trail.bucket is set" }}{{ end }}
-{{- if and (not .Values.rules_bundle) (not .Values.ruleset.applyRoles) }}{{ fail "ruleset.applyRoles is required: the gated apply roles' session-issuer ARNs" }}{{ end }}
+{{- if and (not .Values.ruleset.override) (not .Values.ruleset.applyRoles) }}{{ fail "ruleset.applyRoles is required: the gated apply roles' session-issuer ARNs" }}{{ end }}
