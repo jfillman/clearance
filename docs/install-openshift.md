@@ -84,7 +84,8 @@ its DSN as a Secret (key `uri`; never in a values file). Put the database's addr
 `networkPolicy.postgres.to` of the values file.
 
 ```shell
-oc -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:<password>@<host>:5432/clearance'
+# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown
+read -rs DSN && printf %s "$DSN" | oc -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
 ```
 
 **CloudNativePG from OperatorHub.** Install the CloudNativePG operator from OperatorHub, then set `cnpg.enabled: true` in the
@@ -105,7 +106,8 @@ provider. In the provider (Okta, for example), create one confidential web appli
 - note its client ID and secret, and create the secret in the cluster (never in a values file):
 
 ```shell
-oc -n clearance create secret generic clearance-web-client --from-literal=client-secret='<the client secret>'
+# paste the client secret; it is not shown
+read -rs SECRET && printf %s "$SECRET" | oc -n clearance create secret generic clearance-web-client --from-file=client-secret=/dev/stdin; unset SECRET
 ```
 
 The web UI forwards the person's ID token to the core, and the core requires its audience to be `oidc.audience`. The example

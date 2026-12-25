@@ -70,6 +70,9 @@ Push it, apply the one bootstrap file, and check:
 
 ```shell
 kubectl apply -f clearance/bootstrap.yaml
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 kubectl -n argocd get application clearance                                    # Synced, Healthy
 kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
 ```
@@ -105,6 +108,7 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
+- [Which settings matter, and when](../install/settings.md): six to install, and the rest when you need them
 - [Installing with Argo CD](../install/argocd.md): the files, the order, checking, upgrading and rolling back
 - [Installing: the chart and its values](../install.md): every value, sizing, the witness chart, the one-writer rule
 - [Installing on OpenShift](../install-openshift.md) and [the Argo CD plugin](../install-argocd-plugin.md)

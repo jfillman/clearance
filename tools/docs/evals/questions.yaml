@@ -10,7 +10,7 @@
 # A question with `answerable: false` is one the docs cannot answer: the right answer is "That isn't in the docs."
 # `closest` names the page that comes nearest, if one does (the prompt asks the assistant to name it; not graded).
 #
-# Editing: keep about 30 answerable questions across the four audiences and five the docs cannot answer. When a page
+# Editing: keep about 35 answerable questions across the four audiences and five the docs cannot answer. When a page
 # changes on purpose, change its facts here in the same pull request. Adding or removing a question changes what a
 # score means: refresh the baseline in the same pull request (evaluate.py answers --update-baseline).
 version: 1
@@ -198,6 +198,56 @@ questions:
       - It lists the names of settings with every value withheld.
       - It sends nothing anywhere; read the archive before sending it.
     pages: [backup.md, cli.md]
+
+  # Five of the form "do I need X yet?" (DOC-17): the levels of install/settings.md.
+  - id: O-10
+    audience: operate
+    question: I am installing Clearance on a test cluster for the first time. Do I need the evidence ledger and a witness yet?
+    facts:
+      - No, not to install it. The ledger with a witness is for before production (level 2).
+      - The ledger is off by default (ledger.enabled is false).
+    pages: [install/settings.md, install/settings/network.md, install/values-workloads.md]
+    checked: charts/clearance/values.yaml (ledger.enabled false)
+
+  - id: O-11
+    audience: operate
+    question: We are about to put Clearance into production. Do we need people's sign-in and the group directory yet?
+    facts:
+      - Yes. Both are set before production (level 2).
+      - Without them no person can clear a held change.
+      - A tier 3 change also needs a person from a second group, set in vocabulary.gateOutsideGroups.
+    pages: [install/settings.md, directory.md]
+    checked: internal/gate/change.go (the owner and outside seats), charts/clearance/values.yaml (oidc, directory, gateOutsideGroups empty)
+
+  - id: O-12
+    audience: operate
+    question: Our approvers are happy with the command line. Do I need to turn on the Slack service or the web UI yet?
+    facts:
+      - No. Both are optional features you turn on when you need them (level 3).
+      - Both are off by default.
+      - They are turned on with slack.enabled and web.enabled.
+    pages: [install/settings.md, slack.md, web.md]
+    checked: charts/clearance/values.yaml (slack.enabled and web.enabled false)
+
+  - id: O-13
+    audience: operate
+    question: My cluster runs Cilium and I am doing a basic install. Do I need to set anything for Cilium yet, or can it wait?
+    facts:
+      - Set it now, in the base install. It cannot wait.
+      - The setting is networkPolicy.kubeAPIServer.ciliumEntity, set to true.
+      - Without it every caller is answered 401.
+    pages: [install/settings.md, install/settings/network.md, install/values-workloads.md]
+    checked: charts/clearance/values.yaml and templates/networkpolicy.yaml (ciliumEntity false renders no CiliumNetworkPolicy)
+
+  - id: O-14
+    audience: operate
+    question: Do I need the token signing key yet if I only want to install Clearance and register a few changes?
+    facts:
+      - No, not to install it and register changes. It is set before production (level 2).
+      - The setting is signing.existingSecret.
+      - Without the key no clearance token is issued, so a gate that checks tokens admits nothing.
+    pages: [install/settings.md, install/settings/gate.md, install/chart.md]
+    checked: charts/clearance/values.yaml (signing.existingSecret empty) and internal/gate/token.go
 
   # ---- author: writing a gate or a provider (bundle /llms/author.txt) ----
   - id: A-1
