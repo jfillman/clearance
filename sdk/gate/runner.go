@@ -82,6 +82,7 @@ type Runner struct {
 	keys     *keyCache
 	pin      *token.Pin // nil: the core's own keys are trusted
 	require  bool
+	cooldown time.Duration // the client's breaker cooldown (finalFlush)
 }
 
 // New checks cfg, opens the outbox and builds the client. It makes no call to the core: call Flush (Run does) to
@@ -127,7 +128,10 @@ func New(cfg Config) (*Runner, error) {
 		return nil, err
 	}
 	r := &Runner{core: c, provider: cfg.Core.Provider, issuer: cfg.Issuer, outage: out, now: cfg.Now, box: box,
-		pin: pin, require: require}
+		pin: pin, require: require, cooldown: cfg.Core.BreakerCooldown}
+	if r.cooldown <= 0 {
+		r.cooldown = client.DefaultBreakerCooldown
+	}
 	if r.issuer == "" {
 		r.issuer = DefaultIssuer
 	}
@@ -308,18 +312,38 @@ func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
 	return res, err
 }
 
-// finalFlushWait bounds Run's last flush.
-var finalFlushWait = 5 * time.Second
+// finalFlushWait bounds Run's last flush, the wait for the breaker included. It is above the client's default cooldown
+// (5 s), so that the probe fits, and below the 7.5 s after which GitHub sends a cancelled job's process its second
+// signal (the kill comes 2.5 s later).
+const finalFlushWait = 7 * time.Second
 
-// finalFlush is a bounded, best-effort Flush that runs even when ctx has ended; nothing to send costs one ReadDir.
+// finalFlush is a bounded, best-effort Flush that runs even when ctx has ended; nothing to send costs one ReadDir. After
+// an outage the client's breaker is usually still open and sends nothing, also when the core is back: it then waits
+// until the breaker lets a call through and flushes again. Any other failure, that call's included, ends it.
 func (r *Runner) finalFlush(ctx context.Context) {
 	if names, err := r.box.pending(); err != nil || len(names) == 0 {
 		return
 	}
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalFlushWait)
 	defer cancel()
-	_ = r.Flush(fctx) // best effort: a report not sent waits in the outbox for the next Run or Flush
+	for {
+		err := r.Flush(fctx) // best effort: a report not sent waits in the outbox for the next Run or Flush
+		var u *client.UnavailableError
+		if !errors.As(err, &u) || u.Reason != client.ReasonBreakerOpen || r.cooldown >= finalFlushWait {
+			return
+		}
+		for first := true; first || r.core.BreakerState() == client.BreakerOpen; first = false {
+			select {
+			case <-fctx.Done():
+				return
+			case <-time.After(finalFlushPoll):
+			}
+		}
+	}
 }
+
+// finalFlushPoll is how often finalFlush looks at the breaker.
+const finalFlushPoll = 50 * time.Millisecond
 
 func (r *Runner) run(ctx context.Context, g Gate) (*Result, error) {
 	_ = r.Flush(ctx) // replay at start: what cannot be sent yet stays for the next flush, what is refused goes to rejected/

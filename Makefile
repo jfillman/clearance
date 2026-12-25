@@ -42,6 +42,7 @@ docs-check:
 	python3 tools/chart-install-test/follow_along_test.py
 	python3 tools/docs/settings_ref_test.py   # needs PyYAML: pip install -r tools/docs/requirements.txt
 	python3 tools/docs/settings_ref.py check
+	python3 tools/docs/settings_diff_test.py
 	python3 tools/docs/skill_refs_test.py
 	python3 tools/docs/skill_refs.py check
 

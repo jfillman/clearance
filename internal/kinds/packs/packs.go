@@ -111,6 +111,22 @@ func (l *Loader) Set() *kinds.Set {
 	return l.set.Load()
 }
 
+// Unloaded is the entries with no pack in force, in configuration order: a source: entry that has not answered.
+func (l *Loader) Unloaded() []string {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, e := range l.cfg.Entries {
+		if l.last[e] == nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // Load reads and verifies every pack for the start: any pack that does not verify, parse or fit with the others is
 // the whole load's error. A source that does not answer within the wait is left out (logged) for Watch.
 func Load(ctx context.Context, cfg Config, log *slog.Logger) (*Loader, error) {

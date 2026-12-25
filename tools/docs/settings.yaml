@@ -414,9 +414,6 @@ pages:
             empty: {means: "any registry is trusted"}
           - set: gate.unknownClusterScopedTier
             text: "The tier of a cluster-wide object whose kind the gate does not know: 2 or 3."
-          - set: gate.requireVerifiedApplyPath
-            text: "Reserved. The chart refuses a value here."
-            empty: unused
           - set: gate.kindPacks
             text: "Signed files that teach the gate more kinds of change. `gate.kindSigners` must name a signer."
             empty: {means: "only the built-in kinds"}
@@ -461,9 +458,6 @@ pages:
             empty: {means: "no token is made, and a gate that needs one admits nothing"}
           - set: signing.key
             text: "The key's name in that Secret."
-          - set: signing.kms
-            text: "Reserved for a key service. The core does not start with a value here."
-            empty: unused
           - set: token.ttl
             type: duration
             text: "How long a token lives, 1m to 24h."

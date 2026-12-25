@@ -68,7 +68,9 @@ The docs list every setting of `charts/clearance`, and the docs check fails unti
 
 1. In `charts/clearance/values.yaml`, put `# @docs level=N feature=F` directly above the key: level 1 is the base install,
    2 before production, 3 an optional feature, 4 rarely changed. A nested key without the line takes its parent's.
-2. In `tools/docs/settings.yaml`, add one line of text for the setting, and what its default means if it is empty. A new optional
+2. In `charts/clearance/values.schema.json`, add the setting with its type. The schema refuses a name it does not have, so a
+   chart without the entry does not render its own defaults. Every chart under `charts/` has such a schema.
+3. In `tools/docs/settings.yaml`, add one line of text for the setting, and what its default means if it is empty. A new optional
    feature also gets an entry under `features` and its name in the picture, `docs/visuals/settings-features.html`.
 
 Then run these and commit what they write (they need `pip install -r tools/docs/requirements.txt`):
@@ -79,6 +81,12 @@ python3 tools/docs/skill_refs.py write
 python3 tools/docs/diagrams.py render      # only when you changed the picture
 make docs-check
 ```
+
+On a pull request the chart check writes the settings you add, remove or give another default or level to the job's
+summary, with the new total. It fails for a setting without a level, and for a new top-level name that the pull
+request's title or description does not mention: name it there and say why it does not belong under another name. After
+an edit of the text, re-run the failed jobs. `python3 tools/docs/settings_diff.py --base origin/main` shows the same
+before you push (without `--text-file` it takes the text to be empty).
 
 ## GitHub Actions are pinned by commit SHA
 

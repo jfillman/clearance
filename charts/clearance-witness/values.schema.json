@@ -1,8 +1,24 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "clearance-witness chart values (the platform key; other values are documented in values.yaml)",
+  "title": "clearance-witness chart values: every setting by name and type; an unknown name is refused",
   "type": "object",
+  "additionalProperties": false,
   "properties": {
+    "podSecurity": {
+      "type": "object",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
+      "properties": {
+        "ids": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "platform"
+          ],
+          "default": "fixed"
+        }
+      },
+      "additionalProperties": false
+    },
     "nameOverride": {
       "type": "string",
       "description": "Replaces the chart name in <release>-<name> and in the app.kubernetes.io/name label."
@@ -11,16 +27,6 @@
       "type": "string",
       "description": "When set, the name of every object (truncated to 63 characters). Empty: <release>-<name>, unchanged.",
       "default": ""
-    },
-    "persistence": {
-      "type": "object",
-      "properties": {
-        "existingClaim": {
-          "type": "string",
-          "description": "An existing PersistentVolumeClaim to mount as the witness state volume. When set, the chart renders no claim.",
-          "default": ""
-        }
-      }
     },
     "global": {
       "type": "object",
@@ -47,20 +53,104 @@
         }
       }
     },
-    "podSecurity": {
+    "image": {
       "type": "object",
-      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
       "properties": {
-        "ids": {
-          "type": "string",
-          "enum": [
-            "fixed",
-            "platform"
-          ],
-          "default": "fixed"
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "digest": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string"
         }
       },
       "additionalProperties": false
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "existingSecret": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "logs": {
+      "type": "string"
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "existingClaim": {
+          "type": "string",
+          "description": "An existing PersistentVolumeClaim to mount as the witness state volume. When set, the chart renders no claim.",
+          "default": ""
+        },
+        "size": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "accessMode": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "podLabels": {
+      "type": "object"
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "from": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Set by a chart that has this one as a dependency, for its condition. This chart does not read it."
     }
   }
 }

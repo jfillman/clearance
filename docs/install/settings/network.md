@@ -34,7 +34,7 @@ More: [Evidence ledger](../values-workloads.md#evidence-ledger).
 | `ledger.key.item` | text | `ledger-key` | 2, the ledger | The key's name in that Secret. |
 | `ledger.key.store` | text | `""`, then `secret` | 2, the ledger | Where a minted key is kept. `secret` is the only place. |
 | `ledger.key.origin` | text | `""`, then `clearance-ledger` | 2, the ledger | The log's name, for a minted key. |
-| `ledger.key.generations` | number | `16` | 2, the ledger | How many minted keys the core may read back, 1 to 1000. Raise it before you rotate past it. |
+| `ledger.key.generations` | text or number | `16` | 2, the ledger | How many minted keys the core may read back, 1 to 1000. Raise it before you rotate past it. |
 | `ledger.key.denyTokenSecrets` | true or false | `false` | 2, the ledger | Adds a cluster rule that stops the core from making service-account token Secrets. |
 | `ledger.key.rotationLead` | duration | `""`, then `10m` | 2, the ledger | How long witnesses know a new minted key before it signs. |
 | `ledger.key.maxAge` | duration | `""`, never by itself | 2, the ledger | Rotates a minted key once it is this old, 24h or more. |

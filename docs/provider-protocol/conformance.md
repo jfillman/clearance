@@ -63,7 +63,7 @@ subject digest is. `info.flow` says which (omitted: the first).
 | --- | --- | --- | --- |
 | omitted | registers the manifest-tree change it is given (the reference fake) | `ch-` of repository, PR and commit | sha256 of the manifest |
 | `terraform-plan` | the Terraform gate | The change `clearance hold` registers for the saved plan, which stands for the manifest: `subject` {workspace, plan digest, resources}, no cluster, no objects. Its id is the plan's (`gate.ChangeRequest.ID`: repository, workspace, plan digest). The outcome goes through `POST /v1/clearances/{id}/outcome`, and the core writes it naming the caller's registered provider | sha256 of the plan file |
-| `described` | a gate for a kind loaded from a signed pack: the CLI gate (SDK-8), or one built on the gate SDK | The provider describes the change itself, so the harness cannot compute it: `change` is the registration's fields and `tier`, the tier the change must come to (2: a person clears it; 1: policy clears it with the checks given; in the gate role also 3, and 0 when the kind has an item rule of tier 0), and the manifest is content the provider binds into the change, so each change is its own. The harness learns the change id from the registration the provider sent for the change's `head` (else its status's `change_id`) and the root from the description the core stored. The harness's core must load the provider's pack (`conformance.Options.KindPacks`); `clearance conformance` has no flag for it yet | the `merkle/1` root of the change description the target received, recomputed |
+| `described` | a gate for a kind loaded from a signed pack: the CLI gate (SDK-8), or one built on the gate SDK | The provider describes the change itself, so the harness cannot compute it: `change` is the registration's fields and `tier`, the tier the change must come to (2: a person clears it; 1: policy clears it with the checks given; in the gate role also 3, and 0 when the kind has an item rule of tier 0), and the manifest is content the provider binds into the change, so each change is its own. The harness learns the change id from the registration the provider sent for the change's `head` (else its status's `change_id`) and the root from the description the core stored. The harness's core must load the provider's pack, in the deployment role too: `clearance conformance` reads `CLEARANCE_KIND_PACKS` ([A kind of a pack](#gate-sdk-4)) | the `merkle/1` root of the change description the target received, recomputed |
 | `pushed-tree` | the Argo CD gate | The provider renders the manifest and registers the pushed commit's tree itself (`pr: 0`, the commit in `change.head`). A tree a pull request's check already cleared is found by its tree, so for the policy case the harness first registers and clears it as the CI's check does (`change.pr > 0`) and the change the outcome names is that one | the manifest-tree digest of the objects received, without the annotations the provider stamped (`info.stamps`) |
 
 The harness also gives its core an owner for every app, so a registration that names no owner (a pushed commit, a plan
@@ -125,9 +125,22 @@ every artifact the gate is handed carries a secret value (`API_KEY` in a contain
 core.
 
 **A kind of a pack** (SDK-17, beta). A gate of a kind loaded from a signed pack declares the `described` flow. The
-harness loads the run's packs as the core does (each verified against a listed signer, then parsed,
-`conformance.Options.KindPacks`), and `--kind` must name a kind in them; `clearance conformance` takes no pack yet, so
-this runs from Go (`conformance.Run`, as `TestGateExamplesConformance` does). The gate is asked for changes of tiers 1
+harness loads the run's packs as the core does (each verified against a listed signer, then parsed), and `--kind` must
+name a kind in them. `clearance conformance` reads the core's own variables
+([configuration](../core/configuration.md)): `CLEARANCE_KIND_PACKS`, `CLEARANCE_KIND_SIGNERS`,
+`CLEARANCE_KIND_TRUSTED_ROOT` and, for `source:` entries, `CLEARANCE_BUNDLE_SOURCES` and
+`CLEARANCE_BUNDLE_SOURCE_WAIT`. The runtime role reads none of them. From Go, set `conformance.Options.KindPacks`.
+
+```sh
+CLEARANCE_KIND_PACKS=pack.json CLEARANCE_KIND_SIGNERS='[{"publicKeyFile": "cosign.pub"}]' \
+  clearance conformance --provider http://127.0.0.1:9090 --role gate --kind com.example.flyway-migration
+```
+
+To sign a pack with a throwaway key first, see [cli-gate.md](../cli-gate.md#conformance). A bad setting, an unsigned
+pack or a pack no listed signer signed is exit 2. A `source:` entry that does not answer leaves its kinds unloaded.
+If `--kind` is then not found, the error names the entry.
+
+The gate is asked for changes of tiers 1
 to 3 (`change.tier`), and of tier 0 only when the kind has an item rule of tier 0: a change meant to clear by policy at
 tier 0 comes to 1 otherwise, and `gate.outage-known-tier` says it skipped tier 0. Where the harness registers a change
 itself (`gate.supersede-never-applied`'s next commit), it sends a description of the kind built from the pack's first
@@ -172,7 +185,7 @@ clearance conformance --provider http://127.0.0.1:9090 --role deployment --repor
 | --- | --- | --- |
 | `--provider` | | the provider's control address |
 | `--role` | | `runtime`, `deployment` or `gate` |
-| `--kind` | | gate role, required: `manifest-tree` or `terraform-plan` (a pack kind runs from Go, `conformance.Options.KindPacks`) |
+| `--kind` | | gate role, required: `manifest-tree`, `terraform-plan` or a kind of a pack in `CLEARANCE_KIND_PACKS` |
 | `--level` | L1 | gate role: the level the gate must reach, `L1` or `L2` |
 | `--report` | | write the JSON report (`conformance.Report`: suite, role, provider, every assertion, the chain head); it never contains a token |
 | `--timeout` | 15s | the wait for the provider at each step |

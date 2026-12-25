@@ -12,7 +12,7 @@ codes:
     where: HTTP 403 on registering a change
     meaning: "The target requires a verified apply path at tier 2 and above, and the change does not show one."
     cause: "The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today."
-    fix: "Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path)."
+    fix: "Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH; clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path)."
     source: internal/gate/applypath.go
   - code: DG-APPROVER-AUTOMATION
     component: gate

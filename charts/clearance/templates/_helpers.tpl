@@ -951,7 +951,7 @@ sets, so there is nothing to see here.)
 {{- if not .Values.sync.receive.enabled }}{{ fail "mode hosted-recorder needs sync.receive.enabled: the entries receiver is how records arrive" }}{{ end -}}
 {{- if .Values.githubApp.enabled }}{{ fail "mode hosted-recorder does not run the GitHub App: leave githubApp.enabled false (it registers changes and decides on them)" }}{{ end -}}
 {{- if .Values.hcpRunTask.enabled }}{{ fail "mode hosted-recorder does not run the HCP Terraform run task: leave hcpRunTask.enabled false (it registers changes)" }}{{ end -}}
-{{- if or .Values.signing.existingSecret .Values.signing.kms }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave signing.existingSecret and signing.kms empty" }}{{ end -}}
+{{- if .Values.signing.existingSecret }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave signing.existingSecret empty" }}{{ end -}}
 {{- end -}}
 {{- end -}}
 

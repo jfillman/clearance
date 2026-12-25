@@ -157,9 +157,11 @@ durable too: create it (and fsync its parent) before `New`; `New` fsyncs the dir
 parent it cannot open is not an error.
 
 `Flush` sends the reports in the order they were written. `Run` flushes at its start, whenever the core answers again
-after an outage, and once more before it returns (for a few seconds at most, even when its context has ended, and
-only when the outbox holds something); each exception helper flushes after queueing; a long-running gate should also
-flush at start and from time to time. A report leaves the outbox once the core recorded it. Each report carries its own
+after an outage, and once more before it returns (even when its context has ended, and only when the outbox holds
+something); each exception helper flushes after queueing; a long-running gate should also flush at start and from time
+to time. That last flush can take up to 7 seconds: when the core could not be reached, the client sends nothing until its
+breaker's cooldown ends (`BreakerCooldown`, 5 seconds by default), so `Run` waits for that and tries once. If the core still
+does not answer, or the cooldown is 7 seconds or more, the report stays in `OutboxDir` for the next run. A report leaves the outbox once the core recorded it. Each report carries its own
 `source.event_id` (with `source.name`, the provider), so a report the core recorded before a crash removed its file is
 recorded once: the core answers the replay with the first record ([evidence.md](evidence.md)). A report the core
 refuses for good (a 4xx other than 429) is moved to `rejected/` in the outbox, kept for a person, and named in the
