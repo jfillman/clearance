@@ -187,6 +187,9 @@ func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 var slugRx = regexp.MustCompile(`[^a-z0-9]+`)
 
+// celMember is a member name CEL selects with a dot.
+var celMember = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func slug(s string) string {
 	return strings.Trim(slugRx.ReplaceAllString(strings.ToLower(s), "-"), "-")
 }
@@ -308,12 +311,11 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	ruleNames := map[string]bool{}
 	for _, t := range types {
 		k.ItemTypes = append(k.ItemTypes, kinds.ItemType{Type: globEscape(t)})
-		rn := slug(*tool) + ":" + slug(t)
-		if len(rn) > 60 {
-			rn = rn[:60]
-		}
-		for n := 2; ruleNames[rn]; n++ {
-			rn = fmt.Sprintf("%s:%s-%d", slug(*tool), slug(t), n)
+		full := slug(*tool) + ":" + slug(t)
+		rn := full[:min(len(full), 60)]
+		for n := 2; ruleNames[rn]; n++ { // the number is within the 60 too
+			end := fmt.Sprintf("-%d", n)
+			rn = full[:min(len(full), 60-len(end))] + end
 		}
 		ruleNames[rn] = true
 		k.Rows = append(k.Rows, kinds.Row{Name: rn, When: kinds.RowWhen{Type: []string{globEscape(t)}}, Tier: &two,
@@ -516,7 +518,7 @@ func gateYAML(tool, provider, kind string, tgt describe.Target, input, format st
 	fmt.Fprintf(&b, "  format: %s\n", format)
 	items := "output"
 	for _, k := range p.Path {
-		if regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(k) {
+		if celMember.MatchString(k) && !slices.Contains([]string{"true", "false", "null", "in"}, k) { // CEL takes these four only in brackets
 			items += "." + k
 		} else {
 			items += "[" + yq(k) + "]"

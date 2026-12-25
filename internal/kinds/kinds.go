@@ -268,6 +268,12 @@ func integral(v any, skip bool) any {
 		}
 	case map[string]any:
 		for k, e := range x {
+			if conds, ok := e.(map[string]any); ok && !skip && (k == "attr" || k == "fact") { // a row's conditions: any name is a value
+				for name, c := range conds {
+					conds[name] = integral(c, false)
+				}
+				continue
+			}
 			x[k] = integral(e, skip || k == "subjectSchema" || k == "attrs" || k == "description")
 		}
 	}
