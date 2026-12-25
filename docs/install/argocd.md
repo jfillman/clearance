@@ -139,8 +139,13 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
       `Cluster` is one, but it is marked `Prune=false,Delete=false`: neither a cascading delete, nor a sync after you set
       `cnpg.enabled` to `false`, removes it, its volumes or its data. After the second, the Application shows `OutOfSync`,
       because the `Cluster` is on the cluster and not in the chart's output. A new Application with the same name and values
-      takes it over. An install from before this protection gets it with its next sync of a newer chart. What the kept
-      database lacks, and how to delete it on purpose: [chart.md](chart.md#removing-the-release-keeps-the-database).
+      takes it over. What the kept database lacks, and how to delete it on purpose:
+      [chart.md](chart.md#removing-the-release-keeps-the-database).
+    - **An install from before this protection needs a sync of its own first.** Sync the newer chart with `cnpg.enabled`
+      unchanged, check that the `Cluster` has the annotations ([the command](chart.md#removing-the-release-keeps-the-database)),
+      and only then turn it off or delete the Application. If one sync does both, nothing puts the annotations on the
+      `Cluster`, and Argo CD deletes it with the evidence.
+    - **Deleting the namespace deletes the database**, with or without the annotations.
     - **A plain `kubectl delete` of the Application, or `argocd app delete clearance --cascade=false`, leaves Clearance running.**
       The example has no `resources-finalizer`; with one, `kubectl delete` cascades too.
     - **The parent, `clearance-apps`**: a cascading delete also deletes the `clearance` Application, but Clearance keeps running,

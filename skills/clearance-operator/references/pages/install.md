@@ -296,8 +296,18 @@ With `cnpg.enabled` the chart's CloudNativePG `Cluster` holds the evidence chain
 release deletes it: it stays, with its volumes and the operator's Secret `<fullname>-pg-app`, after `helm uninstall`, after
 `cnpg.enabled` goes back to `false`, and [under Argo CD](https://docs.clearancehq.dev/install/argocd.md#2-the-core-and-the-read-api) after the same steps.
 
-- **Upgrade first.** The protection is two annotations on the `Cluster`. An install from a release before they were added
-  gets them with its next upgrade; until then an uninstall deletes the database.
+- **Upgrade first, as a step of its own.** The protection is two annotations on the `Cluster`. An install from a release
+  before they were added gets them from an upgrade that leaves `cnpg.enabled` on. If the same upgrade also sets it to
+  `false`, the new chart does not render the `Cluster`, nothing puts the annotations on it, and Helm deletes it with the
+  evidence. So upgrade with `cnpg.enabled` unchanged, check that the annotations are there, and only then turn it off or
+  uninstall. The volume claims of the ledger, the witness and the Kubernetes observer are the same under Argo CD: do not, for
+  example, set `ledger.enabled: false` in that upgrade.
+
+    ```shell
+    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
+    ```
+
+- **Deleting the namespace deletes the database**, with or without the annotations.
 - **Installing again** with the same release name, namespace and values takes the kept `Cluster` over, and the core
   continues the chain in it.
 - **With `cnpg.enabled: false`** the core needs a DSN: set `database.existingSecret` to `<fullname>-pg-app` to stay on the

@@ -3,12 +3,14 @@
 # its volumes, on the kind cluster kubectl points at (.github/workflows/chart.yaml makes one). In this order:
 #
 #   control   the chart WITHOUT the keep annotations: `helm uninstall` deletes the Cluster and its volumes. This is the
-#             fault, and it shows that the checks below can fail.
+#             fault, and it shows that the checks below can fail. Then the upgrade from that chart: to this one with
+#             cnpg.enabled unchanged, after which an uninstall keeps the database; and, printed as OBSERVED, to this one
+#             with cnpg.enabled false in the same step, which the docs warn against.
 #   helm      cnpg.enabled back to false, on again, an uninstall, and an install with the same name and values.
 #   argocd    the same with an Application that prunes and self-heals: cnpg.enabled false, on again, the Application
 #             deleted with its resources, and created again.
 #   probe     whether Argo CD honours Helm's `keep` alone, for a prune and for a delete. Printed as OBSERVED, not judged:
-#             the ledger's claim has only that annotation.
+#             it is why the charts' volume claims have Argo CD's annotation too.
 #   by name   deleting the Cluster on purpose, as docs/install/chart.md says, removes the volumes too.
 #
 # "Still there" is: the same Cluster and claim uids, not being deleted, the owner's Secret with the same password (a core
@@ -109,6 +111,9 @@ reader_reads() { # NS: log in over TCP as the api's role, with its password, and
   [ "$(kubectl -n "$1" exec clearance-pg-1 -c postgres -- env PGPASSWORD="$reader_pw" \
     psql -h 127.0.0.1 -U clearance_reader -d clearance -At -c 'SELECT v FROM keep_test')" = "written before" ]
 }
+annotated() { # NS: the check docs/install/chart.md gives
+  kubectl -n "$1" get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}' | grep 'helm.sh/resource-policy' >/dev/null
+}
 chart=$root/charts/clearance
 
 step "the operators"
@@ -128,6 +133,24 @@ helm uninstall clearance -n keep-control >/dev/null
 until_ok 180 "control: the Cluster is deleted" gone keep-control cluster.postgresql.cnpg.io/clearance-pg
 until_ok 180 "control: its volumes are deleted" no_volumes keep-control
 pass "control: without the annotations an uninstall deletes the Cluster and its volumes"
+
+step "upgrade: from the chart without the annotations"
+ns=keep-upgrade
+helm install clearance "$work/unprotected" -n $ns --create-namespace -f "$work/on.yaml" >/dev/null
+mark $ns
+if annotated $ns; then die "upgrade: the unprotected chart's Cluster has the annotation"; fi
+helm upgrade clearance "$chart" -n $ns -f "$work/on.yaml" >/dev/null
+if annotated $ns; then pass "upgrade: with cnpg.enabled unchanged the Cluster gets the annotations"; else bad "upgrade: the Cluster has no annotation after the upgrade"; fi
+helm uninstall clearance -n $ns >/dev/null
+until_ok 120 "upgrade: the uninstall removes the core" gone $ns deployment/clearance-core
+still_there $ns "upgrade: an uninstall after it"
+ns=keep-onestep
+helm install clearance "$work/unprotected" -n $ns --create-namespace -f "$work/on.yaml" >/dev/null
+mark $ns
+helm upgrade clearance "$chart" -n $ns -f "$work/off.yaml" >/dev/null
+sleep 45
+if gone $ns cluster.postgresql.cnpg.io/clearance-pg; then one=deleted; else one=kept; fi
+say "OBSERVED upgrade: to this chart with cnpg.enabled false in the same step, the Cluster is $one"
 
 step "helm"
 ns=keep-helm
