@@ -48,12 +48,43 @@ var exceptions = map[string]string{}
 var (
 	licenceRE = regexp.MustCompile(`(?i)^(licen[cs]es?|copying|unlicense)([-_.][a-z0-9_.-]+)?$`)
 	besideRE  = regexp.MustCompile(`(?i)^(notice|patents|copyright|authors)([-_.][a-z0-9_.-]+)?$`)
-	notTextRE = regexp.MustCompile(`(?i)\.(go|s|c|h|py|js|sh|json|ya?ml|tmpl)$`)
+	// Some projects keep the texts in a directory, under names such as Apache-2.0.txt (the REUSE layout): all of it is taken.
+	licenceDirRE = regexp.MustCompile(`(?i)^licen[cs]es?$`)
+	notTextRE    = regexp.MustCompile(`(?i)\.(go|s|c|h|py|js|sh|json|ya?ml|tmpl)$`)
 )
 
 func isLicence(name string) bool { return licenceRE.MatchString(name) && !notTextRE.MatchString(name) }
+
 func isText(name string) bool {
 	return isLicence(name) || besideRE.MatchString(name) && !notTextRE.MatchString(name)
+}
+
+// textsIn are the names, relative to dir, of the texts in dir and in a licences directory in it, and whether a licence is
+// among them.
+func textsIn(dir string) (names []string, licence bool, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, e := range entries {
+		switch {
+		case e.Type().IsRegular() && isText(e.Name()):
+			names = append(names, e.Name())
+			licence = licence || isLicence(e.Name())
+		case e.IsDir() && licenceDirRE.MatchString(e.Name()):
+			err := filepath.WalkDir(filepath.Join(dir, e.Name()), func(p string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() && !notTextRE.MatchString(d.Name()) {
+					rel, _ := filepath.Rel(dir, p)
+					names, licence = append(names, rel), true
+				}
+				return err
+			})
+			if err != nil {
+				return nil, false, err
+			}
+		}
+	}
+	return names, licence, nil
 }
 
 // Module is what `go list` says of a module.
@@ -98,7 +129,7 @@ func write(args []string, out io.Writer) error {
 	if *dst == "" || *root == "" || fl.NArg() == 0 {
 		return errors.New("usage: licenses -out DIR -root DIR [-goos OS] [-goarch ARCH] PACKAGE...")
 	}
-	pkgs, err := listPackages(*goos, *goarch, fl.Args())
+	pkgs, err := listPackages(".", *goos, *goarch, fl.Args())
 	if err != nil {
 		return err
 	}
@@ -159,7 +190,8 @@ func programs(args []string, out io.Writer) error {
 		for _, m := range ms {
 			mods[m] = true
 		}
-		// The text of the Go release at hand stands for the release the program was built with: it is the same licence.
+		// The text of the Go release at hand stands for the release the program was built with. LICENSE and PATENTS are
+		// identical in go1.24.0 (kustomize), go1.26.4 (Helm) and go1.26.12 (compared 2026-12-25): compare again when one moves.
 		if err := textsUnder(strings.TrimSpace(string(goroot)), "go/"+strings.Fields(info.GoVersion)[0], false, files); err != nil {
 			return err
 		}
@@ -282,18 +314,22 @@ func textsUnder(top, into string, all bool, files map[string]string) error {
 		return fmt.Errorf("no licence file is recognised in: %s", into)
 	}
 	return filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		if p != top && (!all || d.Name() == "testdata") { // a test's files are not in a program
+			return filepath.SkipDir
+		}
+		names, _, err := textsIn(p)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && p != top && (!all || d.Name() == "testdata") { // a test's files are not in a program
-			return filepath.SkipDir
+		rel, err := filepath.Rel(top, p)
+		if err != nil {
+			return err
 		}
-		if d.Type().IsRegular() && isText(d.Name()) {
-			rel, err := filepath.Rel(top, p)
-			if err != nil {
-				return err
-			}
-			files[path.Join(into, filepath.ToSlash(rel))] = p
+		for _, n := range names {
+			files[path.Join(into, filepath.ToSlash(rel), filepath.ToSlash(n))] = filepath.Join(p, n)
 		}
 		return nil
 	})
@@ -310,8 +346,10 @@ func goOutput(args ...string) ([]byte, error) {
 	return b, nil
 }
 
-func listPackages(goos, goarch string, patterns []string) ([]Package, error) {
+// listPackages are the packages the named ones are built from on a platform, in the module at dir.
+func listPackages(dir, goos, goarch string, patterns []string) ([]Package, error) {
 	cmd := exec.Command("go", append([]string{"list", "-deps", "-json=ImportPath,Dir,Standard,Module"}, patterns...)...)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -344,16 +382,14 @@ func Collect(pkgs []Package, goroot, goversion string, exceptions map[string]str
 		atTop := false
 		for {
 			if rel != "." || withTop {
-				entries, err := os.ReadDir(filepath.Join(top, rel))
+				names, licence, err := textsIn(filepath.Join(top, rel))
 				if err != nil {
 					return false, err
 				}
-				for _, e := range entries {
-					if e.Type().IsRegular() && isText(e.Name()) {
-						files[path.Join(into, filepath.ToSlash(rel), e.Name())] = filepath.Join(top, rel, e.Name())
-						atTop = atTop || rel == "." && isLicence(e.Name())
-					}
+				for _, n := range names {
+					files[path.Join(into, filepath.ToSlash(rel), filepath.ToSlash(n))] = filepath.Join(top, rel, n)
 				}
+				atTop = atTop || rel == "." && licence
 			}
 			if rel == "." {
 				return atTop, nil
@@ -526,13 +562,8 @@ func CheckTree(tree string) (programs, bad []string, err error) {
 }
 
 func hasLicence(dir string) bool {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.Type().IsRegular() && isLicence(e.Name()) {
-			return true
-		}
-	}
-	return false
+	_, licence, err := textsIn(dir)
+	return err == nil && licence
 }
 
 // hasModule says whether a module's text is there. A module of the program's own source tree has no version of its own in

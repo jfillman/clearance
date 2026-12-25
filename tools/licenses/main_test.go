@@ -91,6 +91,26 @@ func TestCollectRefusesAModuleWithoutALicence(t *testing.T) {
 	}
 }
 
+func TestCollectTakesALicencesDirectory(t *testing.T) {
+	_, goroot, dep, pkgs := tree(t)
+	if err := os.Remove(filepath.Join(dep, "LICENSE.txt")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dep, "LICENSES", "Apache-2.0.txt"), "apache")
+	put(t, filepath.Join(dep, "LICENSES", "check.go"), "package check")
+	files, err := Collect(pkgs, goroot, "go1.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files["modules/example.com/dep@v1.2.0/LICENSES/Apache-2.0.txt"] == "" || files["modules/example.com/dep@v1.2.0/LICENSES/check.go"] != "" {
+		t.Errorf("files: %v", names(files))
+	}
+	all := map[string]string{}
+	if err := textsUnder(dep, "modules/example.com/dep@v1.2.0", true, all); err != nil || all["modules/example.com/dep@v1.2.0/LICENSES/Apache-2.0.txt"] == "" {
+		t.Errorf("a finished program's module: %v, %v", names(all), err)
+	}
+}
+
 func TestCollectReadsAReplacedModule(t *testing.T) {
 	_, goroot, dep, pkgs := tree(t)
 	last := &pkgs[len(pkgs)-1]
@@ -238,21 +258,105 @@ func TestHasModule(t *testing.T) {
 	}
 }
 
-// Every image the release publishes carries the texts and says its licence. The list is the release workflow's own, so a
-// new image cannot be left out; tools/image-licenses.sh builds each of them and looks inside.
-func TestEveryPublishedImageCarriesTheTexts(t *testing.T) {
-	root := filepath.Join("..", "..")
+// releaseDockerfiles are the Dockerfiles the release builds, from its own workflow, so a new image cannot be left out.
+func releaseDockerfiles(t *testing.T) (root string, files []string) {
+	t.Helper()
+	root = filepath.Join("..", "..")
 	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := []string{"Dockerfile"} // the core's own job builds the one at the root
+	files = []string{"Dockerfile"} // the core's own job builds the one at the root
 	for _, m := range regexp.MustCompile(`- \{name: [a-z0-9-]+, dockerfile: ([^}\s]+)\}`).FindAllStringSubmatch(string(b), -1) {
 		files = append(files, m[1])
 	}
 	if builds := strings.Count(string(b), "uses: docker/build-push-action@"); builds != 2 || len(files) < 13 {
 		t.Fatalf("release.yaml has %d image builds and names %d Dockerfiles: this test knows 2 builds and at least 13 files", builds, len(files))
 	}
+	return root, files
+}
+
+// readInputs makes this process read what the result depends on. `go list` is a child, so go test's result cache would not
+// know that an import changed, and could replay a pass: the module's go.mod and go.sum, and every Go file of its linked packages.
+func readInputs(t *testing.T, dir string, pkgs []Package) {
+	t.Helper()
+	files := []string{filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum")}
+	for _, p := range pkgs {
+		if p.Module != nil && p.Module.Main {
+			entries, err := os.ReadDir(p.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), ".go") {
+					files = append(files, filepath.Join(p.Dir, e.Name()))
+				}
+			}
+		}
+	}
+	for _, f := range files {
+		if _, err := os.ReadFile(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+var textsRE = regexp.MustCompile(`-goarch \$TARGETARCH (.+)`)
+
+// Every published image's texts can be collected, for both of its platforms: a changed import that links a module without a
+// licence file fails here, in a required check, and not in the release's own build.
+func TestEveryPublishedImagesTextsCanBeCollected(t *testing.T) {
+	root, files := releaseDockerfiles(t)
+	b, err := goOutput("env", "GOROOT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goroot := strings.TrimSpace(string(b))
+	std := hasLicence(goroot) // Homebrew's Go keeps its LICENSE elsewhere; the image builds use the official one
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := textsRE.FindStringSubmatch(string(b))
+		if m == nil {
+			t.Errorf("%s: no tools/licenses run", f)
+			continue
+		}
+		dir := root
+		if _, err := os.Stat(filepath.Join(root, filepath.Dir(f), "go.mod")); err == nil {
+			dir = filepath.Join(root, filepath.Dir(f)) // an image whose program is a module of its own
+		}
+		for _, arch := range []string{"amd64", "arm64"} {
+			t.Run(f+"/"+arch, func(t *testing.T) {
+				t.Parallel()
+				pkgs, err := listPackages(dir, "linux", arch, strings.Fields(m[1]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				readInputs(t, dir, pkgs)
+				var kept []Package
+				for _, p := range pkgs {
+					if std || !p.Standard {
+						kept = append(kept, p)
+					}
+				}
+				files, err := Collect(kept, goroot, "go", exceptions)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if os.Getenv("CI") != "" && !std {
+					t.Error("the Go installation has no LICENSE: the standard library's text was not looked for")
+				}
+				t.Logf("%d files", len(files))
+			})
+		}
+	}
+}
+
+// Every published image carries the texts and says its licence. tools/image-licenses.sh builds each of them and looks inside.
+func TestEveryPublishedImageCarriesTheTexts(t *testing.T) {
+	root, files := releaseDockerfiles(t)
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
@@ -268,7 +372,7 @@ func TestEveryPublishedImageCarriesTheTexts(t *testing.T) {
 		}
 		// The programs that are built are the programs whose texts are collected.
 		built := regexp.MustCompile(`-o /out/[a-z0-9-]+ (\S+)`).FindAllStringSubmatch(s[:strings.LastIndex(s, "\nFROM ")], -1)
-		texts := regexp.MustCompile(`-goarch \$TARGETARCH (.+)`).FindStringSubmatch(s)
+		texts := textsRE.FindStringSubmatch(s)
 		if len(built) == 0 || texts == nil {
 			t.Errorf("%s: no program, or no tools/licenses run", f)
 			continue

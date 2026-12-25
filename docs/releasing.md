@@ -32,7 +32,8 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    `changes/`: `go run ./tools/changelog -release X.Y.Z` writes the version's section from the entries waiting in
    `changes/` and deletes them. Merged pull requests add those entries ([changes/README.md](https://github.com/jfillman/clearance/blob/main/changes/README.md)),
    and put what an upgrader has to know in [the upgrade notes by release](upgrade/notes-by-release.md).
-2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag.
+2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag. The workflow `image-licenses` must be
+   green too, on that commit or on the last one that touched its paths: it builds every image and is not a required check.
 3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.
