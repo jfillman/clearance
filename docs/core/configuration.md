@@ -122,6 +122,7 @@ The evidence ledger is **off unless `CLEARANCE_LEDGER_DIR` is set** ([The eviden
 | `CLEARANCE_LEDGER_CHECKPOINT_INTERVAL` | A Go duration, 1s to 1h: how often a grown log is checkpointed and sent to the witnesses, and how often the witnesses are asked again when it has not grown. | `1m` |
 | `CLEARANCE_LEDGER_TIER3_WAIT` | `true` or `false`: a tier 3 change waits while evidence cannot be checkpointed. | `true` |
 | `CLEARANCE_LEDGER_STALL_AFTER` | A Go duration: how long records may wait for a witnessed checkpoint before the ledger counts as stalled. | three intervals plus the 20 s witness timeout |
+| `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START` | `true` or `false`: after a start, refuse every write until each witness has answered that no record is missing ([The witnesses are asked at every start](ledger.md#the-witnesses-are-asked-at-every-start)). | `false` |
 | `CLEARANCE_SYNC_SEND` | `true` turns the [sync sender](ledger-keys.md#the-sync-sender-c-26) on. Every other `CLEARANCE_SYNC_SEND_*` variable with it off is an error. | off |
 | `CLEARANCE_SYNC_SEND_URL`, `CLEARANCE_SYNC_SEND_STREAM` | The receiver's base URL (https, or http on a loopback address) and the stream id it registered this chain under. Required with the sender. | |
 | `CLEARANCE_SYNC_SEND_BINDING` | `checkpoint` (needs the ledger) or `none`. | `checkpoint` |
