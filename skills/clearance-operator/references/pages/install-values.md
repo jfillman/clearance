@@ -11,6 +11,22 @@ This page is about install, which puts Clearance in place with charts, images, u
 This page explains the values at length. Start with [which settings matter, and when](https://docs.clearancehq.dev/install/settings.md); it also links to a short
 list of every setting.
 
+## Names the chart does not know
+
+Each chart's `values.schema.json` names every setting with its type, and Helm refuses the rest, at any level. The message
+says where, and which name:
+
+```text
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+clearance:
+- at '/core': additional properties 'replicaz' not allowed
+```
+
+Maps whose keys are yours stay open: labels, annotations, node selectors, `resources`, and Kubernetes objects such as
+`extraEnv` or `tolerations`. So does `global`, which charts share. When your own chart has this one as a dependency, put
+its values under the dependency's key (`clearance:`, or its alias). `enabled` is accepted there, for your `condition`.
+An unknown name under that key is refused, and your names under `global` pass.
+
 ## Every value
 
 Each value becomes one of the variables in [core.md](https://docs.clearancehq.dev/core/configuration.md#configuration); an empty value leaves the variable

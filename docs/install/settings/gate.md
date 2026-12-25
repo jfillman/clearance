@@ -34,7 +34,7 @@ More: [Image](../values.md#image).
 | `global.imagePullSecrets`<br>`imagePullSecrets` | list | `[]`, not used until you set it | 3, Image mirror | Secrets for pulling images, each `{name: x}`. The two lists are added together. |
 | `image.repository` | text | `""`, then `ghcr.io/jfillman/clearance` | 4 | The core's and the API's image, without a tag. It wins over `global.imageRegistry`. |
 | `slack.image.repository`<br>`extauthz.image.repository`<br>`grc.image.repository`<br>`otelExport.image.repository` | text | `""`, then `ghcr.io/jfillman/clearance-` and the service's name | 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The same for this service: its image, without a tag. |
-| `image.tag`<br>`slack.image.tag`<br>`extauthz.image.tag`<br>`grc.image.tag`<br>`otelExport.image.tag` | text | `""`, then `v` and the chart's version | 4; 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The image's tag. |
+| `image.tag`<br>`slack.image.tag`<br>`extauthz.image.tag`<br>`grc.image.tag`<br>`otelExport.image.tag` | text or number | `""`, then `v` and the chart's version | 4; 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The image's tag. |
 | `image.digest`<br>`slack.image.digest`<br>`extauthz.image.digest`<br>`grc.image.digest`<br>`otelExport.image.digest` | text | `""`, not used until you set it | 4; 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The image's `sha256:` digest. It wins over the tag, so nobody can change what runs. |
 | `image.pullPolicy` | text | `IfNotPresent` | 4 | Kubernetes' pull policy, for every image. |
 | `nameOverride` | text | `""`, then `clearance` | 4 | The chart's part of each object's name. |

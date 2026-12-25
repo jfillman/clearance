@@ -448,3 +448,31 @@ fallback was ignored. From 0.78.0 the fallback owns it.
   change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
 - **A holding change** keeps its owner until it is registered again, and then takes the fallback group. A change that is already
   decided keeps its owner and its decision.
+
+## 0.78.0: the charts refuse a name they do not know {#chart-refuses-unknown}
+
+This is for every install. Each chart now names every setting with its type and refuses the rest. Until now a name it did
+not know was ignored, so a misspelt setting did nothing. The upgrade stops before it changes anything.
+
+**Check before you upgrade.** Render the new chart with the values you have now:
+
+```shell
+helm template clearance oci://ghcr.io/jfillman/charts/clearance --version 0.78.0 -n clearance -f values.yaml > /dev/null
+```
+
+No output means the values are accepted. Do the same for each other Clearance chart you run, with its name and its
+values. A values file that still holds `gate.flightRegistries`, a setting of an old release, prints:
+
+```text
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+clearance:
+- at '/gate': additional properties 'flightRegistries' not allowed
+```
+
+`at` is the map that holds the name, and `''` is the top level. Remove the name or correct its spelling. A value of the
+wrong type is refused the same way, for example a word where the chart wants true or false.
+
+- **`global`** is shared between charts, so your own names under it are accepted.
+- **A chart that has this one as a dependency** passes its values under the dependency's key (`clearance:`, or its
+  alias). `enabled` is accepted there, for the `condition`. Any other name the chart does not have is refused.
+

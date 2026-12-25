@@ -1,8 +1,24 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "clearance-observe-k8s chart values (the platform key; other values are documented in values.yaml)",
+  "title": "clearance-observe-k8s chart values: every setting by name and type; an unknown name is refused",
   "type": "object",
+  "additionalProperties": false,
   "properties": {
+    "podSecurity": {
+      "type": "object",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
+      "properties": {
+        "ids": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "platform"
+          ],
+          "default": "fixed"
+        }
+      },
+      "additionalProperties": false
+    },
     "global": {
       "type": "object",
       "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written. Other keys are a parent chart's own, and are ignored.",
@@ -28,26 +44,109 @@
         }
       }
     },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "pullPolicy": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cluster": {
+      "type": "string"
+    },
+    "coreURL": {
+      "type": "string"
+    },
+    "tokenAudience": {
+      "type": "string"
+    },
     "tls": {
       "type": "object",
       "description": "TLS to the core (docs/tls.md). caConfigMap: a ConfigMap in this namespace holding the private CA certificate under caKey, mounted and read as CLEARANCE_CA_FILE. Empty: the system roots.",
       "properties": {
-        "caConfigMap": {"type": "string"},
-        "caKey": {"type": "string", "minLength": 1, "default": "ca.crt"}
+        "caConfigMap": {
+          "type": "string"
+        },
+        "caKey": {
+          "type": "string",
+          "minLength": 1,
+          "default": "ca.crt"
+        }
       },
       "additionalProperties": false
     },
-    "podSecurity": {
+    "productDomain": {
+      "type": "string",
+      "description": "The product domain (N-7): a lower-case DNS name of two or more labels, at most 200 characters. Required (the chart refuses to render while it is empty) unless grantAPI names a group of the install's own.",
+      "maxLength": 200,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$"
+    },
+    "domainMigration": {
       "type": "object",
-      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
       "properties": {
-        "ids": {
+        "step": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "grantAPI": {
+      "type": "string"
+    },
+    "grants": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "protectedNamespaces": {
+      "type": "array"
+    },
+    "argocd": {
+      "type": "object",
+      "description": "Argo CD. applicationControllerServiceAccount is required, <namespace>/<name> of the application controller; the template refuses an empty one and names the upstream and OpenShift GitOps values.",
+      "properties": {
+        "applicationControllerServiceAccount": {
           "type": "string",
-          "enum": [
-            "fixed",
-            "platform"
-          ],
-          "default": "fixed"
+          "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        },
+        "namespace": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -67,27 +166,286 @@
         "dedupWindow": {
           "type": "integer",
           "minimum": 1
-        }
-      }
-    },
-    "productDomain": {
-      "type": "string",
-      "description": "The product domain (N-7): a lower-case DNS name of two or more labels, at most 200 characters. Required (the chart refuses to render while it is empty) unless grantAPI names a group of the install's own.",
-      "maxLength": 200,
-      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$"
-    },
-    "argocd": {
-      "type": "object",
-      "description": "Argo CD. applicationControllerServiceAccount is required, <namespace>/<name> of the application controller; the template refuses an empty one and names the upstream and OpenShift GitOps values.",
-      "properties": {
-        "applicationControllerServiceAccount": {
-          "type": "string",
-          "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
         },
-        "namespace": {
+        "allowedClients": {
+          "type": "array"
+        },
+        "tlsSecret": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "service": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "clusterIP": {
+              "type": "string"
+            },
+            "nodePort": {
+              "type": [
+                "integer",
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "existingClaim": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
+    },
+    "queue": {
+      "type": "object",
+      "properties": {
+        "maxBytes": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "heartbeat": {
+      "type": "object",
+      "properties": {
+        "configMapName": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string"
+        },
+        "canarySecret": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "auditPolicyMirror": {
+      "type": "string"
+    },
+    "watch": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "extraNamespaces": {
+          "type": "array"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "resource": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "namespaced": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "override": {
+          "type": "string"
+        },
+        "argoControllerSubject": {
+          "type": "string"
+        },
+        "federatedPrefixes": {
+          "type": "array"
+        },
+        "annotations": {
+          "type": "object",
+          "properties": {
+            "grant": {
+              "type": "string"
+            },
+            "rendered": {
+              "type": "string"
+            },
+            "strip": {
+              "type": "array"
+            },
+            "trackingID": {
+              "type": "string"
+            },
+            "controllerOwned": {
+              "type": "array"
+            },
+            "controllerLabels": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": false
+        },
+        "controllerChildren": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "kinds": {
+                "type": "array"
+              },
+              "verbs": {
+                "type": "array"
+              },
+              "partial_metadata_verbs": {
+                "type": "array"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "extraGovernedNamespaces": {
+          "type": "array"
+        },
+        "governedKinds": {
+          "type": "array"
+        },
+        "hpaNamespaces": {
+          "type": "array"
+        },
+        "platformGitops": {
+          "type": "object",
+          "properties": {
+            "subjects": {
+              "type": "array"
+            },
+            "namespaces": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": false
+        },
+        "extraNoise": {
+          "type": "array",
+          "items": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string"
+                  },
+                  "issuer": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "shape": {
+                "type": "object",
+                "properties": {
+                  "kinds": {
+                    "type": "array"
+                  },
+                  "verbs": {
+                    "type": "array"
+                  },
+                  "namespaces": {
+                    "type": "array"
+                  },
+                  "subresources": {
+                    "type": "array"
+                  },
+                  "when": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "grantAgentSubject": {
+          "type": "string"
+        },
+        "externalSecretsSubject": {
+          "type": "string"
+        },
+        "crossplaneSubject": {
+          "type": "string"
+        },
+        "crossplaneCompositeKinds": {
+          "type": "array"
+        },
+        "crossplaneComposedKinds": {
+          "type": "array"
+        },
+        "kubeletNodes": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
     },
     "metricsListen": {
       "type": "string",
@@ -110,15 +468,29 @@
       "type": "object",
       "description": "The opt-in PodMonitor (enabled) and PrometheusRule (exceptionSurge.enabled, auditDetail.enabled), see values.yaml: off by default; need the Prometheus Operator's CRDs, and enabled needs metricsListen.",
       "properties": {
-        "enabled": {"type": "boolean"},
-        "labels": {"type": "object", "description": "Labels on the PodMonitor and the PrometheusRule."},
+        "enabled": {
+          "type": "boolean"
+        },
+        "labels": {
+          "type": "object",
+          "description": "Labels on the PodMonitor and the PrometheusRule."
+        },
         "exceptionSurge": {
           "type": "object",
           "description": "ClearanceObserveExceptionSurge: off by default; needs alerts.enabled and 7 days of Prometheus retention.",
           "properties": {
-            "enabled": {"type": "boolean"},
-            "factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-            "minPerHour": {"type": "number", "minimum": 0}
+            "enabled": {
+              "type": "boolean"
+            },
+            "factor": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100
+            },
+            "minPerHour": {
+              "type": "number",
+              "minimum": 0
+            }
           },
           "additionalProperties": false
         },
@@ -126,12 +498,29 @@
           "type": "object",
           "description": "ClearanceObserveAuditDetailMissing: off by default; needs alerts.enabled.",
           "properties": {
-            "enabled": {"type": "boolean"}
+            "enabled": {
+              "type": "boolean"
+            }
           },
           "additionalProperties": false
         }
       },
       "additionalProperties": false
+    },
+    "healthInterval": {
+      "type": "string"
+    },
+    "gapGrace": {
+      "type": "string"
+    },
+    "grantSettle": {
+      "type": "string"
+    },
+    "argoIndexTimeout": {
+      "type": "string"
+    },
+    "hostAliases": {
+      "type": "array"
     },
     "networkPolicy": {
       "type": "object",
@@ -139,7 +528,9 @@
       "properties": {
         "metricsFrom": {
           "type": "array",
-          "items": {"type": "object"},
+          "items": {
+            "type": "object"
+          },
           "description": "NetworkPolicy peers allowed to scrape /metrics on the port of metricsListen. Empty: no rule is added."
         },
         "clearancePeers": {
@@ -169,8 +560,40 @@
               }
             ]
           }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "controlPlaneCIDRs": {
+          "type": "array"
+        },
+        "apiServerCIDRs": {
+          "type": "array"
+        },
+        "clearanceCIDRs": {
+          "type": "array"
+        },
+        "clearancePorts": {
+          "type": "array"
         }
-      }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object"
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Set by a chart that has this one as a dependency, for its condition. This chart does not read it."
     }
   }
 }

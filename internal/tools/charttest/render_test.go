@@ -279,7 +279,8 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	delete(names, "CLEARANCE_ATTEST_KEY_FILE")
 	// Reserved: the core refuses to start with it and the chart refuses its value (TestRequireVerifiedApplyPathIsRefusedAtRender).
 	delete(names, "CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH")
-	var alt []map[string]bool // each alternate render is made once, on the first variable the full render lacks
+	delete(names, "CLEARANCE_SIGNING_KMS") // the same: TestTheReservedSettingsAreRefused
+	var alt []map[string]bool              // each alternate render is made once, on the first variable the full render lacks
 	for n := range names {
 		if _, ok := e[n]; ok {
 			continue

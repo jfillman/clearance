@@ -125,7 +125,8 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), "-values.yaml")
 		t.Run(name, func(t *testing.T) {
-			old, err := helmDir(t, lastRelease, "-f", f)
+			// The last release's full values set signing.kms, which this chart refuses.
+			old, err := helmDir(t, lastRelease, "-f", f, "--set", "signing.kms=")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, old)
 			}
