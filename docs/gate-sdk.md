@@ -195,6 +195,12 @@ adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like ever
 applied in the window, in outcome order, with `Complete` false when the core's answer was cut: what a readback folds
 ([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). The core answers a principal its provider's
 `protection` entries name for the scope.
+`Readback(ctx, ReadbackReport{ChangeID, Description, At, Values, Failed})` (experimental) records what a readback checked, as
+`deploy.readback` through the same outbox. `Values` are `CheckedValue{Type, ID, Pointer, Matched}`; `Failed` is one of the
+`Readback...` reasons, with no values. There is no field for a value, a digest or an error's text: log those on the runner. The
+helper finds which fields are sensitive in the description, refuses a value the description does not declare, and cuts a long
+list, differences first. A core that does not take the record refuses it, and the error is a `*RefusedReport` with the
+record's `Kind`: treat it as a warning, not as a failed apply. `Flush` returns one for each report it saw refused.
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail, when it was detected and `Addresses`

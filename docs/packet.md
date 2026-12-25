@@ -110,7 +110,7 @@ instead.
 | --- | --- |
 | `packet.json` | The canonical packet |
 | `packet.pdf` | The PDF presentation |
-| `csv/*.csv` | `coverage`, `coverage-scopes`, `observed-changes` (freeze and incident views), `degraded-windows`, `assertions`, `changes`, `human-cleared`, `ai-identities`, `exceptions`, `policy-changes`, `acceptances`. A cell a spreadsheet would read as a formula is prefixed so it stays text |
+| `csv/*.csv` | `coverage`, `coverage-scopes`, `observed-changes` (freeze and incident views), `degraded-windows`, `assertions`, `changes`, `human-cleared`, `ai-identities`, `exceptions`, `policy-changes`, `acceptances`, and `values` when a change has a readback or declared values. A cell a spreadsheet would read as a formula is prefixed so it stays text |
 | `evidence/records.jsonl` | The originals: every record from the first to the last in the window, plus the context records the statements read (a feed's last health record before the window; the record directly before one of the window's, by `seq`, when it is dated before the window and is not that last one, as records written close together can be dated out of order; the [flips the core wrote](evidence.md) still in force, which those records alone do not show; the assessments, resolutions and verifications of the window's observations), one canonical record per line **with its `hash`**. Drop `hash`, canonicalize, SHA-256: that is the hash |
 | `evidence/proofs.json` | An inclusion proof (RFC 6962 audit path) for each carried record the checkpoint covers |
 | `ledger/checkpoint.txt` | The latest witnessed checkpoint as published: a C2SP signed note with the log's signature and the witnesses' countersignatures |
@@ -209,7 +209,8 @@ subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's vari
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
-`<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
+`<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
+readback checked of the change is [below](#what-the-readback-checked).
 
 **Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
@@ -255,6 +256,33 @@ offline. A `ratified` or `declared-break-glass` resolution and each break-glass 
 resolution with the person (or provider) who wrote it (`resolved_by`, `resolution_seq`, the cause, and the person's note as `resolution_note`: in full in `packet.json`, cut to 200 characters in the CSV and the PDF): a person's edit
 in Tower is a newer record about the same seq and replaces the collector's in the packet, the earlier records staying
 in the evidence. A row also says whether its source was verified.
+
+### What the readback checked
+
+Experimental. For an applied change of a kind loaded from a pack, the packet says what the gate's readback
+([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)) checked of each value. Anything it did not check says so, with why:
+
+| Line | Meaning |
+| --- | --- |
+| `value checked` | The readback compared the value, and it is the cleared one |
+| `value checked: differs from what was cleared` | It compared the value, and it is another |
+| `present, value not checked` | A sensitive field: it is there, and nothing more is known |
+| `absent, value not checked` | A sensitive field that should be there and is not |
+| `not checked: the kind does not declare this field` | The change names the field, but its description holds no value for it |
+| `not checked: no readback is on record` | No `deploy.readback` of the change is in the window |
+| `not checked: the readback failed (<reason>)` | It did not finish: `inventory-missing`, `command-failed`, `output-unreadable`, `applied-changes-unavailable`, `applied-changes-incomplete`, `timeout` or `other` |
+| `not checked: not in the readback's list` | The readback did not compare it, for example because a later change set it. `, which was cut` follows when the list was cut |
+
+- The section names who reported the readback and its `seq`. The gate's word is what it is: the core checks who sent the
+  record and that each entry is a declared value of the change, not the comparison itself.
+- The newest readback in the window stands. When the change has a later outcome, the section says that no readback checked it.
+- A difference is also an exception, and stays one under **Exceptions**. The lines never hold a value or a digest.
+- The declared values come from the core's row of the change, used only when its root is the one in the chain. When the row
+  is gone, is another description, or the packet is read from a dump, the packet prints what the readback listed and then
+  `other values: not known, the description is not available`.
+- At most 2,000 lines are printed for a change, differences first. A count follows, with how many of the rest were not checked.
+- `packet.json` has `readback` and `values` on the change, and `csv/values.csv` has one row a value. A packet with no such
+  change has neither. `clearance verify` checks the readback's record like any other, not these lines.
 
 ## Freeze and incident reports
 
