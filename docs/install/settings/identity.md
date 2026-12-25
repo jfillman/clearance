@@ -104,7 +104,7 @@ More: [Database](../values.md#database).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `cnpg.enabled` | true or false | `false` | 3, CloudNativePG | Makes a Postgres cluster. The CloudNativePG operator must be there. |
+| `cnpg.enabled` | true or false | `false` | 3, CloudNativePG | Makes a Postgres cluster. The CloudNativePG operator must be there. Turning it off again deletes the cluster and the evidence. |
 | `cnpg.instances` | number | `1` | 3, CloudNativePG | How many Postgres instances. |
 | `cnpg.imageName` | text | `""`, the operator's own default | 3, CloudNativePG | The Postgres image. |
 | `cnpg.database`<br>`cnpg.owner` | text | `clearance` | 3, CloudNativePG | The name of the database, and of its owner. |
