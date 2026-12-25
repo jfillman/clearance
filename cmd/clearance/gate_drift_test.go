@@ -578,3 +578,25 @@ func TestGateMarkWithoutATime(t *testing.T) {
 		}
 	}
 }
+
+// hold's mark and report ask for one target, the description's: letter case in the flags makes no other one, and report's
+// own flags do not count.
+func TestGateMarkAndReportNameOneTarget(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	var asked []string
+	l.answers(func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+		if r.URL.Query().Get("applied") == "true" {
+			asked = append(asked, r.URL.Query().Get("target"))
+		}
+		return false
+	})
+	g := l.gate()
+	g.common = append(slices.Clone(g.common), "--env", "PROD")
+	id := l.change(g, "SQL", "view a")
+	if code, out := l.report(g, id, "--scope", "db-other", "--env", "dev"); code != exitCleared || !strings.Contains(out, "readback matched") {
+		t.Fatalf("report: exit %d\n%s", code, out)
+	}
+	if want := []string{"db-main/prod", "db-main/prod"}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v, want %v", asked, want)
+	}
+}

@@ -172,8 +172,8 @@ func chainOf(ans *gate.AppliedChanges, self string, d *describe.Description) []g
 // errPartial is a list of applied changes the core cut: a comparison with it could blame a change for another's work.
 var errPartial = errors.New("the core listed only part of the target's applied changes in the window: nothing is compared (fail closed)")
 
-// clockMargin is how far the runner's clock may be ahead of the core's where only the runner's says when a window of
-// applied changes starts: after a mark with no outcome's time (applied).
+// clockMargin is how far the core's clock, when it records a change, may be behind what the runner's was at the mark. An
+// outcome from further back is not listed (applied), unless its time is at or after the mark's last one.
 const clockMargin = 10 * time.Minute
 
 // mark is a moment in the target's applied changes: when it was, by the runner's clock, and the highest seq and the
@@ -187,8 +187,8 @@ type mark struct {
 // after is what of ans was applied after m: an outcome with a higher seq, or with a later time. Both are the core's, so
 // the runner's clock decides nothing. Normally they agree, and in one second the seq decides. A core restored from a
 // backup gives out lower seqs again: then the time tells. A core clock that was set back gives earlier times: then the
-// seq does. Only the two together, a restore while last is ahead of the real time, leave a change out until that time has
-// passed. A list of the outcomes seen, in place of the two bounds, would not do: a restored core can list an outcome that
+// seq does. Only the two together, a restore while last is ahead of the real time, leave out a change that is listed,
+// until that time has passed. A list of the outcomes seen, in place of the two bounds, would not do: a restored core can list an outcome that
 // a newer one of the same change had replaced before the mark, and it would count as new. A mark with no seq goes by the
 // runner's time.
 func (m mark) after(ans *gate.AppliedChanges) *gate.AppliedChanges {
@@ -226,7 +226,10 @@ func lastOf(ans *gate.AppliedChanges, seq int64, at string) (int64, string) {
 // markWait is how long hold waits for the core to list the applied changes: it can go on without them.
 const markWait = 20 * time.Second
 
-// target is where the gate applies: the configuration's target and the flags over it.
+// target is where the gate applies: the configuration's target and the flags over it. It is worked out as the
+// description's target is (generic.Gate.Describe), from the same configuration and flags: nothing a describe step prints
+// can set it, and the scope's letters stay as they are in both. So hold's mark and its description name one target, and
+// report, which reads both from the files of that hold, lists by the description's, whatever its own flags say.
 func (c *gateCtx) target() generic.Target {
 	t := c.g.Config.Target
 	for _, o := range []struct {
@@ -265,7 +268,7 @@ func (c *gateCtx) mark(ctx context.Context, wait time.Duration) (*gate.Runner, m
 // applied reads the target's applied changes of the gate's kind from around the mark on, refusing a partial answer. The
 // list starts early enough to miss none and may hold older ones: mark.after picks. It starts clockMargin before the mark,
 // or at the mark's last outcome when that is earlier (not when it is later: the core's clock may have been set back
-// since). It has no end: an outcome the core gave a future time is listed at once, not when that time comes and newer
+// since). So a change is missed when the core gives it a time that is before both. It has no end: an outcome the core gave a future time is listed at once, not when that time comes and newer
 // changes are in the baseline.
 func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target, from mark) (*gate.AppliedChanges, error) {
 	since := from.at.Add(-clockMargin)

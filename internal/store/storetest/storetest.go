@@ -880,6 +880,7 @@ func testChangesApplied(t *testing.T, open Opener) {
 		change("a4", "app", "cleared", "o/r", 4, "h4", "2026-01-04"),                                        // cleared, no outcome
 		change("a5", "app", "cleared", "o/r", 5, "h5", "2026-01-05", oc(20, true, "2026-02-01T09:59:59Z")),  // before the window
 		change("a8", "app", "cleared", "o/r", 8, "h8", "2026-01-08", oc(50, true, "2026-02-01T11:00:00Z")),  // at until: outside
+		change("a9", "app", "cleared", "o/r", 9, "h9", "2026-01-09", oc(45, true, "2100-01-01T00:00:00Z")),  // a time in the future
 		other, dev,
 	)
 	since, until := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 11, 0, 0, 0, time.UTC)
@@ -890,6 +891,7 @@ func testChangesApplied(t *testing.T, open Opener) {
 		{"since inclusive", ids(s.ChangesApplied(bg, "db-main", "prod", since.Add(-time.Second), until, 100)), "a5 a2 a1 "},
 		{"other scope", ids(s.ChangesApplied(bg, "db-other", "prod", since, until, 100)), "a6 "},
 		{"other env", ids(s.ChangesApplied(bg, "db-main", "dev", since, until, 100)), "a7 "},
+		{"no end", ids(s.ChangesApplied(bg, "db-main", "prod", since, time.Now().AddDate(100, 0, 0), 100)), "a2 a1 a9 a8 "}, // as a readback asks
 		{"none", ids(s.ChangesApplied(bg, "db-none", "prod", since, until, 100)), ""},
 	} {
 		if c.got != c.want {

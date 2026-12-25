@@ -301,6 +301,43 @@ func TestDriftLeavesAChangeAppliedDuringTheReadback(t *testing.T) {
 	}
 }
 
+// A replace may delete the item and create it again: a readback in the middle finds it gone. Only a replace explains
+// that, only during the readback, and only that the item is gone.
+func TestDriftDuringAReplace(t *testing.T) {
+	base := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}})
+	at := func(v string) Snapshot { return snap(map[ItemKey]map[string]string{view: {"/checksum": v}}) }
+	op := func(op string) []AppliedChange {
+		return []AppliedChange{{ID: "ch-a", Seq: 5, Items: []AppliedItem{{Type: view.Type, ID: view.ID, Op: op, ValueDigests: map[string]string{"/checksum": "v1"}}}}}
+	}
+	item, field := []string{"repeatable/accounts_view"}, []string{"repeatable/accounts_view#/checksum"}
+	for _, c := range []struct {
+		name           string
+		got            Snapshot
+		before, during []AppliedChange
+		drift, later   []string
+	}{
+		{"replaced and gone", Snapshot{}, nil, op("replace"), nil, item},
+		{"updated and gone", Snapshot{}, nil, op("update"), item, nil},
+		{"created and gone", Snapshot{}, nil, op("create"), item, nil},
+		{"replaced, not yet", at("v0"), nil, op("replace"), nil, field},
+		{"replaced, done", at("v1"), nil, op("replace"), nil, nil},
+		{"replaced, a third value", at("vX"), nil, op("replace"), field, nil},
+		{"replaced before the readback and gone", Snapshot{}, op("replace"), nil, item, nil},
+	} {
+		drift, later := mustDrift(t, base, c.got, c.before, c.during)
+		if fmt.Sprint(addrs(drift)) != fmt.Sprint(c.drift) || fmt.Sprint(addrs(later)) != fmt.Sprint(c.later) {
+			t.Errorf("%s: drift %v, later %v; want %v, %v", c.name, addrs(drift), addrs(later), c.drift, c.later)
+		}
+	}
+	// The next run: its baseline is the readback that found the item gone, and it folds the replace again.
+	if drift, _ := mustDrift(t, Snapshot{}, Snapshot{}, op("replace"), nil); !reflect.DeepEqual(addrs(drift), item) || drift[0].By != "ch-a" {
+		t.Errorf("still gone in the next run: %+v", drift)
+	}
+	if drift, later := mustDrift(t, Snapshot{}, at("v1"), op("replace"), nil); len(drift)+len(later) != 0 {
+		t.Errorf("back in the next run: %+v %+v", drift, later)
+	}
+}
+
 // Of several changes applied during the readback, the target may show the state after any of them.
 func TestDriftKnowsEveryStateOfSeveralChanges(t *testing.T) {
 	set := func(id string, seq int64, v string) AppliedChange {

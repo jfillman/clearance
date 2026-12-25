@@ -360,8 +360,8 @@ readback:
   `untraced-apply`, or an edit that puts it back to the old value is missed:
   - The core is restored from a backup, and its clock was ahead before the restore. New changes are left out until the
     latest time in the baseline has passed.
-  - The runner's clock is more than 10 minutes ahead of the core's, and the inventory or the baseline has no `appliedAt`,
-    because the core listed no applied change.
+  - When the core records the change, its clock is more than 10 minutes behind the runner's time at the inventory or the
+    baseline, and also earlier than `appliedAt`, if there is one. The runner's clock was ahead, or the core's was set back.
 - **Expected state.** `report` (after an applied outcome) reads the target back and asks the core for every change of
   the kind recorded applied on the same scope and environment since the inventory
   (`GET /v1/clearances?applied=true`, [binary-api.md](core/binary-api.md)), then folds them over the inventory in chain
@@ -396,7 +396,8 @@ readback:
   holds it.
 - **An apply during a drift run.** `drift` lists the applied changes before and after it reads the target. What a change
   recorded in between sets is left to the next run, if the target shows the value from before the change or the one it sets.
-  Any other value is reported at once, because the apply may already have overwritten it.
+  Any other value is reported at once, because the apply may already have overwritten it. An item that is gone is left to
+  the next run only if the change has the op `replace`, which may delete it and create it again.
 - **An apply that is not reported yet.** When something differs, `drift` waits 30 seconds, lists the applied changes again and
   then decides. The wait needs 40 seconds of `--timeout` (default 5 minutes). Without that room, or when the core does not
   answer after the wait, `drift` says so and reports what it found. An outcome that comes later than the wait still gives

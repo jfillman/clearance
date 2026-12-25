@@ -216,7 +216,8 @@ func Compare(self string, exp Expected, got Snapshot, sc Scope) Findings {
 // recorded after it began: their apply may or may not be in got, all of it or a part. So got is compared with what is
 // expected before them and after each of them in turn, and a difference is left to the next run, which folds them again,
 // only when got is what one of those says. A value none of them explains is recorded now: a change that is applied over
-// it would remove the only trace. The lists are sorted by address.
+// it would remove the only trace. A replace may delete the item and create it again, so an item that one of during
+// replaces may also be gone; if it still is in the next run, that run records it. The lists are sorted by address.
 func Drift(base, got Snapshot, before, during []AppliedChange) (drift, later []Difference, err error) {
 	chain := append(append([]AppliedChange(nil), before...), during...)
 	var last []Difference // against all of the chain
@@ -231,6 +232,14 @@ func Drift(base, got Snapshot, before, during []AppliedChange) (drift, later []D
 			last, in = ds, differingOf(ds)
 		} else {
 			in = in.and(differingOf(ds))
+		}
+	}
+	for _, c := range during {
+		for _, it := range c.Items {
+			k := ItemKey{it.Type, it.ID}
+			if _, found := got[k]; !found && it.Op == describe.OpReplace {
+				delete(in, place{k, ""})
+			}
 		}
 	}
 	for _, d := range in {
