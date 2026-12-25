@@ -325,7 +325,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   expire on the webhook pod's clock, as they do on the agent's today.
 
 **Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
-its last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
+its change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
 covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
 
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
