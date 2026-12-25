@@ -632,3 +632,42 @@ func TestGateReadbackWithACoreThatDoesNotKnowTheRecord(t *testing.T) {
 		l.wantLines(id, map[string]string{"/type": line, "/filepath": line})
 	}
 }
+
+// A record that waited in the outbox, because the core could not be reached, and is then refused by the flush of a later
+// command does not change that command's exit code.
+func TestGateReadbackRefusedLaterIsAWarning(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	var tries, refuseFrom atomic.Int64
+	refuseFrom.Store(1 << 30)
+	l.answers(func(w http.ResponseWriter, r *http.Request, body string) bool {
+		if r.URL.Path != "/v1/records" || !strings.Contains(body, `"deploy.readback"`) {
+			return false
+		}
+		status := http.StatusServiceUnavailable
+		if tries.Add(1) >= refuseFrom.Load() {
+			status = http.StatusBadRequest
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		io.WriteString(w, `{"error": "no"}`)
+		return true
+	})
+	g := l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+	id := l.clear(g)
+	l.db.apply("", "view a")
+	if code, out := l.report(g, id); code != exitCleared || !strings.Contains(out, "not recorded yet; it waits in") {
+		t.Fatalf("an unreachable core: exit %d\n%s", code, out)
+	}
+	perFlush := tries.Load() / 2 // the report's own flush, and the one after it
+	if perFlush < 1 {
+		t.Fatalf("%d tries", tries.Load())
+	}
+	// The job's next command: the flush its outcome makes still finds the core away, the next one is refused. (An apply
+	// that failed has no readback of its own.)
+	refuseFrom.Store(tries.Load() + perFlush + 1)
+	code, out, stderr := g.run(t, gateReport, l.deps(), "--clearance", id, "--exit-code", "1")
+	if code != exitCleared || !strings.Contains(stderr, "a record of what a readback checked was refused") {
+		t.Fatalf("exit %d after %d tries\n%s\n%s", code, tries.Load(), out, stderr)
+	}
+}
