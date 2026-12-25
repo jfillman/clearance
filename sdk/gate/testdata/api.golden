@@ -984,6 +984,9 @@ func SignDSSE(ctx context.Context, s Signer, payloadType string, payload []byte)
 func SignFeed(ctx context.Context, s Signer, f Feed) (Envelope, error)
     SignFeed signs f (its entries sorted by change id first) as a DSSE envelope.
 
+func SignRender(ctx context.Context, s Signer, r Render) (Envelope, error)
+    SignRender signs r as a DSSE envelope.
+
 
 ==== github.com/jfillman/clearance/internal/token.Expect
 package token // import "github.com/jfillman/clearance/internal/token"
@@ -1167,6 +1170,32 @@ type Provenance struct {
 	TaskID       string `json:"task_id,omitempty"`
 }
     Provenance is who proposed the change and how sure Clearance is of it.
+
+
+==== github.com/jfillman/clearance/internal/token.Render
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Render struct {
+	Issuer   string `json:"iss"`
+	ChangeID string `json:"change_id"`
+	TreeRoot string `json:"tree_root"`
+	App      string `json:"app"`
+	Env      string `json:"env"`
+	Cluster  string `json:"cluster"`
+	Repo     string `json:"repo"`
+	Tier     int    `json:"tier"`
+	IssuedAt int64  `json:"iat"`
+	Expires  int64  `json:"exp"`
+}
+    Render is the signed statement. Every field is required.
+
+func VerifyRender(raw []byte, keys KeySet, issuer string, now time.Time) (*Render, error)
+    VerifyRender checks a render statement's envelope (its JSON) against keys,
+    the issuer and the validity at now, with DefaultLeeway, and returns the
+    statement. What it is for is the caller's to compare.
+
+func (r *Render) Check() error
+    Check is what SignRender and VerifyRender require of the statement itself.
 
 
 ==== github.com/jfillman/clearance/internal/token.Signature
