@@ -481,17 +481,17 @@ func TestSvcFromEnv(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cfg.Log.Dir != vol || cfg.Log.Key.Signer == nil || cfg.Log.Key.Origin() != "env-log" || string(cfg.Log.Policy) != "quorum none\n" ||
-			!cfg.Tier3Wait || cfg.Minted != nil || cfg.Log.CheckpointInterval != 0 || cfg.StallAfter != 0 {
+			!cfg.Tier3Wait || cfg.Minted != nil || cfg.Log.CheckpointInterval != 0 || cfg.StallAfter != 0 || cfg.RequireWitnessAtStart {
 			t.Fatalf("%+v", cfg)
 		}
 	})
 	t.Run("file source with the knobs", func(t *testing.T) {
 		cfg, err := ledger.FromEnv(svcEnv(file(map[string]string{"CLEARANCE_LEDGER_CHECKPOINT_INTERVAL": "30s",
-			"CLEARANCE_LEDGER_STALL_AFTER": "5m", "CLEARANCE_LEDGER_TIER3_WAIT": "FALSE"})))
+			"CLEARANCE_LEDGER_STALL_AFTER": "5m", "CLEARANCE_LEDGER_TIER3_WAIT": "FALSE", "CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START": "true"})))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Log.CheckpointInterval != 30*time.Second || cfg.StallAfter != 5*time.Minute || cfg.Tier3Wait {
+		if cfg.Log.CheckpointInterval != 30*time.Second || cfg.StallAfter != 5*time.Minute || cfg.Tier3Wait || !cfg.RequireWitnessAtStart {
 			t.Fatalf("%+v", cfg)
 		}
 	})
@@ -525,6 +525,7 @@ func TestSvcFromEnv(t *testing.T) {
 	}{
 		{"setting without volume", map[string]string{"CLEARANCE_LEDGER_ORIGIN": "x"}, "CLEARANCE_LEDGER_ORIGIN is set but CLEARANCE_LEDGER_DIR is not"},
 		{"stall without volume", map[string]string{"CLEARANCE_LEDGER_STALL_AFTER": "5m"}, "CLEARANCE_LEDGER_STALL_AFTER is set but CLEARANCE_LEDGER_DIR is not"},
+		{"wait for the witnesses without volume", map[string]string{"CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START": "true"}, "CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START is set but CLEARANCE_LEDGER_DIR is not"},
 		{"no policy", map[string]string{"CLEARANCE_LEDGER_DIR": vol, "CLEARANCE_LEDGER_KEY_FILE": keyFile}, "needs CLEARANCE_LEDGER_WITNESS_POLICY_FILE"},
 		{"no key file", map[string]string{"CLEARANCE_LEDGER_DIR": vol, "CLEARANCE_LEDGER_WITNESS_POLICY_FILE": policy}, "needs CLEARANCE_LEDGER_KEY_FILE"},
 		{"missing key file", file(map[string]string{"CLEARANCE_LEDGER_KEY_FILE": filepath.Join(dir, "nope")}), "reading the log key"},
@@ -554,6 +555,7 @@ func TestSvcFromEnv(t *testing.T) {
 		{"stall short", file(map[string]string{"CLEARANCE_LEDGER_STALL_AFTER": "10ms"}), "CLEARANCE_LEDGER_STALL_AFTER"},
 		{"stall word", file(map[string]string{"CLEARANCE_LEDGER_STALL_AFTER": "never"}), "CLEARANCE_LEDGER_STALL_AFTER"},
 		{"tier3 maybe", file(map[string]string{"CLEARANCE_LEDGER_TIER3_WAIT": "maybe"}), "CLEARANCE_LEDGER_TIER3_WAIT is true or false"},
+		{"wait for the witnesses maybe", file(map[string]string{"CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START": "maybe"}), "CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START is true or false"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := ledger.FromEnv(svcEnv(tc.env))

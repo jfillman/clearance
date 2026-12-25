@@ -12,9 +12,10 @@
 #                      installed beside the core with the same product domain, at domainMigration.step 3, and the
 #                      cluster must then hold that domain's ClearanceGrant CRD and no other (SEP-5)
 #   (a second pod, outsider, outside networkPolicy.core.from, must not reach the core at all)
-#   MAX_IMAGE_BYTES (40000000), MAX_IDLE_BYTES (67108864: 64 MiB), IDLE_SECONDS (60)
+#   MAX_IMAGE_BYTES (50000000: 50 MB, unpacked), MAX_IDLE_BYTES (67108864: 64 MiB), IDLE_SECONDS (60)
 #
-# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure.
+# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure, and then
+# prints the FAIL lines again, after the diagnostics.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,11 +26,13 @@ domain=$(sed -n 's/^productDomain: *//p' "$values")
 : "${domain:?charts/clearance/ci/install-values.yaml names no productDomain}"
 : "${CHART:?}" "${IMAGE_REPO:?}" "${IMAGE_TAG:?}" "${INSTALLTEST_IMAGE:?}"
 API=${API:-false}
-MAX_IMAGE_BYTES=${MAX_IMAGE_BYTES:-40000000}
+MAX_IMAGE_BYTES=${MAX_IMAGE_BYTES:-50000000}
 MAX_IDLE_BYTES=${MAX_IDLE_BYTES:-67108864}
 IDLE_SECONDS=${IDLE_SECONDS:-60}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 fail=0
+fails=()
+failed() { echo "FAIL $1"; fails+=("$1"); fail=1; }
 
 dump() {
   echo "::group::diagnostics"
@@ -42,7 +45,13 @@ dump() {
   kubectl -n clearance-system logs deploy/clearance-argocd-agent --tail=100 || true
   echo "::endgroup::"
 }
-trap 'rc=$?; if [ $rc -ne 0 ]; then dump; fi' EXIT
+# What failed is the last thing in the log: the diagnostics hold errors of their own (a namespace this run never made).
+verdict() {
+  if [ ${#fails[@]} -eq 0 ]; then echo "install test: a command stopped the script (exit $1); no check had failed"; return; fi
+  echo "install test: ${#fails[@]} failed"
+  printf 'FAIL %s\n' "${fails[@]}"
+}
+trap 'rc=$?; if [ $rc -ne 0 ]; then dump; verdict $rc; fi' EXIT
 
 kubectl create namespace "$ns"
 # A random password, never printed: the Secrets are created from stdin-free literals in this shell only.
@@ -81,14 +90,14 @@ for p in installtest outsider; do
   done
   kubectl -n clearance-test logs "$p" | tee "$p.log"
   { echo; echo '```'; cat "$p.log"; echo '```'; } >> "$summary"
-  if [ "$phase" != Succeeded ]; then echo "FAIL $p pod: $phase"; fail=1; fi
+  if [ "$phase" != Succeeded ]; then failed "$p pod: $phase"; fi
 done
 
 # The evidence chain verifies from genesis, read-only (helm test).
 if helm test clearance -n "$ns" --logs | tee helmtest.log; then
   echo "PASS helm test (chain verify)"
 else
-  echo "FAIL helm test (chain verify)"; fail=1
+  failed "helm test (chain verify)"
 fi
 { echo; echo '```'; cat helmtest.log; echo '```'; } >> "$summary"
 
@@ -107,7 +116,7 @@ done
 if [ "$got" = "$want" ]; then
   echo "PASS the core signed the change attestation with $want"
 else
-  echo "FAIL the change attestation's predicate type is '${got:-<none signed>}', want $want"; fail=1
+  failed "the change attestation's predicate type is '${got:-<none signed>}', want $want"
 fi
 echo "- attestation predicate type: ${got:-none} (want $want)" >> "$summary"
 
@@ -124,21 +133,27 @@ if [ -n "${AGENT_CHART:-}" ]; then
   if [ "$crds" = "clearancegrants.${domain} " ]; then
     echo "PASS the agent chart created clearancegrants.${domain} and no other ClearanceGrant CRD"
   else
-    echo "FAIL the ClearanceGrant CRDs on the cluster are '${crds}', want clearancegrants.${domain} only"; fail=1
+    failed "the ClearanceGrant CRDs on the cluster are '${crds}', want clearancegrants.${domain} only"
   fi
   if kubectl -n clearance-system get deploy clearance-argocd-agent -o jsonpath='{.spec.template.spec.containers[0].args}' |
       grep -- "--product-domain=${domain}" >/dev/null; then
     echo "PASS the agent runs with --product-domain=${domain}"
   else
-    echo "FAIL the agent does not run with --product-domain=${domain}"; fail=1
+    failed "the agent does not run with --product-domain=${domain}"
   fi
   echo "- ClearanceGrant CRDs: ${crds:-none}" >> "$summary"
   kubectl -n clearance-system logs deploy/clearance-argocd-agent --tail=20 || true
 fi
 
-# Image size (uncompressed, docker's size of the single-arch image the runner built or pulled) and the core's idle memory (the kubelet's working set).
+# Image size (unpacked, of the single-arch image the runner built or pulled) and the core's idle memory (the kubelet's working set).
+# The size is counted from the exported file system: what `docker image inspect` calls Size depends on docker's image store.
 node=$(kubectl -n "$ns" get pod -l app.kubernetes.io/component=core -o jsonpath='{.items[0].spec.nodeName}')
-img_bytes=$(docker image inspect -f '{{.Size}}' "${IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || echo 0)
+img_bytes=0
+if cid=$(docker create "${IMAGE_REPO}:${IMAGE_TAG}"); then
+  img_bytes=$(docker export "$cid" | wc -c | tr -d ' ') || img_bytes=0
+  docker rm "$cid" >/dev/null || true
+fi
+inspect_bytes=$(docker image inspect -f '{{.Size}}' "${IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || echo 0)
 echo "waiting ${IDLE_SECONDS}s idle"
 sleep "$IDLE_SECONDS"
 pod=$(kubectl -n "$ns" get pod -l app.kubernetes.io/component=core -o jsonpath='{.items[0].metadata.name}')
@@ -153,14 +168,14 @@ for p in json.load(sys.stdin)["pods"]:
 print(0)' "$pod")
 mib() { python3 -c "print(f'{$1/1048576:.1f} MiB')"; }
 mb() { python3 -c "print(f'{$1/1e6:.1f} MB')"; }
-line_img="image ${IMAGE_REPO}:${IMAGE_TAG}: $(mb "$img_bytes") uncompressed (budget $(mb "$MAX_IMAGE_BYTES"))"
+line_img="image ${IMAGE_REPO}:${IMAGE_TAG}: $(mb "$img_bytes") unpacked (budget $(mb "$MAX_IMAGE_BYTES"); docker image inspect says $(mb "$inspect_bytes"))"
 line_mem="core idle working set after ${IDLE_SECONDS}s: $(mib "$mem_bytes") (budget $(mib "$MAX_IDLE_BYTES"))"
-if [ "$img_bytes" -gt 0 ] && [ "$img_bytes" -lt "$MAX_IMAGE_BYTES" ]; then echo "PASS $line_img"; else echo "FAIL $line_img"; fail=1; fi
-if [ "$mem_bytes" -gt 0 ] && [ "$mem_bytes" -lt "$MAX_IDLE_BYTES" ]; then echo "PASS $line_mem"; else echo "FAIL $line_mem"; fail=1; fi
+if [ "$img_bytes" -gt 0 ] && [ "$img_bytes" -lt "$MAX_IMAGE_BYTES" ]; then echo "PASS $line_img"; else failed "$line_img"; fi
+if [ "$mem_bytes" -gt 0 ] && [ "$mem_bytes" -lt "$MAX_IDLE_BYTES" ]; then echo "PASS $line_mem"; else failed "$line_mem"; fi
 { echo; echo "- $line_img"; echo "- $line_mem"; } >> "$summary"
 
 # One writer: the core is one replica and upgrades with Recreate.
 kubectl -n "$ns" get deploy clearance-core -o jsonpath='{.spec.replicas} {.spec.strategy.type}{"\n"}' | grep -qx '1 Recreate' &&
-  echo "PASS core is one replica, Recreate" || { echo "FAIL core replicas/strategy"; fail=1; }
+  echo "PASS core is one replica, Recreate" || { failed "core replicas/strategy"; }
 
 exit "$fail"

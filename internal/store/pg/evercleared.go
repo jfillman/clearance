@@ -57,10 +57,10 @@ type backfill struct {
 	done   chan struct{}
 }
 
-// startBackfill backfills ever_cleared in the background, from Open. Nothing waits for it: until a row is done LatestModel
+// startBackfill backfills ever_cleared, then clearance_last_applied (lastapplied.go), in the background, from Open. Nothing waits for it: until a row is done LatestModel
 // reads the chain for it.
 func (s *Store) startBackfill() {
-	if s.opt.everClearedOff {
+	if s.opt.everClearedOff && s.opt.lastAppliedOff {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -68,6 +68,7 @@ func (s *Store) startBackfill() {
 	go func() {
 		defer close(s.fill.done)
 		_, _ = s.BackfillEverCleared(ctx) // logged; never fatal
+		s.fillLastApplied(ctx)
 	}()
 }
 

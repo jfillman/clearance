@@ -63,17 +63,21 @@ or to record a checkpoint, when there is one.
 ### The state, in `GET /readyz`
 
 `ledger` is absent when the ledger is off, and never makes the core unready (a witness outage holds tier 3 changes, it
-does not take the core out of service):
+does not take the core out of service). The one exception is a core told to
+[wait for its witnesses at a start](#the-witnesses-are-asked-at-every-start):
 
 ```json
 "ledger": {"enabled": true, "origin": "clearance-ledger", "state": "witness-unavailable",
   "detail": "no witness answered the log's last checkpoint request",
   "chain": 9120, "ledger": 9120, "witnessed": 9087, "tier3_wait": true, "holding": true,
-  "witnesses": [{"url": "https://witness.example/add-checkpoint", "state": "unavailable", "detail": "HTTP 503"}]}
+  "witnesses": [{"url": "https://witness.example/add-checkpoint", "state": "unavailable", "detail": "HTTP 503"}],
+  "comparison": {"state": "unconfirmed", "unconfirmed": ["w1"]}}
 ```
 
 `state` is `current` (every record is under a witnessed checkpoint), `checkpointing`, `witness-unavailable`,
-`witness-rejected` or `stalled`. `holding` is whether a tier 3 change would wait right now.
+`witness-rejected` or `stalled`. `holding` is whether a tier 3 change would wait right now. `comparison` is the
+comparison at the start: `confirmed`, `unconfirmed` with the names of the witnesses that have not answered, or
+`not-possible`.
 
 The same state, the pending count, the outage knob and the checkpoint failures are on the metrics listener
 ([Metrics](configuration.md#metrics)).
@@ -154,10 +158,55 @@ nothing.
   only delays records from reading `checkpointed`; a `store` failure stops checkpoints and, left long enough, stalls the
   ledger.
 
+### The witnesses are asked at every start
+
+A database restored from an old copy looks healthy from the inside: every hash link is right, and it does not know
+which records it lost. The witnesses know. So with the ledger on, a starting core sends each witness of its policy the
+last witnessed checkpoint in the database, and asks before it writes a record, signs anything or makes a key. All are
+asked at once, each with the 20 s witness timeout. Only the schema migrations come before: the core needs the tables
+to read them.
+
+| The witness's answer | What the core does |
+|---|---|
+| It holds the same checkpoint | Starts. |
+| It cosigned more records than the chain holds | Records are missing. The core starts in [chain-suspect](store.md#the-store-internalstore): the marker names the witness and both sizes, every write is refused, `/readyz` answers 503, and reads work on the pod itself. |
+| It says it cosigned a different tree of the same size, as `clearance-witness` does | The same: chain-suspect. |
+| It cosigned more than the stored checkpoint, and the chain holds that many records | Starts, and logs it. This is normal after a crash between the witness's answer and the write of the checkpoint. |
+| It holds less than the stored checkpoint | Starts, with a warning that names the witness: the witness lost its state. |
+| It does not answer, or refuses the question. A plain 409 or a 422 from another witness is a refusal, even when it means a different tree | Starts, and asks again about every 10 s. Until it answers, it is asked before each checkpoint it is sent. A later answer is still compared with the length the chain had at the start, and a finding then puts the running core in chain-suspect. |
+
+One finding from one witness is enough, whatever the quorum says. After a finding the core does not open the log: it
+adds nothing to it, makes no log key and sends no checkpoint. A finding that comes later, in a core that already
+serves, stops the log's signer and the [sync sender](ledger-keys.md#the-sync-sender-c-26) too, before the next
+request; what they sent before it cannot be taken back. If the records are lost for good, see [When the records are
+gone for good](../backup.md#when-the-records-are-gone-for-good). The core logs one line for each witness, and
+`ledger.comparison` in `/readyz` says how it stands. In chain-suspect `/readyz` has the state, the record and the
+reason instead. With no witnessed checkpoint in the database, as in a new install or a restore of a backup from before
+the first one, there is nothing to ask about: the state is `not-possible`, and the core starts and writes, whatever
+the witnesses hold and also with the setting below.
+
+**To wait for the witnesses**, set `ledger.requireWitnessAtStart` (`CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`). The
+core then refuses every write until each witness has answered. Reads work, `/readyz` answers 503 with the names, and
+every request other than a GET or HEAD gets a 503 with `Retry-After`. Writes open
+without a restart. The price: a witness that is down when the core starts stops the gate. A witness that refuses the
+question counts as one that has not answered. So before you use this with a rotated log key, check that each witness
+still trusts the key that signed the last checkpoint.
+
+**What it does not prove.**
+
+- The size a witness answers with is not signed. Whoever can answer in a witness's place can make a starting core
+  refuse writes. They cannot make it accept anything a real witness would not: records, keys and cosignatures are
+  checked as before. Use `https` for a witness outside the cluster.
+- A witness that lost its state, or that is silent, says nothing about missing records.
+- `more than the stored checkpoint, and the chain holds that many` compares sizes only. So a core that lost records
+  and has since written more than it lost starts, as before. The next checkpoint carries the proof, and the witness
+  refuses it if the records differ.
+
 ### The volume, and rebuilding it
 
 Tessera has no PostgreSQL driver, so the log's tiles are files on a volume. **The chain in PostgreSQL stays the source
-of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger.Open`) the core:
+of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger.Open`), after the comparison above
+found nothing, the core:
 
 1. refuses if the chain holds fewer records than the last checkpoint a witness signed (the chain was truncated or restored
    from an older copy: `ErrChainBehind`), or fewer than the volume holds;

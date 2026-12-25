@@ -403,15 +403,25 @@ func marked(ptr string, sensitive []string) string {
 	return ""
 }
 
+// CommandError is a readback whose command failed, rather than one whose output could not be read.
+type CommandError struct{ Err error }
+
+func (e *CommandError) Error() string { return e.Err.Error() }
+func (e *CommandError) Unwrap() error { return e.Err }
+
 // Readback runs the readback step (readback.command or readback.input) and maps its items to a snapshot: each read
 // item by key, with its values hashed as describe.map.values hashes after-values. Values never leave the runner;
-// only the digests are returned.
+// only the digests are returned. An error may hold what the target gave: it is for the runner's own log. A command that
+// failed is a *CommandError; every other error is output that could not be read.
 func (g *Gate) Readback(ctx context.Context, run Runner, stderr io.Writer) (Snapshot, error) {
 	rb := g.Config.Readback
 	if rb == nil {
 		return nil, errors.New("the configuration has no readback")
 	}
 	raw, err := g.output(ctx, run, stderr, rb.Command, rb.Input, "readback.input")
+	if err != nil && len(rb.Command) > 0 {
+		err = &CommandError{err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("readback: %w", err)
 	}

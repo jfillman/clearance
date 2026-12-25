@@ -147,6 +147,7 @@ type Service struct {
 	notify  Notifier
 	holding holdingCounts // clearance_gate_holding (RefreshHolding)
 	clears  clearCounts   // clearance_gate_clears_total (cleared)
+	entries feedEntries   // clearance_grant_feed_entries (signFeed)
 }
 
 // Watch is the gate's Notifier.Watch: a channel closed when change id is next written.

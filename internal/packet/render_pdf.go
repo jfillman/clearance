@@ -132,6 +132,23 @@ func PDF(pk *Packet) []byte {
 		if ap := c.ApplyPath; ap != nil {
 			d.para(c.ID + ": " + ApplyPathLine(ap))
 		}
+		// Printed only for a change that has a description and was applied.
+		if c.hasValues() {
+			d.para(c.ID + ": " + ReadbackLine(c.Readback))
+			if len(c.Values) > 0 {
+				rows = nil
+				for _, v := range c.Values {
+					rows = append(rows, []string{v.Type, v.ID, v.Pointer, v.Line})
+				}
+				d.table([]string{"type", "id", "field", "what was checked"}, []int{14, 24, 20, 0}, rows)
+			}
+			if c.ValuesOmitted > 0 {
+				d.para(c.ID + ": " + OmittedLine(c))
+			}
+			if c.ValuesNote != "" {
+				d.para(c.ID + ": " + c.ValuesNote)
+			}
+		}
 	}
 
 	if keep["human_cleared_changes"] {

@@ -147,7 +147,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Memory, cfg.Auth, cfg.LedgerKeys = true, DevAuthenticator(), &ledger.MemoryKeyStore{}
-	cfg.Providers = []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}, Kinds: []string{"deploy.exception", "deploy.degraded", "deploy.outcome", "session.open"}}}
+	cfg.Providers = []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}, Kinds: []string{"deploy.exception", "deploy.degraded", "deploy.outcome", "deploy.readback", "session.open"}}}
 	c, err := Build(context.Background(), cfg, nil, quiet)
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 	}
 	head := func() int64 { h, _, _ := c.Store.Head(context.Background()); return h }
 	before := head()
-	for _, k := range []string{"deploy.exception", "deploy.degraded", "deploy.outcome"} {
+	for _, k := range []string{"deploy.exception", "deploy.degraded", "deploy.outcome", "deploy.readback"} {
 		if code := rec(k); code != 501 {
 			t.Errorf("%s in recorder mode: %d", k, code)
 		}

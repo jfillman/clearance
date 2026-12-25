@@ -57,6 +57,11 @@ func TestWireTypesMirrorTheCore(t *testing.T) {
 	if !slices.Equal(client.RecordKinds, server.RecordKinds) {
 		t.Errorf("RecordKinds %v, the core's %v", client.RecordKinds, server.RecordKinds)
 	}
+	if !slices.Equal(client.ReadbackReasons, gate.ReadbackReasons) || client.MaxReadbackValues != gate.MaxReadbackValues ||
+		!slices.Equal([]string{client.ReadbackRan, client.ReadbackFailed}, gate.ReadbackStatuses) ||
+		!slices.Equal([]string{client.ReadbackCheckValue, client.ReadbackCheckPresence}, gate.ReadbackChecks) {
+		t.Errorf("the readback's lists are not the core's: %v", client.ReadbackReasons)
+	}
 }
 
 var (

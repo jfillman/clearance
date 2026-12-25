@@ -85,7 +85,8 @@ type Outcome struct {
 // RecordOutcome appends a provider's deploy.outcome record and, in the same transaction, sets the outcome of the
 // manifest change it names (the latest outcome stands: an Application can sync more than once), so the change's
 // view shows what the deploy reported, with the release it names and the record's seq and hash
-// (GET /v1/clearances/{id}). An outcome that names no change, or one the core does not know, is only recorded. A
+// (GET /v1/clearances/{id}). An outcome that names no change, or one the core does not know, is only recorded; one that
+// applied another tree also ends what the running version was given (endsRun). A
 // terraform-plan change takes its outcome through POST /v1/clearances/{id}/outcome, not here. Judging the outcome
 // (an exception for a mismatch) is the provider's report to make; the attestation signer is notified by the caller.
 func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence.Writer) (store.Record, error) {
@@ -142,7 +143,10 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		}
 		out = rec
 		if !attach {
-			return nil
+			if !s.Config.Off {
+				w.endsRun(ev, id, c)
+			}
+			return w.err
 		}
 		seq, ok := SeqInt(rec["seq"])
 		if !ok {
@@ -171,6 +175,7 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		c.UpdatedAt = PyTime{w.now}
 		w.put(c)
 		if applied {
+			w.nowRuns(c, seq)
 			// The objects this change applied replace those of the older applied change that was kept live.
 			w.retireSuperseded(c)
 		}

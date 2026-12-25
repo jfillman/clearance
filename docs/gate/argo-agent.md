@@ -103,18 +103,21 @@ hash by its key, the injected wait Job's exemption unchanged. Warn behaves as be
 
 A carried entry lives only as long as its change's clearance:
 
-- **Revoked, superseded, exception, or the horizon passed:** the change's token leaves the signed feed, and the next grant
+- **Revoked, superseded, exception, or the horizon passed** (the running version has no horizon,
+  [tokens.md](../core/tokens.md#nonce-replay-and-a-new-head))**:** the change's token leaves the signed feed, and the next grant
   sync (30 s) writes the active grant without it. This is the same lag a revoked grant has today (its `ClearanceGrant` is
   deleted on the next pass).
 - **Expired:** each entry has its own `expiresAt` (the token's), and the agent drops the entry on its own clock every
   pass, **whether or not the feed can be read**, so a carried tree cannot outlive its clearance because the active
   grant is still valid. The admission policy has no clock; it never reads `expiresAt` (the
   [grant-expiry webhook](#the-grant-expiry-webhook-i-44-built) does, on every write it sees).
-- The agent carries at most 16 changes (the newest by decision time); another namespace's trees are never carried.
+- The agent carries at most 16 changes (the newest by decision time); another namespace's trees are never carried. With one
+  grant per change, a running version can be left out when 16 newer changes are cleared for the same namespace. The merged
+  grant puts each application's newest tree into its own objects, so there the limit applies only to older trees.
 
 What this admits, and what it does not: the running tree, a tree that was cleared and has not merged, and a tree
-rolled back to (any of them still within its clearance, up to the 7 day horizon for a change cleared and not
-revoked). It is not "any tree cleared before": an old tree is admissible exactly while its clearance is live, and each
+rolled back to (any of them still within its clearance: for the running tree until another one is applied, for the
+others up to the 7 day horizon, and for none of them once it is revoked). It is not "any tree cleared before": an old tree is admissible exactly while its clearance is live, and each
 object is still bound to a cleared rendered hash by its key. Because the carried trees were each cleared by policy and
 approvals on their own, the set of hashes a protected namespace accepts is the union of live clearances, which is what
 "this change is cleared for this cluster" already means; carrying them adds no clearance, it stops the active grant
@@ -326,9 +329,10 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 - **Clock skew: none.** `grantExpiry.skew` (`--skew`, default `0s`) would let an entry live that long past its expiry; never negative. Entries
   expire on the webhook pod's clock, as they do on the agent's today.
 
-**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
-its change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
-covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+**With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
+change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
+write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
 
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
 audit would let an expired grant through after the policy went to Deny. The order:

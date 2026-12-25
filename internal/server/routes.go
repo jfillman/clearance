@@ -166,7 +166,7 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core starts in chain-suspect until an operator runs clearance chain clear-suspect.",
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core starts in chain-suspect until an operator runs clearance chain clear-suspect. With CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START it answers 503 after a start until every witness has answered, with their names in ledger.comparison.unconfirmed.",
 		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, still starting, or the chain is suspect", OneOf{Ready{}, Starting{}, Suspect{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
@@ -209,15 +209,17 @@ var routeTable = []Route{
 	{
 		Method: "POST", Path: "/v1/records", OperationID: "appendRecord", Auth: AuthProvider, MaxBody: MaxRecordBody,
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
-			"only provider and ts are verified. An identifier too long to index is a 400 and nothing is written.",
+			"only provider and ts are verified. An identifier too long to index is a 400 and nothing is written. A deploy.readback " +
+			"is taken only from the provider that registered the change it names (403), only for values the change's description " +
+			"declares (400), and only after an outcome that says the change was applied (409).",
 		Request: RecordRequest{},
 		Responses: append([]Response{{200, "recorded", RecordRef{}},
 			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +
 				"nothing was written; the Retry-After header says in whole seconds when to send the same record again, and the error names the limit", ErrorResponse{}},
-			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}},
+			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded, deploy.outcome or deploy.readback record is the gate's to act on or check, which this mode does not run (code not-in-this-mode)", ErrorResponse{}},
 			{503, "with a Retry-After header: the core is busy (its concurrent write slots, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): " +
 				"nothing was written; send the same record again after Retry-After (whole seconds). Without Retry-After: the store could not record it: treat as unreachable (fail closed)", ErrorResponse{}}},
-			errs(400, 401, 403, 413)...),
+			errs(400, 401, 403, 409, 413)...),
 		serve: func(s *Server) http.HandlerFunc { return s.records },
 	},
 	{

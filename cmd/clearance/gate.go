@@ -434,15 +434,16 @@ func (c *gateCtx) noteUntrusted(name string, stderr io.Writer) {
 }
 
 // verifyToken checks the change's clearance token against this description and the keys the gate trusts: the pinned
-// ones, or the core's when there is no pin. A core with no signing key issues no token: a pin or --require-token then
-// refuses, and otherwise the gate holds to the change's state and root as the core answered them, and says so.
+// ones, or the core's when there is no pin. A core with no signing key issues no token, and a change past its horizon
+// has none: a pin or --require-token then refuses, and otherwise the gate holds to the change's state and root (and,
+// on release, its target) as the core answered them, and says so.
 func (c *gateCtx) verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
 	if ans.Token == nil {
 		if r.RequireToken() { // --require-token, or a pin
-			fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
+			fmt.Fprintf(stderr, "clearance %s: %s has no live clearance token and a verified token is required: do not apply\n", name, id)
 			return exitDenied
 		}
-		fmt.Fprintf(stderr, "clearance %s: the core issued no clearance token for %s (it has no signing key): the change's state and root are the check\n", name, id)
+		fmt.Fprintf(stderr, "clearance %s: the core issued no live clearance token for %s: the change's state and root (and, on release, its target) are the check\n", name, id)
 	} else if _, err := r.VerifyToken(ctx, id, d, ans.Token); err != nil {
 		fmt.Fprintf(stderr, "clearance %s: the clearance token does not verify: %s: do not apply\n", name, err)
 		return exitDenied
@@ -478,7 +479,7 @@ func gateRelease(ctx context.Context, argv []string, deps gateDeps, stdout, stde
 }
 
 // release describes and binds the change again (apply.check: rebind) and proves it is the cleared one: the change is
-// cleared, its root is the one described now, and its token verifies against this description.
+// cleared, its target and its root are the ones described now, and its token verifies against this description.
 func (c *gateCtx) release(ctx context.Context, deps gateDeps, id string, stdout, stderr io.Writer) (*describe.Description, int) {
 	const name = "gate release"
 	if _, err := changeFile(c.f.dir, id); err != nil {
@@ -504,6 +505,10 @@ func (c *gateCtx) release(ctx context.Context, deps gateDeps, id string, stdout,
 		fmt.Fprintf(stderr, "clearance %s: %s is %s, not cleared: do not apply\n", name, id, ans.State)
 		return nil, exitDenied
 	}
+	if err := sameTarget(d, ans); err != nil {
+		fmt.Fprintf(stderr, "clearance %s: %s %s: do not apply\n", name, id, err)
+		return nil, exitDenied
+	}
 	cleared := strings.TrimPrefix(ans.TreeDigest, "sha256:")
 	if cleared == "" || cleared != d.Subject.Root {
 		why := "what is described now is not what was cleared"
@@ -521,6 +526,23 @@ func (c *gateCtx) release(ctx context.Context, deps gateDeps, id string, stdout,
 	}
 	fmt.Fprintf(stdout, "%s released: root %s is the cleared change\n", id, d.Subject.Root)
 	return d, exitCleared
+}
+
+// sameTarget compares the target the core answers for a change with the one described now, by the rules
+// gate.Runner.VerifyToken has for a token: cluster, environment and app exactly, the repository without case. The root
+// does not cover them. A description of this gate always has all four, and the core keeps all four of a change it
+// registers, so an answer without one is of another target.
+func sameTarget(d *describe.Description, ans *gate.ClearanceAnswer) error {
+	if ans.Cluster == d.Target.Scope && ans.Env == d.Target.Environment && ans.App == d.Target.App && strings.EqualFold(ans.Repo, d.Source.Repo) {
+		return nil
+	}
+	return fmt.Errorf("is for %s, not %s", targetText(ans.App, ans.Cluster, ans.Env, ans.Repo),
+		targetText(d.Target.App, d.Target.Scope, d.Target.Environment, d.Source.Repo))
+}
+
+func targetText(app, cluster, env, repo string) string {
+	const none = "(none)"
+	return fmt.Sprintf("%s on %s/%s from %s", firstOf(app, none), firstOf(cluster, none), firstOf(env, none), firstOf(repo, none))
 }
 
 // ---- report ----
@@ -612,7 +634,7 @@ func (c *gateCtx) report(ctx context.Context, deps gateDeps, id string, exitCode
 			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
 		}
 	}
-	if err := r.Flush(tctx); err != nil {
+	if err := flushReports(tctx, r, stderr); err != nil {
 		fmt.Fprintf(stderr, "clearance %s: the outcome is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
 		return exitDenied
 	}

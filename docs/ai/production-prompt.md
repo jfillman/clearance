@@ -77,8 +77,10 @@ STEP 2. Ask me these questions, one at a time, each with its default and its rea
 Q1. Argo CD or Helm? Default: Argo CD, because Git then shows who changed what. For Argo CD also: the repository URL and
     branch it reads, its namespace, and whether a parent Application exists. For Helm: where the values are kept.
 Q2. Which Postgres? Default: one of your own that somebody backs up. It holds all the evidence. I need its address
-    range and port, and who backs it up. Do not offer the chart's own database (cnpg.enabled): it can be deleted
-    together with the release.
+    range and port, and who backs it up. Do not offer the chart's own database (cnpg.enabled): before
+    0.78.0 it can be deleted together with the release, and later it still needs a backup that somebody sets up. If I use
+    it already: the upgrade to 0.78.0 must leave cnpg.enabled unchanged, or the database is still deleted. See
+    https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database.
 Q3. Who signs in, and how? Your identity provider's issuer URL and address range, which users, and the public client for
     the command line, with the device flow turned on (default id and audience: clearance). Without it nobody can clear a
     held change. And which name does CI send for the author of a change: a Git login, or an email address? Which claim holds
@@ -118,7 +120,8 @@ STEP 4. Check your work. Use no cluster. Show each result; a check that fails or
     cosign verify REF --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity https://github.com/{{ clearance_repo }}/.github/workflows/release.yaml@refs/tags/{{ clearance_tag }}
 - helm pull that version, then helm lint --strict and helm template with the same files in the same order.
-- Every key you set is in `helm show values` of that chart, its comments included. The schema misses some wrong names.
+- Every key you set is in `helm show values` of that chart, its comments included. Before 0.78.0 the schema
+  misses some wrong names.
 - No secret, no example value and no REPLACE or CLEARANCE_VERSION is left in the files.
 - Each row of level 2 (sign-in, owners, signing key, ledger with a witness, TLS, backups, alerts): done or open.
 
@@ -140,9 +143,9 @@ STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversati
 5. How to upgrade, with checks that expect the new version and its own digests. How to roll back, and when that needs the
    backup. Before a restore, Argo CD's automated sync
    is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
-6. If later/ has the gate: how to move from warn to enforce. Write first that the move waits until
-   https://github.com/jfillman/clearance/issues/691 is fixed in the release that runs. Then three changes, each merged
-   alone, after people have read the warnings: grantExpiry.enforce true, then gate.enforce true, then remove
+6. If later/ has the gate: how to move from warn to enforce. Write first that a core before 0.78.0 stays
+   in warn mode (https://github.com/jfillman/clearance/issues/691). Then three changes, each merged alone, after people have
+   read the warnings: grantExpiry.enforce true, then gate.enforce true, then remove
    CLEARANCE_CMP_MODE. Back: the reverse.
 Commit on the branch. Then tell me: the branch, the files, the open points, and the first step for a person. If a point is
 open, start with "Not ready". If none is, say "The files are complete. Nothing is installed yet."
@@ -173,9 +176,10 @@ without a kubeconfig for the cluster, and protect the branch that Argo CD follow
 
 ## Moving to enforce
 
-**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after its
-change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write
-the policy covers, until its next change is cleared.
+**With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its change
+was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every write
+the policy covers, until its next change is cleared. After the upgrade, wait until the core has
+[given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
 
 In warn mode the gate for your applications blocks nothing. Read what it reports, then move in this order, one merged
 change at a time:

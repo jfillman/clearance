@@ -69,6 +69,12 @@ func examplePack(t *testing.T, name string) packs.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return signedPack(t, name, pack)
+}
+
+// signedPack is the configuration of one pack, signed with a throwaway key.
+func signedPack(t *testing.T, name string, pack []byte) packs.Config {
+	t.Helper()
 	key := kindstest.NewKey(t)
 	dir := t.TempDir()
 	path := kindstest.WritePack(t, dir, name+".json", pack, key.Sign(t, pack))

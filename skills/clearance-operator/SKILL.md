@@ -49,7 +49,7 @@ it names; prefer it and say so.
 | An upgrade of an Argo CD install by a changed version in Git | `references/pages/install-argocd.md`, then `references/pages/install.md` for the chart and for Helm, the second way |
 | An error or refusal code | `references/errors.md` (every code: where you see it, meaning, cause, fix, its page `/e/<CODE>/`) |
 | A symptom without a code (a stuck sync, a core that will not start, `/readyz` 503) | `references/pages/troubleshooting.md`, then the page its table points to |
-| Upgrading, rolling back, version skew | `references/pages/upgrade-how-upgrades-work.md` and `references/pages/upgrade-restore-and-recover.md`, then the live pages <https://docs.clearancehq.dev/upgrade/notes-by-release/> and <https://docs.clearancehq.dev/upgrade/settings-and-names/> (not copied; see `references/pages/README.md`); check the version being left and the one being installed |
+| Upgrading, rolling back, version skew | `references/pages/upgrade-how-upgrades-work.md`, `references/pages/upgrade-notes-by-release.md` (0.76.0 and later) and `references/pages/upgrade-restore-and-recover.md`, then the live pages <https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75/> (older releases) and <https://docs.clearancehq.dev/upgrade/settings-and-names/> (not copied; see `references/pages/README.md`); check the version being left and the one being installed |
 | Any other operator question | `references/operate-bundle.md` (the operate pages; long reference pages as summary plus link) |
 
 An error-code answer names the release it describes: the references are not tied to a release, so ask the user

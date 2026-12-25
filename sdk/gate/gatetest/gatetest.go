@@ -25,6 +25,7 @@
 //     an expiry and a supersession are refusals;
 //   - its outcome (Runner.Outcome) names the digest the environment observed (Env.Deploy's answer), and an apply of
 //     something else is reported as a digest-mismatch exception (Runner.DigestMismatch);
+//   - its root function gives the golden vectors' roots, when Options.Roots names it;
 //   - at L2, while the core is unreachable it follows the outage rule (Options.Outage, else the baseline), and what it
 //     let land is reported as deploy.degraded once the core is back (the Runner's outbox).
 package gatetest
@@ -45,6 +46,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
+	"github.com/jfillman/clearance/internal/describe"
 	gatecore "github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/sdk/gate"
@@ -76,6 +78,10 @@ type Options struct {
 	// Outage is the gate's own outage table, as gate.Config.Outage takes it: the kit builds Env.Runner with it and
 	// the suite asserts the gate follows it.
 	Outage map[int]gate.OutageAction
+	// Roots are the gate's own root functions, tree/1 (artifact: a YAML stream of objects) and plan/1 (the saved plan
+	// file), each the function the gate uses in production. The suite runs the golden vectors (schemas/vectors) of the
+	// kind's root function through it (gate.root-vectors). Unset, the gate declares none and the root is not checked.
+	Roots map[string]func(artifact []byte) (string, error)
 	// Timeout bounds each wait of the suite for the gate (default 30 s); HoldWindow is how long a held change must
 	// stay unapplied (default 300 ms).
 	Timeout, HoldWindow time.Duration
@@ -194,11 +200,19 @@ func run(t testing.TB, opt Options, flow Flow) (*Report, error) {
 	for tier, a := range opt.Outage {
 		info.Outage[strconv.Itoa(tier)] = string(a)
 	}
+	roots := map[string]fakes.RootFunc{}
+	for fn, f := range opt.Roots {
+		if (fn != describe.RootTree1 && fn != describe.RootPlan1) || f == nil {
+			return nil, fmt.Errorf("Roots are functions of %s or %s, not %q", describe.RootTree1, describe.RootPlan1, fn)
+		}
+		roots[fn] = f
+	}
 	k := &kit{opt: opt, outbox: t.TempDir()}
 	var ad *fakes.Adapter
 	ad = fakes.NewAdapter(info, func(ctx context.Context, a conformance.ApplyRequest, p fakes.Progress) {
 		k.apply(ctx, ad, a, p, flow)
 	})
+	ad.Roots(roots)
 	srv := httptest.NewServer(ad.Handler())
 	defer func() { ad.Close(); srv.Close() }()
 	rep, err := conformance.Run(context.Background(), conformance.Options{Provider: srv.URL, Role: conformance.RoleGate,

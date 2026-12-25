@@ -337,6 +337,12 @@ ledger:
   # stalled (empty: three intervals and the witness timeout).
   # @docs level=4 feature=ledger
   stallAfter: ""
+  # CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START: after a start, refuse every write until each witness has said that it
+  # cosigned no record the database lacks. Off, a witness that does not answer holds nothing up and is asked again.
+  # A database without a witnessed checkpoint gives nothing to ask about: a restored backup that has none starts and
+  # writes, also with this on, and /readyz says ledger.comparison not-possible.
+  # @docs level=4 feature=ledger
+  requireWitnessAtStart: false
   # @docs level=4 feature=ledger
   persistence:
     size: 1Gi

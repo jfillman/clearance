@@ -49,11 +49,12 @@ var idIndexes = func() (out []string) {
 	return out
 }()
 
-// indexStates is each id index's state: valid, invalid or absent.
+// indexStates is the state of each index the core builds in the background: valid, invalid or absent.
 func indexStates(t *testing.T, conn *pgx.Conn) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, n := range idIndexes {
+	for _, ix := range pg.MapIndexes {
+		n := ix.Name
 		var valid bool
 		err := conn.QueryRow(context.Background(), "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1", n).Scan(&valid)
 		switch {
@@ -70,7 +71,8 @@ func indexStates(t *testing.T, conn *pgx.Conn) map[string]string {
 	return out
 }
 
-// waitForIndexes waits until every id index is valid, or the core has said that a build failed and the last one is done.
+// waitForIndexes waits until every one of them is valid, or the core has said that its build failed. All of them, not only
+// those over an id: a build that is still running deadlocks with the DROP INDEX of a test.
 func waitForIndexes(t *testing.T, conn *pgx.Conn, log *syncBuffer) map[string]string {
 	t.Helper()
 	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
