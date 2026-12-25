@@ -313,7 +313,8 @@ Python client are built at that version.
 Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
 revision is additive (a new route, a new optional field); a major revision is breaking. The one exception, a security fix in
 a patch release, is below. The revision a release shipped is in that release's copy of the document, which is also a
-release asset.
+release asset. 0.77.0 has no GitHub
+release: its copy is in the `contract/` folder at the tag `v0.77.0`.
 
 | Contract document | Revision | First shipped in |
 |---|---|---|
