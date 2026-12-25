@@ -167,7 +167,7 @@ networkPolicy:
       - ipBlock: {cidr: 10.0.12.0/24}
 verifiers: ["ci/deploy-gate"]      # your CI job's principal; add providers: [...] for each gateway
 EOF
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 
@@ -220,9 +220,9 @@ Every upgrade, and before a rollback.
 
 ```shell
 # check exits 0: nothing blocks; 1: something does; 2: it could not run. The upgrade runs only on 0.
-clearance upgrade check --to v0.75.0 --url https://clearance.example.com --token-file token \
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
-  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs           # verifies the evidence chain, read-only
 ```
 
@@ -1041,11 +1041,11 @@ Each step follows a page of these docs or the quickstart script at the release t
 
 | Step | Source |
 | --- | --- |
-| Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install.md) |
+| Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install) |
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](https://docs.clearancehq.dev/quickstart-kind.md) and `hack/quickstart-kind.sh` |
 | The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
-| `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install.md)) |
+| `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
 a fresh kind cluster: every signature verified, `doctor` ended `0 fail`, the guestbook change was held, cleared by the
