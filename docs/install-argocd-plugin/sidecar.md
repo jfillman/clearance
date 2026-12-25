@@ -71,7 +71,7 @@ plugin runs is fenced in:
   that go nowhere and refuse every git transport, and a private network namespace as well where the kernel allows it
   (`CLEARANCE_CMP_NETNS`; with the default `try` and no namespace they can still reach the pod's loopback). The plugin's
   own fetches (`git`, `helm pull`) run outside the namespace and reach only the allow-listed chart repositories
-  ([below](settings.md)). No step gets a credential in its environment or reads a symlink out of its repository.
+  ([all settings](settings.md)). No step gets a credential in its environment or reads a symlink out of its repository.
 
 ## Outline
 
@@ -116,7 +116,7 @@ The sidecar is a container of the repo-server pod:
 - **volumes**: `var-files` at `/var/run/argocd` and `plugins` at `/home/argocd/cmp-server/plugins` (both are defined by
   Argo CD's own repo-server; this is how the repo-server finds the plugin's socket), a writable emptyDir at `/tmp`
   (the render's work directory and the cache), and the projected token at `/var/run/secrets/tokens` (read-only);
-- **settings**: environment variables ([below](settings.md)).
+- **settings**: environment variables ([all settings](settings.md)).
 
 Only this container mounts the clearance token. The Argo CD containers do not.
 
@@ -361,7 +361,7 @@ Application can land on any ready replica. Every store of the plugin is on its o
 | **Chart fetch cache** (`charts/`) | misses: the replica clones the chart once, then hits | kept; a fetch the restart interrupted leaves a `.tmp-*` directory, removed by a later fetch that stores a chart once it is 10 minutes old; a dead process's file lock is released by the kernel | empty: one clone per chart commit again |
 | **Pre-render cache** (`renders/`) | misses: one full render per Application, then hits | kept; every entry is checked against its SHA-256 on read, and a torn or unreadable one is a miss | empty |
 | **Cleared tree** (`*.json`) | misses: one call to the core per tree (the core answers the same cleared change, so the stamps are the same); while the core is unreachable, a tree this replica has not cleared is an outage hold | kept (at most 4096 entries, the oldest written going first) | empty: while the core is unreachable, a tree this replica never cleared is an outage hold, not served |
-| **Last-known-good** (`lkg/`, off by default) | empty: a fault on this replica fails closed until it has cleared a render of those inputs itself | kept | empty: it covers faults within a pod's life only ([above](settings.md#last-known-good-optional-off-by-default)) |
+| **Last-known-good** (`lkg/`, off by default) | empty: a fault on this replica fails closed until it has cleared a render of those inputs itself | kept | empty: it covers faults within a pod's life only ([last known good](settings.md#last-known-good-optional-off-by-default)) |
 | **Metrics store** (`CLEARANCE_CMP_METRICS_DIR`, off by default) | its own counts; every replica is scraped and the rules sum across pods ([metrics](operating.md#metrics-and-alerts-optional-off-by-default)) | kept, counts continue | a counter reset, which `rate()` handles |
 | **Render scratch** (`clearance-render-*`, `clearance-lookup-*` under `/tmp`) | none | a run killed before its cleanup (SIGKILL: Argo CD's exec timeout, an OOM kill) leaves its scratch; a later render removes any older than 10 minutes | gone |
 | **Render slots** (`slots/`, `CLEARANCE_CMP_MAX_RENDERS`) | its own: the bound is per pod, so two replicas render up to twice as many at once (and call the core up to twice as often) | kept (lock files only) | empty |

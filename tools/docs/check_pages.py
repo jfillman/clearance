@@ -14,7 +14,7 @@ The navigation titles in mkdocs.yml carry no card id (OS-6, N-11, C-23 and the l
 
 Size (DOC-14): no page is over 6,000 words, counted as `split_reference.py words --sizes` counts them (the whole file,
 front matter included), and a page over 5,500 gets a warning. The pages in OVERSIZE may be longer, each up to the
-limit written there.
+limit written there, and get no warning below it.
 
 Versions: an install or upgrade command takes the Clearance version from the build ({{ clearance_version }},
 {{ clearance_tag }}, tools/docs/hooks.py). One that names a fixed version is a finding, because it goes stale with the
