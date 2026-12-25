@@ -168,7 +168,7 @@ func FromEnv(get func(string) string) (Vocabulary, error) {
 		v.AutomationIssuers = noneIsEmpty(s)
 	}
 	if s := get("CLEARANCE_APPROVER_ALIASES"); s != "" {
-		for _, g := range strings.Split(s, ";") {
+		for i, g := range strings.Split(s, ";") {
 			var names []string
 			for _, n := range strings.Split(g, "=") {
 				if n = strings.TrimSpace(n); n != "" {
@@ -176,7 +176,7 @@ func FromEnv(get func(string) string) (Vocabulary, error) {
 				}
 			}
 			if len(names) < 2 {
-				return v, fmt.Errorf("CLEARANCE_APPROVER_ALIASES: %q names fewer than two names", strings.TrimSpace(g))
+				return v, fmt.Errorf("CLEARANCE_APPROVER_ALIASES: group %d has fewer than two names", i+1) // its place, not its text: a support bundle has this error
 			}
 			v.ApproverAliases = append(v.ApproverAliases, names)
 		}

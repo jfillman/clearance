@@ -64,4 +64,8 @@ func TestDoctorDirectoryPeopleWithoutALogin(t *testing.T) {
 	if text := doctorText(); !strings.Contains(text, "1 of 3 people have an email address and no login") || strings.Contains(text, "erin") {
 		t.Errorf("the support bundle: %s", text)
 	}
+	t.Setenv("CLEARANCE_APPROVER_ALIASES", "erin@example.com=erin;fay@example.com") // the second group is no pair
+	if text := doctorText(); !strings.Contains(text, "group 2 has fewer than two names") || strings.Contains(text, "fay") {
+		t.Errorf("the support bundle with a wrong alias: %s", text)
+	}
 }
