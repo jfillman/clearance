@@ -72,10 +72,12 @@ BRIEF_MAX_WORDS = 150
 # The number may be in quotes (--version "0.75.0", --to='v0.75.0').
 _QUOTE = "[\"']?"
 _VERSION = _QUOTE + r"v?\d+\.\d+\.\d+"
-FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b[^\n]*?--version[ =]+%(v)s|--version[ =]+%(v)s\b[^\n]*?charts/clearance"
-                           r"|\bclearance upgrade check\b[^\n]*?--to[ =]+%(v)s"
-                           r"|\bargocd app (?:create|set)\b(?=[^\n]*--helm-chart[ =]+%(q)sclearance)[^\n]*?--revision[ =]+%(v)s"
-                           % {"v": _VERSION, "q": _QUOTE})
+# A match stays inside one command: it stops at ; & and |.
+_SAME = r"[^\n;&|]"
+FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b%(c)s*?--version[ =]+%(v)s|--version[ =]+%(v)s\b%(c)s*?charts/clearance"
+                           r"|\bclearance upgrade check\b%(c)s*?--to[ =]+%(v)s"
+                           r"|\bargocd app (?:create|set)\b(?=%(c)s*--helm-chart[ =]+%(q)sclearance)%(c)s*?--revision[ =]+%(v)s"
+                           % {"v": _VERSION, "q": _QUOTE, "c": _SAME})
 # The same in an Argo CD Application: a source of a Clearance chart (`chart: clearance...`, or a repoURL that ends in
 # charts/clearance...) whose targetRevision is a fixed version, in a page's YAML or in a file under docs/examples/.
 TARGET_REVISION = re.compile(r"\btargetRevision:\s*" + _VERSION)

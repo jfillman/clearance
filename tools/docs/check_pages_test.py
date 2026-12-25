@@ -104,6 +104,16 @@ class CheckPages(unittest.TestCase):
                          source % "postgres" + "%s1.2.3%s" % (q, q)):
                 self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text + "\n"), [], text)
 
+    def test_each_command_on_a_line_is_judged_alone(self):
+        ours = "helm install clearance oci://ghcr.io/jfillman/charts/clearance --version "
+        other = "helm install db oci://registry.example.com/charts/postgres --version 1.2.3"
+        for sep in ("; ", " && ", " || ", " | "):
+            for text in (ours + "{{ clearance_version }}" + sep + other, other + sep + ours + "{{ clearance_version }}",
+                         "clearance upgrade check --url https://c.example.com" + sep + "tool --to 1.2.3"):
+                self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text + "\n"), [], text)
+            for text in (ours + "0.75.0" + sep + other, other + sep + ours + "0.75.0"):
+                self.assertEqual(len(check_pages.check_versions("docs/p.md", "p.md", text + "\n")), 1, text)
+
     def test_a_version_from_the_build_or_in_prose_passes(self):
         text = ("helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }}\n"
                 "clearance upgrade check --to {{ clearance_tag }} --provider argocd-agent=0.74.0\n"
