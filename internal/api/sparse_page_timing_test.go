@@ -1,9 +1,11 @@
 package api
 
-// A measurement, not a gate (#613): a page of 100 for a person who sees little, the list statement against the
-// per-task first-open lookup, on 600 000 records of 60 000 tasks. It takes many minutes and gigabytes of Postgres, so it
-// runs only with CLEARANCE_SPARSE_PAGE_TIMING=1 (.github/workflows/evidence-page-timing.yaml). It fails only when the two
-// statements disagree, return nothing, or the lookup does not use its index; no timing fails it.
+// A measurement (#613, #646): a page of 100 for a person who sees little, the list statement and the per-task first-open
+// lookup, which both walk the chain, against the page that starts from the person, on 600 000 records of 60 000 tasks. It
+// takes many minutes and gigabytes of Postgres, so it runs only with CLEARANCE_SPARSE_PAGE_TIMING=1
+// (.github/workflows/evidence-page-timing.yaml). It fails when the pages disagree or return nothing, when the lookup does
+// not use its index, or when the page that starts from the person reads more records than the person's share allows; no
+// timing fails it.
 
 import (
 	"os"
@@ -27,10 +29,11 @@ func TestSparsePageTiming(t *testing.T) {
 	viewers := []struct {
 		name, person string
 		want         int // records on the page
+		most         int // the most records the page that starts from the person may read: the window, the tasks, the page
 	}{
-		{"5 tasks of 60000: 50 visible records, the page walks the whole chain", "user:few", 50},
-		{"10 tasks of 60000: 100 visible records, the page is full only after the whole chain", "user:ten", 100},
-		{"600 tasks of 60000 (1%): the page fills after about a sixtieth of the chain", "user:percent", 100},
+		{"5 tasks of 60000: 50 visible records, the page walks the whole chain", "user:few", 50, 1 + 2*pageWindow + 2*5 + 50},
+		{"10 tasks of 60000: 100 visible records, the page is full only after the whole chain", "user:ten", 100, 1 + 2*pageWindow + 2*10 + 110},
+		{"600 tasks of 60000 (1%): the page fills after about a sixtieth of the chain", "user:percent", 100, 1 + 2*pageWindow + 2*600 + 700},
 	}
 	// Two storage shapes of a record of about 3 KB, since each lookup probe fetches an open record.
 	shapes := []struct{ name, detail string }{
@@ -94,19 +97,31 @@ func TestSparsePageTiming(t *testing.T) {
 			for _, v := range viewers {
 				t.Run(v.person, func(t *testing.T) {
 					t.Log(v.name)
+					f, viewer := EvidenceFilter{Outcomes: OutcomesInclude}, &Viewer{Person: v.person}
+					walk := func(perTask bool) func() ([]Record, error) {
+						return func() ([]Record, error) {
+							sql, args := evidenceSQL(f, viewer, 100, nil, perTask)
+							return rd.records(bg, sql, args)
+						}
+					}
 					forms := []struct {
-						name    string
-						perTask bool
-					}{{"list (old)", false}, {"lookup (new)", true}}
-					var took [2][]time.Duration
+						name string
+						read func() ([]Record, error)
+					}{{"list", walk(false)}, {"lookup", walk(true)}, {"from the person", func() ([]Record, error) {
+						rs, ok, err := rd.personPage(bg, f, viewer, 100, nil)
+						if err == nil && !ok {
+							t.Fatal("the page does not start from the person")
+						}
+						return rs, err
+					}}}
+					var took [3][]time.Duration
 					var first []Record
-					// Run 0 fills the cache and is not counted. Which statement goes first alternates.
+					// Run 0 fills the cache and is not counted. Which form goes first alternates.
 					for run := 0; run <= runs; run++ {
 						for i := range forms {
-							f := (run + i) % 2
-							sql, args := evidenceSQL(EvidenceFilter{Outcomes: OutcomesInclude}, &Viewer{Person: v.person}, 100, nil, forms[f].perTask)
+							f := (run + i) % len(forms)
 							start := time.Now()
-							rs, err := rd.records(bg, sql, args)
+							rs, err := forms[f].read()
 							d := time.Since(start)
 							if err != nil {
 								t.Fatal(err)
@@ -117,23 +132,31 @@ func TestSparsePageTiming(t *testing.T) {
 							if first == nil {
 								first = rs
 							} else if !reflect.DeepEqual(first, rs) {
-								t.Fatalf("the statements disagree: %v and %v", recordSeqs(first), recordSeqs(rs))
+								t.Fatalf("the pages disagree: %v and %v", recordSeqs(first), recordSeqs(rs))
 							}
 							if run > 0 {
 								took[f] = append(took[f], d)
 							}
 						}
 					}
-					var median [2]time.Duration
+					var median [3]time.Duration
 					for f, form := range forms {
 						slices.Sort(took[f])
 						median[f] = took[f][runs/2]
 						t.Logf("RESULT %s: median %s, min %s, max %s of %d runs: %v", form.name, median[f], took[f][0], took[f][runs-1], runs, took[f])
 					}
-					t.Logf("RESULT %d records each, the same; oldest seq %v; lookup/list median %.2f", len(first), first[len(first)-1]["seq"],
-						float64(median[1])/float64(median[0]))
-					for _, form := range forms {
-						sql, args := evidenceSQL(EvidenceFilter{Outcomes: OutcomesInclude}, &Viewer{Person: v.person}, 100, nil, form.perTask)
+					t.Logf("RESULT %d records each, the same; oldest seq %v; lookup/list median %.2f, from the person/lookup %.4f", len(first), first[len(first)-1]["seq"],
+						float64(median[1])/float64(median[0]), float64(median[2])/float64(median[1]))
+					page, lookup, made := pageRows(t, rd, f, viewer, 100)
+					t.Logf("RESULT records read: from the person %d (a %s), lookup %d", page, made, lookup)
+					if made != pageMerged || page > v.most {
+						t.Errorf("from the person: a %s read %d records, want a %s of at most %d", made, page, pageMerged, v.most)
+					}
+					for _, form := range []struct {
+						name    string
+						perTask bool
+					}{{"list", false}, {"lookup", true}} {
+						sql, args := evidenceSQL(f, viewer, 100, nil, form.perTask)
 						rows, done, err := rd.R.Query(bg, "EXPLAIN (ANALYZE, BUFFERS) "+sql, args...)
 						if err != nil {
 							t.Fatal(err)
