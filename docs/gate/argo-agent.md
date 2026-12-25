@@ -101,18 +101,21 @@ hash by its key, the injected wait Job's exemption unchanged. Warn behaves as be
 
 A carried entry lives only as long as its change's clearance:
 
-- **Revoked, superseded, exception, or the horizon passed:** the change's token leaves the signed feed, and the next grant
+- **Revoked, superseded, exception, or the horizon passed** (the running version has no horizon,
+  [tokens.md](../core/tokens.md#nonce-replay-and-a-new-head))**:** the change's token leaves the signed feed, and the next grant
   sync (30 s) writes the active grant without it. This is the same lag a revoked grant has today (its `ClearanceGrant` is
   deleted on the next pass).
 - **Expired:** each entry has its own `expiresAt` (the token's), and the agent drops the entry on its own clock every
   pass, **whether or not the feed can be read**, so a carried tree cannot outlive its clearance because the active
   grant is still valid. The admission policy has no clock; it never reads `expiresAt` (the
   [grant-expiry webhook](#the-grant-expiry-webhook-i-44-built) does, on every write it sees).
-- The agent carries at most 16 changes (the newest by decision time); another namespace's trees are never carried.
+- The agent carries at most 16 changes (the newest by decision time); another namespace's trees are never carried. With one
+  grant per change, a running version can be left out when 16 newer changes are cleared for the same namespace. The merged
+  grant puts each application's newest tree into its own objects, so there the limit applies only to older trees.
 
 What this admits, and what it does not: the running tree, a tree that was cleared and has not merged, and a tree
-rolled back to (any of them still within its clearance, up to the 7 day horizon for a change cleared and not
-revoked). It is not "any tree cleared before": an old tree is admissible exactly while its clearance is live, and each
+rolled back to (any of them still within its clearance: for the running tree until another one is applied, for the
+others up to the 7 day horizon, and for none of them once it is revoked). It is not "any tree cleared before": an old tree is admissible exactly while its clearance is live, and each
 object is still bound to a cleared rendered hash by its key. Because the carried trees were each cleared by policy and
 approvals on their own, the set of hashes a protected namespace accepts is the union of live clearances, which is what
 "this change is cleared for this cluster" already means; carrying them adds no clearance, it stops the active grant

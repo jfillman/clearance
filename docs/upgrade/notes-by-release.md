@@ -374,3 +374,17 @@ change.
   stream that holds records.
 - **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
   meanwhile.
+
+## 0.78.0: a running version keeps its clearance
+
+Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant
+ended with it, so with the admission policy in `Deny` the namespace refused every matched write until the next release. From
+0.78.0 the version an application runs keeps its token until another one is applied
+([tokens.md](../core/tokens.md#nonce-replay-and-a-new-head)).
+
+- **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
+  lost it this way, and logs the change ids. Wait for that before you set a cluster to `Deny`.
+- **A version first applied after its 7 days** gets no token. Release it again.
+- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new table
+  `clearance_last_applied`.
+- **Rollback** is open. On an older core the 7 days apply again.

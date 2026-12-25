@@ -127,7 +127,8 @@ signatures, but with the keys that clearance-api, which also serves the feed, gi
   shows a ComparisonError and syncs nothing. The last-known-good render never answers it.
 - **What the plugin remembers** is kept with its token and checked again on every use. A remembered render is used only when
   its manifests still hash to the cleared tree.
-- **A change cleared more than 7 days ago** (its [horizon](../core/tokens.md#nonce-replay-and-a-new-head)), or before the core had a signing
+- **A change cleared more than 7 days ago** that is not the running version (its
+  [horizon](../core/tokens.md#nonce-replay-and-a-new-head)), or before the core had a signing
   key, has no live token, but its app is still rendered. For it the core answers the plugin's registration with a signed statement
   that this tree is cleared for this target and may be rendered (`render`). It is not a clearance token: the wait Job, the agent and
   the other gates refuse it, and no grant follows from it.

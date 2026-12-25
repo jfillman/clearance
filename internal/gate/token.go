@@ -20,8 +20,9 @@ import (
 // Tokens is how the gate issues clearance tokens (C-1): the signer, the issuer name verifiers check, and each
 // token's life. A token is re-issued (same nonce, new iat and exp) before it expires while its change stays
 // cleared, up to the change's horizon: as long after it was cleared as the change could have held (the policy's
-// TTL, 7 days by default). Past the horizon, or once a new head supersedes the change, the token is revoked and
-// the change must be registered again (a new head) to deploy.
+// TTL, 7 days by default). The horizon is how long a cleared change may wait to be applied: the version a target runs
+// (running) keeps its token past it. Any other change's token is revoked at its horizon, or once a new head supersedes
+// the change, and the change must be registered again (a new head) to deploy.
 type Tokens struct {
 	Signer token.Signer
 	Issuer string
@@ -164,12 +165,13 @@ func (t *Tokens) Claims(c *Change, nonce string, now, exp time.Time) token.Claim
 	}
 }
 
-// mint signs c's token for nonce at now; ok is false when c is past its horizon (no token can be issued).
-func (t *Tokens) mint(ctx context.Context, c *Change, nonce string, now time.Time) (store.Token, bool, error) {
+// mint signs c's token for nonce at now; ok is false when c is past its horizon (no token can be issued). running is whether
+// c is the version its target runs, which no horizon bounds.
+func (t *Tokens) mint(ctx context.Context, c *Change, nonce string, now time.Time, running bool) (store.Token, bool, error) {
 	exp := now.Add(t.ttl())
 	// An applied, superseded change's token is kept live while its objects are (see move), which no horizon bounds:
 	// the horizon is how long a change may wait to be applied.
-	if hz := horizon(c); hz.Before(exp) && c.State != StateSuperseded {
+	if hz := horizon(c); hz.Before(exp) && c.State != StateSuperseded && !running {
 		exp = hz
 	}
 	// NumericDate is whole seconds: a token that would expire within its first second is not worth issuing.
@@ -204,7 +206,7 @@ func (w *writer) issue(c *Change, nonce string) (string, error) {
 		}
 		nonce = n
 	}
-	row, ok, err := w.svc.Tokens.mint(w.ctx, c, nonce, w.now)
+	row, ok, err := w.svc.Tokens.mint(w.ctx, c, nonce, w.now, false)
 	if err != nil {
 		w.err = fmt.Errorf("gate: issuing the clearance token: %w", err) // rolls the clear back
 		return "", w.err
@@ -314,8 +316,16 @@ func (s *Service) refreshOne(tx store.Tx, w *writer, tk store.Token) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	if c != nil && (c.State == StateCleared || (c.State == StateSuperseded && applied(c))) {
-		row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now)
+	keep, run := false, false
+	if c != nil {
+		last, err := lastApplied(w.ctx, tx, c)
+		if err != nil {
+			return false, err
+		}
+		keep, run = c.State == StateCleared || (c.State == StateSuperseded && (applied(c) || last != nil)), running(last)
+	}
+	if keep {
+		row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, run)
 		if err != nil {
 			return false, fmt.Errorf("gate: re-issuing the clearance token: %w", err)
 		}

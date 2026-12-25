@@ -111,7 +111,7 @@ operation fails and nothing commits). The GitHub App's deployment answer for `de
 `rejected`, with the reason in the comment.
 
 **An applied change stays valid for the objects it stamped until its successor applies.** When a new head supersedes a
-cleared change that already has a recorded `deploy.outcome` (applied), its objects are live on the cluster and carry its
+cleared change that already has a recorded `deploy.outcome` (applied; a later sync of it may have failed), its objects are live on the cluster and carry its
 stamps. The change moves to `superseded` and its token stops being a clearance (the clearance read serves none; the
 nonce check refuses it as a replay, so the old head cannot re-sync or render as cleared), but the token is not revoked
 yet: it stays in the signed grant feed, re-issued like any live token and past the change's horizon, so the agent's

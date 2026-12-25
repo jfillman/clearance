@@ -75,6 +75,7 @@ var migrations = []Migration{
 	{Version: 7, Name: "sync-stream-readers", Kind: KindExpand, Release: "0.77.0", MinCore: "0.0.0", DDL: syncReadersDDL},
 	{Version: 8, Name: everClearedMigration, Kind: KindExpand, Release: "0.77.0", MinCore: "0.0.0", DDL: everClearedDDL},
 	{Version: 9, Name: syncIndexMigration, Kind: KindExpand, Release: "0.77.0", MinCore: "0.0.0", DDL: syncIndexDDL},
+	{Version: 10, Name: lastAppliedMigration, Kind: KindExpand, Release: "0.78.0", MinCore: "0.0.0", DDL: lastAppliedDDL},
 }
 
 // Migrations is a copy of the migration list.
