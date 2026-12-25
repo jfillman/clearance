@@ -2,7 +2,8 @@
 # The gateway conformance test (GW-4, ADR 0009): the core, clearance-extauthz and agentgateway in front of a sample MCP
 # server, on a kind cluster that kubectl already points at (.github/workflows/gateway-conformance.yaml makes one). It
 # proves that an MCP handshake completes, that an allowed tools/call runs and is recorded, that a refused one is denied
-# with the rule id and recorded, and that a call is denied while the core (or the adapter) is scaled to zero; and it
+# with the rule id and recorded, that a call is denied while the core (or the adapter) is scaled to zero, and that no call
+# is denied while the adapter's two pods are restarted one after the other; and it
 # measures the decision latency: it warns when the core's p99 is above 50 ms and fails above 250 ms, or, with
 # LATENCY_STRICT set, fails at 50 ms. docs/core/extauthz.md says how to run it locally.
 #
@@ -74,6 +75,33 @@ scale() {
   fi
 }
 
+# rolling_restart: three rolling restarts of the adapter, as an upgrade does one, under steady calls.
+rolling_restart() {
+  local pid i
+  echo "== rolling-restart"
+  kubectl -n "$test_ns" exec client -- rm -f /state/rolling /state/rolling-stop
+  (set -o pipefail; kubectl -n "$test_ns" exec client -- python3 /scripts/client.py rolling-restart | tee -a "$out") &
+  pid=$!
+  if kubectl -n "$test_ns" exec client -- timeout 60 sh -c 'until [ -e /state/rolling ]; do sleep 0.2; done'; then
+    for _ in 1 2 3; do
+      kubectl -n "$ns" rollout restart deploy/clearance-extauthz
+      kubectl -n "$ns" rollout status deploy/clearance-extauthz --timeout=180s
+      # The old pods answer their last calls after the rollout is done: wait until only the two new ones are left.
+      for i in $(seq 60); do
+        [ "$(kubectl -n "$ns" get pods -l app.kubernetes.io/component=extauthz -o name | wc -l)" -gt 2 ] || break
+        [ "$i" -lt 60 ] || { echo "FAIL rolling restart: the old pods are still there" | tee -a "$out"; fail=1; }
+        sleep 1
+      done
+    done
+    sleep 3
+  else
+    echo "FAIL rolling restart: no steady calls within 60 s" | tee -a "$out"
+    fail=1
+  fi
+  kubectl -n "$test_ns" exec client -- touch /state/rolling-stop
+  wait "$pid" || fail=1
+}
+
 phase handshake
 phase allowed
 phase refused
@@ -85,6 +113,7 @@ scale extauthz 0
 phase adapter-down
 scale extauthz 2
 phase adapter-back
+rolling_restart
 phase latency ${LATENCY_STRICT:+--strict}
 phase verify
 
