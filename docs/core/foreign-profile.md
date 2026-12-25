@@ -74,7 +74,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `above-ceiling`, ...), which also gives `rule` (`R006`). An authentication failure stays 401 or 403: it is not a
   decision, and the gateway's own fail-closed setting applies. So does a declared `Content-Length` over the 8 MiB cap:
   it is a 413 before authentication and records nothing. One over it with no declared length is a recorded
-  `unparsable-request` deny. The answer carries `decision_id` and `record` as the
+  `unparsable-request` deny. [The route's row](binary-api.md#the-api) lists every status that is not a decision. The answer carries `decision_id` and `record` as the
   native one does; `context.spend` is empty.
 - **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (refusals only),
   `args_complete` (claimed: the gateway's statement), `gateway_claimed` (claimed: `context.gateway`, the calling gateway's identity as it says it, when the request has one; no rule reads it), `outcome_state: not-observed` (the gateway sees only the request)
