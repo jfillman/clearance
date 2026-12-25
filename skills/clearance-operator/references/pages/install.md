@@ -61,7 +61,7 @@ helm test clearance -n clearance --logs        # chain verify
 A minimal `values.yaml` that lets one provider decide and record and one CI identity register changes. Its first line is
 required: **every Clearance chart that reads the product domain refuses to render without it** ([product-domain.md](https://docs.clearancehq.dev/product-domain.md)).
 A new install names `clearancehq.dev`; an install that is upgrading names the legacy domain instead and keeps its names
-([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)).
 
 ```yaml
 productDomain: clearancehq.dev
@@ -298,7 +298,7 @@ helm test clearance -n clearance --logs
   ([upgrade.md](https://docs.clearancehq.dev/upgrade/how-upgrades-work.md#the-schema)).
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
-  nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+  nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)).
 
 ## Removing the release keeps the database
 

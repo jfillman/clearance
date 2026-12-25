@@ -428,7 +428,7 @@ prefix `D/`, where `D` is the configured domain. The schema `$id` base applies o
 change-description work on (`change-description`, `kind`, `policy`, `clearance-yaml` and `agent-definition`), and comes from
 the compiled-in default, `clearancehq.dev` since 0.75.0 (`https://clearancehq.dev/schemas/`); the schemas published before
 them, the evidence and statement schemas among them, keep their own `$id` whatever the domain. From 0.75.0 every install
-names its domain: no chart and no service takes a default ([upgrade.md](upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+names its domain: no chart and no service takes a default ([upgrade.md](upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)).
 
 The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
 under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.
