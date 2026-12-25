@@ -12,7 +12,7 @@ component: evidence
 
 # Searching a mirrored stream, and its coverage
 
-**Beta.** Besides [`/records`](sync.md#reading-a-stream), clearance-api has two more reads of a stream, with the same check as `/records`: the stream's principals, its readers
+**Beta.** Besides [`/records`](../sync.md#reading-a-stream), clearance-api has two more reads of a stream, with the same check as `/records`: the stream's principals, its readers
 and admins, who see the whole stream, unredacted. They read that stream only. `/v1/evidence`, `/v1/coverage` and the other
 routes read the core's own chain only.
 
@@ -44,7 +44,7 @@ routes read the core's own chain only.
 
 **A diverged stream** is still answered, with `diverged: true`, and no statement of it is `clean`: the chain links hold, but
 nobody can say which held record differs from the sender's. Neither route verifies: that is
-[`clearance verify --stream`](sync.md#verifying-a-mirrored-stream).
+[`clearance verify --stream`](../sync.md#verifying-a-mirrored-stream).
 
 **Indexing.** A batch writes its index rows in the transaction that stores its records. Records that have none yet (held before
 the upgrade, or taken by an older core after a rollback) are indexed by the core in the background after it starts, at most

@@ -116,7 +116,7 @@ Three words. They say what a release will not change under you.
 - The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
   `trusted_thumbprints`, `require_token`; off by default).
 - Search and coverage over a mirrored stream: `GET /v1/sync/streams/{id}/evidence` and
-  `GET /v1/sync/streams/{id}/coverage` ([sync-search.md](sync-search.md)), new in this release.
+  `GET /v1/sync/streams/{id}/coverage` ([sync/search.md](sync/search.md)), new in this release.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
@@ -139,7 +139,7 @@ Three words. They say what a release will not change under you.
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
   this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
-- The `record-reader` role (new in this release; [record-reader.md](record-reader.md)):
+- The `record-reader` role (new in this release; [clearance-api/record-reader.md](clearance-api/record-reader.md)):
   `CLEARANCE_API_RECORD_READERS`, the chart value `api.recordReaders` (Beta, unlike the chart values above) and the
   `id: <seq>` line a record stream begins with.
 - The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`). The agent

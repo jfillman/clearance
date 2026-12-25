@@ -414,7 +414,7 @@ gateway, never by the App), the receipts of pull requests that installation chec
   viewer may read (`changeVisible`, on the change as stored). A **feed reader** gets clearance events of its clusters
   only (a cue to re-read its signed feed sooner than its interval; the feed stays the authority), and
   `types=records` is 403 for it (and for a `notifier`). A **record reader** (beta) gets every record and asks for
-  `types=records` ([below](record-reader.md)).
+  `types=records` ([its page](clearance-api/record-reader.md)).
 - Cost and bounds: one poller per replica reads the chain's head every second while any stream is open (an indexed
   `ORDER BY seq DESC LIMIT 1`) and wakes the streams only when it moves; each stream then reads what is new for its
   viewer in batches of 200 by `seq`. At most 64 streams per replica and 8 per caller (503 with `Retry-After`), a
@@ -811,7 +811,7 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
 | `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
-| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([below](record-reader.md)) |
+| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([its page](clearance-api/record-reader.md)) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
@@ -827,7 +827,7 @@ needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationR
 named in that stream's `principals` or read-only `readers` ([sync.md](sync.md#reading-a-stream)). A `readers` entry reads that
 one stream and nothing else here, and a delegate acting for a listed person is `403`.
 
-`/evidence` (search) and `/coverage` are **beta** ([sync-search.md](sync-search.md)). Every other route
+`/evidence` (search) and `/coverage` are **beta** ([sync/search.md](sync/search.md)). Every other route
 reads the core's own chain only: `GET /v1/evidence` has no `stream` parameter and answers `400` to one.
 
 ### The session-reader role (GW-6)

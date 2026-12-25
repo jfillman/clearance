@@ -1755,11 +1755,11 @@ Full page: https://docs.clearancehq.dev/clearance-api.md
 
 # The record-reader role
 
-Source: https://docs.clearancehq.dev/record-reader.md (depth 3)
+Source: https://docs.clearancehq.dev/clearance-api/record-reader.md (depth 3)
 
 The record-reader role of clearance-api (beta): a service account that reads every evidence record from the stream, and nothing else.
 
-Full page: https://docs.clearancehq.dev/record-reader.md
+Full page: https://docs.clearancehq.dev/clearance-api/record-reader.md
 
 ---
 

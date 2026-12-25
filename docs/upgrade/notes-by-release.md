@@ -329,7 +329,7 @@ already written keep their unsalted SHA-256, and `?business=` does not find them
 ## 0.77.0: mirrored streams are indexed after the first start
 
 Migration 9 (`sync-index`, expand) adds `clearance_sync_index` and `clearance_sync_index_state`, for
-[search and coverage over a mirrored stream](../sync-search.md). An install with no stream sees no
+[search and coverage over a mirrored stream](../sync/search.md). An install with no stream sees no
 change.
 
 - **With streams**, the core indexes the records it holds in the background after it starts. It serves and takes batches

@@ -531,7 +531,7 @@ deletes a stream.
 Four additive tables (migration 3, expand-only, [upgrade.md](upgrade.md)): `clearance_sync_streams`, `clearance_sync_records`,
 `clearance_sync_checkpoints` and `clearance_sync_attestations`. Migration 7 adds one nullable column, `clearance_sync_streams.readers` (NULL: no readers); a
 table-level grant covers it. Migration 9 adds two tables that are **derived** from the records, for
-[search and coverage](sync-search.md): `clearance_sync_index` (one narrow row per record) and
+[search and coverage](sync/search.md): `clearance_sync_index` (one narrow row per record) and
 `clearance_sync_index_state` (per stream, how far the index has got). The core's role needs `INSERT` and `SELECT` on the index and
 `INSERT`, `SELECT` and `UPDATE` on its state; the read role of clearance-api needs `SELECT` on both.
 
