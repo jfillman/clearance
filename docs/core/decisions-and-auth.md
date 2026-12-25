@@ -178,7 +178,8 @@ The token mechanism is the `TokenSource` interface in `internal/store/pg/iamauth
   Credentials that are still valid go on being used when their source cannot be reached. No token is signed with expired
   ones: the connection fails with `the AWS credentials expired at <time> and could not be refreshed`, and the log has the
   reason. When AWS STS refuses the role itself, for example with `AccessDenied`, the connection fails with that error at
-  the first refresh, also while the old credentials are still valid.
+  the first refresh, also while the old credentials are still valid. A source outside this refresh logic, such as
+  `credential_process`, fails with its own error once its credentials have expired.
 
 `iamauth` is the only package that imports the AWS SDK (a test fails if another does), and the SDK is reached only when
 `CLEARANCE_DB_AUTH=iam`. Another provider is another `TokenSource`; the pool code does not change.
