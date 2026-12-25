@@ -39,7 +39,7 @@ OLD_REFS = {
     "core": "c1d9e75f",
     "install-argocd-plugin": "1ce96c36",
     "install": "aa5dd9fe",
-    "upgrade": "aa5dd9fe",
+    "upgrade": "48addee1",
     "observe-k8s": "1ce96c36",
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
