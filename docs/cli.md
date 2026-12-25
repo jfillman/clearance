@@ -251,7 +251,8 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 ([Backup and restore](backup.md)). Like `chain verify` it needs no sign-in and reads the database directly.
 
 ```
-clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [--timeout <duration>]
+clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness)
+                         [--checkpoint <file> [--log-keys <file>]] [--timeout <duration>]
 ```
 
 | Flag | Default | Meaning |
@@ -259,6 +260,7 @@ clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [-
 | `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the restored database. The checks read through a read-only pool; a finding is written to the database as a chain-suspect marker. |
 | `--witness-policy <file>` | `$CLEARANCE_LEDGER_WITNESS_POLICY_FILE` | The ledger's witness policy (the chart's `ledger.witnessPolicy`). **Every** witness it names is asked, whatever the quorum. |
 | `--no-witness` | off | The deployment never ran the ledger: check the chain only. Refused when the database holds a witnessed checkpoint. Excludes `--witness-policy`. |
+| `--checkpoint <file>`, `--log-keys <file>` | none | [A newer checkpoint](core/binary-api.md#check-a-restore-against-a-newer-checkpoint), and the log's vkeys. |
 | `--timeout <duration>` | `20s` | How long one witness may take to answer. |
 
 **Environment.** `CLEARANCE_DSN`, `CLEARANCE_LEDGER_WITNESS_POLICY_FILE` and the `CLEARANCE_DB_AUTH` settings, as for
@@ -299,7 +301,7 @@ A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file
 |---|---|
 | 0 | the chain verifies and every witness holds the database's checkpoint (or, with `--no-witness`, the chain verifies and the database holds no witnessed checkpoint) |
 | 1 | a finding (recorded, or not recorded when the marker write failed), a check that could not be confirmed, a bad record, markers that cannot be read, or an error reading the policy or the database (no verdict line then) |
-| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
+| 2 | `REFUSED: ...` (the checkpoint file), or a usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
 
 ## `clearance kinds lint` and `clearance gate test` (beta)
 

@@ -134,6 +134,10 @@ core and `clearance-api`.
     - **A failure without a finding** (a witness unreachable, refusing or inconclusive, a witness behind the database, or
       a witness ahead of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause
       and run the check again. A witness that is behind lost its state: restore the witness's state first.
+      When the message says that it needs the log's checkpoint of a size, or that the database holds no witnessed
+      checkpoint, the restore may still be complete: run the check again with `--checkpoint <file>`, a newer checkpoint
+      from an evidence packet ([A newer checkpoint](core/binary-api.md#check-a-restore-against-a-newer-checkpoint)).
+    - **`REFUSED: ...`** (exit 2): the `--checkpoint` file cannot be used. It says nothing about the restore.
     - **`finding (NOT recorded: ...)`**: the marker could not be written. The finding is not durable: do not start a core
       on the database.
 
