@@ -156,7 +156,7 @@ To go back, undo them in reverse. [Installing the Argo CD plugin](https://docs.c
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online) |
 | Warn mode and the order to enforce | [The Argo CD agent](https://docs.clearancehq.dev/gate/argo-agent.md) and [the plugin](https://docs.clearancehq.dev/gate/plugin.md) |
 
-An agent followed the prompt once, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). The folder it made is
+The agent that wrote the prompt followed it once, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). The folder it made is
 in the repository, and CI installs that folder, unedited, with Argo CD on a new kind cluster. CI supplies what
 the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
 identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in nor a
