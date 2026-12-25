@@ -79,13 +79,14 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 		c.EvidenceWait = nil // a change that left holding is no longer waiting for the evidence ledger (C-3)
 	}
 	if from == StateCleared {
-		last, err := lastApplied(w.ctx, w.tx, c)
-		if err != nil {
-			w.err = err
-			return
+		live := false
+		if to == StateSuperseded {
+			if live, w.err = runs(w.ctx, w.tx, c); w.err != nil {
+				return
+			}
 		}
-		if to == StateSuperseded && (applied(c) || last != nil) {
-			// An applied change stays live on its cluster until a successor applies (retireSuperseded): its token
+		if live {
+			// The change its target runs stays live on its cluster until a successor applies (retireSuperseded): its token
 			// stays in the grant feed so its stamps stay valid, and is no clearance any more (Clearance serves none,
 			// CheckNonce refuses it).
 			w.touch(c.ID, c.Cluster)
@@ -96,7 +97,7 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 }
 
 // applied reports whether c's latest recorded deploy.outcome applied it. A later one that failed says false, although the
-// target still runs c: lastApplied knows that.
+// target still runs c, and an earlier one says true although another change was applied since: runs knows both.
 func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 
 // retireSuperseded revokes the tokens of the superseded changes of by's app, environment and cluster that were kept

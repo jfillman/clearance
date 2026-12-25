@@ -40,6 +40,23 @@ func lastApplied(ctx context.Context, r store.Reader, c *Change) (*store.LastApp
 // applied after it gains no token by being the newest.
 func running(last *store.LastApplied) bool { return last != nil && last.InTime != nil && *last.InTime }
 
+// runs is whether its target runs c, for a change that a new head supersedes: its token stays in the grant feed until a
+// successor is applied. The target's row decides. Without one, or when c's own outcome is newer than it (a core of an earlier
+// release recorded that outcome after a rollback, and the store's fill has not come to it), c's outcome does.
+func runs(ctx context.Context, r store.Reader, c *Change) (bool, error) {
+	if !isTree(c) {
+		return applied(c), nil
+	}
+	l, err := r.LastApplied(ctx, c.Cluster, c.Env, c.App)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return applied(c), nil
+	case err != nil:
+		return false, fmt.Errorf("gate: %w", err)
+	}
+	return l.ChangeID == c.ID || (applied(c) && c.Outcome.Seq > l.Seq), nil
+}
+
 // nowRuns records that the outcome at seq applied c: its target runs it from now on.
 func (w *writer) nowRuns(c *Change, seq int64) {
 	if w.err != nil || !isTree(c) {
@@ -48,12 +65,14 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 	in := !w.now.After(horizon(c))
 	l := store.LastApplied{Cluster: c.Cluster, Env: c.Env, App: c.App, ChangeID: c.ID, Seq: seq, At: w.now, InTime: &in}
 	if !in {
-		// After the horizon the outcome alone proves nothing: a sync of the version that already runs keeps what is known
-		// of it, and any other change is late.
+		// After the horizon the outcome alone proves nothing. A sync of the version that already runs keeps what is known of
+		// it. For any other change it stays unknown, which counts as false: the row may be missing or stale (from before the
+		// core kept rows, or from before a rollback to such a core), so the store's fill answers from the chain at the next
+		// start, and says false for a change that is really late.
+		l.InTime = nil
 		prev, err := w.tx.LastApplied(w.ctx, c.Cluster, c.Env, c.App)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			l.InTime = nil // from before the core kept rows: the store's fill answers from the chain
 		case err != nil:
 			w.err = err
 			return

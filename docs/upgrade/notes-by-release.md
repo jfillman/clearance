@@ -384,6 +384,8 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
 
 - **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
   lost it this way, and logs the change ids. Wait for that before you set a cluster to `Deny`.
+- **Old exceptions.** While such a version had no grant, the Argo CD agent reported its objects as `deploy.exception` (`hash listed
+  by no grant`). Those records stay in the chain. They name no change, so they do not stop the core from giving the token back.
 - **A version first applied after its 7 days** gets no token. Release it again.
 - **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new table
   `clearance_last_applied`.

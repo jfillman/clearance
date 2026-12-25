@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jfillman/clearance/internal/store"
@@ -25,6 +30,41 @@ const (
 // re-signed, so it goes stale and the cluster's grant-sync stops updating grants (fail closed); RefreshFeeds
 // reports it.
 var ErrFeedTooLarge = errors.New("gate: more live tokens on the cluster than a grant feed lists")
+
+// feedEntries is the cache clearance_grant_feed_entries is written from: the live tokens each cluster had when the core last
+// signed its feed, or tried to.
+type feedEntries struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (e *feedEntries) set(cluster string, n int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.n == nil {
+		e.n = map[string]int{}
+	}
+	e.n[cluster] = n
+}
+
+// write writes the counts as Prometheus text, by cluster, beside the limit they are to be read against. A cluster over the
+// limit reads one more than it: the core counts no further.
+func (e *feedEntries) write(w io.Writer) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var b strings.Builder
+	fmt.Fprintf(&b, "# HELP clearance_grant_feed_max_entries The most live clearance tokens a cluster's grant feed lists; with more, the feed is not signed.\n"+
+		"# TYPE clearance_grant_feed_max_entries gauge\nclearance_grant_feed_max_entries %d\n", token.MaxFeedEntries)
+	if len(e.n) > 0 {
+		b.WriteString("# HELP clearance_grant_feed_entries Live clearance tokens on the cluster when the core last signed its grant feed or tried to.\n" +
+			"# TYPE clearance_grant_feed_entries gauge\n")
+	}
+	for _, c := range slices.Sorted(maps.Keys(e.n)) {
+		fmt.Fprintf(&b, "clearance_grant_feed_entries{cluster=%q} %d\n", c, e.n[c])
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
 
 // FeedToken is one token as served beside the feed: its change id and the token (a TokenView).
 type FeedToken struct {
@@ -65,6 +105,7 @@ func (s *Service) signFeed(ctx context.Context, tx store.Tx, cluster string, now
 	if err != nil {
 		return err
 	}
+	s.entries.set(cluster, len(live))
 	if len(live) > token.MaxFeedEntries {
 		return fmt.Errorf("%w: %s", ErrFeedTooLarge, cluster)
 	}

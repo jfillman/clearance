@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/storetest"
 )
@@ -110,11 +112,19 @@ func TestLastAppliedIsFilledFromTheChain(t *testing.T) {
 	}
 	// A row written since, with a newer outcome, stays; one that does not know in_time gets it.
 	yes := true
+	var again int64
 	if err := s.Atomic(bg, func(tx store.Tx) error {
+		rec, err := tx.Append(bg, store.Event{"tool": "deploy.outcome", "change": map[string]any{"id": "r1"}, "outcome": map[string]any{"applied": true}}, storetest.Writer)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Sscan(fmt.Sprint(rec["seq"]), &again); err != nil {
+			return err
+		}
 		if err := tx.PutLastApplied(bg, store.LastApplied{Cluster: "k1", Env: "prod", App: "plain", ChangeID: "p2", Seq: 900, At: t0, InTime: &yes}); err != nil {
 			return err
 		}
-		return tx.PutLastApplied(bg, store.LastApplied{Cluster: "k1", Env: "prod", App: "resync", ChangeID: "r1", Seq: 901, At: t0})
+		return tx.PutLastApplied(bg, store.LastApplied{Cluster: "k1", Env: "prod", App: "resync", ChangeID: "r1", Seq: again, At: t0})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +134,59 @@ func TestLastAppliedIsFilledFromTheChain(t *testing.T) {
 	if l, err := s.LastApplied(bg, "k1", "prod", "plain"); err != nil || l.ChangeID != "p2" || l.Seq != 900 {
 		t.Fatalf("%+v %v", l, err)
 	}
-	if l, err := s.LastApplied(bg, "k1", "prod", "resync"); err != nil || l.Seq != 901 || l.InTime == nil || !*l.InTime {
+	if l, err := s.LastApplied(bg, "k1", "prod", "resync"); err != nil || l.Seq != again || l.InTime == nil || !*l.InTime {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// The fill runs at every start, so its cost on a large table matters: 100,000 changes of about 3 KB on 500 targets (2,000 on
+// 20 with -short). The first run writes every row, the second only reads.
+func TestLastAppliedFillAtScale(t *testing.T) {
+	changes, targets := 100_000, 500
+	if testing.Short() {
+		changes, targets = 2_000, 20
+	}
+	dsn := newDB(t)
+	s := open(t, dsn)
+	defer s.Close()
+	<-s.fill.done
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		for i := range targets { // seq i applies the newest change of target i
+			if _, err := tx.Append(bg, store.Event{"tool": "deploy.outcome", "change": map[string]any{"id": fmt.Sprintf("ch-%07d", i)},
+				"outcome": map[string]any{"applied": true}}, storetest.Writer); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(bg, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(bg)
+	// The other changes were applied before (seq -1); every tenth one's last sync failed, so the chain is asked for it.
+	for _, q := range []string{fmt.Sprintf(`INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record)
+	  SELECT 'ch-' || lpad(g::text, 7, '0'), 'app-' || g %% %[2]d, 'prod', 'cleared', 'o/r', g, 'h' || g, now(),
+	    jsonb_build_object('cluster', 'k1', 'created_at', now(), 'decided_at', now(), 'expires_at', now() + interval '7 days',
+	      'pad', (SELECT string_agg(md5(g::text || i::text), '') FROM generate_series(1, 90) i),
+	      'outcome', jsonb_build_object('seq', CASE WHEN g < %[2]d THEN g ELSE -1 END, 'applied', g < %[2]d OR g %% 10 <> 0))
+	  FROM generate_series(0, %[1]d - 1) g`, changes, targets), "ANALYZE clearance_changes"} {
+		if _, err := conn.Exec(bg, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []int{targets, 0} {
+		start := time.Now()
+		n, err := s.FillLastApplied(bg)
+		took := time.Since(start)
+		t.Logf("%d changes on %d targets: %d rows in %s", changes, targets, n, took)
+		if err != nil || n != want {
+			t.Fatalf("%d rows, want %d: %v", n, want, err)
+		}
+		if took > time.Minute {
+			t.Errorf("the fill took %s, over a minute", took)
+		}
 	}
 }

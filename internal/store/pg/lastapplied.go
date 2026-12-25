@@ -273,6 +273,9 @@ func (s *Store) fillTarget(ctx context.Context, l store.LastApplied) (bool, erro
 	if err == nil && have.Seq >= l.Seq && (have.InTime != nil || have.ChangeID != l.ChangeID) {
 		return false, nil
 	}
+	if err == nil && have.ChangeID == l.ChangeID && have.Seq > l.Seq {
+		l.Seq = have.Seq // synced again since the scan: judge the run that is in the row
+	}
 	var in bool
 	if err := s.pool.QueryRow(ctx, inTimeSQL, l.Cluster, l.Env, l.App, l.ChangeID, l.Seq).Scan(&in); err != nil {
 		return false, err

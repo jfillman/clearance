@@ -322,7 +322,13 @@ func (s *Service) refreshOne(tx store.Tx, w *writer, tk store.Token) (bool, erro
 		if err != nil {
 			return false, err
 		}
-		keep, run = c.State == StateCleared || (c.State == StateSuperseded && (applied(c) || last != nil)), running(last)
+		run = running(last)
+		keep = c.State == StateCleared
+		if c.State == StateSuperseded {
+			if keep, err = runs(w.ctx, tx, c); err != nil {
+				return false, err
+			}
+		}
 	}
 	if keep {
 		row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, run)

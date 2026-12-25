@@ -229,3 +229,62 @@ func TestLapsedRunningVersionsAreRecoveredOnce(t *testing.T) {
 		t.Fatal("a second run re-issued the token")
 	}
 }
+
+// A was applied, then B on another pull request; a new head then supersedes A. A no longer runs, so its token ends there and
+// does not stay in the feed without a horizon.
+func TestASupersededVersionThatNoLongerRunsIsNotKept(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	b := f.release(t, "2", "2")
+	f.synced(t, b.ID, true)
+	c := f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+	if c.State != "holding" || f.get(t, a.ID).State != "superseded" {
+		t.Fatalf("C is %s, A is %s", c.State, f.get(t, a.ID).State)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "A superseded while B runs", b.ID)
+	f.clock.advance(week + time.Hour)
+	f.refresh(t)
+	f.inFeed(t, ks, "past the horizons", b.ID)
+}
+
+// The row can be from before a rollback to a core that kept none: a sync of the version that runs, past its horizon, is then
+// not known to be in time and not known to be late.
+func TestALateSyncOverAnotherVersionsRowLeavesItOpen(t *testing.T) {
+	f, _ := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	b := f.release(t, "2", "2")
+	f.clock.advance(week + time.Hour)
+	f.synced(t, b.ID, true)
+	l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil || l.ChangeID != b.ID || l.InTime != nil {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// The size of each cluster's grant feed is on the metrics beside its limit.
+func TestTheFeedsSizeIsOnTheMetrics(t *testing.T) {
+	f, _ := withTokens(t)
+	scrape := func() string {
+		var b strings.Builder
+		if err := f.svc.WriteMetrics(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if m := scrape(); !strings.Contains(m, "clearance_grant_feed_max_entries 2000\n") || strings.Contains(m, "clearance_grant_feed_entries") {
+		t.Fatalf("before a feed:\n%s", m)
+	}
+	f.release(t, "1", "1")
+	f.release(t, "2", "2")
+	if m := scrape(); !strings.Contains(m, `clearance_grant_feed_entries{cluster="hangar-prod"} 2`+"\n") {
+		t.Fatalf("two live tokens:\n%s", m)
+	}
+	f.clock.advance(week + time.Hour)
+	f.refresh(t)
+	if m := scrape(); !strings.Contains(m, `clearance_grant_feed_entries{cluster="hangar-prod"} 0`+"\n") {
+		t.Fatalf("after both lapsed:\n%s", m)
+	}
+}
