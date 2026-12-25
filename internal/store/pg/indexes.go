@@ -84,8 +84,9 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
 	// A page of evidence that starts from the person (api's personPageSQL): the person's own opens, whose tasks are the
 	// candidates, and one index for each other way to see a record. They hold the first 200 characters of a name, not all
-	// of it: a B-tree entry has a size limit, and a longer name would make the database refuse the record.
-	{"clearance_evidence_open_person", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_open_person ON clearance_evidence ((left(record->>'principal', 200)), seq)
+	// of it: a B-tree entry has a size limit, and a longer name would make the database refuse the record. The opens are in
+	// the order of their tasks, so the read steps from task to task and passes over the other opens of each.
+	{"clearance_evidence_open_person", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_open_person ON clearance_evidence ((left(record->>'principal', 200)), (record->>'task_id'), seq)
   WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
 	// Only a person's page reads it, so it leaves out the records of machines, which are most of those with no session.
 	{"clearance_evidence_person", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_person ON clearance_evidence ((left(record->>'principal', 200)), seq)
