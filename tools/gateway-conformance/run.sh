@@ -27,7 +27,7 @@ dump() {
   kubectl -n "$ns" describe pods || true
   kubectl -n "$ns" logs deploy/clearance-core --tail=100 || true
   kubectl -n "$ns" logs deploy/clearance-api --tail=50 || true
-  kubectl -n "$ns" logs deploy/clearance-extauthz --tail=100 || true
+  kubectl -n "$ns" logs -l app.kubernetes.io/component=extauthz --prefix --timestamps --tail=100 || true # every adapter pod still there
   kubectl -n "$test_ns" describe pods || true
   kubectl -n "$test_ns" logs deploy/agentgateway --tail=100 || true
   kubectl -n "$test_ns" logs deploy/sample-mcp --tail=50 || true
@@ -77,7 +77,7 @@ scale() {
 
 # rolling_restart: three rolling restarts of the adapter, as an upgrade does one, under steady calls.
 rolling_restart() {
-  local pid i
+  local pid i pods
   echo "== rolling-restart"
   kubectl -n "$test_ns" exec client -- rm -f /state/rolling /state/rolling-stop
   (set -o pipefail; kubectl -n "$test_ns" exec client -- python3 /scripts/client.py rolling-restart | tee -a "$out") &
@@ -88,7 +88,9 @@ rolling_restart() {
       kubectl -n "$ns" rollout status deploy/clearance-extauthz --timeout=180s
       # The old pods answer their last calls after the rollout is done: wait until only the two new ones are left.
       for i in $(seq 60); do
-        [ "$(kubectl -n "$ns" get pods -l app.kubernetes.io/component=extauthz -o name | wc -l)" -gt 2 ] || break
+        # A list that failed is not "none left": try again.
+        if pods=$(kubectl -n "$ns" get pods -l app.kubernetes.io/component=extauthz -o name) &&
+          [ "$(grep -c . <<< "$pods")" -le 2 ]; then break; fi
         [ "$i" -lt 60 ] || { echo "FAIL rolling restart: the old pods are still there" | tee -a "$out"; fail=1; }
         sleep 1
       done

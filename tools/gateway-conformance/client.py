@@ -236,9 +236,10 @@ def adapter_back():
     check("adapter back: 10 calls in a row are allowed within 30 s", row == 10, f"{denied} calls denied before")
 
 
-def rolling_restart(started="/state/rolling", stop="/state/rolling-stop", limit=300):
+def rolling_restart(started="/state/rolling", stop="/state/rolling-stop", limit=900):
     """Steady calls from four callers while run.sh restarts the adapter's pods one after the other: none may be denied. It
-    makes the file `started` once every caller has had an allowed call, and goes on until the file `stop` is there."""
+    makes the file `started` once every caller has had an allowed call, and goes on until the file `stop` is there.
+    The limit is longer than run.sh's three restarts can take."""
     session, before = session_id(), len(calls())
     begin, lock, allowed_by, bad, slowest = time.monotonic(), threading.Lock(), [0] * 4, [], 0.0
     halt = threading.Event()
