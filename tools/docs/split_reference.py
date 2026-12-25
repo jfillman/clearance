@@ -127,8 +127,10 @@ UPGRADE = [
         "## Chart value renames", "## Argo CD provider: the three vocabulary settings"]),
     ("restore-and-recover", "Upgrading: restoring a backup and recovering from chain-suspect", [
         "## Restoring from a backup"]),
+    ("notes-0-69-to-0-75", "Upgrading: notes for 0.69.1 to 0.75.0", [
+        "## 0.69.1: the change id covers the app, environment and cluster"]),
     ("notes-by-release", "Upgrading: notes for each release", [
-        "## 0.69.1: the change id covers the app, environment and cluster",
+        "## 0.76.0: the gate's remaining keys follow the migration step",
         "## 0.77.0: `core.correlation.businessKey` needs an HMAC key"]),
 ]
 
