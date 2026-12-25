@@ -1,0 +1,467 @@
+package main
+
+// Drift and the readback against the order of the applied changes: clocks that are apart, an outcome that comes late, a
+// change applied twice, a file of an older gate and a core that was restored. The core is in process; its clock can be
+// moved, and drift's wait is a function of the test.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func (l *readbackLab) drift(g gateCLI, more ...string) (int, string) {
+	l.t.Helper()
+	l.waits = nil
+	l.applied = true
+	defer func() { l.applied = false }()
+	code, out, stderr := g.run(l.t, gateDrift, l.deps(), more...)
+	return code, out + stderr
+}
+
+// baseline is a gate whose first drift run is done, on a target that has view a.
+func (l *readbackLab) baseline() gateCLI {
+	l.t.Helper()
+	g := l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Success")
+	if code, out := l.drift(g); code != exitCleared || !strings.Contains(out, "baseline recorded") || strings.Contains(out, "warning") {
+		l.t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	return g
+}
+
+// noDrift is a run that finds none, and so does not wait.
+func (l *readbackLab) noDrift(g gateCLI, what string) {
+	l.t.Helper()
+	if code, out := l.drift(g); code != exitCleared || !strings.Contains(out, "no drift") || strings.Contains(out, "left to the next run") {
+		l.t.Fatalf("%s: exit %d\n%s", what, code, out)
+	}
+}
+
+// oneDrift is a run that waits and then records one difference, at address; it returns the exception's detail.
+func (l *readbackLab) oneDrift(g gateCLI, what, address string) string {
+	l.t.Helper()
+	code, out := l.drift(g)
+	if code != exitDenied || !strings.Contains(out, "1 difference(s) from the baseline") || !strings.Contains(out, "("+address+")") {
+		l.t.Fatalf("%s: exit %d\n%s", what, code, out)
+	}
+	if !slices.Equal(l.waits, []time.Duration{30 * time.Second}) {
+		l.t.Errorf("%s: it waited %v", what, l.waits)
+	}
+	return l.lastException("drift")
+}
+
+// lastException is the detail of the newest exception on record, which is of the kind.
+func (l *readbackLab) lastException(kind string) string {
+	l.t.Helper()
+	var x map[string]any
+	for _, r := range l.records() {
+		if r["tool"] == "deploy.exception" {
+			x, _ = r["exception"].(map[string]any)
+		}
+	}
+	if x["kind"] != kind {
+		l.t.Fatalf("the newest exception is %v, want a %s", x, kind)
+	}
+	d, _ := x["detail"].(string)
+	return d
+}
+
+func (l *readbackLab) exceptions() int {
+	n := 0
+	for _, r := range l.records() {
+		if r["tool"] == "deploy.exception" {
+			n++
+		}
+	}
+	return n
+}
+
+// hand sets a migration's type by hand.
+func (l *readbackLab) hand(typ, view string) { l.db.apply(typ, view) }
+
+// change takes view through the gate as typ: hold, release and the apply. The outcome is not reported.
+func (l *readbackLab) change(g gateCLI, typ, view string) string {
+	l.t.Helper()
+	was := l.applied
+	defer func() { l.applied = was }()
+	set := func(typ, state string) bool {
+		l.db.mu.Lock()
+		defer l.db.mu.Unlock()
+		for _, m := range l.db.migs {
+			if m["description"] == view {
+				m["type"], m["state"] = typ, state
+				return true
+			}
+		}
+		return false
+	}
+	if !set(typ, "Pending") {
+		l.db.add("Repeatable", "", view, typ, "Pending")
+	}
+	id := l.clear(g)
+	set(typ, "Success")
+	return id
+}
+
+// through is change and its clean report.
+func (l *readbackLab) through(g gateCLI, typ, view string) string {
+	l.t.Helper()
+	id := l.change(g, typ, view)
+	l.reported(g, id)
+	return id
+}
+
+func (l *readbackLab) reported(g gateCLI, id string) {
+	l.t.Helper()
+	if code, out := l.report(g, id); code != exitCleared || !strings.Contains(out, "readback matched") {
+		l.t.Fatalf("report: exit %d\n%s", code, out)
+	}
+}
+
+// duringReadback makes the next readback command read the target and then run f, before the gate goes on.
+func (l *readbackLab) duringReadback(f func()) {
+	run := l.db.runner()
+	l.readback = func(ctx context.Context) ([]byte, error) {
+		b, err := run(ctx, "", nil, io.Discard)
+		l.readback = nil
+		f()
+		return b, err
+	}
+}
+
+// stripSeq makes a snapshot file one of an older gate.
+func stripSeq(t *testing.T, p string) {
+	t.Helper()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["appliedSeq"]; !ok {
+		t.Fatalf("%s has no appliedSeq: %s", p, raw)
+	}
+	delete(m, "appliedSeq")
+	if raw, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (g gateCLI) driftBaseline() string {
+	return filepath.Join(g.dir, ".clearance-gate", "drift", "baseline.json")
+}
+
+// clocks are how far the core's clock is ahead of the runner's. A runner that is more than 30 seconds behind is refused by
+// hold: the clearance token is from its future (token.DefaultLeeway).
+var clocks = map[string]time.Duration{"the runner's clock is behind": 25 * time.Second, "the runner's clock is ahead": -5 * time.Minute}
+
+// Clocks that are apart make no drift of a change applied since the baseline, and hide none.
+func TestGateDriftWithClocksApart(t *testing.T) {
+	for name, ahead := range clocks {
+		t.Run(name, func(t *testing.T) {
+			l := newReadbackLab(t, nil)
+			l.ahead.Store(int64(ahead))
+			g := l.baseline()
+			l.through(g, "SQL", "view b")
+			l.noDrift(g, "after a cleared change")
+			l.noDrift(g, "a run later")
+			id := l.through(g, "SQL", "view c")
+			l.hand("JDBC", "view c")
+			if d := l.oneDrift(g, "a hand edit of what a change set", "repeatable/view c#/type"); !strings.Contains(d, "(expectation set by "+id+")") {
+				t.Errorf("the detail: %s", d)
+			}
+			l.noDrift(g, "the same edit again")
+		})
+	}
+}
+
+// A change applied between another's hold and its report is folded when the clocks are apart: no untraced-apply. What
+// nobody cleared still is one.
+func TestGateReportWithClocksApart(t *testing.T) {
+	for name, ahead := range clocks {
+		t.Run(name, func(t *testing.T) {
+			l := newReadbackLab(t, nil)
+			l.ahead.Store(int64(ahead))
+			a, b := l.gate(), l.gate()
+			l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+			idA := l.clear(a)
+			l.db.apply("", "view a")
+			l.through(b, "SQL", "view b")
+			l.reported(a, idA)
+
+			l.db.add("Repeatable", "", "view c", "SQL", "Pending")
+			idC := l.clear(a)
+			l.db.apply("", "view c")
+			l.through(b, "SQL", "view d")
+			l.db.add("Versioned", "7", "by hand", "SQL", "Success")
+			if code, out := l.report(a, idC); code != exitDenied || !strings.Contains(out, "recorded an untraced-apply exception (versioned/7)") {
+				t.Fatalf("by hand: exit %d\n%s", code, out)
+			}
+		})
+	}
+}
+
+// An apply that has finished and is reported while drift waits is no drift; what it does not explain is.
+func TestGateDriftWaitsForAnOutcome(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.baseline()
+	id := l.change(g, "SQL", "view b")
+	l.waiting = func() { l.reported(g, id) }
+	if code, out := l.drift(g); code != exitCleared || !strings.Contains(out, "no drift") || len(l.waits) != 1 {
+		t.Fatalf("reported during the wait: exit %d, waited %v\n%s", code, l.waits, out)
+	}
+	l.waiting = nil
+	l.noDrift(g, "the next run")
+
+	id = l.change(g, "SQL", "view c")
+	l.db.add("Versioned", "9", "by hand", "SQL", "Success")
+	l.waiting = func() { l.report(g, id) }
+	l.oneDrift(g, "beside a real drift", "versioned/9")
+	l.waiting = nil
+	l.noDrift(g, "the run after it")
+
+	// An outcome that comes later than the wait is one drift that is none, and the next run is clean.
+	id = l.change(g, "SQL", "view d")
+	l.oneDrift(g, "not reported in time", "repeatable/view d")
+	l.reported(g, id)
+	l.noDrift(g, "reported since")
+}
+
+// A run always ends with a result: when --timeout has no room for the wait, and when the core cannot answer after it, the
+// differences are reported as they were found.
+func TestGateDriftReportsWithoutTheWait(t *testing.T) {
+	for name, c := range map[string]struct {
+		args   []string
+		answer func(w http.ResponseWriter) // to the list after the wait
+		says   string
+		waits  int
+	}{
+		"no room for it":           {[]string{"--timeout", "39s"}, nil, "--timeout 39s leaves no room for it", 0},
+		"the core refuses":         {nil, func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden); io.WriteString(w, `{"error": "no"}`) }, "as found before the wait", 1},
+		"the core lists only part": {nil, func(w http.ResponseWriter) { io.WriteString(w, `{"items": [], "complete": false}`) }, "as found before the wait", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newReadbackLab(t, nil)
+			g := l.baseline()
+			l.hand("JDBC", "view a")
+			l.waiting = func() {
+				l.answers(func(w http.ResponseWriter, r *http.Request, _ string) bool {
+					if r.URL.Path != "/v1/clearances" {
+						return false
+					}
+					w.Header().Set("Content-Type", "application/json")
+					c.answer(w)
+					return true
+				})
+			}
+			code, out := l.drift(g, c.args...)
+			if code != exitDenied || !strings.Contains(out, c.says) || !strings.Contains(out, "recorded a drift exception (repeatable/view a#/type)") || len(l.waits) != c.waits {
+				t.Fatalf("exit %d, waited %v\n%s", code, l.waits, out)
+			}
+			l.lastException("drift")
+			l.answers(func(http.ResponseWriter, *http.Request, string) bool { return false })
+			l.noDrift(g, "the next run")
+		})
+	}
+	// A list that is cut before anything is compared compares nothing, and the baseline stays.
+	l := newReadbackLab(t, nil)
+	g := l.baseline()
+	l.hand("JDBC", "view a")
+	was, _ := os.ReadFile(g.driftBaseline())
+	l.answers(func(w http.ResponseWriter, r *http.Request, _ string) bool {
+		if r.URL.Path != "/v1/clearances" {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"items": [], "complete": false}`)
+		return true
+	})
+	if code, out := l.drift(g); code != exitDenied || !strings.Contains(out, "nothing is compared") || l.exceptions() != 0 {
+		t.Errorf("a cut list: exit %d\n%s", code, out)
+	}
+	if is, _ := os.ReadFile(g.driftBaseline()); len(was) == 0 || !bytes.Equal(was, is) {
+		t.Error("a cut list moved the baseline")
+	}
+}
+
+// The real wait ends with the command's time.
+func TestGateDriftsWaitEndsWithTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	begin := time.Now()
+	waitFor(ctx, driftSettle)
+	if d := time.Since(begin); d > driftSettle/2 {
+		t.Errorf("it waited %s", d)
+	}
+	waitFor(context.Background(), time.Millisecond)
+}
+
+// A hand edit that drift reads and a cleared apply then overwrites is reported: no later readback could find it.
+func TestGateDriftReportsAnEditThatAnApplyOverwrites(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.baseline()
+	l.hand("JDBC", "view a")
+	l.duringReadback(func() { l.through(g, "SPRING_JDBC", "view a") })
+	l.oneDrift(g, "the overwritten edit", "repeatable/view a#/type")
+
+	// Without an edit the same apply is left to the next run, which finds it done.
+	l.noDrift(g, "the apply itself")
+	l.duringReadback(func() { l.through(g, "SQL", "view a") })
+	if code, out := l.drift(g); code != exitCleared || !strings.Contains(out, "1 difference(s) in what a change applied during the readback sets") || len(l.waits) != 0 {
+		t.Fatalf("no edit: exit %d, waited %v\n%s", code, l.waits, out)
+	}
+	l.noDrift(g, "the run after it")
+}
+
+// A change with a second applied outcome is listed once, with the newer seq. Applied before the baseline and again after
+// it, it is no drift; a hand edit between the two is, when a readback sees it.
+func TestGateDriftOfAChangeAppliedTwice(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	id := l.through(g, "SQL", "view b")
+	if code, out := l.drift(g); code != exitCleared || !strings.Contains(out, "baseline recorded") {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	again := func() {
+		l.t.Helper()
+		l.db.apply("SQL", "view b")
+		seq := clearanceOf(t, l.url, id).Outcome.Seq
+		l.reported(g, id)
+		if n := clearanceOf(t, l.url, id).Outcome.Seq; n <= seq {
+			t.Fatalf("the second outcome has seq %d after %d", n, seq)
+		}
+	}
+	again()
+	l.noDrift(g, "applied again after the baseline")
+
+	l.hand("JDBC", "view b")
+	l.duringReadback(again)
+	l.oneDrift(g, "an edit, and then applied again", "repeatable/view b#/type")
+	l.noDrift(g, "applied again, as cleared")
+
+	// Applied once between the baseline and the readback, and once during it: the value from before the change is an edit.
+	l.through(g, "JDBC", "view b") // another change of the same view
+	again2 := l.through(g, "SPRING_JDBC", "view b")
+	l.hand("SQL", "view b") // the baseline's value
+	l.duringReadback(func() {
+		l.db.apply("SPRING_JDBC", "view b")
+		l.reported(g, again2)
+	})
+	if d := l.oneDrift(g, "put back to the baseline's value", "repeatable/view b#/type"); !strings.Contains(d, "(expectation set by "+again2+")") {
+		t.Errorf("the detail: %s", d)
+	}
+}
+
+// A baseline of an older gate has no seq. That run goes by time and compares all the same: what drifted since is
+// reported, a change applied since is not, and the new baseline has the seq.
+func TestGateDriftFromAnOlderBaseline(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	l.through(g, "SQL", "view before") // its outcome is before the baseline: not folded again
+	l.hand("JDBC", "view before")
+	nextSecond()
+	l.db.add("Repeatable", "", "view a", "SQL", "Success")
+	if code, out := l.drift(g); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	stripSeq(t, g.driftBaseline())
+	l.through(g, "SQL", "view b")
+	l.hand("JDBC", "view a")
+	l.oneDrift(g, "from the older baseline", "repeatable/view a#/type")
+	stripSeq(t, g.driftBaseline()) // which is there again
+	l.noDrift(g, "nothing since")
+	l.through(g, "SQL", "view c")
+	l.noDrift(g, "a change since")
+}
+
+// An inventory that an older hold kept has no seq: report goes by time.
+func TestGateReportFromAnOlderInventory(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	a, b := l.gate(), l.gate()
+	l.through(b, "SQL", "view before")
+	l.hand("JDBC", "view before") // in the inventory as it is
+	nextSecond()
+	l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+	id := l.clear(a)
+	stripSeq(t, filepath.Join(a.dir, ".clearance-gate", "changes", id+".inventory.json"))
+	l.db.apply("", "view a")
+	l.through(b, "SQL", "view b")
+	l.db.add("Versioned", "7", "by hand", "SQL", "Success")
+	if code, out := l.report(a, id); code != exitDenied || !strings.Contains(out, "recorded an untraced-apply exception (versioned/7)") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+// A core that does not list the applied changes stops neither hold nor a first baseline: both warn, and the readback
+// that starts there goes by time.
+func TestGateWithoutTheAppliedChangesGoesByTime(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	refuse := func(yes bool) {
+		l.answers(func(w http.ResponseWriter, r *http.Request, _ string) bool {
+			if !yes || r.URL.Path != "/v1/clearances" || r.Method != http.MethodGet {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"error": "no"}`)
+			return true
+		})
+	}
+	g, b := l.gate(), l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+	refuse(true)
+	code, out, stderr := g.run(t, gateHold, l.deps(), greenChecks...)
+	if code != exitCleared || !strings.Contains(stderr, "by time, not by record") {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, out := l.drift(b); code != exitCleared || !strings.Contains(out, "by time, not by record") || !strings.Contains(out, "baseline recorded") {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	refuse(false)
+	if code, out, stderr := g.run(t, gateRelease, l.deps(), "--clearance", id); code != exitCleared {
+		t.Fatalf("release: exit %d\n%s\n%s", code, out, stderr)
+	}
+	l.db.apply("", "view a")
+	l.through(b, "SQL", "view b")
+	l.reported(g, id)
+	l.noDrift(b, "two changes since")
+}
+
+// A core restored from an older backup gives its records seqs again that the baseline is past. A change applied since is
+// then reported as drift, once, and the run after it goes by the restored core's records.
+func TestGateDriftAfterTheCoreIsRestored(t *testing.T) {
+	old := newReadbackLab(t, nil)
+	g := old.gate()
+	for _, v := range []string{"view 1", "view 2", "view 3"} {
+		old.through(g, "SQL", v)
+	}
+	if code, out := old.drift(g); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	l := newReadbackLab(t, nil) // the restored core: it has none of the three
+	l.db = old.db
+	g.common = append(slices.Clone(g.common), "--url", l.url)
+	id := l.through(g, "SQL", "view 4")
+	if f, err := readSnapshot(g.driftBaseline()); err != nil || *f.AppliedSeq <= clearanceOf(t, l.url, id).Outcome.Seq {
+		t.Fatalf("the restored core is not behind the baseline: %+v %v", f.AppliedSeq, err)
+	}
+	l.oneDrift(g, "a change after the restore", "repeatable/view 4")
+	l.noDrift(g, "the next run")
+	l.through(g, "SQL", "view 5")
+	l.noDrift(g, "a change after that")
+}

@@ -137,7 +137,7 @@ func TestGateFlywayDrift(t *testing.T) {
 	base := startGateCore(t)
 	db := &fakeFlyway{}
 	db.add("Repeatable", "", "view a", "SQL", "Success")
-	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	deps := gateDeps{env: map[string]string{}, describe: db.runner(), wait: noWait}
 	g := newGateCLI(t, base, "flyway")
 	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
 	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "baseline recorded") {
@@ -180,7 +180,7 @@ func TestGateFlywayDriftAfterACleanReadback(t *testing.T) {
 	base := rec.start(t, startGateCore(t))
 	db := &fakeFlyway{}
 	db.add("Repeatable", "", "view a", "SQL", "Success")
-	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	deps := gateDeps{env: map[string]string{}, describe: db.runner(), wait: noWait}
 	g := newGateCLI(t, base, "flyway")
 	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
 	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared {
@@ -216,7 +216,7 @@ func TestGateFlywayDriftDuringAnApply(t *testing.T) {
 	base := startGateCore(t)
 	db := &fakeFlyway{}
 	db.add("Repeatable", "", "view a", "SQL", "Success")
-	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	deps := gateDeps{env: map[string]string{}, describe: db.runner(), wait: noWait}
 	g := newGateCLI(t, base, "flyway")
 	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
 	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared {
@@ -305,9 +305,14 @@ func TestGateReadbackSensitiveValueSendsNothing(t *testing.T) {
 			t.Fatalf("%s: hold: exit %d\n%s\n%s", state, code, out, stderr)
 		}
 		rec.mu.Lock()
-		if len(rec.bodies) != 0 {
-			t.Errorf("%s: hold sent %d request(s): %v", state, len(rec.bodies), rec.bodies)
+		for _, r := range rec.bodies {
+			if !strings.HasPrefix(r, "GET /v1/clearances ") { // the applied changes, read before the target is
+				t.Errorf("%s: hold sent %s", state, r)
+			}
 		}
 		rec.mu.Unlock()
 	}
 }
+
+// noWait is drift's wait for a test in which nothing happens meanwhile.
+func noWait(context.Context, time.Duration) {}

@@ -43,6 +43,15 @@ func mustFold(t *testing.T, inv Snapshot, chain ...AppliedChange) Expected {
 	return exp
 }
 
+func mustDrift(t *testing.T, base, got Snapshot, before, during []AppliedChange) (drift, later []Difference) {
+	t.Helper()
+	drift, later, err := Drift(base, got, before, during)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return drift, later
+}
+
 func TestReadbackValueDigests(t *testing.T) {
 	fields := []ValueField{{Pointer: "/checksum"}, {Pointer: "/password", Sensitive: true}, {Pointer: "/owner"}}
 	got, err := ValueDigests(fields, map[string]any{"/checksum": "abc", "/password": "hunter2", "/undeclared": 1})
@@ -236,7 +245,7 @@ func TestReadbackAnotherChangesFieldIsLeftToThatChange(t *testing.T) {
 		t.Fatalf("the change that set it: %+v", f)
 	}
 	// A drift run records it and names that change: its readback becomes the baseline, so it is not left out.
-	drift, later := Drift(exp, got, nil)
+	drift, later := mustDrift(t, inv, got, []AppliedChange{self, other}, nil)
 	if !reflect.DeepEqual(addrs(drift), []string{"repeatable/accounts_view#/checksum"}) || drift[0].By != "ch-b" || len(later) != 0 {
 		t.Fatalf("drift %+v, later %+v", drift, later)
 	}
@@ -245,35 +254,69 @@ func TestReadbackAnotherChangesFieldIsLeftToThatChange(t *testing.T) {
 	}
 }
 
-// A change applied during a drift run's readback may not be in it: what the change sets, and whether its items are
-// there, is left to the next run. Another field of the same item is still compared.
+// A change applied during a drift run's readback may be in it or not: a value from before it or the one it sets is left
+// to the next run. Anything else is drift now, though the change's apply may since have put it right.
 func TestDriftLeavesAChangeAppliedDuringTheReadback(t *testing.T) {
 	inv := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0", "/owner": "w0"}, other: {"/checksum": "o0"}})
 	during := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{
 		{Type: tbl.Type, ID: tbl.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "t1"}},
 		{Type: view.Type, ID: view.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "v1"}},
 		{Type: other.Type, ID: other.ID, Op: "delete"}}}
-	exp := mustFold(t, inv, during)
+	done := map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}, tbl: {"/checksum": "t1"}}
+	with := func(k ItemKey, fs map[string]string) Snapshot {
+		m := map[ItemKey]map[string]string{}
+		for k, v := range done {
+			m[k] = v
+		}
+		if m[k] = fs; fs == nil {
+			delete(m, k)
+		}
+		return snap(m)
+	}
 	for name, c := range map[string]struct {
 		got          Snapshot
 		drift, later []string
 	}{
 		"not in the readback yet": {inv, nil, []string{"repeatable/accounts_view#/checksum", "versioned/1", "versioned/2"}},
-		"in the readback":         {snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}, tbl: {"/checksum": "t1"}}), nil, nil},
-		"another field changed": {snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "wX"}, tbl: {"/checksum": "t1"}}),
-			[]string{"repeatable/accounts_view#/owner"}, nil},
-		"an updated item gone": {snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), nil, []string{"repeatable/accounts_view"}},
+		"in the readback":         {snap(done), nil, nil},
+		"a part of it":            {with(view, map[string]string{"/checksum": "v0", "/owner": "w0"}), nil, []string{"repeatable/accounts_view#/checksum"}},
+		"another field changed":   {with(view, map[string]string{"/checksum": "v1", "/owner": "wX"}), []string{"repeatable/accounts_view#/owner"}, nil},
+		"a third value":           {with(view, map[string]string{"/checksum": "vX", "/owner": "w0"}), []string{"repeatable/accounts_view#/checksum"}, nil},
+		"an updated item gone":    {with(view, nil), []string{"repeatable/accounts_view"}, nil},
+		// Before the change the item is not there, after it the field has another value.
+		"a created item with a third value": {with(tbl, map[string]string{"/checksum": "tX"}), []string{"versioned/1#/checksum"}, nil},
+		// Before the change the field has another value, after it the item is not there.
+		"a deleted item with a third value": {with(other, map[string]string{"/checksum": "oX"}), []string{"versioned/2#/checksum"}, []string{"versioned/2"}},
+		"a deleted item still there":        {with(other, map[string]string{"/checksum": "o0"}), nil, []string{"versioned/2"}},
 	} {
-		drift, later := Drift(exp, c.got, []AppliedChange{during})
+		drift, later := mustDrift(t, inv, c.got, nil, []AppliedChange{during})
 		if fmt.Sprint(addrs(drift)) != fmt.Sprint(c.drift) || fmt.Sprint(addrs(later)) != fmt.Sprint(c.later) {
 			t.Errorf("%s: drift %v, later %v; want %v, %v", name, addrs(drift), addrs(later), c.drift, c.later)
 		}
+		// The same change, recorded before the readback began, explains only what it sets.
+		drift, later = mustDrift(t, inv, c.got, []AppliedChange{during}, nil)
+		if len(later) != 0 || (len(drift) == 0) != (name == "in the readback") {
+			t.Errorf("%s, applied before: drift %v, later %v", name, addrs(drift), addrs(later))
+		}
 	}
-	// The item that was gone is the next run's: the readback is its baseline, and the same change is folded again.
-	next := mustFold(t, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), during)
-	drift, _ := Drift(next, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), nil)
-	if !reflect.DeepEqual(addrs(drift), []string{"repeatable/accounts_view"}) || drift[0].By != "ch-a" {
-		t.Fatalf("the next run: %+v", drift)
+}
+
+// Of several changes applied during the readback, the target may show the state after any of them.
+func TestDriftKnowsEveryStateOfSeveralChanges(t *testing.T) {
+	set := func(id string, seq int64, v string) AppliedChange {
+		return AppliedChange{ID: id, Seq: seq, Items: []AppliedItem{{Type: view.Type, ID: view.ID, Op: "update", ValueDigests: map[string]string{"/checksum": v}}}}
+	}
+	at := func(v string) Snapshot { return snap(map[ItemKey]map[string]string{view: {"/checksum": v}}) }
+	// ch-a was applied before the readback and is applied again during it: v0 is no longer explained, by anything.
+	before, during := []AppliedChange{set("ch-a", 5, "v1")}, []AppliedChange{set("ch-b", 7, "v2"), set("ch-a", 9, "v1"), set("ch-c", 11, "v3")}
+	for v, want := range map[string][2]int{"v1": {0, 1}, "v2": {0, 1}, "v3": {0, 0}, "v0": {1, 0}, "vX": {1, 0}} {
+		drift, later := mustDrift(t, at("v0"), at(v), before, during)
+		if len(drift) != want[0] || len(later) != want[1] {
+			t.Errorf("%s: drift %+v, later %+v; want %v", v, drift, later, want)
+		}
+	}
+	if _, _, err := Drift(at("v0"), at("v0"), during, before); !errors.Is(err, ErrUnorderedChain) {
+		t.Errorf("out of order: %v", err)
 	}
 }
 
@@ -495,7 +538,7 @@ func TestAnUndeclaredFieldIsReportedWithoutItsDigest(t *testing.T) {
 					exp, got := mustFold(t, item(c.was(secret)), change), item(c.is(secret))
 					ds := Compare("ch-a", exp, got, whole).Untraced
 					if what == "drift" {
-						ds, _ = Drift(exp, got, nil)
+						ds, _ = mustDrift(t, item(c.was(secret)), got, []AppliedChange{change}, nil)
 					}
 					if len(ds) != 1 || ds[0].Address() != addr || ds[0].Observed != c.observed {
 						t.Fatalf("the difference: %+v", ds)
@@ -517,18 +560,18 @@ func TestAnUndeclaredFieldIsReportedWithoutItsDigest(t *testing.T) {
 	}
 	// The same value is no difference.
 	same := item(digest("hunter2"))
-	if ds, _ := Drift(mustFold(t, same, change), same, nil); len(ds) != 0 {
+	if ds, _ := mustDrift(t, same, same, []AppliedChange{change}, nil); len(ds) != 0 {
 		t.Errorf("the same value: %+v", ds)
 	}
 	// A field that is mapped to its presence since the baseline was made is reported, and the baseline's digest is not.
-	if ds, _ := Drift(mustFold(t, same, change), item(Present), nil); len(ds) != 1 || ds[0].Expected != Present || ds[0].Observed != Differs {
+	if ds, _ := mustDrift(t, same, item(Present), []AppliedChange{change}, nil); len(ds) != 1 || ds[0].Expected != Present || ds[0].Observed != Differs {
 		t.Errorf("mapped to its presence since: %+v", ds)
 	}
 	// A field a change declares with a digest keeps it, also in what a drift run leaves to the next; an undeclared field
 	// of the same item is drift now, without one.
-	drift, later := Drift(mustFold(t, same, change),
-		snap(map[ItemKey]map[string]string{view: {"/checksum": "vX", "/password": digest("hunter3")}}), []AppliedChange{change})
-	if len(later) != 1 || later[0].Expected != "v1" || later[0].Observed != "vX" {
+	drift, later := mustDrift(t, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0", "/password": digest("hunter2")}}),
+		snap(map[ItemKey]map[string]string{view: {"/checksum": "v0", "/password": digest("hunter3")}}), nil, []AppliedChange{change})
+	if len(later) != 1 || later[0].Expected != "v1" || later[0].Observed != "v0" {
 		t.Errorf("later %+v", later)
 	}
 	if len(drift) != 1 || drift[0].Expected != Present || drift[0].Observed != Differs {
