@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -636,6 +637,23 @@ func TestChangesShow(t *testing.T) {
 	h.run((*Env).ChangesShow, "../evidence")
 	if strings.Contains(f.last(), "/../") || !strings.Contains(f.last(), "%2F") {
 		t.Errorf("id escaping: %s", f.last())
+	}
+}
+
+// An approval the core set aside stays in the change's history and does not count (gate.Approval.Counts).
+func TestSetAsideApprovalDoesNotCount(t *testing.T) {
+	why := "user:erin is a source author of this change since they approved"
+	aside := maps.Clone(change1)
+	aside["approvals"] = []any{map[string]any{"person": "user:erin", "role": "owner", "at": "2026-11-01T11:00:00+00:00", "set_aside": why}}
+	_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances/c-1": ok(aside),
+		"/v1/clearances": ok(map[string]any{"items": []any{aside}, "next": nil})})
+	h := newHarness(t, api)
+	code, out, errw := h.run((*Env).ChangesShow, "c-1", "-o", "table")
+	if code != 0 || !strings.Contains(out, "needs   owner 0/1, outside 0/1") || !strings.Contains(out, "does not count: "+why) {
+		t.Errorf("show: %d %s\n%s", code, errw, out)
+	}
+	if code, out, errw = h.run((*Env).Awaiting, "-o", "table"); code != 0 || !strings.Contains(out, "owner 0/1, outside 0/1") {
+		t.Errorf("inbox: %d %s\n%s", code, errw, out)
 	}
 }
 
