@@ -35,6 +35,11 @@ throwaway kind cluster and walks one change from held to cleared.
 
 ## Install
 
+**With Argo CD, the main way**: [Installing Clearance with Argo CD](https://docs.clearancehq.dev/install/argocd.md) has one Application that takes this chart by
+version and your values from Git, and how to check it, upgrade it and roll it back.
+
+**With Helm, the second way.** The same chart and the same values file, complete here:
+
 ```shell
 kubectl create namespace clearance
 # The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
@@ -263,8 +268,10 @@ asks its witnesses once per interval. At 100,000 records it is nearly all interv
 
 ## Upgrade
 
+With Argo CD, change the version in Git ([Upgrade](https://docs.clearancehq.dev/install/argocd.md#upgrade)). With Helm:
+
 ```shell
-helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version <new> -n clearance -f values.yaml
+helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs
 ```
 
@@ -281,7 +288,7 @@ helm test clearance -n clearance --logs
   ([upgrade.md](https://docs.clearancehq.dev/upgrade/how-upgrades-work.md#the-schema)).
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
-  nothing. Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+  nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
 ## Detecting tampering
 

@@ -48,7 +48,8 @@ kubectl -n argocd get application clearance                                    #
 kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
 ```
 
-To roll back, revert that commit, within the limits below. More: [Installing with Argo CD](../install/argocd.md#upgrade).
+To roll back, revert that commit; past a no-rollback release, restore the backup instead. More:
+[upgrading with Argo CD, step by step](../install/argocd.md#upgrade).
 
 ## The second way, with Helm
 
