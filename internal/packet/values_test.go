@@ -1,7 +1,9 @@
 package packet_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -146,11 +148,11 @@ func TestPacketPrintsALineForEachValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, exp := string(cs["values.csv"]), fmt.Sprintf(`change,type,id,pointer,result,readback_seq,readback_reported_by
-%[1]s,index,accounts_by_owner,/columns,value checked: differs from what was cleared,%[2]d,db-gate
-%[1]s,table,public.accounts,/checksum,value checked,%[2]d,db-gate
-%[1]s,table,public.accounts,/password,"present, value not checked",%[2]d,db-gate
-%[1]s,table,public.accounts,/owner,not checked: the kind does not declare this field,%[2]d,db-gate
+	if got, exp := string(cs["values.csv"]), fmt.Sprintf(`change,type,id,pointer,result,readback_seq,readback_reported_by,readback_before_latest_outcome
+%[1]s,index,accounts_by_owner,/columns,value checked: differs from what was cleared,%[2]d,db-gate,false
+%[1]s,table,public.accounts,/checksum,value checked,%[2]d,db-gate,false
+%[1]s,table,public.accounts,/password,"present, value not checked",%[2]d,db-gate,false
+%[1]s,table,public.accounts,/owner,not checked: the kind does not declare this field,%[2]d,db-gate,false
 `, chA, seq); got != exp {
 		t.Errorf("values.csv\n%s\nwant\n%s", got, exp)
 	}
@@ -239,6 +241,10 @@ func TestPacketTakesTheNewestReadbackOfTheWindow(t *testing.T) {
 	if c := changeOf(t, res, chA); !c.Readback.BeforeOutcome {
 		t.Errorf("a readback of an earlier apply: %+v", c.Readback)
 	}
+	if cs, err := packet.CSVs(res.Packet); err != nil || !strings.Contains(string(cs["values.csv"]), "/columns,value checked,") ||
+		!strings.Contains(string(cs["values.csv"]), ",db-gate,true\n") {
+		t.Errorf("values.csv does not say it is of an earlier apply: %v\n%s", err, cs["values.csv"])
+	}
 	if text := pdfText(packet.PDF(res.Packet)); !strings.Contains(strings.Join(strings.Fields(text), " "), "the change has a later outcome") {
 		t.Errorf("the PDF does not say so:\n%s", text)
 	}
@@ -297,6 +303,22 @@ func TestPacketDoesNotTrustADescriptionTheChainDoesNotName(t *testing.T) {
 	v := valuedChain(t, dbItems()...)
 	if c := changeOf(t, v.build(noRows{v.st}), chA); c.ValuesNote != note || len(c.Values) != 0 || c.Readback != nil {
 		t.Errorf("%+v", c)
+	}
+}
+
+// downRows is a store whose change rows cannot be read.
+type downRows struct{ store.Store }
+
+var errDown = errors.New("connection refused")
+
+func (downRows) Change(context.Context, string) (store.Change, error) { return store.Change{}, errDown }
+
+// A row that is gone leaves the values unknown; a store that does not answer fails the packet, which must not say that a
+// description is not available because a read failed.
+func TestPacketFailsWhenAChangesRowCannotBeRead(t *testing.T) {
+	v := valuedChain(t, dbItems()...)
+	if _, err := packet.Build(bg, downRows{v.st}, packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test"}); !errors.Is(err, errDown) || !strings.Contains(err.Error(), chA) {
+		t.Errorf("error %v", err)
 	}
 }
 

@@ -55,7 +55,7 @@ type ReadbackReport struct {
 
 // Readback puts a deploy.readback report in the outbox and sends the outbox. Send it after the change's Outcome: the
 // core takes it only for a change with an outcome that says it was applied, and only from the provider that registered
-// the change. It carries names and results, never a value or a digest. A list over 2,000 values or 200 KiB is cut, the
+// the change. The change is of a kind loaded from a pack: the built-in kinds declare no values. It carries names and results, never a value or a digest. A list over 2,000 values or 200 KiB is cut, the
 // values that differ kept first, and the record says it was. nil means the report is on disk and either recorded or
 // waiting for the core; an error means it is not on disk, or the core refused it (one older than the record's kind
 // does). The record changes no state: report a difference with DigestMismatch as well.
@@ -63,6 +63,9 @@ func (r *Runner) Readback(ctx context.Context, rep ReadbackReport) error {
 	d := rep.Description
 	if rep.ChangeID == "" || d == nil {
 		return errors.New("gate: a readback names its change and the description that was cleared")
+	}
+	if k := d.Subject.Kind; k == KindManifestTree || k == KindTerraformPlan {
+		return fmt.Errorf("gate: a %s change has no declared values: a readback is recorded for a kind loaded from a pack", k)
 	}
 	dest, err := descriptionDestination(d)
 	if err != nil {

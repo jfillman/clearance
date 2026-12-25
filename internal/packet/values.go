@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -133,14 +134,14 @@ func (b *builder) valueLines(ctx context.Context, pk *Packet) error {
 		if v == nil || v.readback == nil && !(v.applied && v.described) {
 			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return err // else each read fails, and the packet would say the descriptions are not available
-		}
 		if v.readback != nil {
 			v.readback.BeforeOutcome = c.Outcome != nil && c.Outcome.Seq > v.readback.Seq
 			c.Readback = v.readback
 		}
-		d := b.description(ctx, c.ID, v)
+		d, err := b.description(ctx, c.ID, v)
+		if err != nil {
+			return err
+		}
 		lines := v.lines(d)
 		if d == nil {
 			c.ValuesNote = LineNotKnown
@@ -156,24 +157,28 @@ func (b *builder) valueLines(ctx context.Context, pk *Packet) error {
 		}
 		c.Values = lines
 	}
-	return ctx.Err()
+	return nil
 }
 
 // description is the change's own, from its row, when it is the one the chain's record names: its root is the subject
 // digest there, and a merkle/1 root is recomputed from the items and facts. nil when there is no such row to read (a
-// dump, a mirrored stream, a row that is gone or cannot be read) or it is not that description.
-func (b *builder) description(ctx context.Context, id string, v *valueState) *describe.Description {
+// dump, a mirrored stream, a row that is gone) or it is not that description. A store that fails to answer is an error: the
+// packet must not say that a description is not available because a read failed.
+func (b *builder) description(ctx context.Context, id string, v *valueState) (*describe.Description, error) {
 	r, ok := b.r.(valueReader)
 	want := v.coreRoot
 	if want == "" {
 		want = v.root // the core's own records are before the window
 	}
 	if !ok || b.stream != nil || !isChangeID(id) || want == "" {
-		return nil
+		return nil, nil
 	}
 	row, err := r.Change(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("reading change %s: %w", id, err)
 	}
 	var rec struct {
 		Description any `json:"description"`
@@ -181,18 +186,18 @@ func (b *builder) description(ctx context.Context, id string, v *valueState) *de
 	dec := json.NewDecoder(bytes.NewReader(row.Record))
 	dec.UseNumber() // a root is over the numbers as they were sent
 	if dec.Decode(&rec) != nil || rec.Description == nil {
-		return nil
+		return nil, nil
 	}
 	d, err := describe.Parse(rec.Description)
 	if err != nil || d.Subject.Root != want {
-		return nil
+		return nil, nil
 	}
 	if d.Subject.RootFn == describe.RootMerkle1 {
 		if root, err := describe.Merkle1(d.Items, d.Subject.Facts); err != nil || root != want {
-			return nil
+			return nil, nil
 		}
 	}
-	return d
+	return d, nil
 }
 
 // lines are a change's: every value its description declares, every field its items name, and every value the readback

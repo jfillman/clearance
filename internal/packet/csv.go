@@ -97,22 +97,23 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 			continue
 		}
 		has = true
-		seq, by := "", ""
+		// A readback older than the change's latest outcome checked an earlier apply: each of its rows says so.
+		seq, by, before := "", "", ""
 		if c.Readback != nil {
-			seq, by = fmt.Sprint(c.Readback.Seq), c.Readback.Reporter.Name
+			seq, by, before = fmt.Sprint(c.Readback.Seq), c.Readback.Reporter.Name, fmt.Sprint(c.Readback.BeforeOutcome)
 		}
 		for _, v := range c.Values {
-			rows = append(rows, []string{c.ID, v.Type, v.ID, v.Pointer, v.Line, seq, by})
+			rows = append(rows, []string{c.ID, v.Type, v.ID, v.Pointer, v.Line, seq, by, before})
 		}
 		if c.ValuesOmitted > 0 {
-			rows = append(rows, []string{c.ID, "", "", "", OmittedLine(c), seq, by})
+			rows = append(rows, []string{c.ID, "", "", "", OmittedLine(c), seq, by, before})
 		}
 		if c.ValuesNote != "" {
-			rows = append(rows, []string{c.ID, "", "", "", c.ValuesNote, seq, by})
+			rows = append(rows, []string{c.ID, "", "", "", c.ValuesNote, seq, by, before})
 		}
 	}
 	if has {
-		do(put("values.csv", []string{"change", "type", "id", "pointer", "result", "readback_seq", "readback_reported_by"}, rows))
+		do(put("values.csv", []string{"change", "type", "id", "pointer", "result", "readback_seq", "readback_reported_by", "readback_before_latest_outcome"}, rows))
 	}
 	rows = nil
 	for _, h := range pk.HumanCleared {

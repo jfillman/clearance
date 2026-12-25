@@ -126,9 +126,13 @@ func TestReadbackRefusesWhatTheChangeDoesNotDeclare(t *testing.T) {
 	core := &recordingCore{}
 	r := core.runner(t)
 	ok := CheckedValue{"table", "public.accounts", "/checksum", true}
+	tree, plan := accounts(), accounts()
+	tree.Subject.Kind, plan.Subject.Kind = KindManifestTree, KindTerraformPlan
 	for name, rep := range map[string]ReadbackReport{
 		"no change":         {Description: accounts()},
 		"no description":    {ChangeID: readbackID},
+		"a manifest-tree":   {ChangeID: readbackID, Description: tree},
+		"a terraform-plan":  {ChangeID: readbackID, Description: plan, Failed: ReadbackTimeout},
 		"an unknown item":   {ChangeID: readbackID, Description: accounts(), Values: []CheckedValue{{"table", "public.other", "/checksum", true}}},
 		"an unknown field":  {ChangeID: readbackID, Description: accounts(), Values: []CheckedValue{ok, {"table", "public.accounts", "/owner", true}}},
 		"a value twice":     {ChangeID: readbackID, Description: accounts(), Values: []CheckedValue{ok, {"table", "public.accounts", "/checksum", false}}},
