@@ -823,9 +823,12 @@ needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationR
 
 ### Mirrored streams
 
-`GET /v1/sync/streams/{id}` and `/v1/sync/streams/{id}/records` take no role from this table: the caller must be an admin, or be
+`GET /v1/sync/streams/{id}` and its `/records`, `/evidence` and `/coverage` take no role from this table: the caller must be an admin, or be
 named in that stream's `principals` or read-only `readers` ([sync.md](sync.md#reading-a-stream)). A `readers` entry reads that
 one stream and nothing else here, and a delegate acting for a listed person is `403`.
+
+`/evidence` (search) and `/coverage` are **beta** ([sync/search.md](sync/search.md)). Every other route
+reads the core's own chain only: `GET /v1/evidence` has no `stream` parameter and answers `400` to one.
 
 ### The session-reader role (GW-6)
 
@@ -877,7 +880,7 @@ and counted.
 
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.6.0), generated from the Go
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.7.0), generated from the Go
 route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may

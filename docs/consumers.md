@@ -115,6 +115,8 @@ Three words. They say what a release will not change under you.
 
 - The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
   `trusted_thumbprints`, `require_token`; off by default).
+- Search and coverage over a mirrored stream: `GET /v1/sync/streams/{id}/evidence` and
+  `GET /v1/sync/streams/{id}/coverage` ([sync/search.md](sync/search.md)), new in this release.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
@@ -321,7 +323,7 @@ release asset.
 | `clearance-core.json` | 1.4.0 | v0.77.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
-| `clearance-api.json` | 1.6.0 | v0.77.0 |
+| `clearance-api.json` | 1.7.0 | v0.77.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
 Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added

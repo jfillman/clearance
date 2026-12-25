@@ -369,6 +369,9 @@ type Store struct {
 	// mark is MarkCheckpointed's cursor (internal/store/pg/ledger.go).
 	mark markCursor
 
+	// syncFill fills the index of the mirrored streams in the background (syncindex.go).
+	syncFill syncFill
+
 	written store.Written // the records appended since Open, by kind and source
 }
 
@@ -403,6 +406,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		opt.everClearedOff = true
 		s.Reader.opt.everClearedOff = true
 	}
+	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
 	if err := s.migrate(ctx, list, opt.CoreVersion); err != nil {
 		s.conn.Close(context.Background())
 		return nil, err
@@ -439,6 +443,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.Close()
 		return nil, err
 	}
+	s.startSyncFill()
 	// Only the process that holds the writer advisory lock (s.lock, above) starts this build, and only after it has
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
 	// each other's in-progress (INVALID) index and fight over it.
@@ -472,6 +477,7 @@ func (s *Store) lock(ctx context.Context) error {
 
 // Close releases the lock (by closing its connection) and the pool.
 func (s *Store) Close() {
+	s.stopSyncFill() // before s.mu: the fill may be waiting for it
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -674,6 +680,7 @@ func (s *Store) ensureWriter(ctx context.Context) error {
 			return err
 		}
 		s.stale = true
+		s.syncFill.nudge() // the core that held the lock meanwhile may have been one that does not write the stream index
 	}
 	if !s.stale {
 		return nil

@@ -333,6 +333,24 @@ var routeTable = []Route{
 			"checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller " +
 			"must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).listSyncRecords},
+	{OperationID: "searchSyncRecords", Method: "GET", Path: "/v1/sync/streams/{id}/evidence", Roles: SyncRoles,
+		Params: []string{"task", "session", "agent", "tool", "principal", "decision", "rule", "app", "coverage", "trace", "scope", "source",
+			"change", "exceptions", "kind", "since", "until", "limit", "after"},
+		Summary: "Search a mirrored stream's records (beta): the filters of GET /v1/evidence, scope and source (needs scope) of GET " +
+			"/v1/observations, change (a change's id), and exceptions=only with kind of GET /v1/exceptions. Newest first by the " +
+			"record's ts, then seq; the cursor is \"<ts>,<seq>\". Each item is as GET /v1/sync/streams/{id}/records serves it, and " +
+			"stream names the chain and whether it diverged. A page reads at most 20,000 rows of the stream's index, so it can be short or empty with " +
+			"next set: read on until next is null. A filter value is at most 512 bytes. 503 with Retry-After while the core is still " +
+			"indexing the stream. The caller must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
+		Response: SyncEvidencePage{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).searchSyncRecords},
+	{OperationID: "getSyncCoverage", Method: "GET", Path: "/v1/sync/streams/{id}/coverage", Roles: SyncRoles,
+		Params: []string{"scope", "names", "from", "to"},
+		Summary: "The coverage statement of one scope of a mirrored stream (beta): GET /v1/coverage's, read from the stream; or, with " +
+			"names=only and no scope, the scopes observed in it. One of the two is required. attested is true only when a verified " +
+			"checkpoint of the sender's covers every record the statement read. clean is false on a diverged stream, and when " +
+			"truncated. 503 with Retry-After while the core is still indexing the stream, or when coverage reads are at their limit. The " +
+			"caller must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
+		Response: SyncCoverage{}, AlsoResponse: SyncScopeNames{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).getSyncCoverage},
 	{OperationID: "getGrantFeed", Method: "GET", Path: "/v1/grant-feeds/{cluster}", Roles: []string{RoleFeed, RoleAuditor},
 		Params: []string{},
 		Summary: "The cluster's signed grant feed: a DSSE envelope (application/vnd.clearance.grant-feed.v1+json, the " +
