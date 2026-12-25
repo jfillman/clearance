@@ -121,7 +121,7 @@ def main():
                     continue
                 seen.append(name)
                 for i in sorted(page.ids):
-                    if i and not i.startswith(("__", "toc", "md-")) and i != name:
+                    if i and not i.startswith(("__", "toc", "md-")):
                         cases.append(["/%s/" % name, "#" + i])
                         names.append((name, i))
         for name in split_reference.PLANS:

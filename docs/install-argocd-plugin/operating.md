@@ -357,7 +357,7 @@ again and the plugin is never called for it. **If the admission policy is enforc
 first** ([gate.md](../gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)), or objects without a stamp are refused.
 
 For the whole cluster: no Application may name `clearance`; then delete the `clearance-cmp` container, the `cmp-tmp` and
-`clearance-token` volumes from the repo-server (reverse the [values above](sidecar.md#the-sidecar)) and let it roll. The core keeps its records;
+`clearance-token` volumes from the repo-server (reverse the [sidecar's values](sidecar.md#the-sidecar)) and let it roll. The core keeps its records;
 a verifier entry for the repo-server's account can be removed from `CLEARANCE_VERIFIERS` afterwards. Removing the
 sidecar while an Application still names `clearance` leaves it with a `ComparisonError` (Argo CD cannot find the
 plugin), never an un-gated sync.

@@ -321,7 +321,7 @@ A core rolled back to a release before this one ignores the marker too. Two sett
             severity: critical
           annotations:
             summary: "The Clearance evidence chain failed a full verification: the core refuses every write"
-            description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in upgrade.md."
+            description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in docs/upgrade/restore-and-recover.md."
   ```
 
   The core serves that gauge on its opt-in metrics listener (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`; scrape it

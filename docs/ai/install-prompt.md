@@ -212,11 +212,11 @@ Each step follows a page of these docs or the quickstart script at the release t
 
 | Step | Source |
 | --- | --- |
-| Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](../install.md) |
+| Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](../install/chart.md#install) |
 | The `cosign verify` identity and issuer | [Verifying images](../verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](../quickstart-kind.md) and `hack/quickstart-kind.sh` |
 | The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
-| `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install.md)) |
+| `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install/chart.md#install)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
 a fresh kind cluster: every signature verified, `doctor` ended `0 fail`, the guestbook change was held, cleared by the
