@@ -430,7 +430,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](https://docs.clearancehq.dev/backup.md) |
-| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](https://docs.clearancehq.dev/core/ledger.md#ledger-alerts) |
+| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `core.alerts.labels` (the labels your Prometheus selects by), `networkPolicy.core.metricsFrom` | [Ledger alerts](https://docs.clearancehq.dev/core/ledger.md#ledger-alerts) |
 
 For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
 empty, it tries `<issuer>/keys`, which many providers do not have.
@@ -447,7 +447,8 @@ and nothing warns you. Do one of these:
 - set `oidc.userClaim` to a claim that holds the Git login; or
 - list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
 
-**Then prove it.** Let someone from the owner group write a harmless tier 2 change and try to clear it. Clearance must refuse with
+**Then prove it.** Let someone from the owner group write a harmless tier 2 change, such as another number of replicas, and try to
+clear it. Clearance must refuse with
 [`DG-PROPOSER`](https://docs.clearancehq.dev/gate/exceptions.md). If it does not, authors can approve their own changes.
 [The people behind a change](https://docs.clearancehq.dev/gate/people.md#the-people-behind-a-change-built) has the whole rule.
 
@@ -569,7 +570,9 @@ the start. TLS 1.2 or later.
 The chart creates the certificates (`tls.certManager.enabled`, default on when TLS is on): either its own namespaced CA (a
 self-signed Issuer, a CA Certificate and a CA Issuer; the install needs nothing but cert-manager) or, with
 `tls.certManager.issuerRef`, an existing Issuer or ClusterIssuer such as a shared cluster CA. No Secret is made by hand. With
-`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`.
+`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`. For a release `clearance` in the namespace `clearance`,
+the certificate of the core must name `clearance-core.clearance.svc` and `clearance-core-status.clearance.svc`, and the
+certificate of the API must name `clearance-api.clearance.svc`. Add each other name that a caller uses.
 
 ## Client certificates
 

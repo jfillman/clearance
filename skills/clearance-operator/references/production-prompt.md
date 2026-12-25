@@ -52,6 +52,7 @@ R5. The gate for my applications starts in warn mode: it reports and blocks noth
 R6. Do not guess. If an answer is missing, unclear or "I don't know", leave that setting out and list it as an open
     point: what is missing, who can answer, what does not work until then. Use a default only when I accept it.
     Never put an example value from the docs into a file. While one point is open, do not call the install ready.
+    Work that a person must do, and for which the runbook has the command, is a step and not an open point.
 
 STEP 1. Read https://docs.clearancehq.dev/install/argocd.md, https://docs.clearancehq.dev/install/settings.md,
 https://docs.clearancehq.dev/install/chart.md and https://docs.clearancehq.dev/verify-images.md. The example folder is
@@ -63,31 +64,38 @@ Q1. Argo CD or Helm? Default: Argo CD, because Git then shows who changed what. 
 Q2. Which Postgres? Default: one of your own that somebody backs up. It holds all the evidence. I need its address
     range and port, and who backs it up. Do not offer the chart's own database (cnpg.enabled): it can be deleted
     together with the release.
-Q3. Who signs in, and how? Your identity provider's issuer URL, the audience (default: clearance), which users, and its
-    address range. Without it nobody can clear a held change.
+Q3. Who signs in, and how? Your identity provider's issuer URL and address range, which users, and the public client for
+    the command line, with the device flow turned on (default id and audience: clearance). Without it nobody can clear a
+    held change. And which name does CI send for the author of a change: a Git login, or an email address? Which claim holds
+    that same name, or what is each person's? If the names differ, the author of a change can approve it.
 Q4. Who may approve? The groups and their members, which group owns which application, a second group for the
     riskiest changes, and who may deny anything in an emergency. No default: only you know this.
-Q5. Which systems call Clearance? Each one's namespace and service account: a CI job, Argo CD, an agent gateway.
-    Default: only the ones you name, because all other traffic is denied.
+Q5. Who reaches Clearance over the network? Each system that calls it, with its namespace and service account: a CI job,
+    Argo CD, an agent gateway. And how people reach it: a host name, and the route, ingress or gateway with its
+    namespace. Default: only what you name, because all other traffic is denied.
 Q6. Where are secrets kept? The External Secrets Operator with the name of your store, or made by hand. Default: by
     hand, from a list I give you. No secret goes into Git.
 Q7. Which collectors, and the gate for applications in Argo CD? Default: none now. They call the core, so they come
     after it is healthy.
-Q8. What does the cluster have? cert-manager (for TLS), the Prometheus Operator and its namespace (for alerts), Cilium,
-    OpenShift. And who runs the witness, which confirms the evidence log from another place: its name, public key and
-    address. Default: ask the person who runs the cluster. Instead I can offer to look, under R3.
+Q8. What does the cluster have? cert-manager (for TLS), the Prometheus Operator, its namespace and the labels it selects
+    rules by (for alerts), Cilium, OpenShift, and the API server's addresses. Who runs the witness, which confirms the
+    evidence log from another place: its name, public key and address? Does the witness or the identity provider have a
+    certificate from an authority of your own? Default: ask the person who runs the cluster. Instead I can offer to look,
+    under R3.
 
 STEP 3. Write the folder clearance/ on a new branch, in the shape of the example, with a comment on each choice that
-says why. For Helm write only values/ and RUNBOOK.md.
+says why, for a reader who has not seen these questions. For Helm write only values/ and RUNBOOK.md. Choose the evidence
+log's name yourself, one that no other install has, and tell me: the witness must be given that name and its public key.
 - bootstrap.yaml and apps/clearance-app.yaml. Leave bootstrap.yaml out if a parent exists.
 - values/clearance-values.yaml (level 1 of the settings page) and values/clearance-production-values.yaml (level 2),
   both listed in valueFiles, in that order. Set oidc.jwksURL to the jwks_uri in the issuer's public
-  /.well-known/openid-configuration; if you cannot read that, it is an open point.
+  /.well-known/openid-configuration. If you cannot read that but I gave you the value, use mine, and let a person check it
+  before the merge. If neither, it is an open point.
 - secrets/: one ExternalSecret for each Secret, if Q6 says so. If not, the list goes in the runbook.
 - later/: for each choice in Q7, its Application and values, not yet in apps/, and the callers to add to the core's values.
   In the agent's chart admission.enabled and grantExpiry.enabled are true, gate.enforce and grantExpiry.enforce are
   false, and the plugin has CLEARANCE_CMP_MODE=record-only. Clearance never gates itself.
-  First read https://docs.clearancehq.dev/observe-k8s.md or https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md.
+  If Q7 names any, first read https://docs.clearancehq.dev/observe-k8s.md or https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md.
 
 STEP 4. Check your work. Use no cluster. Show each result; a check that fails or cannot run is an open point.
 - Signatures of the chart (ghcr.io/jfillman/charts/clearance:{{ clearance_version }}) and the image (ghcr.io/jfillman/clearance:{{ clearance_tag }}), and
@@ -107,8 +115,11 @@ STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversati
    the value or keep it in the shell's history. A command that waits for a paste (`read -rs`) gets a code block of its
    own: pasted together with other lines, it takes the next line as the value.
 4. The steps in order. For each: the command, what to see after it, and how to go back. Start with the namespace and
-   the Secrets; then review and merge; then the bootstrap; then Synced and Healthy, and `clearance chain verify`; then
-   a backup that was restored once; then what is in later/, one at a time.
+   the Secrets, and the witness gets the log's key; then review and merge; then the bootstrap; then Synced and Healthy,
+   and `clearance chain verify`; then a person signs in, and an author who tries to clear their own change is refused with
+   DG-PROPOSER; then a backup restored once into an empty database, where `clearance chain verify --anchor` finds the
+   count and head you noted before; then what is in later/, one at a time. `clearance restore verify` is not tested
+   until a person has run it: write that.
 5. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
    is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
 6. If later/ has the gate: how to move from warn to enforce. Three changes, each merged alone, after people have read
@@ -162,11 +173,14 @@ To go back, undo them in reverse. [Installing the Argo CD plugin](https://docs.c
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online) |
 | Warn mode and the order to enforce | [The Argo CD agent](https://docs.clearancehq.dev/gate/argo-agent.md) and [the plugin](https://docs.clearancehq.dev/gate/plugin.md) |
 
-The agent that wrote the prompt followed it once, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). The folder it made is
-in the repository, and CI installs that folder, unedited, with Argo CD on a new kind cluster. CI supplies what
-the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
-identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in nor a
-witnessed log. The prompt has not yet been used for a real production cluster.
+An agent that had seen neither this prompt nor Clearance before followed it, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). Its first
+run ended with "Not ready" and seven open points, so the prompt now asks for those too. A second new agent followed the longer prompt
+and left no point open. After a review it corrected one sentence of its runbook. No person has edited the folder it made. CI
+installs that folder with Argo CD on a new kind cluster, and then the CI job of the runbook registers a change, which must be held.
+
+CI supplies what the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
+identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in, nor that an author
+is refused, nor a witnessed log. The prompt has not yet been used for a real production cluster.
 
 The requests in the table above, and a run with an answer missing, are cases of
 [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals). They are written, and have not run yet.

@@ -27,7 +27,8 @@
 #      test does what the folder's RUNBOOK.md asks of a person: the namespace, the database, the five Secrets (throwaway
 #      values). It adds the two resource types of the Prometheus Operator, which the answers say the cluster has, and a
 #      host name for the test's Git server. The identity provider and the witness in the answers do not exist: this part
-#      shows that the folder installs, not that a person can sign in or that a witness confirms the log.
+#      shows that the folder installs and that its CI job's change is held, not that a person can sign in, that the author of
+#      a change is refused, or that a witness confirms the log.
 # NOT covered: secrets/clearance-db.yaml (it needs the operator and a store), a rollback, and the other charts.
 set -euo pipefail
 
@@ -365,13 +366,13 @@ kubectl -n argocd delete application clearance --wait --timeout=60s
 kubectl delete namespace "$ns" --wait --timeout=180s
 retry docker exec "$node" crictl pull "$image:v$version" > /dev/null
 
-# RUNBOOK.md, step 1: the namespace and the five Secrets. prerequisites makes the namespace, clearance-db and the database.
+# RUNBOOK.md, steps 2 and 3: the namespace and the five Secrets. prerequisites makes the namespace, clearance-db and the database.
 prerequisites
 keys=$work/keys
 mkdir -m 700 "$keys"
 openssl ecparam -name prime256v1 -genkey -noout -out "$keys/signing-key.pem"
 kubectl -n "$ns" create secret generic clearance-signing-key --from-file="$keys/signing-key.pem"
-(cd "$root" && go run ./cmd/clearance ledger keygen --name clearance-production --out "$keys/ledger.key")
+(cd "$root" && go run ./cmd/clearance ledger keygen --name clearance-prod-1cee3487 --out "$keys/ledger.key")
 kubectl -n "$ns" create secret generic clearance-ledger-key --from-file=ledger-key="$keys/ledger.key"
 for c in core api; do
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=clearance-$c" \
@@ -398,7 +399,7 @@ Y
   kubectl wait --for=condition=Established "crd/${kind#*:}.monitoring.coreos.com" --timeout=60s
 done
 
-# RUNBOOK.md, step 3: the folder is merged to main, then the parent is applied once.
+# RUNBOOK.md, steps 5 and 6: the folder is merged to main, then the parent is applied once.
 git init -q --bare -b main "$work/repos/production.git"
 git init -q -b main "$work/production"
 cp -R "$made" "$work/production/clearance"
@@ -409,8 +410,39 @@ git clone -q "$work/repos/production.git" "$work/served"
 diff -r "$made" "$work/served/clearance" # what Argo CD reads is the committed folder, unedited
 kubectl apply -f "$made/bootstrap.yaml"
 wait_synced "$published" "$version"
-# RUNBOOK.md, step 4.
 production=$(chain)
 note "PASS the production prompt's folder installs with no edit at $version: ${production%%:*} records on its chain"
+
+# RUNBOOK.md, step 8a: the CI job's service account registers a change that alice wrote. It must be held for people. This
+# needs the way to the API server that the folder opens (Q8), which says who the caller is: a wrong address is a 401 here.
+kubectl create namespace ci
+kubectl -n ci create serviceaccount deploy-gate
+mkdir -p "$work/change/before" "$work/change/after"
+for d in before:1 after:2; do
+  cat > "$work/change/${d%:*}/app.yaml" <<Y
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: install-test, namespace: install-test}
+spec:
+  replicas: ${d#*:}
+  selector: {matchLabels: {app: install-test}}
+  template:
+    metadata: {labels: {app: install-test}}
+    spec: {containers: [{name: c, image: registry.k8s.io/pause:3.10}]}
+Y
+done
+kubectl -n ci create token deploy-gate --audience clearance --duration 10m > "$keys/ci-token"
+kubectl -n "$ns" port-forward deploy/clearance-core 18081:8080 > /dev/null 2>&1 &
+forward=$!
+retry curl -fsS -o /dev/null http://127.0.0.1:18081/healthz
+held=0
+(cd "$root" && go build -o "$work/clearance-cli" ./cmd/clearance)
+GITHUB_ACTOR=alice "$work/clearance-cli" register --url http://127.0.0.1:18081 --app web --env install-test --cluster install-test \
+  --repo install-test/install-test --head "$(git -C "$work/production" rev-parse HEAD)" --pr 0 --before "$work/change/before" \
+  --after "$work/change/after" --token-file "$keys/ci-token" > "$work/held" 2>&1 || held=$?
+kill "$forward"
+cat "$work/held"
+if [ "$held" = 3 ] && grep -q ' holding tier 2' "$work/held"; then note "PASS its CI job registers a change, and it is held for people"
+else note "FAIL its CI job's change was not held (exit status $held)"; fail=1; fi
 
 exit "$fail"

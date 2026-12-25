@@ -1,18 +1,21 @@
-# Applied once, by a person (RUNBOOK.md, step 3). It makes Argo CD keep every file in clearance/apps/ applied, so a merge
-# to main is what changes Clearance.
+# Applied once, by a person. It makes Argo CD keep every file in clearance/apps/ applied, so that a version changed there
+# in Git is what upgrades Clearance. It is here because this Argo CD has no parent Application (no app of apps and no
+# ApplicationSet) that could hold clearance/apps/.
+#
+#   kubectl --context "$CTX" apply -f clearance/bootstrap.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: clearance-apps
-  namespace: argocd
+  namespace: argocd            # the namespace Argo CD runs in
 spec:
   project: default
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
   source:
-    repoURL: http://gitops.example.test:8080/git/production.git
-    targetRevision: main
+    repoURL: http://gitops.example.test:8080/git/production.git   # the repository Argo CD reads
+    targetRevision: main                                          # and the branch: nothing applies before a merge to it
     path: clearance/apps
   syncPolicy:
     automated:

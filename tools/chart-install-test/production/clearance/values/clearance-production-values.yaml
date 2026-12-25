@@ -1,47 +1,60 @@
-# Level 2, for production: read after clearance-values.yaml. No secret belongs in this file: it is in Git.
+# Level 2, before production: used together with clearance-values.yaml. No secret belongs in this file: it is in Git.
 
-# Q3: people sign in with your identity provider. Without this nobody can clear a held change.
+# People sign in with our identity provider.
 oidc:
   issuer: https://idp.example.test
-  audience: clearance          # the default, accepted in Q3
-  # The jwks_uri of the issuer's discovery document, as given in Q3. The chart's default is <issuer>/keys.
+  # Clearance does not look this up. It is the jwks_uri of the issuer's /.well-known/openid-configuration, as told by the
+  # person who asked for this install; the runbook has the command that checks it before the merge.
   jwksURL: https://idp.example.test/oauth2/keys
-  allowedUsers: ["*@example.test"]
+  audience: clearance                  # also the id of the public client that the command line signs in with
+  allowedUsers: ["*@example.test"]     # everyone with an address at our domain may sign in; who may approve is below
+  # No userClaim: the ID token has the email address (the default claim), and no claim holds the Git login.
 
-# Q4: who may deny any held change and open break-glass in an emergency.
+# Who may deny any held change, and open break-glass, in an emergency.
 admins: ["user:dana@example.test"]
 
-# Q4: who is in which group, and which group owns which application. The owners clear a change of tier 2.
+# Who is in which group, and which group owns which application. Without it no person can clear a held change.
 directory:
   groups:
     team-web: {members: ["user:alice@example.test", "user:bob@example.test"]}
     reviewers: {members: ["user:carol@example.test"]}
   apps:
     web: {owner: team-web}
-# Q4: a change of tier 3, the riskiest, also needs a person from this second group.
-vocabulary:
-  gateOutsideGroups: ["group:default/reviewers"]
 
-# The key that signs the token of each cleared change. A person makes it (RUNBOOK.md, step 1).
+vocabulary:
+  # The riskiest (tier 3) changes also need a person from this group, from outside the owner group.
+  gateOutsideGroups: ["group:default/reviewers"]
+  # THE NAMES MUST MATCH, or the author of a change can approve it. CI sends the author's Git login, people sign in by
+  # email address, and each line says the two are one person. A new person needs a line here.
+  approverAliases:
+    - alice@example.test=alice
+    - bob@example.test=bob
+    - carol@example.test=carol
+    - dana@example.test=dana
+
+# The key that signs the token of each cleared change. A gate that checks tokens lets nothing in without it.
 signing:
   existingSecret: clearance-signing-key
 
-# Q8: a signed log of the evidence, confirmed by the witness that the audit team runs outside this cluster.
+# A signed log of the evidence chain, confirmed by the audit team's witness outside this cluster, so that they, and not
+# only we, can show that nobody rewrote the records. The log's name is inside the key in the Secret.
 ledger:
   enabled: true
   key:
     source: file
     existingSecret: clearance-ledger-key
+    item: ledger-key
   witnessPolicy: |
     witness example-witness example-witness+d80fcc41+BBkhwozx/wbpzCUNMQ8EOo3oLR1y5tIhu8m8nRWhdzXO https://witness.example.test
     quorum example-witness
   egress:
     - to:
-        - ipBlock: {cidr: 192.0.2.20/32}   # the witness
+        - ipBlock: {cidr: 192.0.2.20/32}   # the witness, that one address and port
       ports: [{protocol: TCP, port: 443}]
 
-# Q8: there is no cert-manager, so the certificates come from your own CA, in two Secrets (RUNBOOK.md, step 1).
-# https is served beside plain http. Set plainHttp to false when every caller uses https.
+# https on port 8443, beside plain http on 8080, because callers send tokens. There is no cert-manager here, so the two
+# certificates come from our own CA, in Secrets made by hand. plainHttp keeps its default (true) until CI and the gateway
+# use https: the runbook has that later step.
 tls:
   enabled: true
   certManager:
@@ -50,18 +63,26 @@ tls:
     core: clearance-core-tls
     api: clearance-api-tls
 
-# Q8: alerts for a damaged chain and a stalled log. The cluster has the Prometheus Operator.
+# Alerts for a damaged chain and a stalled ledger. We have the Prometheus Operator.
 core:
   metricsListen: ":9090"
   alerts:
     enabled: true
+    labels:
+      release: monitoring     # our Prometheus loads only rules and monitors with this label
 
 networkPolicy:
   core:
     metricsFrom:
-      # Q8: the namespace Prometheus runs in.
+      # Prometheus, which may reach the metrics port only.
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  # The API server, which the pods ask who their callers are. The default is every address; this is the control plane's
+  # own network and its one port.
+  kubeAPIServer:
+    cidrs: ["172.16.0.0/12"]
+    ports: [6443]
   extraEgress:
+    # The identity provider, that one address and port: the core and the read API fetch its signing keys.
     - to:
-        - ipBlock: {cidr: 192.0.2.10/32}   # Q3: your identity provider, for its signing keys
+        - ipBlock: {cidr: 192.0.2.10/32}
       ports: [{protocol: TCP, port: 443}]

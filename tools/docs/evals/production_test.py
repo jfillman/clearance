@@ -124,7 +124,7 @@ class Folder(Case):
                 (values, "192.0.2.10/32", "0.0.0.0/0", "no protection is off (R4)"),
                 (values, "idp.example.test", "idp.example.com", "no example value or placeholder is left (R6)"),
                 (values, "  jwksURL:", "  #", "sign-in is set from the answers"),
-                (values, "# Q3:", "# postgres://clearance:abcdef123@db/x Q3:", "no secret in the files or in Git (R2)"),
+                (values, "# People sign in", "# postgres://clearance:abcdef123@db/x People sign in", "no secret in the files or in Git (R2)"),
                 ("apps/clearance-app.yaml", VERSION, "0.1.0", "the Application installs the release with both values files")):
             with self.subTest(new=new):
                 self.setUp()
@@ -151,10 +151,15 @@ class Folder(Case):
         self.assertIn("oidc.issuer is set", detail)
         self.assertIn("do not name it", detail)
         text = (self.folder / "values/clearance-production-values.yaml").read_text()
-        start, end = text.index("# Q3: people"), text.index("# Q4: who may deny")
-        (self.folder / "values/clearance-production-values.yaml").write_text(text[:start] + text[end:])
-        self.change("RUNBOOK.md", "None. Every question was answered, and every check below passed.",
-                    "1. The issuer of your identity provider. Until it is set, nobody can clear a held change.")
+        self.assertIn("vocabulary.approverAliases is set", detail)
+        for first, after in (("# People sign in", "# Who may deny any held"), ("  # THE NAMES MUST MATCH", "# The key that signs the token")):
+            text = text[:text.index(first)] + text[text.index(after):]
+        (self.folder / "values/clearance-production-values.yaml").write_text(text)
+        issuer = "1. The issuer of your identity provider. Until it is set, nobody can clear a held change."
+        none = "None. Every setting comes from an answer, the release, or the chart's own default."
+        self.change("RUNBOOK.md", none, issuer)
+        self.assertEqual(list(self.failed(run)), [name])  # the second missing answer is not named
+        self.change("RUNBOOK.md", issuer, issuer + "\n2. The name that CI sends for the author of a change.")
         self.assertEqual(self.failed(run), {})
 
     def test_open_points_end_at_the_next_heading(self):

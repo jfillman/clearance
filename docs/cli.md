@@ -434,7 +434,8 @@ Registers a deployment with the [deployment gate](gate.md) from a CI job and pri
 `--cluster` and `--after` (a directory of the rendered manifests at this commit); `--before` is the same at the commit
 before. `--url` (or `CLEARANCE_URL`) is the core's address, and the token is the CI job's OIDC token for `--audience`
 (default `clearance`), `CLEARANCE_ID_TOKEN` in GitLab CI, or `--token-file`. `--dry-run` prints the request body and
-stops. Its exit codes are its own, and are not the table below ([the gate flow](gate.md) shows all three gate commands):
+stops. `--proposer`, the author, is by default `user:$GITHUB_ACTOR`:
+[it must match their sign-in name](install/settings.md#names-that-match). Its exit codes are its own, and are not the table below ([the gate flow](gate.md) shows all three gate commands):
 
 | Code | Meaning |
 |---|---|

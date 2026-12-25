@@ -86,7 +86,7 @@ More: [Database](../values.md#database).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `database.existingSecret` | text | `""`, **you fill it in**, with with ``database.auth: password``, unless ``cnpg.enabled`` or `externalSecrets` makes it | 1 | Your Secret with the Postgres connection string. It must stay empty with `database.auth: iam`. |
+| `database.existingSecret` | text | `""`, **you fill it in**, with `database.auth: password`, unless `cnpg.enabled` or `externalSecrets` makes it | 1 | Your Secret with the Postgres connection string. It must stay empty with `database.auth: iam`. |
 | `database.key` | text | `uri` | 4 | The connection string's name in that Secret. |
 | `database.reader.existingSecret` | text | `""`, the API uses the core's Secret, or the reader's with `cnpg.enabled`, and only reads | 4 | A Secret with a read-only connection string, for the API. |
 | `database.reader.key` | text | `uri` | 4 | The connection string's name in that Secret. |

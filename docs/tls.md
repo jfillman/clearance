@@ -42,7 +42,9 @@ the start. TLS 1.2 or later.
 The chart creates the certificates (`tls.certManager.enabled`, default on when TLS is on): either its own namespaced CA (a
 self-signed Issuer, a CA Certificate and a CA Issuer; the install needs nothing but cert-manager) or, with
 `tls.certManager.issuerRef`, an existing Issuer or ClusterIssuer such as a shared cluster CA. No Secret is made by hand. With
-`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`.
+`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`. For a release `clearance` in the namespace `clearance`,
+the certificate of the core must name `clearance-core.clearance.svc` and `clearance-core-status.clearance.svc`, and the
+certificate of the API must name `clearance-api.clearance.svc`. Add each other name that a caller uses.
 
 ## Client certificates
 
