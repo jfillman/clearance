@@ -306,6 +306,9 @@ tree is refused (`CMP-REFUSED-ANSWER`); while the core is unreachable a remember
 nothing is served more than 24 hours after the core last confirmed it. **An install whose own outage policy set tier 2 or 3 to
 `allow-and-record` holds those tiers in an outage from this release.**
 
+If you generate a client from `contract/clearance-core.json`: the answer of `POST /v1/clearances` has a new type name,
+`GateRegisteredChange`. It has every field of `GateChange`, unchanged, and more optional ones.
+
 ## 0.77.0: `core.correlation.businessKey` needs an HMAC key
 
 Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`
