@@ -41,18 +41,18 @@ OLD_REFS = {
     "install": "aa5dd9fe",
     "upgrade": "48addee1",
     "observe-k8s": "1ce96c36",
-    "cli": "f7071b6e",
-    "clearance-api": "f7071b6e",
-    "evidence": "f7071b6e",
-    "provider-protocol": "f7071b6e",
-    "sync": "f7071b6e",
+    "cli": "931823de",
+    "clearance-api": "931823de",
+    "evidence": "931823de",
+    "provider-protocol": "931823de",
+    "sync": "931823de",
 }
 # Pages that stay pages and had whole sections moved to new ones (DOC-15): page: (the commit before the move, the new
 # pages). `anchors` maps the old anchors that left the page, and `words` compares the old page with the pages it became.
 MOVED = {
-    "core/binary-api": ("f7071b6e", ["core/foreign-profile"]),
-    "gate/argo-agent": ("f7071b6e", ["gate/grant-expiry-webhook"]),
-    "install-openshift": ("f7071b6e", ["install-openshift/operating"]),
+    "core/binary-api": ("931823de", ["core/foreign-profile"]),
+    "gate/argo-agent": ("931823de", ["gate/grant-expiry-webhook"]),
+    "install-openshift": ("931823de", ["install-openshift/operating"]),
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
 FROZEN = ("gate", "core")
@@ -140,8 +140,10 @@ UPGRADE = [
         "## Chart value renames", "## Argo CD provider: the three vocabulary settings"]),
     ("restore-and-recover", "Upgrading: restoring a backup and recovering from chain-suspect", [
         "## Restoring from a backup"]),
+    ("notes-0-69-to-0-75", "Upgrading: notes for 0.69.1 to 0.75.0", [
+        "## 0.69.1: the change id covers the app, environment and cluster"]),
     ("notes-by-release", "Upgrading: notes for each release", [
-        "## 0.69.1: the change id covers the app, environment and cluster",
+        "## 0.76.0: the gate's remaining keys follow the migration step",
         "## 0.77.0: `core.correlation.businessKey` needs an HMAC key"]),
 ]
 

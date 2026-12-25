@@ -500,9 +500,6 @@ func check(args []string, out io.Writer) error {
 		return errors.New(strings.Join(bad, "\nlicenses: "))
 	}
 	fmt.Fprintf(out, "licenses: every module of %s has a text\n", strings.Join(programs, ", "))
-	if _, err := os.Stat(filepath.Join(*tree, "licenses", "WEB-UI.txt")); err == nil {
-		fmt.Fprintln(out, "licenses: known exception: the web UI's own libraries have no texts yet (/licenses/WEB-UI.txt)")
-	}
 	return nil
 }
 

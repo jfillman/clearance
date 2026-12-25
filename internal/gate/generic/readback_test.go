@@ -145,7 +145,7 @@ func TestReadbackLaterChangeMovesOnlyItsField(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "wX"}}), whole)
-	if !reflect.DeepEqual(addrs(f.Untraced), []string{"repeatable/accounts_view#/owner"}) || f.Untraced[0].Expected != "w0" {
+	if !reflect.DeepEqual(addrs(f.Untraced), []string{"repeatable/accounts_view#/owner"}) || f.Untraced[0].Expected != Present || f.Untraced[0].Observed != Differs {
 		t.Fatalf("%+v", f)
 	}
 	// The same with this change's own field: its expectation is kept under a later change to another field.
@@ -377,5 +377,161 @@ func TestReadbackSensitivePointerRefusesAValue(t *testing.T) {
 				t.Errorf("%s with %q marked: %v", what, g.Config.Sensitive, err)
 			}
 		}
+	}
+}
+
+// CheckedValues lists what the readback compared in expectations this change set, and nothing else: not a field the
+// change did not declare, not an item the inventory explains, and not a value a later change set again.
+func TestCheckedValuesAreThisChangesOwn(t *testing.T) {
+	inv := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}, tbl: {"/checksum": "t0", "/owner": "w0"}})
+	self := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{
+		{Type: tbl.Type, ID: tbl.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "t1", "/password": Present, "/size": "s1"}},
+		{Type: other.Type, ID: other.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "o1"}},
+	}}
+	later := AppliedChange{ID: "ch-b", Seq: 6, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "update",
+		ValueDigests: map[string]string{"/size": "s2"}}}}
+	exp := mustFold(t, inv, self, later)
+	list := func(who string, got Snapshot) []string {
+		out := []string{}
+		for _, c := range CheckedValues(who, exp, got) {
+			out = append(out, fmt.Sprintf("%s#%s presence=%t matched=%t", c.Item, c.Pointer, c.Presence, c.Matched))
+		}
+		return out
+	}
+	got := snap(map[ItemKey]map[string]string{view: {"/checksum": "vX"}, tbl: {"/checksum": "tX", "/owner": "w9", "/password": Present, "/size": "s2"}})
+	want := []string{"versioned/1#/checksum presence=false matched=false", "versioned/1#/password presence=true matched=true",
+		"versioned/2#/checksum presence=false matched=false"} // versioned/2 is not there
+	if l := list("ch-a", got); !reflect.DeepEqual(l, want) {
+		t.Errorf("ch-a checked\n%s\nwant\n%s", strings.Join(l, "\n"), strings.Join(want, "\n"))
+	}
+	if l := list("ch-b", got); !reflect.DeepEqual(l, []string{"versioned/1#/size presence=false matched=true"}) {
+		t.Errorf("ch-b checked %v", l)
+	}
+	// An item a later change deleted is that change's: nothing of it was checked for this one.
+	exp = mustFold(t, inv, self, AppliedChange{ID: "ch-c", Seq: 7, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "delete"}}})
+	if l := list("ch-a", got); !reflect.DeepEqual(l, want[2:]) {
+		t.Errorf("after a delete: %v", l)
+	}
+}
+
+// A field the change holds as present is compared by presence whatever the readback gives for it: one that maps the
+// field to its value has hashed a secret, and that digest is in no difference and so in no exception.
+func TestAReadbackThatHashedASensitiveFieldKeepsTheDigest(t *testing.T) {
+	const digest = "0f4a0000000000000000000000000000000000000000000000000000000000ff"
+	self := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "create",
+		ValueDigests: map[string]string{"/checksum": "t1", "/password": Present}}}}
+	exp := mustFold(t, Snapshot{}, self)
+	got := snap(map[ItemKey]map[string]string{tbl: {"/checksum": "tX", "/password": digest}})
+	f := Compare("ch-a", exp, got, whole)
+	if a := addrs(f.Mismatch); !reflect.DeepEqual(a, []string{"versioned/1#/checksum"}) {
+		t.Errorf("mismatch %v", a)
+	}
+	b, err := Body("digest-mismatch", f.Mismatch)
+	if err != nil || strings.Contains(fmt.Sprintf("%+v", b), digest) {
+		t.Errorf("the exception carries the secret's digest: %+v %v", b, err)
+	}
+	for _, c := range CheckedValues("ch-a", exp, got) {
+		if c.Pointer == "/password" && (!c.Presence || !c.Matched) {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
+// Readback says which of its two steps failed: the command, or reading what it gave.
+func TestReadbackErrorNamesTheStep(t *testing.T) {
+	g, err := Parse([]byte(fmt.Sprintf(readbackGate, "", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Dir = t.TempDir()
+	g.Config.Readback.Command, g.Config.Readback.Input = []string{"read-it"}, ""
+	run := func(out string, err error) Runner {
+		return func(context.Context, string, []string, io.Writer) ([]byte, error) { return []byte(out), err }
+	}
+	var ce *CommandError
+	if _, err := g.Readback(context.Background(), run(`{"items": []}`, errors.New("exit status 1")), io.Discard); !errors.As(err, &ce) {
+		t.Errorf("a failed command: %v", err)
+	}
+	if _, err := g.Readback(context.Background(), run(`not json`, nil), io.Discard); err == nil || errors.As(err, &ce) {
+		t.Errorf("an unreadable output: %v", err)
+	}
+}
+
+// A field no folded change declares is compared by its digest, and what is reported of it is the same whatever the
+// value: the whole exception body (addresses, detail and the two hashes) for one secret is the body for another, so
+// nothing in it can be recomputed from a guess. The same holds for a field that appeared or went away.
+func TestAnUndeclaredFieldIsReportedWithoutItsDigest(t *testing.T) {
+	digest := func(v string) string {
+		m, err := ValueDigests([]ValueField{{Pointer: "/v"}}, map[string]any{"/v": v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m["/v"]
+	}
+	const addr = "repeatable/accounts_view#/password"
+	item := func(d string) Snapshot {
+		m := map[string]string{"/checksum": "v1"}
+		if d != "" {
+			m["/password"] = d
+		}
+		return snap(map[ItemKey]map[string]string{view: m})
+	}
+	none := func(string) string { return "" }
+	// The change sets another field of the same item.
+	change := AppliedChange{ID: "ch-a", Seq: 1, Items: []AppliedItem{{Type: view.Type, ID: view.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "v1"}}}}
+	for name, c := range map[string]struct {
+		was, is  func(secret string) string
+		observed string
+		says     string
+	}{
+		"changed":  {func(s string) string { return digest("old " + s) }, digest, Differs, addr + " its value differs"},
+		"appeared": {none, digest, Present, addr + " expected absent, found present"},
+		"gone":     {digest, none, "", addr + " expected present, found absent"},
+	} {
+		for _, what := range []string{"untraced-apply", "drift"} {
+			t.Run(name+" "+what, func(t *testing.T) {
+				var bodies []ExceptionBody
+				for _, secret := range []string{"hunter2", "hunter3"} {
+					exp, got := mustFold(t, item(c.was(secret)), change), item(c.is(secret))
+					ds := Compare("ch-a", exp, got, whole).Untraced
+					if what == "drift" {
+						ds, _ = Drift(exp, got, nil)
+					}
+					if len(ds) != 1 || ds[0].Address() != addr || ds[0].Observed != c.observed {
+						t.Fatalf("the difference: %+v", ds)
+					}
+					b, err := Body(what, ds)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !strings.Contains(b.Detail, c.says) {
+						t.Errorf("detail %q, want %q", b.Detail, c.says)
+					}
+					bodies = append(bodies, b)
+				}
+				if !reflect.DeepEqual(bodies[0], bodies[1]) {
+					t.Errorf("the body depends on the value:\n%+v\n%+v", bodies[0], bodies[1])
+				}
+			})
+		}
+	}
+	// The same value is no difference.
+	same := item(digest("hunter2"))
+	if ds, _ := Drift(mustFold(t, same, change), same, nil); len(ds) != 0 {
+		t.Errorf("the same value: %+v", ds)
+	}
+	// A field that is mapped to its presence since the baseline was made is reported, and the baseline's digest is not.
+	if ds, _ := Drift(mustFold(t, same, change), item(Present), nil); len(ds) != 1 || ds[0].Expected != Present || ds[0].Observed != Differs {
+		t.Errorf("mapped to its presence since: %+v", ds)
+	}
+	// A field a change declares with a digest keeps it, also in what a drift run leaves to the next; an undeclared field
+	// of the same item is drift now, without one.
+	drift, later := Drift(mustFold(t, same, change),
+		snap(map[ItemKey]map[string]string{view: {"/checksum": "vX", "/password": digest("hunter3")}}), []AppliedChange{change})
+	if len(later) != 1 || later[0].Expected != "v1" || later[0].Observed != "vX" {
+		t.Errorf("later %+v", later)
+	}
+	if len(drift) != 1 || drift[0].Expected != Present || drift[0].Observed != Differs {
+		t.Errorf("drift %+v", drift)
 	}
 }

@@ -36,11 +36,52 @@ session. It is one Go module, `github.com/jfillman/clearance`, built as one stat
 | `clearance trust-root build` | Builds the Sigstore TrustedRoot JSON from public PEM chains and Rekor public keys, each with its validity window: `--fulcio <chain.pem>[,start=..,end=..,uri=..]` and `--rekor <key.pem>[,start=..,end=..,url=..]`, repeatable, `--out`. Checks each chain (one chain, ends self-signed) and orders it, so the same inputs give the same bytes. See [Trusted root](tokens.md#trusted-root-c-2a). | Built |
 | `clearance chain verify` | Verifies an evidence chain from genesis, from a JSONL dump (`--file`, `-` for stdin) or a read-only Postgres connection (`--dsn`, default `$CLEARANCE_DSN`). `--anchor <count>:<head>` checks that a checkpoint taken elsewhere is still held, which catches truncation. | Built |
 | `clearance chain clear-suspect` | Clears the chain-suspect markers after an investigation (`--dsn`, default `$CLEARANCE_DSN`; `--reason`, required; `--by`, default the OS user). The core's next start records each clear in the chain as an `audit.event` (only at a start that succeeds with no uncleared marker left) and re-runs the check ([The store](store.md#the-store-internalstore)). | Built |
+| `clearance restore verify` | Checks a restored database before a core starts on it, against the chain and the witnesses ([the CLI](../cli/chain-and-support.md#clearance-restore-verify-beta), [a newer checkpoint](#check-a-restore-against-a-newer-checkpoint)). | Beta |
 | `clearance packet` | The evidence packet job (C-5): a date range and scope to canonical JSON, CSV projections and a PDF, with the originals an offline verifier needs (the records as hashed, an inclusion proof for each under the witnessed checkpoint, the checkpoint with its countersignatures, the attestation bundles). `--dsn` (read-only) or `--file`, `--out`, `--from`/`--to`/`--days`, `--scope`, `--view packet\|freeze\|incident`. `clearance packet oscal` writes the control mappings as a (signed) OSCAL component definition. See [packet.md](../packet.md). | Built (C-5) |
 | `clearance ledger keygen` | Makes a signing key for the evidence ledger's log (`--name <origin>`) or a witness (`--witness`): the secret key goes to `--out` (a new file, mode 0600; an existing file is never replaced) and only the public key is printed. See [The evidence ledger](ledger.md#the-evidence-ledger-c-3). | Built (C-3) |
 | `clearance register` | A customer's CI registers what it deploys with the deployment gate (the diff of two rendered manifest directories), authenticated by the workflow's GitHub Actions OIDC token, a trusted CI issuer's token (GitLab CI: `id_tokens`, [Register from GitLab CI](../gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run)) or `--token-file`. The flags of the Python command it replaced (v0.29.0 and before), except that `--paths-from-git` with a base is refused, because the binary does not shell out. The `register/action.yml` GitHub Action builds this binary at its own ref. Without it, the paths are the files that differ between `--before` and `--after`. | Built |
 | `clearance conformance` | `--provider <url> --role runtime\|deployment`: starts an in-memory core and a fake target, drives the provider through a fake call or a fake change, and proves hold, clear, release and an outcome whose digest matches the cleared subject, one PASS or FAIL line per rule ([provider-protocol.md](../provider-protocol.md)). | Built (R-1f) |
 | `clearance version` | Prints the build version (`-ldflags "-X main.version=vX.Y.Z"`, else the module version). | Built |
+
+## Check a restore against a newer checkpoint
+
+`clearance restore verify` ([the CLI](../cli/chain-and-support.md#clearance-restore-verify-beta), beta) asks every witness about the
+newest checkpoint in the restored database. A backup can be taken after the last records and before the checkpoint
+over them was stored. The restored chain is then complete, but a witness has cosigned more records than the database's
+checkpoint covers. A witness answers with a size only, so the check fails and names the size it needs. The same
+happens with a backup from before the first checkpoint.
+
+`--checkpoint <file>` supplies that checkpoint. It is a signed note with its cosignatures. You find one here:
+
+- `ledger/checkpoint.txt` in an [evidence packet](../packet.md) that was made after the checkpoint was stored;
+- `ledger/checkpoint.txt` in a packet made with `--stream`, on a core that [mirrors](../sync.md) this log.
+
+`--log-keys <file>` gives the public keys of the log, one vkey per line, the key in use first and retired keys after.
+It is the file that `clearance verify --log-keys` takes. You must give it when the database holds no key of the log,
+which is always so with key source `file`. Then only its keys are used.
+
+The command does not trust the checkpoint file. It uses the file only if all of these are true:
+
+- the file is at most 16 KiB, and it is a checkpoint of at least one record;
+- it names this database's log;
+- it is signed with a key of the log;
+- it is cosigned as the witness policy asks;
+- it is not smaller than the checkpoint in the database, if there is one.
+
+If one of them is not true, the command prints `REFUSED: <reason>`, records nothing and exits 2. A refusal says
+something about the file and nothing about the restored chain.
+
+If the file is good, the command computes the root over the restored records again, at the file's size. Then it asks
+every witness about the file's checkpoint, not about the one in the database.
+
+- **The chain is shorter than the checkpoint, or has another root at its size**: this is a **finding**. Records are
+  missing, or a record was changed. It is recorded as a chain-suspect marker, and the command exits 1.
+- **A witness has cosigned more than the file covers**: the check fails as it does without the file, and names the
+  size it needs. The file proves the records it covers and nothing after them.
+
+If the database holds neither a checkpoint nor a log key, nothing in it says which log it belongs to. The name then
+comes from your `--log-keys` file. Make sure that the file and the keys are of this deployment: a checkpoint of
+another log would be reported as a finding.
 
 ## The API
 
@@ -55,7 +96,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | `POST /access/v1/evaluation` | a registered provider | Decide one AuthZEN 1.0 access evaluation (`tool.call`, `session.spawn`, `session.open`, `model.call`) and record the decision, sealed by the core. A provider registered with `profile: foreign` sends a plain AuthZEN request instead and always gets a 200 ([the foreign profile](foreign-profile.md#the-foreign-profile-gw-2)). |
 | `GET /.well-known/authzen-configuration` | anyone | AuthZEN 1.0 PDP metadata: `policy_decision_point` and `access_evaluation_endpoint`, from `CLEARANCE_AUTHZEN_PUBLIC_URL` (404 when it is unset). Beta. See [the foreign profile](foreign-profile.md#the-foreign-profile-gw-2). |
 | `POST /v1/decisions/{id}/outcome` | the provider that asked for the decision | The call's result, effect (a pull request's receipt) and receipt, once per allowed decision. |
-| `POST /v1/records` | a registered provider | One of the provider's own records: `session.open`, `run.launch`, `run.delete`, `run.finish`, `human.answer`, `session.freeze`, `session.end`, `trigger.hold`, `trigger.release`, `tool.call` (an outage read, `coverage-unavailable`), `deploy.outcome` (with `release: {id}`, and the gate sets the named change's `outcome`: [gate.md](../gate/release-records.md#the-release-record-join-g-argo-6-built)), `deploy.exception`, `deploy.degraded` (the last two checked and acted on by the gate, C-6: [gate.md](../gate/exceptions.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)), `federated.decision` (another gateway's PDP decision, observed by a federated source such as the [Traefik Hub adapter](../federate-traefik-hub.md); Unverified), and, for a provider registered for them, the observation kinds `observation`, `assessment`, `resolution`, `observation.health` ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)) and `grc.push`, `grc.report` (what the [GRC push](../grc-push.md) sent to a hub; claimed). A record that names its own event (`source.event_id`) is de-duplicated: a repeat answers `200` with the first record's reference and `duplicate: true`. |
+| `POST /v1/records` | a registered provider | One of the provider's own records: `session.open`, `run.launch`, `run.delete`, `run.finish`, `human.answer`, `session.freeze`, `session.end`, `trigger.hold`, `trigger.release`, `tool.call` (an outage read, `coverage-unavailable`), `deploy.outcome` (with `release: {id}`, and the gate sets the named change's `outcome`: [gate.md](../gate/release-records.md#the-release-record-join-g-argo-6-built)), `deploy.readback` ([experimental](../evidence/fields-by-revision.md#the-readback-of-a-change-revision-17-sdk-24-experimental)), `deploy.exception`, `deploy.degraded` (the last two checked and acted on by the gate, C-6: [gate.md](../gate/exceptions.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)), `federated.decision` (another gateway's PDP decision, observed by a federated source such as the [Traefik Hub adapter](../federate-traefik-hub.md); Unverified), and, for a provider registered for them, the observation kinds `observation`, `assessment`, `resolution`, `observation.health` ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)) and `grc.push`, `grc.report` (what the [GRC push](../grc-push.md) sent to a hub; claimed). A record that names its own event (`source.event_id`) is de-duplicated: a repeat answers `200` with the first record's reference and `duplicate: true`. |
 | `PUT /v1/definitions` | the provider registered with `definitions: true` | The provider's whole set of cluster-pinned agent definitions replaces the core's; its optional `bundled` list is the definitions that ship with the provider itself. The core decides each pin and records each change once (`definition.load`, `definition.unload`, `definition.reject`). |
 | `POST /v1/clearances`, `/v1/clearances/{change_id}/clear`, `/v1/clearances/{change_id}/deny` | a verifier; a person or a delegate | The deployment gate ([gate.md](../gate.md)), at the Python core's paths. A registration may carry `source` (`{authors, mergers, promoter}`): the people behind the change, none of whom (nor the proposer) can clear it; a verifier only, grow-only across re-registrations and same-tree changes ([gate.md](../gate/people.md#the-people-behind-a-change-built)). |
 | `GET /v1/clearances?applied=true` | registered providers | Readback, SDK-11 ([cli-gate.md](../cli-gate.md#readback-and-drift-sdk-11-experimental)). |

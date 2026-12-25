@@ -234,9 +234,9 @@ gateRuleOptions:
 #   both true, or grantExpiry.acceptResidualRisk is true. That one rule orders both directions: turn the webhook to enforce
 #   first and the policy to Deny after it; on the way back, gate.enforce false first and grantExpiry.enforce false only in a
 #   later change (docs/gate.md, "The grant-expiry webhook").
-# Leave gate.enforce and grantExpiry.enforce false until https://github.com/jfillman/clearance/issues/691 is fixed in the
-# release you run: an application that is still running loses its grant seven days after its change was cleared, and in enforce
-# its namespace can then refuse writes.
+# With a core before 0.78.0, leave gate.enforce and grantExpiry.enforce false: there, an application that is still running
+# loses its grant seven days after its change was cleared, by default, and in enforce its namespace can then refuse writes
+# (https://github.com/jfillman/clearance/issues/691).
 gate:
   enforce: false
 

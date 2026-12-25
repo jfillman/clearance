@@ -15,15 +15,14 @@ component: evidence
 
 
 Every decision Clearance makes, except a model call to a deployment without model routes (it has no record,
-`decision_id: null`), and every event a registered provider reports, is one evidence record in one hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
-the schema froze are read, and the record check on records from a live deployment.
+`decision_id: null`), and every event a registered provider reports, is one evidence record in one hash-chained log. This page is the record's contract.
 
 Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](fields-by-revision.md#observations-clearanceevidencev11-o-1)). The schema is published at
 [`schemas/evidence.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/evidence.schema.json) (`$id`
 `https://clearance.hangarplatform.dev/schemas/evidence/v1.json`, embedded in the Go binary as
 `github.com/jfillman/clearance/schemas.EvidenceV1`). The Go core is the one writer
-(`internal/evidence.Seal`, used by `store/memory` and `store/pg`). Until v0.29.0 the Python gateway (`audit.py`
-`seal`) wrote the same v1 envelope; that package left the repository in v0.30.0, and its fixtures below are frozen. The api projects v0-draft rows. The Tessera ledger and the `checkpointed` assurance state are built (C-3, off unless
+(`internal/evidence.Seal`, used by `store/memory` and `store/pg`). Until v0.29.0 the Python gateway wrote the
+same v1 envelope; its fixtures below are frozen. The api projects v0-draft rows. The Tessera ledger and the `checkpointed` assurance state are built (C-3, off unless
 configured: [core.md](../core/ledger.md#the-evidence-ledger-c-3)); record signing is a later package.
 
 ## What you get
@@ -130,9 +129,7 @@ func Stored(r map[string]any) map[string]any
   `source.event_id` and, if there is one, writes nothing and answers `200` with that record's `{seq, hash}` and
   `duplicate: true`. At-least-once adapters can therefore post again after a restart. The check and the write are one
   step (one writer, one lock), and `clearance_evidence_event` indexes it. A record with no `source.event_id` is never a
-  duplicate. This is the R-9 line "de-duplicate POST /v1/records (idempotency by provider, kind and the provider's
-  own event id)"; the Argo agent and the Traefik Hub adapter key their own state rather than send an event id, so they
-  are unchanged.
+  duplicate. The Argo agent and the Traefik Hub adapter key their own state and send no event id.
 - A registered provider's own records (POST /v1/records: session.open, run.launch, run.finish, deploy.outcome,
   ...): that provider's name and version, and `evidence.ProviderVerified` (only `provider` is verified; everything
   the provider says is claimed). Pass the provider's `subject` in the event. A `tool.call` record from a provider is
@@ -147,9 +144,7 @@ func Stored(r map[string]any) map[string]any
 - Definitions a provider publishes (PUT /v1/definitions): `definition.load`, `definition.unload` and
   `definition.reject`, sealed by the core with `caller`. Verified: `provider`, `ts`, `caller`, `tool`, `decision`,
   `rule` (and the null session fields). Claimed: the pin's `principal` (`pin:<ns>/<xr>`), `agent`, `target`,
-  `args_sha256`, `result` and so the subject, because the core decided the pin but did not fetch the file. The
-  Python gateway's loader, which fetched it, wrote the same fields verified; the Go core's are tagged for what it
-  knows.
+  `args_sha256`, `result` and so the subject, because the core decided the pin but did not fetch the file.
 - Packets and recipients (P-1, [assurance.md](../assurance.md)), sealed by the core, `boundary` `deployment`, `target` `packet:<id>`: `packet.publish`
   (`packet` {id, digest, size, view, from, to, mappings, chain, checkpoint?}; `principal` the admin, `initiator`, `delegate`), `packet.deliver`
   (`packet` {id, digest}, `delivery` {recipient, scope, from, to, engagement?}; its seq is the delivery id `dl-<seq>`), `packet.fetch`
@@ -178,10 +173,6 @@ func Stored(r map[string]any) map[string]any
 - Errors: `ErrEnvelopeField` (an event set a reserved field), `ErrInvalid` (a value outside the schema),
   `ErrNotStorable` (a value Postgres jsonb would change).
 
-The Python equivalents are `audit.Writer`, `audit.Provider`, `audit.seal`, `audit.derive_subject`,
-`audit.project` and `audit.stored`; the gateway's writer is `audit.gateway_writer()`
-(`autopilot-gateway` at the package version).
-
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field
@@ -189,7 +180,7 @@ The Python equivalents are `audit.Writer`, `audit.Provider`, `audit.seal`, `audi
   required field, an enum value removed.
 - Additive changes inside v1 (a new optional field, a new optional property inside an optional object, a new enum
   value for a reserved field) bump `x-clearance-revision` in the schema file and are listed in the changelog. No
-  stored record changes. The operational class (revision 5) is such a change too. v1.1 (revision 4) is such a change: the `schema` string of a record that uses what it adds
+  stored record changes. The operational class (revision 5) is such a change. So is v1.1 (revision 4): the `schema` string of a record that uses what it adds
   says `clearance.evidence/v1.1` (a reader that accepts v1 records and ignores unknown fields reads the rest of a v1.1
   record), and everything else is still written as v1.
 - Rows are never migrated. A row stays exactly as written, because its bytes are hashed; readers project old
@@ -199,7 +190,7 @@ The Python equivalents are `audit.Writer`, `audit.Provider`, `audit.seal`, `audi
 ## v0-draft rows: the projection
 
 A live deployment's seq 0 to 611 were written as `clearance.evidence/v0-draft`. They are not rewritten (that would break
-every hash after them). clearance-api serves every record through `audit.project`:
+every hash after them). clearance-api serves every record through `evidence.Project`:
 
 - A v0-draft row is returned as written, plus `provider` = `{"name": "autopilot-gateway", "version":
   "unrecorded"}` (every v0 row was written by the Python gateway process, which named no version) and `subject`
@@ -208,18 +199,15 @@ every hash after them). clearance-api serves every record through `audit.project
 - `assurance` is added beside every record, as before.
 - `schema` is never rewritten: a projected row still says `clearance.evidence/v0-draft`.
 - To re-check a served record's hash, drop `assurance`, `projected` and every field `projected` names
-  (`audit.stored`, `evidence.Stored`).
+  (`evidence.Stored`).
 
 The routes that serve records (`GET /v1/evidence`, `GET /v1/evidence/{seq}`, `GET /v1/receipts`,
 `GET /v1/provenance`) project; filters and counts read the stored fields, which both versions share. The contract
 (`contract/clearance-api.json`) is unchanged.
 
-The Go clearance-api (R-2b, `internal/api`) does the same: it runs every served record through `evidence.Project` and adds `assurance`
-beside it; `evidence.Project` is byte-identical to `audit.project` on all 612 rows of that deployment (below).
-
 ## The record check (a live deployment, 2026-11-03)
 
-The architecture (chapter 01) asks for one real record held against the six questions an auditor asks of every
+This holds one real record against the six questions an auditor asks of every
 sampled change. It was run on a dump of that live chain: 612 records, seq 0 to 611, all
 `clearance.evidence/v0-draft`, `clearance chain verify --file` `ok 612 head
 08cf40674262c1d5e7b7d236dd991c9c6d11cbb4c114f6508bb7058ab1d2a918`. Records of each kind:
@@ -247,8 +235,8 @@ The six questions against those records:
 | 5 | What actually deployed: sync result with a digest matching the cleared one | **No.** 405 says the GitHub deployment was approved, not what landed | `outcome` {applied, observed_revision, digests, health} on deploy.outcome, compared with the cleared `subject`; for a Terraform plan the core compares them itself (`matched`, G-TF-2) and a mismatch is a `deploy.exception` | the deployment gate (R-1d deploy.outcome, G-ARGO; G-TF-2's outcome route) |
 | 6 | Rollback available and whether it was used | **No** | `outcome.rollback` {available, used, to} | the deployment gate |
 
-Result, as the architecture predicted: the runtime record answers 2 well and 3 in part, and has nothing for 1, 4,
-5 and 6. It is a decision record. Two findings beyond the prediction: question 3's approver half is missing even on
+Result: the runtime record answers 2 well and 3 in part, and has nothing for 1, 4,
+5 and 6. Two findings: question 3's approver half is missing even on
 deployment records (405 names the App installation, not the person who approved), and question 1 is unanswered for
 the `clearance register` changes (402 to 405 carry a zero tree), so a GitHub deployment cleared that way binds to
 the commit only. v1 adds the fields for every question; filling them is the work of R-1d (decision and outcome

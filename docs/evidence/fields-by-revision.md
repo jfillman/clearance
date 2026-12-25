@@ -304,11 +304,24 @@ them on every `deploy.outcome` it reports:
 | `outcome.mode` | a `deploy.outcome` from `clearance gate report` (`steps`) or `clearance gate run` (`run`) | claimed |
 | `outcome.exit_code` | the same: the apply's exit status, an integer (127 when the apply did not start) | claimed |
 
-`outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
-status beside it. Both are the gate's word, like every member of `outcome`.
+`outcome.applied` is what the gate's `report.applied` read from the exit status and the log.
 
 ## The apply path of a change (revision 16: SDK-10, experimental)
 
 `apply_path`, `{declared, status, environment?, detail?}`, is optional and additive: it is on every `deploy.*` record about a
 change whose registration declared an `applyPath`, and on no other. It is claimed, never in the record's `verified` list. Its
 values, and why `status` is not `verified` yet: [cli-gate.md](../cli-gate.md#the-apply-path).
+
+## The readback of a change (revision 17: SDK-24, experimental)
+
+`deploy.readback` is a record of its own: what a gate's readback compared after the apply. It carries `change.id`, `app`,
+`destination` and `readback`, all claimed: the core verifies `provider`, `caller` and `ts` only.
+
+- `status` is `ran` or `failed`, `at` when the target was read. A failed one has a `reason` from a closed list and no `values`.
+- `values` holds `{type, id, pointer, check, matched}` for each value this change set and the readback compared. `check` is
+  `value`, or `presence` for a sensitive field. `truncated: true` is a cut list: at most 2,000 entries, differences first.
+- It has no member for a value, a digest or a message, and the core refuses any other member.
+
+Only the provider that registered the change writes it (403), after an applied outcome (409), and each entry must be one of the
+change's declared values (400). It moves no state and, unlike the other `deploy.*` records, repeats no kind, class or apply path.
+The packet's lines: [packet.md](../packet.md#what-the-readback-checked).

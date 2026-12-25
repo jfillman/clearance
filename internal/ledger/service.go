@@ -52,6 +52,12 @@ type Config struct {
 	// and Version the core version those records name. Nil: none is written.
 	Records Recorder
 	Version string
+	// RequireWitnessAtStart (CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START): after a start the core refuses writes until every
+	// witness has answered the comparison at start. The core enforces it; Open does not read it.
+	RequireWitnessAtStart bool
+	// Check is the comparison this start made with the witnesses (StartCheck): a witness that has not answered is asked before
+	// it is sent a checkpoint, and after a finding nothing is signed. Nil: no comparison.
+	Check *StartCheck
 }
 
 // WitnessStatus is the last thing a witness did.
@@ -77,6 +83,8 @@ type Status struct {
 	Tier3Wait bool            `json:"tier3_wait"`
 	Holding   bool            `json:"holding"`
 	Witnesses []WitnessStatus `json:"witnesses,omitempty"`
+	// Comparison is whether the witnesses confirmed, after this start, that the chain holds every record they cosigned.
+	Comparison *Comparison `json:"comparison,omitempty"`
 }
 
 // Service runs the ledger beside the chain: it adds each new record's hash to the log, records the checkpoints the
@@ -145,6 +153,12 @@ func Open(ctx context.Context, cfg Config, chain Chain, st store.Ledger, clock f
 	rt := base.Transport
 	if rt == nil {
 		rt = http.DefaultTransport
+	}
+	if cfg.Check != nil {
+		rt = transport{next: rt, check: cfg.Check}
+		if s.cfg.Log.Key.Signer != nil {
+			s.cfg.Log.Key.Signer = stoppableSigner{Signer: s.cfg.Log.Key.Signer, check: cfg.Check}
+		}
 	}
 	obs := *base
 	obs.Transport = observer{next: rt, s: s}
@@ -441,6 +455,10 @@ func (s *Service) Status(_ context.Context) Status {
 	defer s.mu.Unlock()
 	st := Status{Enabled: true, Origin: s.lg.origin, Chain: s.chainN, Ledger: s.ledgerN, Witnessed: s.witnessed,
 		Tier3Wait: s.cfg.Tier3Wait}
+	if s.cfg.Check != nil {
+		cmp := s.cfg.Check.Comparison()
+		st.Comparison = &cmp
+	}
 	failing, rejected := 0, ""
 	for _, w := range s.witness {
 		st.Witnesses = append(st.Witnesses, w)

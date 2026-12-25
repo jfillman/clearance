@@ -1,7 +1,7 @@
 name: evidence-page-timing
-# A measurement, not a required check (#613): a sparse person's evidence page, the list statement against the per-task
-# first-open lookup, on 600 000 records (internal/api/sparse_page_timing_test.go; the numbers and EXPLAIN output are in
-# the job log). It runs by hand, and on a pull request that changes the measurement itself.
+# A measurement, not a required check (#613, #646): a sparse person's evidence page, the walks along the chain against
+# the page that starts from the person, on 600 000 records (internal/api/sparse_page_timing_test.go; the numbers and
+# EXPLAIN output are in the job log). It runs by hand, and on a pull request that changes the measurement itself.
 on:
   workflow_dispatch:
   pull_request:

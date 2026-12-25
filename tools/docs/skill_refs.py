@@ -62,6 +62,7 @@ PAGES = (
     ("upgrade/settings-and-names.md", "upgrade-settings-and-names.md"),
     ("upgrade/restore-and-recover.md", "upgrade-restore-and-recover.md"),
     ("upgrade/notes-by-release.md", "upgrade-notes-by-release.md"),
+    ("upgrade/notes-0-69-to-0-75.md", "upgrade-notes-0-69-to-0-75.md"),
     ("start/troubleshooting.md", "troubleshooting.md"),
 )
 PROMPTS = (("ai/install-prompt.md", "install-prompt.md"), ("ai/production-prompt.md", "production-prompt.md"),

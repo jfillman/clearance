@@ -88,7 +88,7 @@ kubectl get pods -A -l app.kubernetes.io/name=argocd-application-controller \
 - **`requireGrant` is `false` unless you set it**, because a platform instance often owns quotas or RBAC in the same namespace,
   and no grant lists those. Its other writes there are then admitted, as they are today.
 - **With `gate.enforce: true`, a protected namespace with no active grant refuses every create and update the policy covers,
-  whoever makes it**, a limited or unlisted controller's included. A grant can lapse after seven days: see [issue 691](https://github.com/jfillman/clearance/issues/691).
+  whoever makes it**, a limited or unlisted controller's included. With a core before 0.78.0 a grant can lapse after seven days: see [issue 691](https://github.com/jfillman/clearance/issues/691).
 - **A listed controller is limited, not gated.** Its Applications are not registered with Clearance or cleared by it. An instance
   with `requireGrant: true` can write only what a grant of the gated instance's changes lists.
 - **No controller's delete of an ordinary object is refused**, listed or not: the policies cover a Namespace's delete, and the

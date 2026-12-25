@@ -282,8 +282,9 @@ and counted.
 
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.7.0), generated from the Go
-route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (its `info.version` is the API revision, see the
+[table of revisions](../consumers.md#version-policy)), generated from the Go route table and answer types
+(`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may
 call it; a portal's backend forwards by method, path and these), its path and query parameters, the statuses it

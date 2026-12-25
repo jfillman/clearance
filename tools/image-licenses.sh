@@ -29,6 +29,9 @@ while read -r name file; do
   docker export "$id" | tar -xpf - -C "$work/$name"
   docker rm "$id" > /dev/null
   "$work/licenses" check -tree "$work/$name" || failed=1
+  if [ "$name" = clearance ]; then # the web UI's libraries are no Go modules
+    head -n 1 "$work/$name/licenses/web-ui/THIRD-PARTY-LICENSES.txt" || failed=1
+  fi
   echo "/licenses: $(find "$work/$name/licenses" -type f | wc -l | tr -d ' ') files, $(du -sk "$work/$name/licenses" | cut -f1) KiB; image: $(docker image inspect -f '{{.Size}}' "licenses-check/$name:ci") bytes"
 done < "$work/images"
 exit "$failed"

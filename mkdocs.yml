@@ -44,6 +44,7 @@ nav:
           - Renamed values and vocabulary settings: upgrade/settings-and-names.md
           - Restore and chain-suspect recovery: upgrade/restore-and-recover.md
           - Upgrade notes for each release: upgrade/notes-by-release.md
+          - Upgrade notes for 0.69.1 to 0.75.0: upgrade/notes-0-69-to-0-75.md
       - TLS to the core and the API: tls.md
       - Backup, restore and the support bundle: backup.md
       - The product domain and its migration: product-domain.md

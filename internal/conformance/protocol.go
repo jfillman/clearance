@@ -21,16 +21,20 @@ package conformance
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"regexp"
+
+	"github.com/jfillman/clearance/internal/describe"
 )
 
-// SuiteVersion names this assertion set. It changes when an existing role's assertion set changes (an assertion of it
-// added, removed or tightened); a new role (gate, SDK-4) does not change it, since a stamp names its role. It is the
+// SuiteVersion names this assertion set. It changes when what an existing provider must do to pass changes (an
+// assertion added, removed or tightened). An assertion that passes for every provider that does not opt in does not
+// change it (gate.root-vectors), and neither does a new role (gate, SDK-4), since a stamp names its role. It is the
 // value a provider's evidence record may carry as provider.conformance once the core can stamp it.
 const SuiteVersion = "clearance-conformance/v1"
 
@@ -39,6 +43,8 @@ const (
 	PathInfo    = "/conformance/v1/info"
 	PathApply   = "/conformance/v1/apply"
 	PathApplies = "/conformance/v1/applies/" // + {id}
+	// PathRoot (gate, optional) runs the gate's own root function over an artifact the harness names (Info.RootFns).
+	PathRoot = "/conformance/v1/root"
 )
 
 // The fake target's path, on the target address the harness hands the provider.
@@ -91,6 +97,42 @@ type Info struct {
 	// allow-and-record. A tier it omits has the baseline (allow-and-record for 0 and 1, hold for 2 and 3); it may only
 	// tighten the baseline. The harness asserts the gate does what it declares.
 	Outage map[string]string `json:"outage,omitempty"`
+	// RootFns (gate) are the root functions PathRoot serves: tree/1, plan/1. gate.root-vectors runs the golden vectors
+	// of the kind's root function through it; a gate that declares none is not checked.
+	RootFns []string `json:"rootFns,omitempty"`
+}
+
+// RootRequest is POST /conformance/v1/root: run the root function the gate uses in production over an artifact. It
+// registers nothing and applies nothing.
+type RootRequest struct {
+	RootFn string `json:"rootFn"`
+	// Artifact is the artifact's bytes in base64: for tree/1 a YAML stream of objects, for plan/1 the saved plan file.
+	Artifact *string `json:"artifact"`
+}
+
+// RootResponse is the answer: the root, 64 lowercase hex characters.
+type RootResponse struct {
+	Root string `json:"root"`
+}
+
+// DecodeRoot strictly decodes and validates a RootRequest (at most MaxControlBody bytes) and returns the root function
+// and the artifact's bytes.
+func DecodeRoot(r io.Reader) (string, []byte, error) {
+	var q RootRequest
+	if err := StrictDecode(r, MaxControlBody, &q); err != nil {
+		return "", nil, err
+	}
+	if q.RootFn != describe.RootTree1 && q.RootFn != describe.RootPlan1 {
+		return "", nil, fmt.Errorf("rootFn is %s or %s", describe.RootTree1, describe.RootPlan1)
+	}
+	if q.Artifact == nil {
+		return "", nil, errors.New("artifact is the artifact's bytes in base64")
+	}
+	artifact, err := base64.StdEncoding.Strict().DecodeString(*q.Artifact)
+	if err != nil {
+		return "", nil, fmt.Errorf("artifact is base64: %w", err)
+	}
+	return q.RootFn, artifact, nil
 }
 
 // Endpoint is where the provider sends its normal traffic during the test, and the bearer token it presents there.
