@@ -105,3 +105,41 @@ func TestTheAuthorSignsInAndTriesToClear(t *testing.T) {
 		})
 	}
 }
+
+// The start and each change of the directory file say how many people have an email address and no login, never who.
+func TestTheLogCountsPeopleWithoutALogin(t *testing.T) {
+	before := vocab.Get()
+	t.Cleanup(func() { vocab.Set(before) })
+	path := filepath.Join(t.TempDir(), "directory.yaml")
+	writeDir(t, path, strings.Replace(dirDoc, "[user:alice]", "[user:alice@example.com]", 1))
+	cfg, err := FromEnv(env(map[string]string{"CLEARANCE_DIRECTORY_FILE": path, "CLEARANCE_VERIFIERS": "glidepath-system/verifier",
+		"CLEARANCE_APPROVER_ALIASES": "carol@example.com=carol"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Memory, cfg.Auth = true, DevAuthenticator()
+	var logged lockedBuffer
+	c, err := Build(context.Background(), cfg, time.Now, slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	said := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, l := range strings.Split(logged.String(), "\n") {
+			if _, n, ok := strings.Cut(l, "names them\" "); ok {
+				got = append(got, n)
+			}
+		}
+		if strings.Join(got, "; ") != strings.Join(want, "; ") || strings.Contains(logged.String(), "@example.com") {
+			t.Errorf("want %v, got %v:\n%s", want, got, logged.String())
+		}
+	}
+	said("people=1 of=2")
+	writeDir(t, path, strings.Replace(dirDoc, "[user:alice]", "[user:alice@example.com, user:dana@example.com, user:carol@example.com]", 1))
+	c.Directory.Poll(context.Background())
+	said("people=1 of=2", "people=2 of=4")
+	c.Directory.Poll(context.Background()) // the same file: nothing new
+	said("people=1 of=2", "people=2 of=4")
+}
