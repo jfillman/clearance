@@ -97,7 +97,8 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 			continue
 		}
 		has = true
-		// A readback older than the change's latest outcome checked an earlier apply: each of its rows says so.
+		// A readback that is, or by its time may be, of an earlier apply than the change's latest outcome: each of its rows
+		// says so.
 		seq, by, before := "", "", ""
 		if c.Readback != nil {
 			seq, by, before = fmt.Sprint(c.Readback.Seq), c.Readback.Reporter.Name, fmt.Sprint(c.Readback.BeforeOutcome)

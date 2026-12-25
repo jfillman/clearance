@@ -253,10 +253,16 @@ func (l *readbackLab) noSecret(id string) {
 	if !bytes.Contains(places["a request body"], []byte("deploy.outcome")) || !bytes.Contains(raw, []byte("deploy.readback")) {
 		l.t.Fatal("the capture missed the outcome or the readback")
 	}
+	noForms(l.t, places, secretForms(l.t))
+}
+
+// noForms searches every place for every form.
+func noForms(t *testing.T, places map[string][]byte, forms map[string]string) {
+	t.Helper()
 	for where, b := range places {
-		for what, s := range secretForms(l.t) {
+		for what, s := range forms {
 			if bytes.Contains(bytes.ToLower(b), []byte(strings.ToLower(s))) {
-				l.t.Errorf("%s is in %s", what, where)
+				t.Errorf("%s is in %s", what, where)
 			}
 		}
 	}
@@ -748,5 +754,177 @@ func TestGateThatDiesAfterItsExceptionsHasThemOnRecord(t *testing.T) {
 	line := "not checked: no readback is on record"
 	if c := l.wantLines(id, map[string]string{"/type": line, "/filepath": line}); len(c.Exceptions) != 1 {
 		t.Errorf("the exception is not on record: %+v", c)
+	}
+}
+
+// A secret field that gate.yaml maps to its value and does not list under sensitive, of an item no cleared change
+// declares: a change of it is still found and named, by report (untraced-apply) and by drift, and nothing made from its
+// value leaves the runner. The secret, its digests and the hashes of a map that holds one are in no request, no record,
+// no file of the packet and no file of the outbox, where the exception waits first.
+func TestGateAnUndeclaredSecretIsNamedWithoutItsDigest(t *testing.T) {
+	const (
+		plain   = "values: \"{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null}\"\n  inventory"
+		byValue = "values: \"{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null, '/password': has(entry.password) ? entry.password : null}\"\n  inventory"
+		addr    = "repeatable/view a#/password"
+	)
+	// What anybody could compute from a guess of the value: the secret's own forms, and the hash of one side of the
+	// difference with a digest in it, as an exception's expected and observed are made.
+	forms := secretForms(t)
+	for _, prefix := range []string{"", "sha256:"} {
+		b, err := canon.Canonical(map[string]any{addr: prefix + forms["the sha256 of its JSON"]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		forms["the hash of a map with "+prefix+"its digest"] = canon.SHA256Hex(b)
+	}
+	for name, c := range map[string]struct {
+		was, is any // the field's value before and after; nil: it is not there
+		says    string
+	}{
+		"changed to the secret":   {"another", readbackSecret, addr + " its value differs"},
+		"changed from the secret": {readbackSecret, "another", addr + " its value differs"},
+		"appeared":                {nil, readbackSecret, addr + " expected absent, found present"},
+		"gone":                    {readbackSecret, nil, addr + " expected present, found absent"},
+	} {
+		for _, kind := range []string{"untraced-apply", "drift"} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				l := newReadbackLab(t, sensitivePack(t))
+				set := func(v any) {
+					l.db.mu.Lock()
+					defer l.db.mu.Unlock()
+					delete(l.db.migs[0], "password")
+					if v != nil {
+						l.db.migs[0]["password"] = v
+					}
+				}
+				l.db.add("Repeatable", "", "view a", "SQL", "Success")
+				set(c.was)
+				g := l.gate(plain, byValue)
+				l.db.add("Repeatable", "", "view b", "SQL", "Pending")
+				id := l.clear(g)
+				l.db.apply("", "view b")
+				find := func() (int, string) { return l.report(g, id) }
+				if kind == "drift" {
+					if code, out := l.report(g, id); code != exitCleared {
+						t.Fatalf("report: exit %d\n%s", code, out)
+					}
+					find = func() (int, string) {
+						code, out, stderr := g.run(t, gateDrift, l.deps())
+						return code, out + stderr
+					}
+					if code, out := find(); code != exitCleared || !strings.Contains(out, "baseline recorded") {
+						t.Fatalf("baseline: exit %d\n%s", code, out)
+					}
+				}
+				set(c.is)
+
+				// The core is away for the exception: it waits in the outbox.
+				l.answers(func(w http.ResponseWriter, r *http.Request, body string) bool {
+					if r.URL.Path != "/v1/records" || !strings.Contains(body, `"deploy.exception"`) {
+						return false
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					io.WriteString(w, `{"error": "no"}`)
+					return true
+				})
+				code, out := find()
+				if code != exitDenied || !strings.Contains(out, "recorded yet; it waits in") {
+					t.Fatalf("the core away: exit %d\n%s", code, out)
+				}
+				waiting := map[string][]byte{"the command's output": []byte(out)}
+				files, err := filepath.Glob(filepath.Join(g.dir, ".clearance-gate", "outbox", "*.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				held := false
+				for _, f := range files {
+					b, err := os.ReadFile(f)
+					if err != nil {
+						t.Fatal(err)
+					}
+					waiting["the outbox's "+filepath.Base(f)] = b
+					held = held || bytes.Contains(b, []byte(c.says))
+				}
+				if !held {
+					t.Errorf("no file of the outbox says %q: %v", c.says, files)
+				}
+				noForms(t, waiting, forms)
+
+				// The core is back: the job's next command sends what waits.
+				l.answers(func(http.ResponseWriter, *http.Request, string) bool { return false })
+				if code, out, stderr := g.run(t, gateReport, l.deps(), "--clearance", id, "--exit-code", "1"); code != exitCleared {
+					t.Fatalf("the flush: exit %d\n%s\n%s", code, out, stderr)
+				}
+				var found []any
+				for _, r := range l.records() {
+					if x, _ := r["exception"].(map[string]any); x != nil && r["tool"] == "deploy.exception" {
+						found = append(found, x["kind"], x["addresses"])
+						if d, _ := x["detail"].(string); !strings.Contains(d, c.says) {
+							t.Errorf("the detail: %q, want %q", d, c.says)
+						}
+					}
+				}
+				if len(found) != 2 || found[0] != kind || !slices.Equal(found[1].([]any), []any{addr}) {
+					t.Errorf("the exceptions on record: %v", found)
+				}
+				raw, err := json.Marshal(l.records())
+				if err != nil {
+					t.Fatal(err)
+				}
+				l.rec.mu.Lock()
+				sent := []byte(strings.Join(l.rec.bodies, "\n"))
+				l.rec.mu.Unlock()
+				noForms(t, map[string][]byte{"a record": raw, "a request body": sent}, forms)
+				l.noSecret(id)
+				l.chainVerifies()
+			})
+		}
+	}
+}
+
+// A field a cleared change declares with a digest is compared and reported with both digests, by report and by drift. In
+// the same drift run, the same field of an item no change declares is reported without one.
+func TestGateADeclaredFieldIsReportedWithItsDigest(t *testing.T) {
+	digest := func(v string) string {
+		b, err := canon.Canonical(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "sha256:" + canon.SHA256Hex(b)
+	}
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	drift := func() (int, string) {
+		code, out, stderr := g.run(t, gateDrift, l.deps())
+		return code, out + stderr
+	}
+	l.db.add("Repeatable", "", "view a", "SQL", "Success")
+	if code, out := drift(); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	l.db.add("Repeatable", "", "view b", "SQL", "Pending")
+	id := l.clear(g)
+	l.db.apply("JDBC", "view b")
+	if code, out := l.report(g, id); code != exitDenied || !strings.Contains(out, "digest-mismatch") {
+		t.Fatalf("report: exit %d\n%s", code, out)
+	}
+	want := "repeatable/view b#/type expected " + digest("SQL") + ", found " + digest("JDBC") + " (expectation set by " + id + ")"
+	if n := l.rec.count(want); n != 1 {
+		t.Errorf("%d requests say %q after the report, want 1", n, want)
+	}
+	nextSecond()
+	l.db.apply("SPRING_JDBC", "view a")
+	if code, out := drift(); code != exitDenied || !strings.Contains(out, "2 difference(s)") {
+		t.Fatalf("drift: exit %d\n%s", code, out)
+	}
+	if n := l.rec.count(want); n != 2 {
+		t.Errorf("%d requests say %q after the drift run, want 2", n, want)
+	}
+	if n := l.rec.count("repeatable/view a#/type its value differs"); n != 1 {
+		t.Errorf("%d requests name the undeclared field, want 1", n)
+	}
+	if n := l.rec.count(strings.TrimPrefix(digest("SPRING_JDBC"), "sha256:")); n != 0 {
+		t.Errorf("%d requests carry the digest of a value no change declares", n)
 	}
 }
