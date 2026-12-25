@@ -234,11 +234,12 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		f(m["rows"].([]any)[0].(map[string]any))
 		return m
 	}
-	builtinRows := func() map[string]any {
-		raw, _ := builtinFS.ReadFile("builtin/" + TerraformPlan + ".json")
+	// manifest-tree is builtin, so it has no rows; terraform-plan has rules (SDK-6), and may have a row beside them.
+	builtinRows := func(kind, row string) map[string]any {
+		raw, _ := builtinFS.ReadFile("builtin/" + kind + ".json")
 		var m map[string]any
 		_ = json.Unmarshal(raw, &m)
-		m["rows"] = []any{map[string]any{"name": "tf:destroy", "when": map[string]any{"op": []any{"delete"}}, "tier": 3}}
+		m["rows"] = []any{map[string]any{"name": row, "when": map[string]any{"op": []any{"delete"}}, "tier": 3}}
 		return m
 	}
 	cases := map[string]struct {
@@ -269,7 +270,8 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		"a bad row name":            {row(func(r map[string]any) { r["name"] = "Drop Table" }), false},
 		"a bad class":               {row(func(r map[string]any) { r["class"] = []any{"Data Integrity"} }), false},
 		"a type with a space":       {row(func(r map[string]any) { r["when"].(map[string]any)["type"] = []any{"a table"} }), false},
-		"a built-in kind with rows": {builtinRows(), false},
+		"a builtin kind with rows":  {builtinRows(ManifestTree, "tree:delete"), false},
+		"terraform-plan with a row": {builtinRows(TerraformPlan, "tf:extra"), true},
 	}
 	for name, tc := range cases {
 		raw, _ := json.Marshal(tc.doc)

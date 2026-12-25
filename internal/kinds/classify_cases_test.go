@@ -209,7 +209,7 @@ func TestBuiltinRefusesWhatIsNotBuiltin(t *testing.T) {
 	}
 }
 
-// A built-in kind has no rules of its own: its tiers are the core's code.
+// A builtin kind (manifest-tree) has no rules of its own: its tiers are the core's code.
 func TestABuiltinKindCannotCarryRules(t *testing.T) {
 	k, err := Builtin(ManifestTree)
 	if err != nil {

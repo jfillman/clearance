@@ -114,8 +114,9 @@ func kindsFmt(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// kindsExplain is `clearance kinds explain <pack> --table`. A built-in kind's tiers are the core's Go: for
-// terraform-plan it prints the rows that give the same tiers (gate.TerraformRows, checked by a property test).
+// kindsExplain is `clearance kinds explain <pack> --table`. For terraform-plan it prints the baseline as
+// rows (gate.TerraformRows), which give the tiers of the embedded kind's rules (checked by a property test).
+// manifest-tree's tiers are the core's Go, so it has no table.
 func kindsExplain(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kinds explain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -140,8 +141,8 @@ func kindsExplain(_ context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprintf(stderr, "kinds explain: %v\n", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "terraform-plan is built in: its tiers are the core's Go (GatePolicy TFTier3Types, TFTagFields).")
-		fmt.Fprintln(stdout, "These rows give the same tiers (TestTheTerraformRowsAreTheCELAndTheGo); SDK-6 moves the kind onto them.")
+		fmt.Fprintln(stdout, "terraform-plan is built in: its tiers are the embedded kind's CEL rules, for the baseline GatePolicy (TFTier3Types, TFTagFields).")
+		fmt.Fprintln(stdout, "These rows give the same tiers in a protected workspace (TestTheTerraformRowsAreTheCELAndTheGo).")
 		fmt.Fprintln(stdout)
 		ks = []*kinds.Compiled{k}
 	case kinds.ManifestTree:

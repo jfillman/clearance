@@ -9,9 +9,10 @@
 // kind's rules over a description. Loading packs from a signed file and the trust rules are SDK-2 (pack.go). SDK-13
 // adds rule tables (rows.go): rules written as rows, compiled at Parse to the same CEL rules.
 //
-// The built-in kinds, manifest-tree and terraform-plan, are embedded first-party kinds (builtin/*.json). Their tiers
-// are still the core's Go (internal/gate), which the kind says with "builtin": true; SDK-6 moves Terraform's into
-// rules.
+// The built-in kinds, manifest-tree and terraform-plan, are embedded first-party kinds (builtin/*.json).
+// manifest-tree's tiers are still the core's Go (internal/gate), which the kind says with "builtin": true.
+// terraform-plan's are its rules (SDK-6): internal/gate runs them, and replaces its tf-type rows and tag fields with
+// a policy's.
 package kinds
 
 import (
