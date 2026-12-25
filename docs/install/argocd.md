@@ -200,7 +200,8 @@ An upgrade is a changed version in Git. The sync is automatic, so the check come
 
 2. Read [the release's notes](../upgrade/notes-by-release.md). If the check names a no-rollback release,
    [take a backup](../backup.md).
-3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and merge it. Argo CD polls Git about every
+3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and `image.digest` too if your values set it (a digest
+   wins over the version). Merge it. Argo CD polls Git about every
    three minutes unless you have a webhook.
 4. [Check it](#3-check-it) again.
 
