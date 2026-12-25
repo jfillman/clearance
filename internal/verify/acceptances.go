@@ -58,7 +58,7 @@ func (c *ctx) acceptancesCheck() {
 		supplied[name] = ks
 	}
 	bySeq := map[int64]rec{}
-	for _, r := range c.recs {
+	for _, r := range c.facts.receipts {
 		bySeq[r.seq] = r
 	}
 	// The revocations of recipient keys, from the section AND from the carried records: a revocation record the core wrote for a key that
@@ -117,7 +117,7 @@ func (c *ctx) acceptancesCheck() {
 			revs[k] = rv
 		}
 	}
-	for _, cr := range c.recs {
+	for _, cr := range c.facts.receipts {
 		m, _ := cr.m["revocation"].(map[string]any)
 		if cr.m["tool"] != "assurance.key.revoke" || cr.m["decision"] != "allow" || !coreRevocationRecord(cr.m) || m["kind"] != "recipient-key" {
 			continue

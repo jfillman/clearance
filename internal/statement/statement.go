@@ -569,27 +569,36 @@ func RecordsOf(jsonl []byte) ([]SeqHash, error) {
 		return nil, nil
 	}
 	for i, ln := range bytes.Split(bytes.TrimRight(jsonl, "\n"), []byte("\n")) {
-		v, err := canon.Parse(ln)
-		m, ok := v.(map[string]any)
-		if err != nil || !ok {
-			return nil, fmt.Errorf("records line %d is not a record", i+1)
-		}
-		seq, ok := intOf(m["seq"])
-		stated, _ := m["hash"].(string)
-		if !ok || len(stated) != 64 {
-			return nil, fmt.Errorf("records line %d has no seq or no hash", i+1)
-		}
-		delete(m, "hash")
-		cb, err := canon.Canonical(m)
+		r, err := RecordOf(i+1, ln)
 		if err != nil {
-			return nil, fmt.Errorf("records line %d cannot be canonicalized", i+1)
+			return nil, err
 		}
-		if got := canon.SHA256Hex(cb); got != stated {
-			return nil, fmt.Errorf("records line %d (seq %d) does not hash to the hash it states", i+1, seq)
-		}
-		out = append(out, SeqHash{seq, stated})
+		out = append(out, r)
 	}
 	return out, nil
+}
+
+// RecordOf is RecordsOf for one line, the nth, for a reader that does not hold the file.
+func RecordOf(n int, line []byte) (SeqHash, error) {
+	v, err := canon.Parse(line)
+	m, ok := v.(map[string]any)
+	if err != nil || !ok {
+		return SeqHash{}, fmt.Errorf("records line %d is not a record", n)
+	}
+	seq, ok := intOf(m["seq"])
+	stated, _ := m["hash"].(string)
+	if !ok || len(stated) != 64 {
+		return SeqHash{}, fmt.Errorf("records line %d has no seq or no hash", n)
+	}
+	delete(m, "hash")
+	cb, err := canon.Canonical(m)
+	if err != nil {
+		return SeqHash{}, fmt.Errorf("records line %d cannot be canonicalized", n)
+	}
+	if got := canon.SHA256Hex(cb); got != stated {
+		return SeqHash{}, fmt.Errorf("records line %d (seq %d) does not hash to the hash it states", n, seq)
+	}
+	return SeqHash{seq, stated}, nil
 }
 
 func intOf(v any) (int64, bool) {

@@ -142,6 +142,7 @@ record, as `tools/call` does. The test checks that:
 - a refused one is a `403` that names the rule (`R006`), is recorded, and never reaches the MCP server;
 - with the core scaled to zero the call is denied (`core-unavailable`) and no record is written;
 - with the adapter scaled to zero agentgateway denies it itself (`failureMode: deny`);
+- with the adapter's two pods restarted one after the other, three times, under steady calls, no call is denied;
 - the whole chain verifies.
 
 It prints p50 and p99 of 1000 decisions sent straight to the core, and of a `tools/call` through the gateway. The
