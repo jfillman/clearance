@@ -53,8 +53,30 @@ field, a wrong type or trailing data is a `400`):
 | `action.properties` | `args` (the tool's arguments, a JSON object), `est_tokens` (required for `model.call`), `limits`, `task_id`, `trigger`, and for a person's run `run` and `via`. |
 | `context` | `now` (required), the session's state (`session`, `live`), the agent's definition (`agent`), the path and field `scope`, the model routes, a `hold`, and `new_session_id` for a spawn. |
 
+Choose `task_id` and the session ids at random, with at least 128 bits from a cryptographically secure random number
+generator (for example 32 hex characters). A gateway that reads its evidence back with the
+[session-reader role](clearance-api.md#the-session-reader-role-gw-6) owns a task per caller: its (`caller.principal`,
+`task_id`) pair. With no `task_id` the core uses `t-<session id>`, only as unguessable as the session id sent.
+
 A request is at most 8 MiB, and `context.now` must be within the core's clock skew limit (5 minutes by default) of the
 core's own clock; the record's timestamp is that `now`.
+
+Each identifier has a cap, counted in bytes of UTF-8. A longer one is refused, never shortened, and nothing is recorded:
+the `400` names the field and its length.
+
+| Identifier | At most |
+|---|---|
+| `resource.id`, and an agent's name in `context` | 512 bytes |
+| `subject.id`, and a principal or service account in `context`, `context.hold.by` included | 2048 bytes |
+| `context.hold.reason` | 4096 bytes |
+| a session or task id: `task_id`, `session_id`, `new_session_id`, and the ids in `context.session` and `context.live` | 256 bytes |
+
+A `session.open` with no `task_id` gets one made from the new session's id (`t-` in place of a leading `s-`), and that
+one is held to 256 bytes too. The caps hold on every request, so later calls of a session that is already open with a
+longer id are refused as well: open a new session with a shorter one.
+
+A decision's message can quote the request. One over 8192 bytes of UTF-8 is cut on a character boundary and says so at
+its end, in the answer and in the record. A change refusal's message is cut the same way.
 
 The caller authenticates with a bearer token the core's authenticator accepts, and must match a registered provider's
 `principals`. A token that is missing or refused is a `401`, a caller no provider matches is a `403`, and a

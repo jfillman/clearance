@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,6 +49,20 @@ type Control struct {
 	DataTrails func(ctx context.Context) ([]TrailState, error)
 	Recorders  func(ctx context.Context) ([]RecorderState, error)
 	Rules      func(ctx context.Context, names []string) ([]RuleState, error)
+	// Regions, when set, are where the rules and the recorders are read, each region on its own; Recorders and Rules
+	// are then not used.
+	Regions []RegionControl
+	// Role, when set, assumes the reader role every read of the account is made with, or says why it cannot. RoleARN
+	// names it.
+	Role    func(ctx context.Context) error
+	RoleARN string
+}
+
+// RegionControl reads one region's recorders and rules.
+type RegionControl struct {
+	Region    string
+	Recorders func(ctx context.Context) ([]RecorderState, error)
+	Rules     func(ctx context.Context, names []string) ([]RuleState, error)
 }
 
 // HealthConfig is what the account's feeds are expected to look like.
@@ -127,16 +142,30 @@ func (h *Health) cfg() HealthConfig {
 }
 
 // Checks runs the checks. The conventional names are docs/evidence.md's: trail-enabled, regions-covered,
-// event-selectors, digests-arriving, digests-validating, recorder-running, rules-enabled, collector-current.
+// event-selectors, digests-arriving, digests-validating, recorder-running, rules-enabled, collector-current, and
+// role-assumed when the account is read through a reader role. When that role cannot be assumed, the checks that need
+// it are failed without a call.
 func (h *Health) Checks(ctx context.Context) []check {
 	c := h.cfg()
 	now := h.now()
 	var out []check
+	var roleErr error
+	if h.Ctl.Role != nil {
+		if roleErr = h.Ctl.Role(ctx); roleErr != nil {
+			out = append(out, check{"role-assumed", false, roleErr.Error(), true})
+		} else {
+			out = append(out, check{"role-assumed", true, "the reader role " + h.Ctl.RoleARN + " is assumed", true})
+		}
+	}
 	if h.Ctl.Trails != nil {
 		trails, err := h.Ctl.Trails(ctx)
 		var own []TrailState
 		var ownErr error
-		if h.Ctl.DataTrails != nil {
+		switch {
+		case h.Ctl.DataTrails == nil:
+		case roleErr != nil:
+			ownErr = errors.New("the role could not be assumed")
+		default:
 			own, ownErr = h.Ctl.DataTrails(ctx)
 		}
 		out = append(out, trailChecks(c, trails, err, own, ownErr, h.Ctl.DataTrails != nil)...)
@@ -164,13 +193,11 @@ func (h *Health) Checks(ctx context.Context) []check {
 			out = append(out, check{name: "digests-validating", detail: fmt.Sprintf("%d verification failure(s) in the last %s; latest: %s", len(fs), c.FailureMemory, strings.Join(d, "; "))})
 		}
 	}
-	if h.Ctl.Recorders != nil {
-		rs, err := h.Ctl.Recorders(ctx)
-		out = append(out, recorderCheck(rs, err))
+	if h.Ctl.Recorders != nil || len(h.Ctl.Regions) > 0 {
+		out = append(out, h.recorders(ctx, roleErr))
 	}
-	if h.Ctl.Rules != nil && len(c.Rules) > 0 {
-		rs, err := h.Ctl.Rules(ctx, c.Rules)
-		out = append(out, ruleCheck(c, rs, err))
+	if (h.Ctl.Rules != nil || len(h.Ctl.Regions) > 0) && len(c.Rules) > 0 {
+		out = append(out, h.rules(ctx, c, roleErr))
 	}
 	h.mu.Lock()
 	drained := h.drained
@@ -250,6 +277,49 @@ func trailChecks(c HealthConfig, trails []TrailState, err error, own []TrailStat
 		out = append(out, check{name: "event-selectors", detail: strings.Join(bad, "; ")})
 	}
 	return out
+}
+
+const roleNotAssumed = "not read: the role could not be assumed"
+
+func (h *Health) recorders(ctx context.Context, roleErr error) check {
+	if roleErr != nil {
+		return check{name: "recorder-running", detail: roleNotAssumed}
+	}
+	if len(h.Ctl.Regions) == 0 {
+		return recorderCheck(h.Ctl.Recorders(ctx))
+	}
+	return perRegion("recorder-running", h.Ctl.Regions, func(r RegionControl) check { return recorderCheck(r.Recorders(ctx)) })
+}
+
+func (h *Health) rules(ctx context.Context, c HealthConfig, roleErr error) check {
+	if roleErr != nil {
+		return check{name: "rules-enabled", detail: roleNotAssumed}
+	}
+	if len(h.Ctl.Regions) == 0 {
+		rs, err := h.Ctl.Rules(ctx, c.Rules)
+		return ruleCheck(c, rs, err)
+	}
+	return perRegion("rules-enabled", h.Ctl.Regions, func(r RegionControl) check {
+		rs, err := r.Rules(ctx, c.Rules)
+		return ruleCheck(c, rs, err)
+	})
+}
+
+// perRegion makes one check of the same check in every region: it passes when each does, and otherwise its detail names
+// the regions that failed. A region that fails does not stop the others being read.
+func perRegion(name string, regions []RegionControl, one func(RegionControl) check) check {
+	var good, bad []string
+	for _, r := range regions {
+		if c := one(r); c.ok {
+			good = append(good, r.Region+": "+c.detail)
+		} else {
+			bad = append(bad, r.Region+": "+c.detail)
+		}
+	}
+	if len(bad) > 0 {
+		return check{name: name, detail: strings.Join(bad, "; ")}
+	}
+	return check{name: name, ok: true, detail: strings.Join(good, "; ")}
 }
 
 func recorderCheck(rs []RecorderState, err error) check {

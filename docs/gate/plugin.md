@@ -66,15 +66,16 @@ then the detail: a **fault** (`CMP-FAULT-*`, the plugin failed: a panic, a tool 
 I/O, a timeout, a sidecar setting), an **unavailable dependency** (`CMP-DEP-*`, git or the chart host cannot be
 reached, or the fetch fails after the tag resolved), a **render error** (`CMP-RENDER-*`, the Application's inputs do not
 render) and a **refusal** (`CMP-REFUSED-*`, Clearance said no). The codes are listed in
-[install-argocd-plugin.md](../install-argocd-plugin.md#error-codes) (a test keeps the list and the code equal). An error
+[install-argocd-plugin.md](../install-argocd-plugin/troubleshooting.md#error-codes) (a test keeps the list and the code equal). An error
 the plugin cannot place in the render phase is a fault: render errors are recognised by what they are (Helm's or
 kustomize's exit status, a refusal of a path or source, a tree that cannot be hashed), so an unknown one is the
 plugin's. The class matters for one thing beyond the message: only a fault or a dependency may fall back to the
 last-known-good render, below.
 
 The outage policy is C-6's: while the core is unreachable a tree that was cleared (within its own expiry) and whose
-tier's action is `allow-and-record` is served from the cache; anything else holds, because an unknown tier is never
-allowed. **Not built:** posting the `deploy.degraded` record for what was let through during an outage (the plugin
+tier's action is `allow-and-record` is served from the cache, at tiers 0 and 1 only and for at most 24 hours after the core
+last confirmed it; anything else holds, because an unknown tier is never allowed. With a
+[trusted key](trust-model.md#argo-cd-the-plugin-the-wait-job-and-the-agent) it is served only while its clearance token is valid. **Not built:** posting the `deploy.degraded` record for what was let through during an outage (the plugin
 keeps no outbox).
 
 The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches it against the namespace's
@@ -89,7 +90,7 @@ that fails before the decision, such as a chart that does not render, still fail
 policy in Warn (`gate.enforce: false`) and grant expiry in `audit`, a whole install then blocks nothing.
 
 The registration carries `"enforcement": "record-only"` (`schemas/change-request.schema.json`). The core classifies the
-change exactly as it would in enforce mode and always writes one `deploy.recorded` record (and, when the principal's enforcement mode changed, one `deploy.config` record,
+change exactly as it would in enforce mode and always writes one `deploy.recorded` record (and, on the principal's first registration or when its enforcement mode changed, one `deploy.config` record,
 below), and nothing else: no change is
 opened, so nothing holds, nothing can be approved or cleared, no token or grant is issued, and a later enforce registration
 of the same commit is a new change that is held or cleared on its merits. The record carries:
@@ -111,13 +112,17 @@ carries `enforcement: record-only` and, in `state` and `tier`, the decision the 
 enforcing install. Moving to enforce is one value change (`CLEARANCE_CMP_MODE=enforce`, or remove it), done after the
 admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces).
 
-**The config record.** The core writes one `deploy.config` record on the first registration whose enforcement differs from
-the last enforcement recorded for that plugin principal: `enforcement` (the new mode) and `previous_enforcement`, both
-verified, and a result line "enforcement changed from record-only to enforce". The same mode twice writes nothing. The
-**baseline** when nothing was recorded for a principal is `enforce` (the default), so a first registration in enforce writes
-no record and a first registration in record-only writes one. The record opens no change, and the packet lists it under
+**The config record.** The core writes one `deploy.config` record on the **first registration it sees from any principal
+that registers a change** (the plugin's, a CI check's, a Terraform gate's or an SDK client's), whatever the mode: `enforcement` (the mode, verified), no `previous_enforcement`, and a result line
+"enforcement is enforce (first registration from this principal)" (or `record-only`). After that it writes one on the first
+registration whose enforcement differs from the last enforcement recorded for that principal: `enforcement` (the new mode)
+and `previous_enforcement`, both verified, and a result line "enforcement changed from record-only to enforce". The same mode
+twice writes nothing, so every principal's mode, and every switch, is on the chain. The record is written at the
+registration, not at the moment the value changes (there is no endpoint for the mode). An install upgraded from a core
+without this record gets one first-registration record per registering principal at its next registration. A stored config record with no `enforcement` string counts as no record. The record opens no change, and the packet lists it under
 policy changes of an unscoped packet, so a reader sees when the mode changed. The record names a principal, not an app, so a packet
-scoped to an app, environment or cluster does not list it (`gateMatch` keeps only records of that place; `TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord`,
+scoped to an app, environment or cluster does not list it (`gateMatch` keeps only records of that place; `TestAFirstRegistrationInEnforceWritesAConfigRecord`,
+`TestAFirstRegistrationInRecordOnlyWritesOneConfigRecord`, `TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord`,
 `TestPacketShowsTheEnforcementConfigRecord`, `TestAScopedPacketDoesNotListTheConfigRecord`).
 
 ### The lookup by tree (core)
@@ -221,7 +226,7 @@ so a release that registers wrongly does so under that identity.
 2. **Watch.** The Application's sync, the plugin's `generate` log in the `clearance-cmp-canary` container, and the
    changes it registers (`proposer: system:argocd-cmp`). A render that fails shows as a ComparisonError on that
    Application alone. With the plugin's metrics on, the canary's runs carry its own `version` label: promote only when
-   the canary gate in [install-argocd-plugin.md](../install-argocd-plugin.md#metrics-and-alerts-optional-off-by-default)
+   the canary gate in [install-argocd-plugin.md](../install-argocd-plugin/operating.md#metrics-and-alerts-optional-off-by-default)
    ("Gating a canary on the alerts") holds: it rendered, no plugin fault, no more render errors and no slower than the
    default sidecar's release. The metrics store (`CLEARANCE_CMP_METRICS_DIR`) is the one volume the two sidecars may
    share.
@@ -281,7 +286,7 @@ plugin fails one publishes nothing**. Main's other CI (the `go` and `chart` work
 | `cmp-upgrade` | the previous release's binary (the newest `v*` tag not on this commit, built from that tag) and this build's, on one cache directory and metrics store (`tools/cmp-upgrade.sh`) | the new binary fails on the old caches, emits other manifests than the old one, serves the old binary's pre-render entry (its key holds the plugin version), resets the metrics store, cannot serve the old last-known-good entry with the chart host down, or the old binary fails on what the new one wrote (rollback). A changed chart cache format is allowed (a miss, reported). `ALLOW_OUTPUT_CHANGE=1` makes a changed output a warning, for a release that changes it on purpose. |
 | `cmp-fuzz` | Go fuzzing, 30 s per target, of `safeRel`, `ParseConfig` (every `PARAM_*` a tenant writes, then `Canonical`, the cache keys and the sources parameter), the paths `Render` hands helm and kustomize on a checkout with links that leave it, `NormalizeRepo`, and argosrc's `resolveFileOrDirectory`, `resolveValueFile`, `sourcePath`, `checkBuildOptions` and `ParseSources` | any input panics, an absolute or `..` path is accepted, an accepted path leaves its repository, a chart comes from a repository the platform did not list, or a build option off the allow list is passed on |
 | `cmp-soak` | 200 renders of the fixtures by the real binary, each its own process, over three chart commits and four sets of values with a two-entry chart cache and the metrics server running throughout; then 8 renders at once five times, and renders killed with SIGKILL mid-run (`tools/cmp-soak.sh`); and 2000 in one process under the race detector (`TestSoakGenerateInProcess`) | a render fails or emits other bytes than the first render of the same inputs; a scratch directory, a temporary file or a render step's process is left; the chart or pre-render cache passes its bound, or the cache directory still grows once every input has been seen; the metrics server's open files or threads grow; goroutines or open files grow in one process; a killed run's scratch is not swept |
-| `cmp-ha` | the documented two-replica, PDB values for the `argo-cd` chart rendered by that chart, and the HA tests ([install guide](../install-argocd-plugin.md#more-than-one-repo-server-ha-optional)) | the render is not two replicas with a PDB selecting them and the sidecar on a per-pod emptyDir, or a cold or restarted replica emits other manifests, or renders sharing one cache directory are not safe |
+| `cmp-ha` | the documented two-replica, PDB values for the `argo-cd` chart rendered by that chart, and the HA tests ([install guide](../install-argocd-plugin/sidecar.md#more-than-one-repo-server-ha-optional)) | the render is not two replicas with a PDB selecting them and the sidecar on a per-pod emptyDir, or a cold or restarted replica emits other manifests, or renders sharing one cache directory are not safe |
 | `cmp-conformance` (W-34 F3) | the built image as a Config Management Plugin sidecar of a real Argo CD, one leg per tested version (v3.4.6, v3.5.0, v3.5.7, v3.6.2) on amd64, and the current minor (v3.6.2) again on the hosted arm64 runner, in a kind cluster: the official `argo-cd` chart with [`docs/examples/argo-cd-repo-server-values.yaml`](../examples/argo-cd-repo-server-values.yaml) (the sidecar and the metrics container; only the placeholders replaced), the image `kind load`ed, and `tools/cmpsmoke` in the cluster as the core and as the git host (smart HTTP) of a gitops repository and a chart repository (`tools/cmp-conformance.sh`) | a Helm, a Kustomize or a plain directory source (the `sources` parameter) or the chart-parameter mode does not sync to Healthy with its objects stamped; a denied change does not show `CMP-REFUSED-DENIED` (with its `hold:` link), a core answer the plugin cannot read `CMP-FAULT-CORE-RESPONSE`, or a chart repository off the allow list `CMP-RENDER-REFUSED` in the Application's `ComparisonError`, or one shows another class's code or syncs; `doctor` in the sidecar has a fail; the metrics container does not serve those runs on `/metrics`. On a failure the cluster's state and every container's log are uploaded as an artifact. |
 
 **Each architecture, natively.** The release publishes `clearance-cmp` for linux/amd64 and linux/arm64, and the parts

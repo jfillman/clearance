@@ -20,6 +20,9 @@ import (
 var binPath string
 
 func TestMain(m *testing.M) {
+	if file := os.Getenv(packetPeakEnv); file != "" {
+		os.Exit(packetPeak(file))
+	}
 	dir, err := os.MkdirTemp("", "clearance-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

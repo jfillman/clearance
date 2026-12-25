@@ -122,8 +122,10 @@ arguments may be mixed (`changes show c-1 -o json`).
 | `attest verify <id> --trust-root ... --identity ... --issuer ...` (or `--key ...`) | downloads the bundle and verifies it **here, offline**, with the same code as `attest verify --file` and **your** trust inputs; nothing the api says is trusted |
 | `exceptions list [--scope --kind --tool --app --since --until]` | `GET /v1/exceptions`; `--scope` matches an exception's app, target, cluster or environment here, after the read |
 | `coverage [scope] [--from --to]` | `GET /v1/coverage` |
-| `evidence [--tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
+| `evidence [--trace --business --tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
 | `watch [--types --app --change --tool --count --after]` | `GET /v1/stream` (server-sent events) |
+
+A filter with no value, such as `--app "$APP"` when `APP` is not set, is refused (exit 2): it would match everything.
 
 `--since` takes an RFC 3339 time, a date, or a span back from now (`30m`, `24h`, `7d`). `--limit` is 1 to 200 per page;
 `--all` follows the cursor (at most 2000 items).
@@ -195,6 +197,17 @@ the stream starts at an anchor), so a copy and its source compare as one string 
 
 `--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
 [`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
+
+## `clearance packet`
+
+Makes an evidence packet from the chain, or with `--stream <id>` from a mirrored stream on a database
+(`clearance packet (--dsn <dsn> [--stream <id>] | --file <jsonl>) --out <dir>`). The flags, the files and the notice
+about streams that are not included are on [the evidence packet](packet.md). Exit 0: written; 1: no packet was written
+(a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
+error, including `--stream` with `--file`.
+
+[`clearance verify`](verify.md) of a `--stream` packet exits 2, not 0, when a carried record comes after the sender's
+last checkpoint.
 
 ## `clearance chain clear-suspect`
 
@@ -298,11 +311,32 @@ clearance gate test --kind <pack.json> --input <description.json>
 ```
 
 `kinds lint` checks each pack against `schemas/kind.schema.json`, compiles the CEL of every rule with the kind library,
-checks each rule's `class` against the operational classes, and runs the pack's fixture tests. It prints one block per
+checks each rule's `class` against the operational classes, and runs the pack's fixture tests. A rule that
+names no `class` gets a warning, which does not change the exit code: a change on which no fired rule names a class is
+recorded as `availability`. It prints one block per
 pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
-to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
-built-in kind it prints the bound items only: those tiers are the core's code, and
+to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For
+`manifest-tree` it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
+
+## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
+
+Offline, on files, with no core. See [Rule tables](change-description.md#rule-tables-sdk-13).
+
+```
+clearance kinds fmt <pack.json>
+clearance kinds explain <pack.json | terraform-plan> --table
+clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>]
+                    [--provider <name>] [--scope <scope>] [--environment <env>] [--app <app>]
+```
+
+`kinds fmt` prints the pack (one kind as an object, several as a list) with every rule that a row compiles to written
+as that row; other rules stay CEL. `kinds explain --table` prints each kind's rules as a Markdown table of item type,
+op, tier and why; `terraform-plan` prints the Terraform baseline as rows, and `manifest-tree`, whose tiers are the
+core's Go, has no table (exit 1). `gate init` writes `gate.yaml`, `pack.json` and `fixtures/<sample>.json` in `--out`
+(default `.`), refusing to replace a file (exit 1). The kind is `--name`, default `com.example.<tool>`; every item
+type starts at tier 2. `--provider` (default `<tool>-ci`), `--scope`, `--environment` and `--app` fill `gate.yaml`'s
+`provider` and `target`. All three exit 2 on a usage error and 1 when a file cannot be read or does not load.
 
 ## `clearance support-bundle` (beta)
 
@@ -419,6 +453,17 @@ clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--ap
 clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
 clearance gate drift   --config gate.yaml          # experimental (SDK-11): readback against the last baseline
 ```
+
+`hold`, `release` and `run` also take `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`,
+which a pin implies ([What a gate trusts](gate/trust-model.md)).
+
+`clearance doctor gate --config gate.yaml [--repo owner/name] [--environment E] [--role ARN] [--read-role ARN]`
+(experimental) checks the apply path the gate declares from the operator's side and prints `verified`, `claimed` or
+`failed` per item: the GitHub environment's protection rule through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
+`CLEARANCE_GITHUB_APP_KEY_FILE`), and for `role-trust` the apply role's trust policy through `iam:GetRole`. It exits 0
+when no item failed, 1 when one did or the file is invalid, and 2 for usage
+([cli-gate.md](cli-gate.md#the-apply-path)). Its `verified` is the doctor's own reading; the core records apply paths
+as `claimed` for now.
 
 ## Exit codes
 

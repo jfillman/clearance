@@ -24,6 +24,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	kcel "github.com/jfillman/clearance/internal/kinds/cel"
+	"github.com/jfillman/clearance/internal/kinds/presets"
 	"github.com/jfillman/clearance/schemas"
 )
 
@@ -79,7 +80,8 @@ type Describe struct {
 	Facts   map[string]string `json:"facts,omitempty"`
 }
 
-// ItemMap is the CEL of each member of an item.
+// ItemMap is the CEL of each member of an item, or, with Preset, a mapping preset (SDK-13, internal/kinds/presets)
+// that reads a common output shape without CEL.
 type ItemMap struct {
 	Type   string `json:"type"`
 	ID     string `json:"id"`
@@ -93,6 +95,45 @@ type ItemMap struct {
 	// "present" (describe.ValuePresent) and never to its value.
 	Values string `json:"values,omitempty"`
 	Before string `json:"before,omitempty"`
+	// Preset is set when the map is {preset: ...}; the CEL members are then empty.
+	Preset *presets.Map `json:"-"`
+}
+
+// UnmarshalJSON reads either shape, strictly: a map with "preset" is a preset, any other the CEL members.
+func (m *ItemMap) UnmarshalJSON(b []byte) error {
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return err
+	}
+	strict := func(v any) error {
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		return dec.Decode(v)
+	}
+	if _, ok := probe["preset"]; ok {
+		var p presets.Map
+		if err := strict(&p); err != nil {
+			return err
+		}
+		*m = ItemMap{Preset: &p}
+		return nil
+	}
+	type cel ItemMap
+	var c cel
+	if err := strict(&c); err != nil {
+		return err
+	}
+	*m = ItemMap(c)
+	return nil
+}
+
+// MarshalJSON writes the shape it was read in.
+func (m ItemMap) MarshalJSON() ([]byte, error) {
+	if m.Preset != nil {
+		return json.Marshal(m.Preset)
+	}
+	type cel ItemMap
+	return json.Marshal(cel(m))
 }
 
 // Readback is how the target is read back after the apply (SDK-11, experimental): a command (never the apply) or a
@@ -336,6 +377,11 @@ func (g *Gate) compile() error {
 	d := g.Config.Describe
 	if g.items, err = compileIn(outEnv, "describe.items", d.Items); err != nil {
 		return err
+	}
+	if d.Map.Preset != nil {
+		if err := d.Map.Preset.Validate(); err != nil {
+			return fmt.Errorf("describe.map: %v", err)
+		}
 	}
 	for _, m := range []struct {
 		where, expr string

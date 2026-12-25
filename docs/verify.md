@@ -139,6 +139,17 @@ the witness check, exits 2, and still checks the records, the chain links, the f
 that says it has a checkpoint but whose checkpoint file is missing is a **failure** (a checkpoint removed to make a
 packet look unwitnessed), not a NOT CHECKPOINTED.
 
+A [packet of a mirrored stream](packet.md#a-packet-of-a-mirrored-stream) is checked the same way, with the sender's
+log keys (`--log-keys`). The report says the packet is of a mirrored stream, and fails a checkpoint of another log
+than the one the packet names. The stream label is not signed: checking the checkpoint with keys you got from the
+sender is what proves whose records it covers. Carried records after the last checkpoint have no signature of the
+sender's in the packet, so the verifier exits 2, as `verify --stream` does for records that are only received. A
+partial attestation is not carried and does not count. A packet of an install's own chain is not judged this way: such
+records are a finding there, and the exit code can still be 0. So exit 2 for them depends on the label. If someone who
+handled the packet removed it, the packet is judged as an install's own chain. When you receive a packet, read the
+findings for records after the checkpoint, and do not rely on the exit code alone.
+With no checkpoint the report says none of the sender's log is held, and exits 2.
+
 ## Offline, and installable alone
 
 The verifier opens only the packet directory, the key files you name and the seen-checkpoints note. The

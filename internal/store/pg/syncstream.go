@@ -59,20 +59,37 @@ CREATE TABLE IF NOT EXISTS clearance_sync_attestations (
 );
 `
 
+// syncReadersDDL is migration 7: who may read a mirrored stream and never write it. Nullable, so NULL is no readers and a
+// core of the release before, which names its columns, runs on the new schema.
+const syncReadersDDL = `
+ALTER TABLE clearance_sync_streams ADD COLUMN IF NOT EXISTS readers jsonb;
+`
+
 var (
 	_ store.SyncReader = (*Reader)(nil)
 	_ store.SyncReader = (*tx)(nil)
 	_ store.SyncWriter = (*tx)(nil)
 )
 
+// syncStreamCols takes readers out of the row as JSON, not by its column name: clearance-api and `clearance verify
+// --stream` open the database read-only and may be newer than its schema, where a table without the column reads as no
+// readers.
 const syncStreamCols = `SELECT id, origin, vkeys, principals, binding, anchor_count, anchor_hash, anchor_frontier, head_count, head_hash,
-  frontier, attested_count, diverged, created_at FROM clearance_sync_streams WHERE id = $1`
+  frontier, attested_count, diverged, created_at, to_jsonb(s) -> 'readers' FROM clearance_sync_streams s WHERE id = $1`
 
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}
 	}
 	return s
+}
+
+// readersValue is the readers column's value: no readers is NULL.
+func readersValue(readers []string) any {
+	if len(readers) == 0 {
+		return nil
+	}
+	return readers
 }
 
 func syncStream(ctx context.Context, q querier, opt Options, id string, forUpdate bool) (store.SyncStream, error) {
@@ -84,7 +101,7 @@ func syncStream(ctx context.Context, q querier, opt Options, id string, forUpdat
 	}
 	var s store.SyncStream
 	err := q.QueryRow(ctx, sql, id).Scan(&s.ID, &s.Origin, &s.VKeys, &s.Principals, &s.Binding, &s.AnchorCount, &s.AnchorHash,
-		&s.AnchorFrontier, &s.HeadCount, &s.HeadHash, &s.Frontier, &s.AttestedCount, &s.Diverged, &s.CreatedAt)
+		&s.AnchorFrontier, &s.HeadCount, &s.HeadHash, &s.Frontier, &s.AttestedCount, &s.Diverged, &s.CreatedAt, &s.Readers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.SyncStream{}, store.ErrNotFound
 	}
@@ -135,10 +152,10 @@ func syncRecords(ctx context.Context, q querier, opt Options, id string, from in
 	return out, rows.Err()
 }
 
-func syncCheckpoints(ctx context.Context, q querier, opt Options, id string) ([]store.SyncCheckpoint, error) {
+func syncCheckpoints(ctx context.Context, q querier, opt Options, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, `SELECT stream, size, root, note, received_at FROM clearance_sync_checkpoints WHERE stream = $1 ORDER BY size`, id)
+	rows, err := q.Query(ctx, `SELECT stream, size, root, note, received_at FROM clearance_sync_checkpoints WHERE stream = $1 AND size > $2 ORDER BY size LIMIT $3`, id, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("pg: sync checkpoints: %w", err)
 	}
@@ -218,10 +235,10 @@ func syncNotes(ctx context.Context, q querier, opt Options, id, kind string, lo,
 	return out, rows.Err()
 }
 
-func syncAttestations(ctx context.Context, q querier, opt Options, id string) ([]store.SyncAttestation, error) {
+func syncAttestations(ctx context.Context, q querier, opt Options, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, `SELECT stream, n, note, proof, received_at FROM clearance_sync_attestations WHERE stream = $1 ORDER BY n`, id)
+	rows, err := q.Query(ctx, `SELECT stream, n, note, proof, received_at FROM clearance_sync_attestations WHERE stream = $1 AND n > $2 ORDER BY n LIMIT $3`, id, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("pg: sync attestations: %w", err)
 	}
@@ -247,8 +264,8 @@ func (r *Reader) SyncHashes(ctx context.Context, id string, from, to int64) ([]s
 func (r *Reader) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return syncRecords(ctx, r.pool, r.opt, id, from, limit)
 }
-func (r *Reader) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return syncCheckpoints(ctx, r.pool, r.opt, id)
+func (r *Reader) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return syncCheckpoints(ctx, r.pool, r.opt, id, after, limit)
 }
 func (r *Reader) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return latestSyncCheckpoint(ctx, r.pool, r.opt, id)
@@ -259,8 +276,8 @@ func (r *Reader) SyncNoteCounts(ctx context.Context, id string) (int64, int64, e
 func (r *Reader) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
 	return syncNotes(ctx, r.pool, r.opt, id, kind, lo, hi, limit)
 }
-func (r *Reader) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return syncAttestations(ctx, r.pool, r.opt, id)
+func (r *Reader) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return syncAttestations(ctx, r.pool, r.opt, id, after, limit)
 }
 
 func (t *tx) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
@@ -294,14 +311,14 @@ func (t *tx) SyncRecords(ctx context.Context, id string, from int64, limit int) 
 	return syncRecords(ctx, q, t.s.opt, id, from, limit)
 }
 
-func (t *tx) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+func (t *tx) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	ctx = t.ctx
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return syncCheckpoints(ctx, q, t.s.opt, id)
+	return syncCheckpoints(ctx, q, t.s.opt, id, after, limit)
 }
 
 func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
@@ -334,14 +351,14 @@ func (t *tx) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit
 	return syncNotes(ctx, q, t.s.opt, id, kind, lo, hi, limit)
 }
 
-func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+func (t *tx) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	ctx = t.ctx
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return syncAttestations(ctx, q, t.s.opt, id)
+	return syncAttestations(ctx, q, t.s.opt, id, after, limit)
 }
 
 func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
@@ -353,8 +370,9 @@ func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
 	_, err := t.tx.Exec(ctx, `INSERT INTO clearance_sync_streams (id, origin, vkeys, principals, binding, anchor_count, anchor_hash,
-  anchor_frontier, head_count, head_hash, frontier) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6, $7, $8)`,
-		s.ID, s.Origin, nonNil(s.VKeys), nonNil(s.Principals), s.Binding, s.AnchorCount, s.AnchorHash, nonNil(s.AnchorFrontier))
+  anchor_frontier, head_count, head_hash, frontier, readers) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6, $7, $8, $9)`,
+		s.ID, s.Origin, nonNil(s.VKeys), nonNil(s.Principals), s.Binding, s.AnchorCount, s.AnchorHash, nonNil(s.AnchorFrontier),
+		readersValue(s.Readers))
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return store.ErrSyncStreamExists
@@ -365,7 +383,7 @@ func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
 	return nil
 }
 
-func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals []string) error {
+func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals, readers []string) error {
 	ctx = t.ctx
 	if err := t.lock(); err != nil {
 		return err
@@ -373,7 +391,8 @@ func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, prin
 	defer t.mu.Unlock()
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
-	tag, err := t.tx.Exec(ctx, `UPDATE clearance_sync_streams SET vkeys = $2, principals = $3 WHERE id = $1`, id, nonNil(vkeys), nonNil(principals))
+	tag, err := t.tx.Exec(ctx, `UPDATE clearance_sync_streams SET vkeys = $2, principals = $3, readers = $4 WHERE id = $1`,
+		id, nonNil(vkeys), nonNil(principals), readersValue(readers))
 	if err != nil {
 		return fmt.Errorf("pg: replace sync registration: %w", err)
 	}

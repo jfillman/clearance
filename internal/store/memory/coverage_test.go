@@ -98,11 +98,11 @@ func readCalls(r fullReader) map[string]error {
 	rec("SyncHashes", err)
 	_, err = r.SyncRecords(ctx, "x", 0, 1)
 	rec("SyncRecords", err)
-	_, err = r.SyncCheckpoints(ctx, "x")
+	_, err = r.SyncCheckpoints(ctx, "x", -1, 1000)
 	rec("SyncCheckpoints", err)
 	_, err = r.LatestSyncCheckpoint(ctx, "x")
 	rec("LatestSyncCheckpoint", err)
-	_, err = r.SyncAttestations(ctx, "x")
+	_, err = r.SyncAttestations(ctx, "x", -1, 1000)
 	rec("SyncAttestations", err)
 	_, _, err = r.SyncNoteCounts(ctx, "x")
 	rec("SyncNoteCounts", err)
@@ -164,7 +164,7 @@ func TestFinishedTxRefusesEveryCall(t *testing.T) {
 		"RotateLedgerKey":         kept.RotateLedgerKey(ctx, store.LedgerKey{KeyID: "k"}, now),
 		"SupersedeLedgerKey":      kept.SupersedeLedgerKey(ctx, store.LedgerKey{KeyID: "k"}, now),
 		"RegisterSyncStream":      kept.RegisterSyncStream(ctx, store.SyncStream{ID: "x"}),
-		"ReplaceSyncRegistration": kept.ReplaceSyncRegistration(ctx, "x", nil, nil),
+		"ReplaceSyncRegistration": kept.ReplaceSyncRegistration(ctx, "x", nil, nil, nil),
 		"AppendSyncBatch":         kept.AppendSyncBatch(ctx, store.SyncBatch{Stream: "x"}),
 		"MarkSyncDiverged":        kept.MarkSyncDiverged(ctx, "x"),
 	}
@@ -307,7 +307,7 @@ func TestSyncStreamLifecycle(t *testing.T) {
 		if err := tx.AppendSyncBatch(ctx, store.SyncBatch{Stream: "zz"}); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("batch to unknown stream: %v", err)
 		}
-		if err := tx.ReplaceSyncRegistration(ctx, "zz", nil, nil); !errors.Is(err, store.ErrNotFound) {
+		if err := tx.ReplaceSyncRegistration(ctx, "zz", nil, nil, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("replace unknown: %v", err)
 		}
 		if err := tx.MarkSyncDiverged(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
@@ -339,13 +339,13 @@ func TestSyncStreamLifecycle(t *testing.T) {
 		if r, err := tx.SyncRecords(ctx, "a", 0, 10); err != nil || len(r) != 3 {
 			t.Errorf("tx records %v %v", r, err)
 		}
-		if c, err := tx.SyncCheckpoints(ctx, "a"); err != nil || len(c) != 1 {
+		if c, err := tx.SyncCheckpoints(ctx, "a", -1, 1000); err != nil || len(c) != 1 {
 			t.Errorf("tx cps %v %v", c, err)
 		}
 		if c, err := tx.LatestSyncCheckpoint(ctx, "a"); err != nil || c.Note != "cp5" {
 			t.Errorf("tx latest %v %v", c, err)
 		}
-		if a, err := tx.SyncAttestations(ctx, "a"); err != nil || len(a) != 1 {
+		if a, err := tx.SyncAttestations(ctx, "a", -1, 1000); err != nil || len(a) != 1 {
 			t.Errorf("tx atts %v %v", a, err)
 		}
 		return nil
@@ -386,19 +386,19 @@ func TestSyncStreamLifecycle(t *testing.T) {
 	if rs, _ := s.SyncRecords(ctx, "a", 5, 10); len(rs) != 0 {
 		t.Fatalf("past head: %d", len(rs))
 	}
-	cps, err := s.SyncCheckpoints(ctx, "a")
+	cps, err := s.SyncCheckpoints(ctx, "a", -1, 1000)
 	if err != nil || len(cps) != 1 || cps[0].ReceivedAt.IsZero() {
 		t.Fatalf("checkpoints %+v %v", cps, err)
 	}
 	if c, err := s.LatestSyncCheckpoint(ctx, "a"); err != nil || c.Size != 5 {
 		t.Fatalf("latest %+v %v", c, err)
 	}
-	atts, err := s.SyncAttestations(ctx, "a")
+	atts, err := s.SyncAttestations(ctx, "a", -1, 1000)
 	if err != nil || len(atts) != 1 {
 		t.Fatalf("atts %+v %v", atts, err)
 	}
 	atts[0].Proof[0] = "mutated"
-	if again, _ := s.SyncAttestations(ctx, "a"); again[0].Proof[0] != "p1" {
+	if again, _ := s.SyncAttestations(ctx, "a", -1, 1000); again[0].Proof[0] != "p1" {
 		t.Fatal("SyncAttestations returned shared proof")
 	}
 	if c, a, err := s.SyncNoteCounts(ctx, "a"); err != nil || c != 1 || a != 1 {
@@ -424,13 +424,13 @@ func TestSyncStreamLifecycle(t *testing.T) {
 	if _, err := s.SyncRecords(ctx, "zz", 0, 1); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
-	if _, err := s.SyncCheckpoints(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.SyncCheckpoints(ctx, "zz", -1, 1000); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if _, err := s.LatestSyncCheckpoint(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
-	if _, err := s.SyncAttestations(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.SyncAttestations(ctx, "zz", -1, 1000); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SyncNoteCounts(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
@@ -496,7 +496,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 	if m.AttestedCount != 3 {
 		t.Fatalf("attested %d, want 3 (never lowered)", m.AttestedCount)
 	}
-	if cps, _ := s.SyncCheckpoints(ctx, "a"); len(cps) != 1 || cps[0].Note != "n" {
+	if cps, _ := s.SyncCheckpoints(ctx, "a", -1, 1000); len(cps) != 1 || cps[0].Note != "n" {
 		t.Fatalf("duplicate checkpoint replaced the first: %+v", cps)
 	}
 	// duplicate attestation n keeps the first; attestations stay sorted
@@ -511,7 +511,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	atts, _ := s.SyncAttestations(ctx, "a")
+	atts, _ := s.SyncAttestations(ctx, "a", -1, 1000)
 	if len(atts) != 2 || atts[0].N != 1 || atts[1].N != 3 || atts[1].Note != "a0" {
 		t.Fatalf("attestations %+v", atts)
 	}
@@ -520,7 +520,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 	}
 	// replace the registration; diverge; then nothing more is written
 	if err := try(func(tx *tx) error {
-		if err := tx.ReplaceSyncRegistration(ctx, "a", []string{"k2"}, []string{"q/*"}); err != nil {
+		if err := tx.ReplaceSyncRegistration(ctx, "a", []string{"k2"}, []string{"q/*"}, []string{"r/*"}); err != nil {
 			return err
 		}
 		return tx.MarkSyncDiverged(ctx, "a")
@@ -528,7 +528,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ = s.SyncStream(ctx, "a")
-	if !m.Diverged || m.VKeys[0] != "k2" || m.Principals[0] != "q/*" {
+	if !m.Diverged || m.VKeys[0] != "k2" || m.Principals[0] != "q/*" || m.Readers[0] != "r/*" {
 		t.Fatalf("after replace+diverge: %+v", m)
 	}
 	if err := try(func(tx *tx) error {

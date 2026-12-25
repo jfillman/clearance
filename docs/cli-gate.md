@@ -63,7 +63,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record what no applied change explains as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
-Every command takes:
+Every command takes these, except where the row names the commands:
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -75,15 +75,33 @@ Every command takes:
 | `--repo`, `--head`, `--pr`, `--base` | `GITHUB_REPOSITORY`, the event's PR head or `GITHUB_SHA`, the event's PR | The change's source |
 | `--proposer`, `--proposer-kind` | `user:$GITHUB_ACTOR`, `person` | Who proposed the change ([gate.md](gate.md)) |
 | `--check name=value` | (none) | The verifier's check results (`ci=pass`, `provenance=not-agent`); repeatable |
+| `--trusted-key-file`, `--trusted-key-thumbprint`, `--require-token` | `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS`, `CLEARANCE_REQUIRE_TOKEN` | `hold`, `release` and `run`, not `report`: pin the core's token key and require a verified token ([Tokens](#tokens)) |
 | `--timeout` | `5m` | How long `release` and `report` keep trying an unreachable Clearance before exit 1 |
 
 `hold` also takes `--no-wait`, `--wait-timeout` and `--dry-run` (print the description and stop: nothing is sent).
 `run` takes `--wait-timeout`.
 
-**Tokens.** When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the
-change's token with the SDK against the core's keys and the description (kind, root, commit, target, nonce, expiry). A
-core with no signing key issues none: the gate then holds to the change's state and root as the core answered them,
-as the Terraform gate does, and says so on stderr.
+### Tokens
+
+When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the change's token
+with the SDK against the description (kind, root, commit, target, repository, nonce, expiry) and a key. Which key is up to you:
+
+- **By default, the keys the same core serves.** A substituted core could serve its own, so the gate prints one line on
+  stderr saying the token is not pinned or required. `hold --no-wait` does not check the token by default; `release`
+  does.
+- **Pinned** (`--trusted-key-file`, `--trusted-key-thumbprint`): only a key you hold counts. A token from any other key
+  is refused (exit 1), even when the core serves that key, and so is a change without a token: a pin implies
+  `--require-token`. `--require-token=false` beside a pin has no effect, and the command says so.
+- **Required** (`--require-token` alone): a change without a token is refused (exit 1). A token is checked against the
+  core's own keys.
+
+A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
+the core answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared
+change's token too, and `run` never starts the apply when the check refuses. These commands land nothing without the
+core's answer, with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the
+core is unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the
+outage policy. What each option adds, how to get the pin and how to rotate it:
+[What a gate trusts](gate/trust-model.md).
 
 ## `gate.yaml`: `clearance.gate/v1`
 
@@ -118,7 +136,7 @@ applyPath: none
 | `kind` | The subject kind and version: a kind loaded from a signed pack. The built-in kinds have their own gates |
 | `target` | `scope` (the cluster, account or database), `environment`, `app`. After the flags, all three must be set |
 | `describe.command` / `describe.input` | Exactly one: a program and its arguments, run with no shell (it must exit 0; its standard output is the output), or a file. A dry run, never the apply |
-| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`, `values` (SDK-11: JSON pointer to after-value of the fields the pack declares in `itemTypes[].values`; hashed on the runner into `valueDigests`, `null` an absent field; map a sensitive field to `'present'`, never to its value) and `before` (the same for the values before the change, read only with `readback.inventory: dryRun`) |
+| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`, `values` (SDK-11: JSON pointer to after-value of the fields the pack declares in `itemTypes[].values`; hashed on the runner into `valueDigests`, `null` an absent field; map a sensitive field to `'present'`, never to its value) and `before` (the same for the values before the change, read only with `readback.inventory: dryRun`). Or `map` is a mapping preset, one line such as `{preset: operations, type: [api, kind], id: [namespace, name], action: change}` (experimental, [Rule tables](change-description.md#rule-tables-sdk-13)): the items carry names only, never values (`diff` compares the two sides here, and the item gets the changed pointers), and an action it does not know is refused |
 | `describe.facts` | Fact name to CEL over `output`, as the kind's `subjectSchema` declares them. `bind` is the gate's own |
 | `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound. It does not filter `describe.map` or `describe.facts`: what they select is sent |
 | `bind.files` | Globs (`**` allowed) under the configuration's directory; each must match a file. Their sha256s, by path, are hashed into `facts.bind.files` |
@@ -126,7 +144,7 @@ applyPath: none
 | `apply.check` | `rebind`, the only value: what `release` does |
 | `report.applied` | CEL over `exitCode` (int) and `log` (the apply's output, `--apply-log` or what `run` captured): whether the apply ran to completion. Default `exitCode == 0` |
 | `sensitive` | Experimental (SDK-11): pointers of secret fields; the gate refuses any value but `'present'` for them ([below](#readback-and-drift-sdk-11-experimental)) |
-| `applyPath` | How applies are forced through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8). Accepted and printed; recording and checking it is SDK-10 |
+| `applyPath` | What forces every apply through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8; experimental). The hold sends it and the core records what it found; see [The apply path](#the-apply-path) |
 | `readback` | Experimental (SDK-11, [below](#readback-and-drift-sdk-11-experimental)): `command` or `input`, `format`, `items` (CEL over `output`: the target's current items) and `map` (`type`, `id`, `values`, as `describe.map`), and `inventory`: `hold` (default: hold runs the readback before registering; it covers the whole target) or `dryRun` (`describe.map.before`; only the described items are compared) |
 
 **The `bind` fact.** A pack used with the CLI gate declares the fact the gate writes, so the core binds the change to
@@ -146,6 +164,64 @@ sha256 of the canonical JSON of the redacted output.
 `clearance gate test --kind pack.json --input <that description>` tiers it locally with the pack's rules, and
 `clearance kinds lint pack.json` runs the pack's own fixture tests.
 
+## The apply path
+
+*Experimental, off by default (SDK-10).* A gate is only as strong as whatever forces applies through it: a job that
+can apply without running the gate makes the hold advice. `applyPath:` declares what does:
+
+| Value | What forces applies through the gate |
+| --- | --- |
+| `github-environment` | The gate's job runs in a GitHub environment that has Clearance's deployment protection rule (the GitHub App, [provenance-app.md](provenance-app.md)), so the job cannot start until Clearance answers |
+| `role-trust` | The apply needs a cloud role whose trust lets only that environment's workflows assume it |
+| `admission` | The target's own admission control refuses an apply Clearance did not clear |
+| `none` | Nothing the gate names |
+
+**What the core records.** `clearance gate hold` sends the value as the registration's `applyPath`. Before it writes
+anything, the core checks what it can from what it established itself, never the gate's word about itself, and
+records the result as `apply_path` `{declared, status, environment, detail}` on every record of the change (evidence
+revision 16, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
+**For now the recorded status is never `verified`:** a path the core saw hold is recorded `claimed` (its `detail`
+says the core saw the rule), and the field is claimed in the record. A later version records `verified`.
+
+| Declared | The core's check | Status |
+| --- | --- | --- |
+| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `claimed` (recorded so for now even when the core saw the rule). `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable, or no answer to all its reads within 5 seconds) |
+| `role-trust` | None: the registration names no role | `claimed`. `clearance doctor gate` checks it |
+| `admission` | None | `claimed` |
+| `none` | — | `none` ("no apply path" in the packet) |
+
+**Requiring it: not available yet.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core (chart value
+`gate.requireVerifiedApplyPath`) is reserved for the targets that must show a `verified` apply path at tier 2 and above.
+The core records no apply path as `verified` yet, so a listed target would refuse every such change. The chart therefore
+does not render with a value, and the core does not start with one; both say why. Leave it unset.
+
+**Checking it before you rely on it.** `clearance doctor gate --config gate.yaml` checks the declared path from the
+operator's side and prints `verified`, `claimed` or `failed` per item (exit 1 when one failed):
+
+```
+clearance doctor gate --config db/gate.yaml --repo example-org/db --environment prod \
+  [--role arn:aws:iam::<account>:role/db-apply] [--read-role arn:aws:iam::<account>:role/clearance-read]
+```
+
+- The environment's protection rule, through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
+  `CLEARANCE_GITHUB_APP_KEY_FILE`, as the core has them; the webhook secret is not needed). Without them: `claimed`.
+- For `role-trust`, the apply role's trust policy through `iam:GetRole`, with the AWS credential chain or through
+  `--read-role`, a read-only role it assumes. Every `Allow` statement that lets GitHub's OIDC provider
+  (`token.actions.githubusercontent.com`) assume the role must pin `token.actions.githubusercontent.com:sub` to
+  `repo:<repo>:environment:<environment>` and nothing else. A wildcard, a branch or another environment fails, and so
+  does a statement with no `sub` condition. The comparison is case-sensitive, as IAM's is, so give `--repo` in GitHub's
+  own spelling. A wildcard action counts as every action it matches, and a statement that lets a wildcard principal
+  (or a `NotPrincipal`) assume the role fails, whatever its conditions: an organisation condition still lets every
+  identity of the organisation take the role without the environment. A statement that lets another named principal
+  assume the role (an account, a role, another provider) makes the result `claimed`, and the detail names each one: it
+  can apply without the gate, and is often a break-glass role. `verified` means that nobody but that environment can
+  assume the role.
+- `admission` is `claimed`; `none` prints "no apply path".
+
+The packet prints each change's apply path as its records carry it (`claimed` or `failed` today), or "no apply path".
+`clearance doctor gate` may print `verified` for what it checked itself; that is the doctor's own reading, not what the
+core records.
+
 ## Examples
 
 Both are under [`examples/gates/`](https://github.com/jfillman/clearance/tree/main/examples/gates); each has a
@@ -156,6 +232,11 @@ it), a sample dry-run output and a workflow.
 | --- | --- | --- | --- |
 | `flyway` | each pending migration of `flyway info -outputType=json` | versioned 2 (availability); a description naming a drop, truncate or delete 3 (data-integrity); repeatable 1 | `migrations/*.sql` and the redacted output (the connection URL is redacted) |
 | `helm` | each object `helm template` renders (Helm without Argo CD; the apply is `helm upgrade --install`) | workloads 2; Secrets, RBAC and NetworkPolicies 3; ConfigMaps and Services 1; a kind not listed is refused | `chart/**` and `values-prod.yaml` (the rendered output carries Secret data, so it is not bound) |
+
+A third, [`db-migration`](https://github.com/jfillman/clearance/tree/main/examples/gates/db-migration), is the reference gate
+for PostgreSQL migrations (SDK-5): a Flyway gate on this CLI gate and the same gate in Go on the SDK, one pack, tiers by
+what the SQL does (a dropped column or table, rewritten data, a role or grant, or a statement it does not recognise: tier
+3; an index: tier 2; a short list of harmless statements: tier 1), and a CI job that runs both against real Flyway and PostgreSQL on kind.
 
 ## In GitHub Actions
 
@@ -168,9 +249,9 @@ steps:
   - uses: actions/checkout@<sha> # v7
   - id: hold
     uses: <owner>/clearance/gate@<sha> # vX.Y.Z
-    with: {step: hold, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, args: --check ci=pass}
+    with: {step: hold, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, args: --check ci=pass, trusted-key-file: db/core-key.pem, require-token: "true"}
   - uses: <owner>/clearance/gate@<sha> # vX.Y.Z
-    with: {step: release, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, clearance: "${{ steps.hold.outputs.clearance }}"}
+    with: {step: release, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, clearance: "${{ steps.hold.outputs.clearance }}", trusted-key-file: db/core-key.pem, require-token: "true"}
   - id: apply
     run: flyway migrate
     working-directory: db
@@ -184,17 +265,23 @@ steps:
       exit-code: ${{ steps.apply.outcome == 'success' && '0' || '1' }}
 ```
 
+`trusted-key-file` (or `trusted-key-thumbprint`) and `require-token` apply to `hold`, `release` and `run`; `report`
+ignores them. An input left empty passes no flag, so a job's `CLEARANCE_TRUSTED_KEY_FILE` still applies.
+
 Or one step: `with: {step: run, config: db/gate.yaml, apply: flyway migrate}`. The steps of one change run in one
 job: `release` and `report` read the description `hold` kept in `--dir`. Keep the outbox (`--dir`/outbox) with a cache
 when a report may have to wait for Clearance: a report not sent yet waits only there.
 
 ## Conformance
 
-Until `clearance conformance --role gate` exists (SDK-4), both examples run the deployment role's ten assertions
-through the real `hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
-[provider-protocol.md](provider-protocol.md#flows-a-deployment-provider-can-declare)): a change the pack tiers 2 is held
-until a person clears it and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied or
-expired one is never applied; the evidence chain verifies. The CI job `gate-action` lints the action, lints both
+Both examples reach L1 of the conformance suite's gate role for their pack kinds (SDK-17, beta), through the real
+`hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
+[provider-protocol.md](provider-protocol.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
+and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied, expired, superseded or replayed
+change, one whose bound files changed after the hold and one whose wait ended with no decision are never applied;
+bound files changed under the apply are reported as a `digest-mismatch`; the value seeded into the bound file never
+reaches Clearance; the pack's fixture tests pass; the evidence chain verifies. They pass L2's assertions too (the CLI
+gate holds every tier while Clearance is unreachable), though the test asks for L1. The CI job `gate-action` lints the action, lints both
 packs and dry-runs the hold of both examples (a real `helm template`, a stand-in `flyway info`).
 
 ## Readback and drift (SDK-11, experimental)
@@ -266,8 +353,9 @@ readback:
 
 ## What is not built
 
-- `clearance conformance --role gate` and conformance levels (SDK-4).
-- Recording and checking `applyPath` (SDK-10); the packet's value-checked lines (SDK-11,
-  [above](#readback-and-drift-sdk-11-experimental)).
+- A flag of `clearance conformance` for kind packs: a pack kind's gate role runs from Go (`conformance.Run` with
+  `Options.KindPacks`).
+- The packet's value-checked lines (SDK-11, [above](#readback-and-drift-sdk-11-experimental)).
+- The core's own check of `role-trust` and `admission` (both recorded as claimed).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.

@@ -16,7 +16,12 @@ API = ("clearance-api.clearance.svc", 8080)
 SERVER = ("sample-mcp.clearance-gw4.svc", 8000)
 AGENT = "spiffe://cluster.local/ns/agents/sa/demo-agent"
 ADAPTER = "clearance-extauthz"
-P99_TARGET_MS = 50.0  # ADR 0009 decision 11: the core's decision for a foreign call
+INIT_TRIES = 6  # open_session
+# The core's decision p99 for a foreign call (ADR 0009 decision 11, spec Q-5), not the end-to-end time. A shared CI runner
+# cannot hold the target reliably, so the pull request run only warns above it and fails above the limit; the scheduled
+# run (--strict, .github/workflows/gateway-latency.yaml) fails at the target itself.
+P99_TARGET_MS = 50.0
+P99_LIMIT_MS = 250.0
 
 failed = 0
 
@@ -97,8 +102,19 @@ def call(tool, session, conn=None):
 
 def open_session(prefix):
     """initialize and notifications/initialized: the session id, and the record id of each."""
-    status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                         "clientInfo": {"name": "conformance", "version": "1"}})
+    # Just after the rollout the gateway may not reach the MCP server's Service yet. That one answer, a 500 with "failed
+    # to send message", is tried again, at most INIT_TRIES times with a doubling wait, and each retry is logged.
+    for attempt in range(1, INIT_TRIES + 1):
+        status, h, body = mcp("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                             "clientInfo": {"name": "conformance", "version": "1"}})
+        error = body.get("error") if isinstance(body, dict) else None
+        unsent = status == 500 and isinstance(error, dict) and error.get("message") == "failed to send message"
+        if not unsent or attempt == INIT_TRIES:
+            break
+        wait = 2 ** (attempt - 1)
+        print(f"RETRY {prefix}initialize: 500 failed to send message (try {attempt} of {INIT_TRIES}), "
+              f"again in {wait}s", flush=True)
+        time.sleep(wait)
     check(f"{prefix}initialize", status == 200 and "result" in (body or {}), (status, body))
     session = h.get("mcp-session-id")
     status2, h2, body2 = mcp("notifications/initialized", session=session, notify=True)
@@ -201,7 +217,18 @@ def timed(n, warmup, one):
     return out
 
 
-def latency():
+def judge_latency(p99, strict):
+    """The core's p99 against the gate: (passes, the check's name, a warning or None)."""
+    if strict:
+        return p99 < P99_TARGET_MS, f"latency: the core's p99 is under {P99_TARGET_MS:.0f} ms", None
+    warning = None
+    if P99_TARGET_MS < p99 <= P99_LIMIT_MS:
+        warning = (f"the core's decision p99 was {p99:.1f} ms, above the {P99_TARGET_MS:.0f} ms target; this run fails only "
+                   f"above {P99_LIMIT_MS:.0f} ms, and the scheduled gateway-latency run enforces the target")
+    return p99 <= P99_LIMIT_MS, f"latency: the core's p99 is at most {P99_LIMIT_MS:.0f} ms", warning
+
+
+def latency(mode=""):
     core = http.client.HTTPConnection(*CORE, timeout=20)
     headers = {"Authorization": "Bearer " + token(), "Content-Type": "application/json"}
     evaluation = {"subject": {"type": "identity", "id": AGENT}, "action": {"name": "tools/call"},
@@ -232,7 +259,10 @@ def latency():
     lines += [f"| {name} | {len(s)} | {percentile(s, 50):.1f} | {percentile(s, 99):.1f} |" for name, s in rows]
     print("\n".join(["SUMMARY"] + lines), flush=True)
     p99 = percentile(decisions, 99)
-    check(f"latency: the core's p99 is under {P99_TARGET_MS:.0f} ms", p99 < P99_TARGET_MS, f"{p99:.1f} ms")
+    ok, name, warning = judge_latency(p99, mode == "--strict")
+    if warning:
+        print(f"::warning title=core p99 above target::{warning}", flush=True)
+    check(name, ok, f"{p99:.1f} ms")
 
 
 PHASES = {f.__name__.replace("_", "-"): f
@@ -240,7 +270,7 @@ PHASES = {f.__name__.replace("_", "-"): f
 
 if __name__ == "__main__":
     try:
-        PHASES[sys.argv[1]]()
+        PHASES[sys.argv[1]](*sys.argv[2:])
     except Exception as e:  # a phase that cannot finish has failed
         check(sys.argv[1], False, repr(e))
     sys.exit(1 if failed else 0)

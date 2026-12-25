@@ -209,7 +209,7 @@ var routeTable = []Route{
 	{
 		Method: "POST", Path: "/v1/records", OperationID: "appendRecord", Auth: AuthProvider, MaxBody: MaxRecordBody,
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
-			"only provider and ts are verified.",
+			"only provider and ts are verified. An identifier too long to index is a 400 and nothing is written.",
 		Request: RecordRequest{},
 		Responses: append([]Response{{200, "recorded", RecordRef{}},
 			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +
@@ -255,17 +255,17 @@ var routeTable = []Route{
 		Summary: "The clearance-gate check registers (or re-evaluates) a change to a protected environment; the caller " +
 			"is a verifier (CLEARANCE_VERIFIERS).",
 		RequestNote: "gate.ChangeRequest, schemas/change-request.schema.json (docs/gate.md): app, env, cluster, " +
-			"repo, pr, head, base, proposer, proposerKind, provenanceReason (why proposerKind is unknown, sent only with it: " +
+			"repo (at most 512 bytes), pr, head, base, proposer, proposerKind, provenanceReason (why proposerKind is unknown, sent only with it: " +
 			"unvouched-commits holds the change at tier 3 for one owner-group and one outside-group person, unrecorded-agent or no " +
 			"reason denies it, DG-PROVENANCE), unvouchedCommits (the 40-hex commits no merged pull request contains, 1 to 250, " +
-			"with unvouched-commits only), source ({authors, mergers, promoter}: the people behind the change, none of whom may clear it; grow-only: a re-registration adds, never removes), owner, protected, treeDigest, paths, linesChanged, objects, " +
+			"with unvouched-commits only), source ({authors, mergers, promoter}: the people behind the change, none of whom may clear it; grow-only: a re-registration adds, never removes), owner (at most 200 bytes), protected, treeDigest, paths, linesChanged, objects, " +
 			"checks, policy, policyCommit, admission, agent, taskId, definition, subject (a saved Terraform plan: kind " +
 			"terraform-plan, planDigest, planJsonDigest, workspace, versions, summary, targeted, variableSetDigest, " +
 			"resources), description (SDK-2: a clearance.change-description/v1 of a kind loaded from a signed pack, in place of " +
 			"treeDigest, objects, definition and subject; app, env, cluster, repo, pr, head and base default to its target and " +
 			"source and must match them; a kind no pack in force has, or an item it does not list, is DG-UNBOUND); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides " +
 			"protection from CLEARANCE_PROTECTED_ENVIRONMENTS, and clears a change elsewhere at tier 0 (unprotected)",
-		Responses: append([]Response{{200, "the change as recorded", gate.Change{}}}, gateErrs...),
+		Responses: append([]Response{{200, "the change as recorded and, while it is cleared, its live clearance token (as getClearance answers it); render is there instead for a cleared manifest tree with no live token, past its horizon: a signed statement that the tree may be rendered, for the Argo CD plugin only, and never a clearance token", gate.RegisteredChange{}}}, gateErrs...),
 	},
 	{
 		Method: "GET", Path: "/v1/clearances", OperationID: "listAppliedChanges", Auth: AuthProvider,
@@ -492,7 +492,7 @@ var routeTable = []Route{
 		MaxBody: provenance.MaxBody,
 		Summary: "The agent-identity and agent-scope verdicts for a pull request, from the receipts Clearance " +
 			"recorded; the caller is a verifier. Recorded as provenance.verify.",
-		RequestNote: "provenance.Request: {repo, pr, head, paths, author?, trailers?, coauthors?: [{commit, trailer}], merged?, mergedBy?, mergedByBot?}",
+		RequestNote: "provenance.Request: {repo (at most 512 bytes), pr, head, paths, author?, trailers?, coauthors?: [{commit, trailer}], merged?, mergedBy?, mergedByBot?}",
 		Responses:   append(append([]Response{{200, "the verdicts", provenance.Verdict{}}}, errs(400, 401, 403, 413)...), suspectErr),
 	},
 	{

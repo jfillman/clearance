@@ -188,7 +188,7 @@
     "repo": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.-]+)+$",
-      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased."
+      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased. At most 512 bytes."
     },
     "pr": {
       "type": "integer",
@@ -307,7 +307,7 @@
       ]
     },
     "owner": {
-      "description": "The app's owner group; absent: the core looks it up.",
+      "description": "The app's owner group, at most 200 bytes; absent: the core looks it up.",
       "oneOf": [
         {
           "type": "null"
@@ -331,6 +331,15 @@
         "record-only"
       ],
       "description": "How the provider applies the decision; default enforce. record-only: Clearance classifies the change and records what it would have decided (coverage recorded-not-gated), and opens no change: nothing holds, nothing is cleared (docs/gate.md, Record-only mode)."
+    },
+    "applyPath": {
+      "enum": [
+        "github-environment",
+        "role-trust",
+        "admission",
+        "none"
+      ],
+      "description": "The apply path the provider declares (SDK-10, D-8; experimental): what forces every apply through it. The core records it with what it found (evidence apply_path: claimed, failed or none; verified is reserved). Absent: none declared."
     },
     "treeDigest": {
       "description": "The manifest-tree digest (docs/gate.md); for a Terraform plan absent or the plan's digest. A placeholder (64 copies of one digit, or sha256 of nothing) is flagged tree:unbound, or refused DG-UNBOUND where the deployment says so.",

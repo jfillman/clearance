@@ -6,11 +6,13 @@
 // description to a kind (Bind): an item type the kind does not list, or an op that is not create, update, delete
 // or replace, is refused DG-UNBOUND, never given the default tier. SDK-9 adds the CEL library (internal/kinds/cel):
 // Parse compiles every rule with it and refuses a kind whose CEL does not compile, and Evaluate and RunTests run a
-// kind's rules over a description. Loading packs from a signed file and the trust rules are SDK-2, not built yet.
+// kind's rules over a description. Loading packs from a signed file and the trust rules are SDK-2 (pack.go). SDK-13
+// adds rule tables (rows.go): rules written as rows, compiled at Parse to the same CEL rules.
 //
-// The built-in kinds, manifest-tree and terraform-plan, are embedded first-party kinds (builtin/*.json). Their tiers
-// are still the core's Go (internal/gate), which the kind says with "builtin": true; SDK-6 moves Terraform's into
-// rules.
+// The built-in kinds, manifest-tree and terraform-plan, are embedded first-party kinds (builtin/*.json).
+// manifest-tree's tiers are still the core's Go (internal/gate), which the kind says with "builtin": true.
+// terraform-plan's are its rules (SDK-6): internal/gate runs them, and replaces its tf-type rows and tag fields with
+// a policy's.
 package kinds
 
 import (
@@ -80,7 +82,10 @@ type Kind struct {
 	// so an undeclared fact is refused.
 	SubjectSchema map[string]any `json:"subjectSchema,omitempty"`
 	// DefaultTier is the tier of a known item no item rule fires on: 1 to 3, never 0.
-	DefaultTier int          `json:"defaultTier"`
+	DefaultTier int `json:"defaultTier"`
+	// Rows are the kind's rule table (SDK-13, beta): rules written as rows, compiled at Parse to the item and change
+	// rules they are (rows.go), so they run in the same evaluator as the rules written in CEL.
+	Rows        []Row        `json:"rows,omitempty"`
 	ItemRules   []ItemRule   `json:"itemRules,omitempty"`
 	ChangeRules []ChangeRule `json:"changeRules,omitempty"`
 	Consistency []Check      `json:"consistency,omitempty"`
@@ -199,7 +204,10 @@ type Compiled struct {
 	Kind
 	facts *jsonschema.Schema
 	attrs []*jsonschema.Schema // per ItemTypes entry; nil: no attrs
-	// The compiled CEL, one program per rule, in the order of ItemRules, ChangeRules and Consistency.
+	// The rules the kind runs: ItemRules and ChangeRules as written, then the rules its Rows compile to.
+	itemRules   []ItemRule
+	changeRules []ChangeRule
+	// The compiled CEL, one program per rule, in the order of itemRules, changeRules and Consistency.
 	itemProgs, changeProgs, checkProgs []gocel.Program
 }
 
@@ -285,6 +293,12 @@ func integral(v any, skip bool) any {
 		}
 	case map[string]any:
 		for k, e := range x {
+			if conds, ok := e.(map[string]any); ok && !skip && (k == "attr" || k == "fact") { // a row's conditions: any name is a value
+				for name, c := range conds {
+					conds[name] = integral(c, false)
+				}
+				continue
+			}
 			x[k] = integral(e, skip || k == "subjectSchema" || k == "attrs" || k == "description")
 		}
 	}
@@ -345,7 +359,7 @@ func compile(k Kind) (*Compiled, error) {
 	if k.Builtin && !builtin {
 		return nil, malformed("only a built-in kind (%s, %s) is builtin", ManifestTree, TerraformPlan)
 	}
-	if k.Builtin && (len(k.ItemRules) > 0 || len(k.ChangeRules) > 0 || len(k.Consistency) > 0) {
+	if k.Builtin && (len(k.ItemRules) > 0 || len(k.ChangeRules) > 0 || len(k.Consistency) > 0 || len(k.Rows) > 0) {
 		return nil, malformed("a builtin kind's tiers are the core's code: it has no rules")
 	}
 	if k.DefaultTier < 1 || k.DefaultTier > 3 {
@@ -446,8 +460,26 @@ func compile(k Kind) (*Compiled, error) {
 		}
 		return nil
 	}
-	for i, r := range k.ItemRules {
-		where := fmt.Sprintf("itemRules[%d]", i)
+	rowItems, rowItemWhere, rowChange, rowChangeWhere, err := rowRules(k.Rows)
+	if err != nil {
+		return nil, err
+	}
+	c.itemRules = append(slices.Clone(k.ItemRules), rowItems...)
+	c.changeRules = append(slices.Clone(k.ChangeRules), rowChange...)
+	itemWhere := func(i int) string {
+		if i < len(k.ItemRules) {
+			return fmt.Sprintf("itemRules[%d]", i)
+		}
+		return rowItemWhere[i-len(k.ItemRules)]
+	}
+	changeWhere := func(i int) string {
+		if i < len(k.ChangeRules) {
+			return fmt.Sprintf("changeRules[%d]", i)
+		}
+		return rowChangeWhere[i-len(k.ChangeRules)]
+	}
+	for i, r := range c.itemRules {
+		where := itemWhere(i)
 		if err := name(r.Name, where); err != nil {
 			return nil, err
 		}
@@ -468,8 +500,8 @@ func compile(k Kind) (*Compiled, error) {
 			}
 		}
 	}
-	for i, r := range k.ChangeRules {
-		where := fmt.Sprintf("changeRules[%d]", i)
+	for i, r := range c.changeRules {
+		where := changeWhere(i)
 		if err := name(r.Name, where); err != nil {
 			return nil, err
 		}

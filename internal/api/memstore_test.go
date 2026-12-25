@@ -89,21 +89,21 @@ func (m *memStore) owners() map[string]string {
 	return out
 }
 
-// callerOwners is openedByCaller: the verified caller of each task's first session.open record.
-func (m *memStore) callerOwners() map[string]string {
-	out := map[string]string{}
+// callerTask is a session reader's task: the pair (verified caller, task_id).
+type callerTask struct{ caller, task string }
+
+// callerTasks is openedByCaller: the pairs that have a session.open record.
+func (m *memStore) callerTasks() map[callerTask]bool {
+	out := map[callerTask]bool{}
 	for _, r := range m.recs {
 		if r["tool"] != "session.open" {
 			continue
 		}
 		t, ok := str(r["task_id"])
-		if !ok {
-			continue
-		}
-		if _, seen := out[t]; !seen {
-			c, _ := r["caller"].(map[string]any)
-			p, _ := str(c["principal"])
-			out[t] = p
+		c, _ := r["caller"].(map[string]any)
+		p, named := str(c["principal"])
+		if ok && named {
+			out[callerTask{p, t}] = true
 		}
 	}
 	return out
@@ -115,7 +115,9 @@ func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 	}
 	if v.SessionReader() {
 		t, ok := str(r["task_id"])
-		return ok && m.callerOwners()[t] == v.Person
+		c, _ := r["caller"].(map[string]any)
+		p, _ := str(c["principal"])
+		return ok && p == v.Person && m.callerTasks()[callerTask{v.Person, t}]
 	}
 	agent, _ := str(r["agent"])
 	app, _ := str(r["app"])
@@ -132,7 +134,8 @@ func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 
 func (m *memStore) matches(r Record, f EvidenceFilter) bool {
 	for field, want := range map[string]string{"task_id": f.Task, "session": f.Session, "agent": f.Agent,
-		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace} {
+		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace,
+		"business_ref": f.BusinessRef, "business_ref_key": f.BusinessRefKey} {
 		if want == "" {
 			continue
 		}
@@ -740,14 +743,14 @@ func (m *memStore) SyncHashes(ctx context.Context, id string, from, to int64) ([
 func (m *memStore) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return m.syn.SyncRecords(ctx, id, from, limit)
 }
-func (m *memStore) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return m.syn.SyncCheckpoints(ctx, id)
+func (m *memStore) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return m.syn.SyncCheckpoints(ctx, id, after, limit)
 }
 func (m *memStore) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return m.syn.LatestSyncCheckpoint(ctx, id)
 }
-func (m *memStore) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return m.syn.SyncAttestations(ctx, id)
+func (m *memStore) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return m.syn.SyncAttestations(ctx, id, after, limit)
 }
 func (m *memStore) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
 	return m.syn.SyncNoteCounts(ctx, id)

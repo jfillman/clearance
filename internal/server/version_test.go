@@ -47,10 +47,10 @@ func TestVersionAnswersThePostgresSchema(t *testing.T) {
 	f := versioned(t, pgDSN(t))
 	a := f.do("GET", "/v1/version", "anyone", nil).want(t, 200, "")
 	s := a.body["schema"].(map[string]any)
-	if s["version"] != float64(6) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
+	if s["version"] != float64(len(pg.Migrations())) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
 		t.Fatalf("schema: %v", s)
 	}
-	if ms := s["migrations"].([]any); len(ms) != 6 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" || ms[2].(map[string]any)["name"] != "sync-streams" || ms[3].(map[string]any)["name"] != "outcome-lookups" || ms[4].(map[string]any)["name"] != "verified-checkpoints" || ms[5].(map[string]any)["name"] != "chain-suspect" {
+	if ms := s["migrations"].([]any); len(ms) != len(pg.Migrations()) || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" || ms[2].(map[string]any)["name"] != "sync-streams" || ms[3].(map[string]any)["name"] != "outcome-lookups" || ms[4].(map[string]any)["name"] != "verified-checkpoints" || ms[5].(map[string]any)["name"] != "chain-suspect" || ms[6].(map[string]any)["name"] != "sync-stream-readers" || ms[7].(map[string]any)["name"] != "change-ever-cleared" {
 		t.Fatalf("migrations: %v", ms)
 	}
 }
@@ -92,9 +92,9 @@ func TestACoreOlderThanTheSchemaRefusesToBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(context.Background())
-	// What a later release's contract migration leaves behind.
+	// What a later release's contract migration leaves behind: the version after the last one this core carries.
 	if _, err := conn.Exec(context.Background(), `INSERT INTO clearance_schema (version, name, kind, release, min_core, checksum, core)
-VALUES (7, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
+VALUES ($1, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`, len(pg.Migrations())+1); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config(t, dsn)

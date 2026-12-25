@@ -77,7 +77,7 @@ observe-k8s policy check --namespaces app-gate-api-prod,argocd audit-policy.yaml
 
 (The binary is in the image, or `go run ./providers/observe-k8s/cmd/observe-k8s policy render ...` from a checkout of the
 release tag.) List the chart's `protectedNamespaces` and every namespace that holds Argo CD Applications. Other
-governed namespaces (`kube-system`) are optional: [The audit policy](observe-k8s.md#the-audit-policy) says what they cost and give. **Never apply a policy `policy check` fails.**
+governed namespaces (`kube-system`) are optional: [The audit policy](observe-k8s/collector.md#the-audit-policy) says what they cost and give. **Never apply a policy `policy check` fails.**
 
 Keep a mirror the collector can read and hold to the Secret rule (set the chart's `auditPolicyMirror` to it):
 
@@ -214,7 +214,7 @@ never stored), but fix it at once.
 ## 8. Which actor is noisy, and the rule to write
 
 A controller that keeps writing to governed objects makes one exception after another, and the ones that matter drown in
-them. With the metrics listener on ([Metrics](observe-k8s.md#metrics)):
+them. With the metrics listener on ([Metrics](observe-k8s/collector.md#metrics)):
 
 1. **Find the actor.** The top rows name who writes what, and why it is an exception:
 

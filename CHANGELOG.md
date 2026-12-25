@@ -13,6 +13,405 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.76.1] - 2026-12-25
+
+### Fixed
+
+- A `foreign` refusal for a `resource.id` over its cap keeps the request's `subject.id` as the record's `principal`.
+- A message over 8192 bytes of UTF-8 is cut on a character boundary and ends with
+  `[cut: the message was longer than 8192 bytes]`, in the answer and in the record: a decision's message and a change
+  refusal's. In a record-only registration's record, `would_have`'s rule, text and reasons are cut the same way, the
+  reasons as one list: whole entries are kept while they fit, the next is cut and the rest are left out.
+- `POST /v1/records` answers an identifier too long to be indexed with a `400` that names the field where the database
+  does, not a `503`; nothing is recorded.
+
+### Security
+
+- **Requests with longer identifiers, accepted before, are refused now.** `POST /access/v1/evaluation` accepts, in bytes of
+  UTF-8, at most 512 for `resource.id` and agent names, 2048 for `subject.id` and other principals, 256 for session and
+  task ids and 4096 for `context.hold.reason`; `POST /v1/clearances` and `POST /v1/provenance` accept at most 512 for
+  `repo`. A longer value is a `400`, and from a `foreign` provider a recorded deny (`unparsable-request`) that gives the
+  field, its length and the cap. This includes later calls of a session already open with a longer id: open a new session
+  with a shorter one. Existing records are unaffected ([upgrade.md](docs/upgrade.md), [agent-path.md](docs/agent-path.md)).
+- **A longer `effect.repo` or `owner`, accepted before, is refused now** with a `400`: `effect.repo` on
+  `POST /v1/decisions/{id}/outcome` is at most 512 bytes and `owner` on `POST /v1/clearances` at most 200.
+
+## [0.76.0] - 2026-12-24
+
+### Breaking
+
+- **The gate's remaining keys follow `domainMigration.step` (SEP-18).** The namespace labels `/protected`,
+  `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected`
+  label (and its `/change` and `/injected` annotations), the agent pod's `/gate-rule-checksum` annotation, the grant-expiry
+  webhook's name and observe-k8s's own annotations (`observe-k8s.<domain>/beat`, `/body-stripped`, `/body-dropped-oversize`)
+  move to the product domain in the same three steps as the grants: written under the legacy prefix at step 1, under both
+  at step 2 and under the domain's alone at step 3. **Every reader accepts both prefixes at every step**, so tenants'
+  annotations and operators' labels keep working through 1.x; a legacy key read at step 3 logs one warning per process
+  and counts in `clearance_deprecated_use_total{item="D-legacy-gate-keys"}` (the agent publishes its count as
+  `legacyKeyReads` in `product-domain.json`). The admission policies and the webhook select a namespace labelled protected
+  under either key (one binding, or webhook entry, per key; fail closed). At step 3 the webhook is named
+  `grant-expiry.<domain>`, so its audit annotation is `grant-expiry.<domain>/expired-grant`; through step 2 it keeps its
+  name. **What changes on a cluster:** with the legacy domain named, nothing (each chart renders what 0.75.0 rendered). At
+  steps 1 and 2 the names on existing objects stay; a namespace labelled only under the domain is now protected too (the
+  webhook's second entry, and `clearance product-domain policy`'s copy of the legacy policy for it). At step 3 the
+  domain's keys are written, the agent adds them to the namespaces it labelled, and `clearance-protected-writes.<domain>`
+  takes its namespace selector from two bindings (a second, `clearance-protected-writes-legacy-label.<domain>`). **One
+  line to add:** the `clearance-observe-k8s` chart gains its own `domainMigration.step`, required with a domain other than
+  the legacy one (a new install writes `domainMigration: {step: 3}`; the render's error says which to write). It may
+  differ from the agent chart's. [docs/upgrade.md](docs/upgrade.md) has the table.
+
+### Added
+
+- A `self-gate` check on every pull request to this repository, in Warn (neutral, never required): Clearance's own core
+  tiers the pull request, and an evidence bundle that `clearance verify` reads offline is uploaded as an artifact. It
+  runs from the base branch's workflow (`pull_request_target`) and never runs the pull request's code. See
+  [the self-gate](docs/self-gate.md).
+
+- A `pr-auto-update` workflow that keeps pull requests with auto-merge on up to date with `main`, one at a time, using
+  a GitHub App token so the branch update starts the checks. A branch that conflicts gets a `needs-rebase` label and one
+  comment. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+- Behaviour report (beta): `clearance behaviour report` and `GET /v1/behaviour` (auditor, clearance-api contract
+  1.2.0) say, per agent over a period and from the verified chain alone, what was allowed and refused, what followed
+  each refusal, how tier 3 escalations were answered, approval latency, tripwires and exceptions, each marked verified
+  or claimed. Read-only.
+
+- The PreSync wait Job no longer finishes before the agent's grant lists a cleared change. The agent reports the changes an active grant lists (`PUT /v1/grant-reports/{cluster}`, allowed by the provider's `protection` entry for the cluster), the change's answer gains an additive `granted` field, and `clearance-wait` exits 0 on `cleared` only once `granted` is true, or after the new `--granted-timeout` (default 2m) with a warning. The agent runs its grant pass every new `--grant-fast-interval` (5s) while a change is held or cleared and not yet granted. A core without the field is not waited on. Upgrade the core and the agent before the wait image.
+
+- `exceptions.ignoreManagers` in the Argo CD agent chart (the agent's `--ignore-manager`, repeated): field managers whose
+  writes the exception scan does not report as out-of-band, such as OpenShift's own controllers. Default empty: the scan
+  reports every writer without a grant, as before. The scan's log line counts the objects it skipped. The OpenShift example
+  sets the two managers seen in a first run.
+
+- `web.tls.caConfigMap` and `web.tls.caKey` in the `clearance` chart: a CA for the web UI's calls to the core and the api,
+  mounted and read as `CLEARANCE_CA_FILE` (`clearance web` trusts it for those two calls only). With `tls.plainHttp: false`
+  the web UI now calls them over https on `tls.port` and the chart requires the CA, as for slack; clearance-grc keeps its
+  refusal. Default empty: the renders are as before.
+
+- A held model change from the Argo CD plugin names the model it replaces (CF-43). Registration records
+  (`deploy.request`, `deploy.recorded`) carry an optional `serving_models` member: per `InferenceService` of the change,
+  its key and each model field's new value, redacted. A plugin registration of a pushed commit fills the `from` of an
+  added `InferenceService` from the newest admitted registration of a pushed commit of the same target that names that
+  object (a pull request's check and a denied registration are not read), so its reason reads `model changed from
+  "…/v2" to "…/v3" (…; from the model last registered, ch-…)` and no longer only `model is "…/v3"`. A record-only
+  record's `would_have` gains `reasons`, the reason texts at its tier, so it says which model it would hold. A
+  verifier's own `from` is never replaced. Evidence schema revision 14 adds `serving_models` and `would_have.reasons`,
+  both additive. A new store read, `LatestModel`, bounded to the target's newest 500 registration records that carry
+  `serving_models` (`store.LatestModelWindow`): an object named only further back reads as none, and the reason says
+  `model is`.
+- **Upgrade note (CF-43): one more index is built in the background.** After the upgrade the core builds a partial index,
+  `clearance_evidence_serving_models`, on `clearance_evidence` in the background after it starts (`CREATE INDEX
+  CONCURRENTLY`, as `clearance_evidence_config`: no write is held and nothing needs to be done). Until it is valid, the
+  read a plugin registration of an `InferenceService` makes walks the evidence chain, so on a long chain such
+  registrations are slower for that time. A core rolled back to an earlier release ignores the index; drop it by hand if
+  you want it gone (`DROP INDEX CONCURRENTLY clearance_evidence_serving_models`).
+
+- `clearance-docs mcp` (experimental): the docs of a release as an MCP server on stdio, for an AI assistant, offline and
+  read-only: `search_docs`, `get_page`, `get_schema` and `explain_code`. `clearance-docs mcp --print-config` prints the
+  JSON to add it to an assistant. It is a separate program in its own Go module (`tools/clearance-docs`), published as the
+  image `clearance-docs` with the release's docs built in (about 2 MB); the `clearance` binary and its module gain no
+  MCP code or dependency. A `go install` or plain `go build` has no docs
+  ([docs/ai/docs-mcp.md](docs/ai/docs-mcp.md), ADR 0014).
+
+- The `clearance-operator` Agent Skill (`skills/clearance-operator/`): installing, operating, upgrading and
+  troubleshooting Clearance from a short `SKILL.md` and references generated from the docs (the operate bundle, the
+  install and docs prompts, the install and troubleshooting pages and every error code; a page that names a platform-family product is not copied, and the skill links its live page instead). `make docs-skill`
+  regenerates the references; the docs check fails when they are stale. Linked from "Using Clearance with AI".
+
+- The docs site publishes `/llms.txt`, a Markdown copy of every page (the page's path with `.md`), and a bundle per
+  audience at `/llms/<audience>.txt` (evaluate, operate, author, audit), each under 40,000 tokens; every page has a
+  "Copy as Markdown" button.
+
+- Every gate refusal that carries a `rule` now also carries an optional `docs` field: the address of that code's page
+  (`https://docs.clearancehq.dev/e/DG-UNBOUND/`). Additive in `GateErrorBody` of `contract/clearance-core.json`, in the Go
+  client's `APIError.Docs` and the Python client's `CoreRequestError.docs`; absent when the rule has no page. Every error
+  and refusal code has a page under `/e/` on the docs site.
+
+- Docs: a "Using Clearance with AI" section (`docs/ai/`): what an assistant can use (`llms.txt`, the bundles, the
+  Markdown copies), a copy-paste install prompt pinned to the release (it verifies signatures, renders with
+  `helm template`, asks before every change to a cluster, never weakens a setting and stops at a production cluster)
+  and a docs prompt that answers only from a bundle, with a citation and the version. The docs build fills
+  `{{ clearance_tag }}` and `{{ clearance_version }}` from the release, and each bundle now opens with the release it
+  was built for.
+
+- Docs: the diagram library: twelve diagrams in the docs' style (what Clearance is, the life of a change, tiers, the
+  evidence chain, install shapes, the gate flow with exit codes, the agent path, outage behaviour by tier, upgrade and
+  rollback, trust and signing, protection, the product-domain migration), each with a text description, gathered on
+  `docs/visuals/index.md` until each moves to its page. `docs/visuals/components.yaml` maps the code to the eleven
+  parts of the overview map.
+
+- Eight five-minute pages under `docs/start/`, each opening with its diagram: what Clearance is, installing, the
+  deployment gate, tiers and approvals, the evidence chain and packets, the agent path, upgrading, and troubleshooting by
+  symptom. The six older depth-2 pages now lead with a diagram too (`LEADING_DIAGRAM_PENDING` is empty), and
+  `docs/agent-path.md` is marked depth 3 beside its new five-minute page.
+
+- Docs: a diagram style (`docs/visuals/STYLE.md`) with the first diagrams (the life of a change, tiers, the evidence
+  chain), drawn with the diagram-design skill as committed HTML sources and rendered with the Python standard library
+  (`make docs-diagrams`). The docs CI fails when a diagram's SVG is not the rendering of its committed source, and when a depth-2 page has no diagram before its first
+  section ([ADR 0010](docs/adr/0010-diagrams-are-rendered-from-committed-sources.md)).
+
+- Docs: the "you are here" map at the top of every page: the overview of Clearance, small, with the part the page is
+  about highlighted and a one-line caption; each part links to its page, and on a phone it becomes a strip of part
+  names. `check_pages.py` now reads `docs/visuals/components.yaml` as the list of parts: it fails on a page whose
+  `component` is not a part, a part no page names, a map link to a page about another part, and a code directory
+  placed in no part, and an overview map that breaks the parts' contract.
+
+- **The foreign AuthZEN profile (beta, new public surface).** A gateway that keeps no session state can ask
+  `POST /access/v1/evaluation` with a plain AuthZEN 1.0 request: register its provider in `CLEARANCE_PROVIDERS` with
+  `"profile": "foreign"` and `"subjects"` (globs of the agent identities it may assert). `subject.id` is resolved to an
+  agent definition (a Kubernetes-form SPIFFE ID through `identity.serviceAccount`, anything else through the new optional
+  `identity.subjects` of the agent-definition schema); `action.name` may be the MCP form `tools/call`; there is no
+  `context.now`. Kind and tier come from the definition, the clock from the core, and the rules that read session state
+  (R001, R004, R005, R009, R010, R011) are skipped and recorded as skipped. A call that needs a person is a deny
+  (`approval-required`), a truncated body denies any call that needs its arguments, and every refusal, an unparsable
+  request included, is HTTP 200 `{"decision": false, "context": {"reason": ...}}`. `GET /.well-known/authzen-configuration`
+  serves the AuthZEN 1.0 metadata (`policy_decision_point`, `access_evaluation_endpoint`) without authentication, from the
+  new `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`; an https base URL, refused at start-up otherwise; 404 when
+  unset; never taken from the request). A `subjects` glob must begin with a literal `spiffe://<trust-domain>/` (no wildcard
+  in the trust domain) or with a literal that is not the start of `spiffe://`; an identity of another trust domain is
+  denied. The
+  native profile is unchanged. Evidence schema revision 12 adds `profile`, `skipped_rules`, `args_complete`,
+  `outcome_state`, the claimed `gateway_claimed` (the request's `context.gateway`, never read by a rule) and the claimed `trace_id`, `span_id` and `business_ref` (not yet read from a request). Client-certificate
+  authentication (`CLEARANCE_CLIENT_CA_FILE`, GW-5) and the ext_authz adapter (GW-3) are not in this change.
+
+- **The Envoy ext_authz adapter, `clearance-extauthz` (beta, new public surface).** A gateway that speaks
+  `envoy.service.auth.v3.Authorization/Check` can ask Clearance through a new image of its own, built from its own Go
+  module (`extauthz/`) so the core takes no Envoy or gRPC dependency. It maps the `CheckRequest` (an MCP `tools/call`
+  body, or a call to a model API) to the foreign profile, answers `OK` with a `clearance-record` header carrying the
+  `decision_id`, or `PERMISSION_DENIED` with the rule and the hint in the body, and denies on every error, timeout or
+  unreachable core. A partial body is sent as truncated, with no arguments, and a cut MCP call is always denied. The chart deploys it with `extauthz.enabled`
+  (default `false`; `extauthz.subjects` is required) and registers it at the core as a foreign provider; the image is
+  released as `ghcr.io/<owner>/clearance-extauthz` with the other images.
+
+- `clearance-extauthz` limits: at most 1 MiB of a body is read (longer is truncated), a gRPC message is at most 2 MiB and
+  one connection has at most 16 calls at once. A renewed listener certificate is served without a restart, and a cut body
+  from a gateway that gives no size (-1 or unset), or a size longer than the body, is marked truncated.
+
+- A conformance test with a stock gateway: agentgateway in front of a sample MCP server, checked by
+  `clearance-extauthz`, on kind (`tools/gateway-conformance/`), covering an allowed call, a refused one, the core down and
+  the decision latency. [docs/core/extauthz.md](docs/core/extauthz.md) says how to run it and which gateway timeout to set.
+
+- **Client-certificate authentication on the core's https listener (beta, new public surface).** With
+  `CLEARANCE_CLIENT_CA_FILE` (chart `tls.clientCAConfigMap`, a ConfigMap holding `ca.pem`; needs `CLEARANCE_TLS_LISTEN` /
+  `tls.enabled`) the listener asks for a client certificate and verifies it against that bundle only. A verified certificate's
+  single URI SAN (`scheme://authority/...`) is the caller's principal, matched against provider `principals` and recorded as the
+  record's `caller.principal`. A certificate from another CA, expired or not for client authentication fails the handshake; one
+  with no URI SAN, two, or a URI of another shape is refused 401; none falls back to a bearer token. A caller with no certificate
+  authenticates by bearer token as before. An unreadable or empty CA file stops the start. Unset, nothing changes.
+
+- Beta: a `session-reader` role for the evidence API, set by `CLEARANCE_API_SESSION_READERS` (chart: `api.sessionReaders`;
+  principal globs, default none). A gateway that opens sessions reads `GET /v1/evidence`, `/v1/evidence/{seq}` and
+  `/v1/evidence/counts` for the tasks it opened only: a task belongs to the caller of its first `session.open` record
+  (the verified `caller.principal`, spawned sessions included). A record with no `task_id` is not visible to it. A glob of
+  `*`, or with no literal character, is refused at start-up. The evidence schema describes `caller` (verified), additive,
+  `x-clearance-revision` 11.
+
+- Foreign profile (beta): the core decides the MCP protocol methods `initialize`, `ping`, `tools/list` and
+  `notifications/*` as tier 0 and allows them, recorded like any foreign decision (`resource` is optional for them). A
+  closed list that is not configurable; a tripwire or bundle rule can still deny one, and any other method
+  (`resources/read`, ...) is still refused `unsupported-action`.
+
+- `clearance restore verify` (beta): checks a restored database before a core starts on it: the chain from genesis, the
+  last witnessed checkpoint against the chain, and every witness of the policy against that checkpoint. A restore that
+  does not continue from the head the witnesses cosigned is recorded as a chain-suspect marker; an unreachable witness
+  fails the check. `--no-witness` checks the chain only, for a deployment without the ledger.
+- `clearance support-bundle` (beta): one tar.gz for a support case with the doctor's output, the versions, the setting
+  names with every value withheld, and the recent error and warning lines of a log, scrubbed of every setting's value.
+- `docs/backup.md`: what to back up (the database, the keys, the witness's state), how to restore, and a restore drill.
+
+- **Trace and business correlation on runtime records (evidence revision 12, beta).** A decision, native or foreign, now
+  records the claimed `trace_id` and `span_id` from the request's W3C `traceparent` header and answers with `trace_id`.
+  With `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`, unset by default) it also records the
+  claimed `business_ref` from that one `baggage` key: a SHA-256 of the value, or the value itself when the calling
+  provider has `intent_capture: full`. A malformed header is ignored and logged, never an error. No rule, control
+  assertion or gate input reads these fields. `GET /v1/evidence?trace=<id>` and `clearance evidence --trace <id>` find
+  the records of a trace; a partial index on `trace_id` is built in the background with the others. No new evidence
+  field: revision 12 (GW-2, OC-1) already declares all three.
+
+- A successful `GET /readyz` reports `tokenSigning: {enabled, keyId}`: whether the core signs clearance tokens and the RFC 7638
+  thumbprint of the active key, the `kid` `GET /v1/keys` serves for it (`enabled: false`, no `keyId`, when the core has no
+  key; readiness is unchanged). New `clearance keys thumbprint` (`--key-file` or `--url`, `--out` for the public key as
+  PEM) prints the thumbprint to pin and reports a JWKS `kid` that is not its key's thumbprint as a mismatch (exit 1).
+  Beta; see [Getting the pin](docs/core/tokens.md#getting-the-pin).
+
+- Beta: kind packs. The core loads third-party subject kinds from signed packs (`CLEARANCE_KIND_PACKS`,
+  `CLEARANCE_KIND_SIGNERS`, `CLEARANCE_KIND_TRUSTED_ROOT`; chart `gate.kindPacks`, `gate.kindSigners`,
+  `gate.kindTrustedRoot`): a pack that is unsigned, signed by an unlisted signer, claims a reserved name or collides
+  fails the start, and packs reload like policy bundles (a validly signed older version of a kind in force is refused).
+  The signing format (ADR 0012) is a DSSE in-toto Statement v1 of predicate type `https://clearancehq.dev/kind-pack/v1`
+  naming the pack file's sha256, which stock cosign signs with `cosign attest-blob --statement`. `POST /v1/clearances` takes a change `description` of a loaded
+  kind and tiers it by the kind's rules (a rule that errors at run time gives tier 3); `clearance.yaml` takes
+  `tiers.2.items` and `tiers.3.items`, which only raise; `CLEARANCE_PROTECTED_ENVIRONMENTS` entries may name a kind
+  (`<kind glob>:<cluster glob>/<env glob>`); every `deploy.*` record about a change carries `kind`
+  `{name, pack_version, pack_digest}` (evidence revision 10), and the Go client's `Change` (and so `sdk/gate`'s) gains `kind`, `description` and `firing`; `sdk/gate`'s
+  `Expect` gains `Kind`, which pins the subject kind a token is for. Nothing changes for an install that sets none of the new
+  settings.
+
+- The Go gate SDK, package `sdk/gate` (beta): a gate implements `Gate` (`Describe`, `Provenance`) and optionally
+  `Applier`; the package registers the change, waits on the resumable long-poll (a timeout is never a decision),
+  verifies the clearance token and the signed grant feed against `GET /v1/keys` (refetched once on an unknown key id),
+  signs in with a service-account token or GitHub Actions or GitLab CI OIDC, follows the outage rule (hold for an
+  unknown tier), and sends `deploy.exception` and `deploy.degraded` reports through a durable outbox replayed in
+  order. Until the core loads kind packs it registers `manifest-tree` and `terraform-plan` descriptions only.
+  `sdk/gate/example` is a whole gate built from it. `docs/gate-sdk.md`.
+
+- Beta: `clearance conformance --role gate --kind manifest-tree|terraform-plan [--level L1|L2]`, a third role of the
+  conformance suite for a deployment gate of one subject kind (SDK-4). It runs the deployment role's assertions on
+  changes of that kind, then refusal (supersession, a replayed clearance and token, an artifact changed after it was
+  cleared, a wait that ends with no decision), describe determinism, outcome mismatch (`digest-mismatch`), redaction
+  of a value seeded into the artifact, the kind's fixture tests and, at L2, the outage rule at every tier and the
+  `deploy.degraded` report after recovery. The report names the level reached (`kind`, `level`, `want`; levels are
+  never written into evidence records) and the run passes when the gate reaches `--level`. The new assertion ids and
+  their levels are in `testdata/conformance/assertions.json`; the runtime and deployment roles are unchanged. The
+  Terraform gate reaches L2 for `terraform-plan`.
+- Beta: `sdk/gate/gatetest`, the gate SDK's test kit: `gatetest.Run` runs the gate role against a gate built on
+  `sdk/gate` from `go test`, with the suite's in-memory core, an outage and a slow core, and fails the test below the
+  level asked for. The SDK's example gate reaches L2 under it.
+
+- The generic CLI gate (SDK-8, beta; [cli-gate.md](docs/cli-gate.md)): `clearance gate hold`, `release`, `report` and
+  `run`, configured by a `gate.yaml` (`clearance.gate/v1`, `schemas/gate.schema.json`). A dry run's output (or a
+  file) is mapped to a change description in CEL with the kind library; the bound files and the redacted output are
+  digested into the fact `bind`; `release` describes and binds again and refuses unless the change is cleared, its
+  root is the cleared root and its token verifies; `report` posts `deploy.outcome` with the applied digest (`mode`
+  `steps` or `run`) and records `digest-mismatch` when the bound files changed or a bound file is gone after the hold
+  (the outcome is still posted, then exit 1). Exit codes are the Terraform gate's (0 cleared, 3 holding, 1 refused or
+  unreachable, 2 usage). The `gate` action (`gate/action.yml`) is experimental.
+  Two examples under `examples/gates/`, Flyway and Helm without Argo CD, each with a `com.example.` pack.
+- Evidence schema revision 13 (additive): `outcome.mode` (`steps` or `run`) and `outcome.exit_code` (integer), the CLI
+  gate's members of a `deploy.outcome`'s `outcome`, both claimed ([evidence.md](docs/evidence.md)).
+- The Go gate SDK registers a change of a kind loaded from a pack as its description, verifies its token against the
+  description's root, and gains `Runner.Outcome` (a `deploy.outcome` through the outbox) and `Runner.Clearance`.
+  `ErrKindNotRegistrable` is deprecated: nothing returns it. The Go client's `ChangeRequest` gains `Description`
+  (the request then carries no `treeDigest` key).
+- The conformance harness gains the deployment flow `described` and `Options.KindPacks`, for a gate whose kind is
+  loaded from a signed pack.
+
+- Beta: the CEL library for subject kinds (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`) and `kinds.Parse` now
+  compiles every rule and checks each rule's operational classes (a kind whose CEL does not compile is refused);
+  `clearance kinds lint <pack>` and `clearance gate test --kind <pack> --input <description>` check and run a kind pack
+  offline; `POST /v1/clearance-policy/explain` answers the tier and every firing rule for a `manifest-tree` or
+  `terraform-plan` change description without registering anything. `tests` in `schemas/kind.schema.json` is unchanged.
+
+### Changed
+
+- The contract documents' `info.version` follows the [version policy](docs/consumers.md#version-policy): an additive
+  change bumps the minor revision. `clearance-core.json` is now 1.2.0 (the Python client's `CONTRACT_VERSION` with
+  it) and `clearance-api.json` 1.2.0, and CI refuses a contract change that lacks the revision bump it needs.
+
+- With the opt-in on, the Argo CD agent reports out-of-band writes in a namespace from the moment an Application opts into it, not only after the namespace's first clear: the exception scan also reads the in-cluster, configured destination namespaces of the Applications that ask for protection, attributing findings to the Application's app and environment. Admission still refuses only after the first clear. An install that opted in and has no clear yet starts seeing `deploy.exception` (`out-of-band`) records, including one for the objects already in the namespace (docs/upgrade.md).
+
+- Docs: the diagrams are drawn with the diagram-design skill: each is a committed HTML source whose `<svg>` the
+  render takes as it is, with the Python standard library, and the docs CI renders it again to check
+  ([ADR 0013](docs/adr/0013-docs-diagrams-are-drawn-with-diagram-design.md)). The palette, type and marks are the
+  `clearance-docs` profile, committed as `docs/visuals/diagram-style.md`. All seventeen diagrams are redrawn, the three AI-section ones included (install
+  shapes is now two); the Mermaid sources and renderer are removed, and rendering no longer needs Node.
+
+- The docs site (https://docs.clearancehq.dev/) is restyled in the platform family look: paper and night colours, the Clearance green, Geist and Instrument Serif (self-hosted, SIL OFL), and the Clearance mark as logo and favicon. Light and dark follow the system preference. The content, navigation and the Backstage TechDocs build are unchanged.
+
+- The docs: every page opens with front matter (a one-sentence `summary`, a five-minute `brief`, its `audience`, `depth` and `component`), the navigation is grouped by role (Evaluate, Install and operate, Write a gate, Audit, Reference) with plain titles, and card ids such as `OS-6` move from titles to a small label under the page title. `tools/docs/check_pages.py` runs in the docs workflow and fails a page without the fields, a field over its limit, an unknown audience or component, or a navigation title with a card id. The Backstage TechDocs build is unchanged.
+
+- Docs: the home page is a map: one sentence, the overview diagram, a "ten minutes on kind" button and four role doors
+  (evaluate, operate, author, audit) that list each depth-2 page by its summary. `tools/docs/check_home.py` keeps the
+  home page to 150 words of prose and every depth-2 page one click from a door, and writes the door lists from the
+  front matter. The long tour of the parts moved off the home page; the pages it linked remain.
+
+- Docs site: the header logo and favicon are now the Clearance mark (a check over the hold-short lines in an
+  instrument dial), in place of the GitHub App logo.
+
+- The docs site is published to https://docs.clearancehq.dev/ from `main` (GitHub Pages). The navigation lists every
+  user-facing page, including the Argo CD plugin install guide, and one entry for the ADR index; spikes stay out of it.
+
+- The docs: `gate.md` (56,000 words) and `core.md` (27,000) are split into folders of pages under `docs/gate/` and `docs/core/`, none over 6,000 words, with the text moved and not rewritten and a front matter on each page. The old pages stay as short stubs: a link into an old anchor, such as `/gate/#the-signed-grant-feed-c-10-built`, moves to the page that holds the section (a small anchor map in plain JavaScript, generated by `tools/docs/split_reference.py`). The gate's opening status line is brought up to v0.75.0, and the tier 1 line limit now reads "at most 400 changed lines", as the code has it. The life of a change on the home page and the gate page is interactive: choosing a step shows its summary, brief and a link to its reference; with JavaScript off the static diagram and a list of the steps remain.
+
+- Docs: the runtime decision service is described as answering any registered gateway, with Autopilot as one consumer;
+  new page `docs/agent-path.md` covers what a gateway sends, what it gets back and what is recorded.
+
+- **The published request schema of `POST /access/v1/evaluation` covers the foreign profile (GW-8).** In
+  `contract/clearance-core.json` the request body is now `anyOf` the native shape (`DecideEvaluationRequest`, closed:
+  the core refuses an unknown member, as before) and the foreign AuthZEN shape (`DecideForeignRequest`, open: the core
+  ignores a member it does not know, so a body that mixes both is accepted from a provider registered with
+  `profile: foreign`, as it always was). The foreign branch requires what `DecodeForeign` requires: `subject.id`,
+  `action.name`, and `resource.id` unless the action is an MCP protocol method. Nothing the core accepts or refuses
+  changes, and the evidence schema stays at revision 12. The generated clients' surface grows and no existing model
+  changes: the Python client gains `ForeignRequest` (with `ForeignSubject`, `ForeignAction`, `ForeignEntity` and
+  `ForeignArgs`), and the Go client gains `ForeignRequest` (and its parts) and `Client.EvaluateForeign`. `EvaluationRequest` and
+  `Client.Evaluate` are as they were; there is no union model.
+
+- **Behaviour change:** `POST /v1/records` now bounds the writes it has in flight: at most 64 requests are in the duplicate
+  lookup and the append at once, and a request waits at most 2 s for a slot (less when its own context ends). Without one
+  the core answers `503` with `Retry-After: 1` and an error saying it is busy, and writes nothing, instead of letting
+  every request wait out the 25 s handler deadline once the writer is past its capacity. The wait for the lock around the
+  duplicate lookup now ends with the request's context too, so a request that gave up does no lookup. Settings
+  `CLEARANCE_RECORDS_INFLIGHT` and `CLEARANCE_RECORDS_INFLIGHT_WAIT` (chart `core.recordsInflight.max` and `.wait`; `0`
+  slots turns the bound off), the reason `busy` on `clearance_records_rejected_total`, and the gauge
+  `clearance_records_inflight` on the core's metrics listener. A sender must treat a 503 with `Retry-After` as it treats a
+  429: keep the record and send it again after the wait; one that does not loses the records it does not resend. Every
+  sender in this repository does: the Go client waits it out without moving its breaker and then returns
+  `*client.UnavailableError` with `RetryAfter`; the Python client does the same (`CoreUnavailable.retry_after`); the Argo CD
+  agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push send the record again until it is
+  written ([provider-protocol.md](docs/provider-protocol.md#a-busy-core)). **Client behaviour change, every call:** the Go
+  and Python clients now treat any 503 that carries a `Retry-After` above 0 (on any route, from the core or a proxy in
+  front of it) as an answer, not an outage: it is waited out within the retries and does not move the breaker, and past
+  them it is still `ErrCoreUnavailable` / `CoreUnavailable`, now with the wait. A 503 without `Retry-After` is unchanged.
+  A write whose own request ended while it waited (the client went away) is answered without being counted as busy. `tools/recordload` waits for the old witness to
+  exit and its address to be free before it starts the next, and reports the p99 of refused writes.
+
+- **Behaviour change:** `POST /v1/records` now limits each authenticated sender (the principal a registered provider is
+  matched by): by default 50 records a second with a burst of 500. Over it the core answers `429` with `Retry-After`
+  (whole seconds) and an error naming the limit, and writes nothing. A sender must keep the record and send it again
+  after the wait; one that ignores `Retry-After` loses the records it does not resend. Settings `CLEARANCE_RECORDS_RATE`
+  and `CLEARANCE_RECORDS_BURST` (chart `core.recordsRateLimit.perSecond` and `.burst`; a rate of `0` turns the limit
+  off), and the counter `clearance_records_rejected_total{source,reason}` (reason `sender-rate`) on the core's metrics
+  listener. Every sender in this repository honours it: the Go client waits a `Retry-After` of up to 10 s itself and
+  then returns `client.ErrRateLimited` with `APIError.RetryAfter`; the Python client does the same
+  (`CoreRequestError.retry_after`); the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the
+  GRC push wait and send the record again until it is written ([provider-protocol.md](docs/provider-protocol.md#the-records-rate)).
+
+### Deprecated
+
+- `D-legacy-gate-keys`: the gate's labels and annotations under the legacy product domain's prefix, read at
+  `domainMigration.step: 3` (the namespace labels `/protected`, `/environment`, `/protected-by`, the Application annotations
+  `/protect` and `/switched`, the wait Job's `/injected` label and observe-k8s's own annotations). Use the same keys under the
+  product domain. Every reader keeps accepting them through 1.0.x; the earliest removal is v1.1.0, the first minor release
+  after v1.0.0, and not before 2027-03-22 ([docs/deprecations.md](docs/deprecations.md)).
+
+### Removed
+
+- `catalog-info.yaml` and the `docs/spikes/g-argo-1/` spike (plugin, manifests, scripts) are removed from the
+  repository; [docs/gate.md](docs/gate.md) links the spike files at commit 50d1f93e, the last one that had them. The
+  policy-bundle test fixture moves from `testdata/bundles/hangar/` to a neutral `testdata/bundles/sample/` (bundle
+  `sample`, tool families `forge.*` and `anvil.*`); the golden corpus and the tests that read it use the new names with
+  the same assertions. No runtime behaviour changes.
+
+### Fixed
+
+- The OpenShift example values admit the PreSync wait Job to the core by pod label (`<productDomain>/injected: wait`) from any namespace; before, a cleared change never synced until each application's namespace was admitted by hand. The install guides name the three callers of the core and say that protection starts at a namespace's first clear.
+
+- Docs: the "Using Clearance with AI" diagram no longer calls the operating skill and the docs MCP server "coming"; both have shipped (`skills/clearance-operator/`, `clearance-docs mcp`).
+
+- Docs corrected to the code: `docs/install.md` no longer says an upgrade needs no migration step (migrations are
+  versioned and forward only); `docs/upgrade.md` calls `clearance restore verify` built (beta); `docs/cli.md` documents
+  `clearance register` and its exit codes 0, 1, 2 and 3; `docs/agent-path.md` lists `subject.properties.acting_as`; and
+  the guardrails table in `docs/provider-protocol.md` follows the outage policy (tiers 0 and 1 allow-and-record).
+
+- `docs/install-openshift.md` Uninstall step 3: the agent chart installs the `ClearanceGrant` CRD with
+  `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it; the step no longer says the CRD was applied by hand.
+
+- `POST /v1/clearance-policy/explain` decides protection the way registration does: an app/environment pair the
+  cluster's agent reported is protected even when `CLEARANCE_PROTECTED_ENVIRONMENTS` does not name it, and a store
+  that cannot be read counts as protected. Explain read the static list alone, so it could answer "unprotected, tier
+  0" for a change the gate would hold.
+
+- A foreign evaluation reads the policy once. A bundle reload while a request was being evaluated could let the
+  truncated-arguments guard see the old policy and the decision run on the new one, so a call with truncated arguments
+  was decided by a rule that needed them instead of being refused `args-truncated`. The native evaluation, policy
+  explain and policy view read one policy too.
+
+- The receipt index's page size is now read and written atomically, so a test changing it while a background warm-up is still reading no longer trips the race detector.
+
+- Redacting a URL is idempotent again for a value just under the 4096-byte cap: a value that redaction lengthens past
+  the cap is now hidden whole on the first pass, so the client, the core and the API show the same text (#486).
+
 ## [0.75.0] - 2026-12-18
 
 ### Breaking

@@ -1,6 +1,27 @@
 {
   "components": {
     "schemas": {
+      "ApplypathResult": {
+        "properties": {
+          "declared": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "declared",
+          "status"
+        ],
+        "type": "object"
+      },
       "Attestation": {
         "properties": {
           "backend": {
@@ -226,6 +247,7 @@
             "type": "boolean"
           },
           "task_id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "trigger": {
@@ -250,9 +272,11 @@
             "$ref": "#/components/schemas/DecideLimits"
           },
           "name": {
+            "description": "At most 512 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "service_account": {
+            "description": "At most 2048 bytes of UTF-8; a longer value is refused.",
             "type": [
               "string",
               "null"
@@ -366,6 +390,7 @@
             ]
           },
           "new_session_id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "now": {
@@ -393,6 +418,7 @@
             ]
           },
           "session_id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           }
         },
@@ -516,6 +542,7 @@
         "additionalProperties": true,
         "properties": {
           "id": {
+            "description": "At most 512 bytes of UTF-8; a longer value is refused.",
             "type": [
               "string",
               "null"
@@ -604,6 +631,7 @@
         "additionalProperties": true,
         "properties": {
           "id": {
+            "description": "At most 2048 bytes of UTF-8; a longer value is refused.",
             "minLength": 1,
             "type": "string"
           },
@@ -669,9 +697,11 @@
         "additionalProperties": false,
         "properties": {
           "by": {
+            "description": "At most 2048 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "reason": {
+            "description": "At most 4096 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "until": {
@@ -792,6 +822,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "description": "At most 512 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "type": {
@@ -844,6 +875,7 @@
         "additionalProperties": false,
         "properties": {
           "agent": {
+            "description": "At most 512 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "closed": {
@@ -860,24 +892,28 @@
             "type": "string"
           },
           "id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "limits": {
             "$ref": "#/components/schemas/DecideLimits"
           },
           "parent_id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": [
               "string",
               "null"
             ]
           },
           "principal": {
+            "description": "At most 2048 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "reserved": {
             "$ref": "#/components/schemas/DecideBudgets"
           },
           "task_id": {
+            "description": "At most 256 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "tripped": {
@@ -963,6 +999,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "description": "At most 2048 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           },
           "properties": {
@@ -1464,6 +1501,7 @@
             "type": "integer"
           },
           "repo": {
+            "description": "At most 512 bytes of UTF-8; a longer value is refused.",
             "type": "string"
           }
         },
@@ -1966,6 +2004,16 @@
           },
           "app": {
             "type": "string"
+          },
+          "apply_path": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplypathResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approvals": {
             "items": {
@@ -2774,6 +2822,373 @@
           "rule",
           "subject",
           "tier"
+        ],
+        "type": "object"
+      },
+      "GateRegisteredChange": {
+        "properties": {
+          "admission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateAdmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "also_behind": {
+            "items": {
+              "$ref": "#/components/schemas/GateBehind"
+            },
+            "type": "array"
+          },
+          "app": {
+            "type": "string"
+          },
+          "apply_path": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplypathResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/GateApproval"
+            },
+            "type": "array"
+          },
+          "base": {
+            "type": "string"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "class_mapping": {
+            "type": "string"
+          },
+          "cleared_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "created_at": {
+            "description": "Python datetime.isoformat() of an aware time",
+            "type": "string"
+          },
+          "decided_at": {
+            "oneOf": [
+              {
+                "description": "Python datetime.isoformat() of an aware time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "denied_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deny_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deployments": {
+            "items": {
+              "$ref": "#/components/schemas/GateDeployment"
+            },
+            "type": "array"
+          },
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DescribeDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateEnded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcement": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "evidence_wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateEvidenceWait"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_at": {
+            "description": "Python datetime.isoformat() of an aware time",
+            "type": "string"
+          },
+          "firing": {
+            "items": {
+              "$ref": "#/components/schemas/KindsFiring"
+            },
+            "type": "array"
+          },
+          "head": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KindsRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines_changed": {
+            "type": "integer"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/GateObjectChange"
+            },
+            "type": "array"
+          },
+          "objects_count": {
+            "type": "integer"
+          },
+          "operational_class": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outage": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paths_count": {
+            "type": "integer"
+          },
+          "people_notes": {
+            "type": "integer"
+          },
+          "policy_ref": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "proposer": {
+            "type": "string"
+          },
+          "proposer_kind": {
+            "type": "string"
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/GateReason"
+            },
+            "type": "array"
+          },
+          "refusal_notes": {
+            "type": "integer"
+          },
+          "registered_by": {
+            "type": "string"
+          },
+          "render": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenEnvelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "repo_policy_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requirement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateRequirement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateSourcePeople"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateSubject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GateTokenView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tree_digest": {
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "Python datetime.isoformat() of an aware time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "app",
+          "approvals",
+          "base",
+          "checks",
+          "cleared_by",
+          "cluster",
+          "created_at",
+          "decided_at",
+          "denied_by",
+          "deny_reason",
+          "deployments",
+          "env",
+          "expires_at",
+          "head",
+          "id",
+          "lines_changed",
+          "objects",
+          "objects_count",
+          "owner",
+          "paths",
+          "paths_count",
+          "policy_version",
+          "pr",
+          "proposer",
+          "proposer_kind",
+          "protected",
+          "reasons",
+          "registered_by",
+          "repo",
+          "repo_policy_digest",
+          "requirement",
+          "state",
+          "subject",
+          "superseded_by",
+          "target",
+          "task_id",
+          "tier",
+          "tree_digest",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -5923,7 +6338,7 @@
   "info": {
     "description": "The Go core's HTTP API (internal/server). Generated by tools/contract from the route table and the Go types; do not edit. Decision ids are evidence seqs; CLEARANCE_PROVIDERS registers the providers that may evaluate and record.",
     "title": "Clearance core",
-    "version": "1.3.0"
+    "version": "1.5.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6802,7 +7217,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "gate.ChangeRequest, schemas/change-request.schema.json (docs/gate.md): app, env, cluster, repo, pr, head, base, proposer, proposerKind, provenanceReason (why proposerKind is unknown, sent only with it: unvouched-commits holds the change at tier 3 for one owner-group and one outside-group person, unrecorded-agent or no reason denies it, DG-PROVENANCE), unvouchedCommits (the 40-hex commits no merged pull request contains, 1 to 250, with unvouched-commits only), source ({authors, mergers, promoter}: the people behind the change, none of whom may clear it; grow-only: a re-registration adds, never removes), owner, protected, treeDigest, paths, linesChanged, objects, checks, policy, policyCommit, admission, agent, taskId, definition, subject (a saved Terraform plan: kind terraform-plan, planDigest, planJsonDigest, workspace, versions, summary, targeted, variableSetDigest, resources), description (SDK-2: a clearance.change-description/v1 of a kind loaded from a signed pack, in place of treeDigest, objects, definition and subject; app, env, cluster, repo, pr, head and base default to its target and source and must match them; a kind no pack in force has, or an item it does not list, is DG-UNBOUND); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides protection from CLEARANCE_PROTECTED_ENVIRONMENTS, and clears a change elsewhere at tier 0 (unprotected)",
+                "description": "gate.ChangeRequest, schemas/change-request.schema.json (docs/gate.md): app, env, cluster, repo (at most 512 bytes), pr, head, base, proposer, proposerKind, provenanceReason (why proposerKind is unknown, sent only with it: unvouched-commits holds the change at tier 3 for one owner-group and one outside-group person, unrecorded-agent or no reason denies it, DG-PROVENANCE), unvouchedCommits (the 40-hex commits no merged pull request contains, 1 to 250, with unvouched-commits only), source ({authors, mergers, promoter}: the people behind the change, none of whom may clear it; grow-only: a re-registration adds, never removes), owner (at most 200 bytes), protected, treeDigest, paths, linesChanged, objects, checks, policy, policyCommit, admission, agent, taskId, definition, subject (a saved Terraform plan: kind terraform-plan, planDigest, planJsonDigest, workspace, versions, summary, targeted, variableSetDigest, resources), description (SDK-2: a clearance.change-description/v1 of a kind loaded from a signed pack, in place of treeDigest, objects, definition and subject; app, env, cluster, repo, pr, head and base default to its target and source and must match them; a kind no pack in force has, or an item it does not list, is DG-UNBOUND); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides protection from CLEARANCE_PROTECTED_ENVIRONMENTS, and clears a change elsewhere at tier 0 (unprotected)",
                 "type": "object"
               }
             }
@@ -6814,11 +7229,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GateChange"
+                  "$ref": "#/components/schemas/GateRegisteredChange"
                 }
               }
             },
-            "description": "the change as recorded"
+            "description": "the change as recorded and, while it is cleared, its live clearance token (as getClearance answers it); render is there instead for a cleared manifest tree with no live token, past its horizon: a signed statement that the tree may be rendered, for the Argo CD plugin only, and never a clearance token"
           },
           "400": {
             "content": {
@@ -9554,7 +9969,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "provenance.Request: {repo, pr, head, paths, author?, trailers?, coauthors?: [{commit, trailer}], merged?, mergedBy?, mergedByBot?}",
+                "description": "provenance.Request: {repo (at most 512 bytes), pr, head, paths, author?, trailers?, coauthors?: [{commit, trailer}], merged?, mergedBy?, mergedByBot?}",
                 "type": "object"
               }
             }
@@ -9763,7 +10178,7 @@
             "bearer": []
           }
         ],
-        "summary": "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; only provider and ts are verified.",
+        "summary": "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; only provider and ts are verified. An identifier too long to index is a 400 and nothing is written.",
         "x-clearance-auth": "provider",
         "x-clearance-max-body": 262144
       }

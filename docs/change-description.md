@@ -22,7 +22,9 @@ vectors, and the built-in kinds tiered through the description. **Built (SDK-9, 
 gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (SDK-2, beta):** kinds loaded from signed packs, their signers, rule
 evaluation for a registered change, kind-qualified protection, `tiers.N.items` overrides and the `kind` record field
 ([Kind packs](#kind-packs-sdk-2-beta)). **Built (SDK-8, beta):** the generic CLI gate, `clearance gate hold`, `release`,
-`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Not built yet:** conformance per kind (SDK-4).
+`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built (SDK-13):** rule tables (`rows`, beta),
+`clearance kinds fmt` and `clearance kinds explain --table` (beta), mapping presets and `clearance gate init`
+(experimental) ([Rule tables](#rule-tables-sdk-13)). **Not built yet:** conformance per kind (SDK-4).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
@@ -189,7 +191,12 @@ standard library alone, written from this page. A vector is added, never changed
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load).
+  I-1's versioned list (checked at load). It is optional. A change is recorded with the classes its fired rules name.
+  When it has items and no fired rule names a class, or no rule fires, it is recorded as `availability`, the mapping's
+  fallback, as a Kubernetes kind the mapping does not name is. It is `none` only when it has no items and no fired
+  rule names a class.
+- **`rows`** (beta): the rule table, rules written as rows instead of CEL ([Rule tables](#rule-tables-sdk-13)). Each row
+  compiles to the item rule or change rule it is, so rows and CEL rules run in one evaluator.
 - **`changeRules`**: CEL over the whole description. They run after the item maximum and only raise it. A rule with
   `tier` makes the change at least that tier (1 to 3). The rules with `raise` that fire then lift it by their largest
   `raise`, to at least their largest `floor`, at most 3. Terraform's "`-target`: one tier up, at least 2" is
@@ -201,7 +208,8 @@ standard library alone, written from this page. A vector is added, never changed
 - **Schemas** (`subjectSchema`, `attrs`) are draft 2020-12 and refer only to themselves: another `$schema`, an
   embedded `$id`, or a `$ref` that is not `#...` is refused.
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
-  then it has no rules. SDK-6 moves Terraform's tier table into rules and drops it.
+  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: since SDK-6 its tier table is its
+  rules and fixtures ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
 
 `kinds.Parse` checks names, the root function, the types and globs, the schemas (they compile), tiers, the shape of
 every rule, and rule names unique across the kind. It also compiles every rule's CEL with the library below and checks
@@ -246,9 +254,10 @@ or a `refused` code (`DG-UNBOUND` for a description the kind cannot bind, `DG-CO
 invariants are the core's, after it.
 
 - `clearance kinds lint <pack.json>...` checks a pack offline: the schema, the CEL of every rule, the classes, and runs
-  the fixtures. Exit 0 only when every pack passes, 1 when one fails, 2 on a usage error.
+  the fixtures. A rule with no `class` is a warning, not a failure. Exit 0 only when every pack passes, 1 when one
+  fails, 2 on a usage error.
 - `clearance gate test --kind <pack.json> --input <description.json>` binds a description to a pack and prints each
-  item's tier and the rules that fired, with no core. A built-in kind's tiers are the core's Go code, so for those it
+  item's tier and the rules that fired, with no core. For `manifest-tree`, whose tiers are the core's Go code, it
   prints the bound items and says the tiers are not evaluated here.
 - `POST /v1/clearance-policy/explain` takes a description and returns `{kind, version, tier, reasons, scope}`: the tier
   the core's baseline rules give it and every rule that set one, each with the subject it fired on. It answers for
@@ -264,6 +273,83 @@ invariants are the core's, after it.
 **Two routes called explain.** `POST /v1/clearance-policy/explain` explains a change's tier: a change description in,
 the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy
 would decide for an agent's tool call. They share a name and nothing else.
+
+### Rule tables (SDK-13) {#rule-tables-sdk-13}
+
+**Beta:** `rows`, `clearance kinds fmt` and `clearance kinds explain --table`. **Experimental:** the mapping presets
+and `clearance gate init`.
+
+A kind's `rows` are its rules as a table a reviewer can read. A row names its conditions under `when`, all of which
+must hold, and gives either a `tier` or a `raise` with an optional `floor`:
+
+```json
+"rows": [
+  {"name": "db:drop",     "when": {"type": ["table"], "op": ["delete"]}, "tier": 3, "class": ["data-integrity"]},
+  {"name": "db:tag-only", "when": {"op": ["update"], "fieldsUnder": ["/tags", "/comment"]}, "tier": 1},
+  {"name": "db:targeted", "when": {"fact": {"targeted": true}}, "raise": 1, "floor": 2}
+]
+```
+
+| `when` | Holds when |
+|---|---|
+| `type` | the item's type matches one of the fnmatch globs |
+| `op` | the item's op is one of these |
+| `fieldsUnder` | the item names at least one changed field, and every one is at or under one of these JSON pointers (an update naming no fields does not match). This is the meaning for a row that lowers a tier (Terraform's tag-only). It differs from `clearance.yaml` `tiers.N.items` `fields`, which raises and matches when *any* field is under: a `fieldsUnder` row above `defaultTier` misses an item that also changes another field, and `kinds lint` warns about one |
+| `attr` | each named attr of the item equals the value (a string, a boolean or an integer); an attr the item leaves out does not match |
+| `fact` | each named fact of the description equals the value; a fact the description leaves out does not match |
+
+- **A row with `tier` is an item rule.** It tiers every item it matches, exactly as an `itemRules` entry does: an
+  item's tier is the highest of the rules that fire on it, or `defaultTier`.
+- **A row with `raise` is a change rule.** It lifts the change when its facts match and, if it names any item
+  condition, when at least one item matches them. `raise` and `floor` work as in `changeRules`.
+- **One evaluator.** `kinds.Parse` compiles each row to the CEL an author would write (`fieldsUnder` becomes
+  `has(item.fields) && size(item.fields) > 0 && allUnder(item.fields, [...])`; a fact becomes
+  `has(change.subject.facts) && "k" in change.subject.facts && change.subject.facts["k"] == v`), then checks it as any
+  rule: names unique across rows and rules, classes from `opclass.json`, the CEL compiles. A kind may have rows and
+  CEL rules side by side. A `builtin` kind (`manifest-tree`) has no rows, as it has no rules.
+- **`clearance kinds fmt <pack.json>`** prints the pack with every rule that can be a row written as one. A rule
+  becomes a row only when the row compiles to the rule's own CEL (compared as parsed CEL), so `fmt` never changes
+  what a kind decides; any other rule stays CEL.
+- **`clearance kinds explain <pack.json> --table`** prints the kind's rules as a Markdown table of item type, op,
+  tier and why, a rule that is not a row with its CEL, then the default tier and the core's tier 1 for a change with no
+  items. `clearance kinds explain terraform-plan --table` prints the Terraform baseline as rows
+  (`gate.TerraformRows`, from the `GatePolicy`'s `TFTier3Types`, `TFTagFields` and `TFTier2Types`). The rows
+  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules (SDK-6), which also read the
+  fact `protected`. A property test (`TestTheTerraformRowsAreTheCELAndTheGo`) checks that the rows, the same table
+  written in CEL, the embedded kind and the Go table it replaced give the same tiers on every fixture.
+
+**Mapping presets** (`internal/kinds/presets`, experimental) read the common shapes of a tool's dry-run output into
+items, so a gate config's `map:` is usually one line:
+
+| Preset | Output shape | Item |
+|---|---|---|
+| `operations` | a list of objects naming a type, an id and an action (`{"kind": "Deployment", "name": "web", "change": "MODIFIED"}`) | `type` and `id` are the named members joined with `/`; the op is the action (`added`, `modified`, `removed`, `destroy` and the like); a `no-op` or `unchanged` element is not an item. With `op`, every element has that op, and `where` keeps only the elements whose member has a value (a migration whose `state` is `Pending`; a string, a number or a boolean); an element without that member is an error |
+| `diff` | a list of objects naming a type, an id and a `before` and an `after` | the op is `create` with no before, `delete` with no after, else `update` with `fields` the JSON pointers at which the two differ; two equal sides are not an item |
+
+No value leaves a preset (`diff` and `where` compare values here): only the type, the id, the op and the changed pointers reach the item. An action
+it does not know, or an element without its type or id, is an error, never a guess. A `where` value that no element has leaves no items, and a change with no items is tier 1,
+which clears by policy: check its spelling (`pending` is not `Pending`), which the preset cannot do for you.
+
+**`clearance gate init --tool <name> --sample <file>...`** (experimental) reads samples of a tool's output (JSON, or a
+YAML stream for a `.yaml` file), proposes where the items are and the preset that reads them, and writes three things,
+never replacing a file:
+
+- `gate.yaml`, the gate config as the CLI gate loads it ([cli-gate.md](cli-gate.md), `clearance.gate/v1`):
+  `provider`, `kind`, `target`, and `describe` with `input` (the first sample, so `clearance gate hold --dry-run` runs
+  on it as written; replace it with the tool's dry-run `command`), `format`, `items` and `map` as a one-line preset.
+- `pack.json`, a kind `com.example.<tool>` listing every item type seen, each with a starter row at tier 2 and
+  `defaultTier` 2, never lower.
+- `fixtures/<sample>.json`, one change description per sample, also the pack's fixture test: the description
+  `gate hold --dry-run` gives.
+
+The pack and the fixtures pass `clearance kinds lint` and `clearance gate test`, and the config passes
+`clearance gate hold --dry-run`, as written. Set the tiers, then sign the pack.
+
+```
+clearance gate init --tool flyway --sample flyway-info.json --out gates/db
+clearance kinds lint gates/db/pack.json
+clearance gate test --kind gates/db/pack.json --input gates/db/fixtures/flyway-info.json
+```
 
 ## The built-in kinds on the description
 
@@ -383,8 +469,8 @@ before anything is written, then tiers it in this order:
    change needs its checks and provenance, and a change with no items and nothing that tiers it is tier 1 (`no-items`).
 
 The decision's reasons list every rule that fired, and the change keeps `firing`: each rule with its tier and its
-operational classes. Those classes are the record's `operational_class`. The token's `subjects.kind` is the kind's
-name, `tree_root` its root and `target.cluster` the scope.
+operational classes. Those classes are the record's `operational_class`, or `availability` when the change has
+items and no fired rule names one. The token's `subjects.kind` is the kind's name, `tree_root` its root and `target.cluster` the scope.
 
 **A gate pins its kind and its cluster.** The root covers the items and the facts, but not the kind's name. So a
 submitter could register the same items under another loaded kind with looser rules. The gate that applies the

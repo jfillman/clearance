@@ -102,6 +102,7 @@ func Verify(dir string, opts Options) *Report {
 	c.recordsCheck()
 	c.inputs()
 	c.ledgerCheck()
+	c.streamTailCheck()
 	c.figuresCheck()
 	c.statementsCheck()
 	c.acceptancesCheck()

@@ -104,7 +104,7 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 		"terraform-plan":                builtin(TerraformPlan, nil),
 		"a first-party name":            with(func(m map[string]any) { m["name"] = "dev.clearancehq.db-migration" }),
 		"a star with defaultTier 2":     with(func(m map[string]any) { m["defaultTier"] = 2; m["itemTypes"] = []any{map[string]any{"type": "*"}} }),
-		"terraform-plan v2 on merkle/1": builtin(TerraformPlan, func(m map[string]any) { m["version"] = 2; m["root"] = "merkle/1" }),
+		"terraform-plan v2 on merkle/1": builtin(TerraformPlan, func(m map[string]any) { m["version"] = 2; m["root"] = "merkle/1"; delete(m, "tests") }),
 		"no rules":                      with(func(m map[string]any) { delete(m, "itemRules"); delete(m, "changeRules"); delete(m, "consistency") }),
 		"another apiVersion":            with(func(m map[string]any) { m["apiVersion"] = "clearance.kind/v2" }),
 		"a name without a dot":          with(func(m map[string]any) { m["name"] = "db-migration" }),
@@ -121,7 +121,7 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 			delete(m, "changeRules")
 			delete(m, "consistency")
 		}),
-		"a builtin kind with rules": builtin(TerraformPlan, func(m map[string]any) { m["itemRules"] = pack()["itemRules"] }),
+		"a builtin kind with rules": builtin(ManifestTree, func(m map[string]any) { m["itemRules"] = pack()["itemRules"] }),
 		"no item types":             with(func(m map[string]any) { m["itemTypes"] = []any{} }),
 		"an unknown field":          with(func(m map[string]any) { m["plugin"] = "x.so" }),
 		"an unknown op":             with(func(m map[string]any) { at(m, "itemTypes", 1)["ops"] = []any{"unchanged"} }),
@@ -248,7 +248,8 @@ func TestTheBuiltinKindsLoadAndDeclareTheirRoots(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if k.Root != root || !k.Builtin || k.Version != 1 || !IsFirstParty(name) {
+		// manifest-tree's tiers are the core's Go (builtin); terraform-plan's are its rules (SDK-6).
+		if k.Root != root || k.Builtin != (name == ManifestTree) || k.Version != 1 || !IsFirstParty(name) {
 			t.Fatalf("%s: %+v", name, k.Kind)
 		}
 	}

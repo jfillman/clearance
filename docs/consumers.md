@@ -106,11 +106,14 @@ Three words. They say what a release will not change under you.
 - The `register` and `terraform` actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
-  lists every importable package and a test fails on any other.
+  lists every importable package and a test fails on any other. `syncverify.RecordBytes` returns a record's canonical JSON,
+  its `hash` included: the line a packet's `evidence/records.jsonl` has for it. The hash is SHA-256 of the same JSON
+  without that field.
 
 **Beta**
 
-- The Python client, `clearance-core-client`.
+- The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
+  `trusted_thumbprints`, `require_token`; off by default).
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
@@ -121,6 +124,14 @@ Three words. They say what a release will not change under you.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
+- A gate's trust in the clearance token (SDK-19, new in this release, off by default;
+  [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
+  `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
+  `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
+  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register` and on `clearance gate hold`, `release` and
+  `run`; the inputs `trusted-key-file`,
+  `trusted-key-thumbprint` and `require-token` of the `terraform` and `register` actions (in the table below, whose
+  rows are otherwise Stable). The `gate` action takes the same inputs and is Experimental as a whole.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -132,7 +143,8 @@ Three words. They say what a release will not change under you.
 - `observe-k8s policy check --namespaces a,b <file>` (new in this release): its exit status (non-zero when the policy records writes in one of the namespaces without their content). The text it prints is for people.
 - The core's opt-in `/metrics` endpoint (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`): a separate listener, off by default, in the Prometheus text format. The Go runtime names (`go_goroutines`, `go_memstats_*`, `go_gc_*`) and the core's gauges (`clearance_core_verify_records`, `clearance_core_verify_total_records`) may gain or lose series in a minor release with a CHANGELOG entry. The api's endpoint (`CLEARANCE_API_METRICS_LISTEN`) is Beta on the same terms.
 - The core's ledger and gate metrics on the same listener (new in this release): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on) and `clearance_gate_holding{reason}`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
-- The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in this release). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
+- The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in this release). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s/collector.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
+- The Argo CD agent's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`, chart `metricsListen`; new in this release): `clearance_agent_trusted_keys`, `clearance_agent_feed_reads_total{result}` (`verified`, `untrusted_key`, `refused`, `unavailable`) and `clearance_agent_feed_verified_timestamp_seconds` ([docs/gate/trust-model.md](gate/trust-model.md#the-agents-metrics)).
 - The core's records rate per sender (new in this release): the 429 with `Retry-After` on `POST /v1/records`, the settings
   `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`, the chart values `core.recordsRateLimit.perSecond` and `.burst`,
   and the counter `clearance_records_rejected_total{source,reason}` (reason `sender-rate`) on the core's metrics listener.
@@ -148,10 +160,16 @@ Three words. They say what a release will not change under you.
   `CoreUnavailable.retry_after` follow their packages' rules ([core.md](core/binary-api.md#decisions-outcomes-and-records),
   [provider-protocol.md](provider-protocol.md#a-busy-core)).
 - The core's exception surge alert (new in this release; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core/configuration.md#exception-surge).
-- The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s.md#exception-surge).
-- The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s.md#audit-detail).
+- The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s/collector.md#exception-surge).
+- The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s/collector.md#audit-detail).
 - The core's ledger alerts (new in this release), in the `clearance-ledger` group of the same opt-in `PrometheusRule`: `ClearanceLedgerStalled` (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off) and `ClearanceLedgerCheckpointFailing` (warning). Their names, severities, expressions and durations may change in a minor release with a CHANGELOG entry; the runbook is [Ledger alerts](core/ledger.md#ledger-alerts).
+- The AWS collector's reader roles and rule regions (new in this release; observe-aws chart `aws.reader.roleARN` and `.externalId`,
+  `aws.trailReader.roleARN` and `.externalId`, and `ruleRegions`, all empty by default; the members `reader`, `trailReader` and
+  `ruleRegions` of the collector's `--config`), and the health check `role-assumed`. They may change in a minor release with a
+  CHANGELOG entry; see [Onboarding an account](observe-aws.md#onboarding-an-account).
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
+- Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
+  `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
 
 **Experimental**
 
@@ -211,6 +229,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `register` | input | `after` | yes | |
 | `register` | input | `before` | no | `""` |
 | `register` | input | `audience` | no | `clearance` |
+| `register` | input | `trusted-key-file` | no | `""` |
+| `register` | input | `trusted-key-thumbprint` | no | `""` |
+| `register` | input | `require-token` | no | `false` |
 | `register` | input | `args` | no | `""` |
 | `register` | output | `result` | | |
 | `terraform` | input | `step` | all steps | |
@@ -226,6 +247,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `terraform` | input | `json` | no | `""` |
 | `terraform` | input | `apply-log` | report | `""` |
 | `terraform` | input | `audience` | no | `clearance` |
+| `terraform` | input | `trusted-key-file` | hold, release | `""` |
+| `terraform` | input | `trusted-key-thumbprint` | hold, release | `""` |
+| `terraform` | input | `require-token` | hold, release | `false` |
 | `terraform` | input | `args` | no | `""` |
 | `terraform` | output | `clearance` | | |
 | `terraform` | output | `result` | | |
@@ -238,6 +262,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `gate` | input | `apply-log` | no | `""` |
 | `gate` | input | `apply` | run | `""` |
 | `gate` | input | `audience` | no | `clearance` |
+| `gate` | input | `trusted-key-file` | hold, release, run | `""` |
+| `gate` | input | `trusted-key-thumbprint` | hold, release, run | `""` |
+| `gate` | input | `require-token` | hold, release, run | `false` |
 | `gate` | input | `args` | no | `""` |
 | `gate` | output | `clearance` | | |
 | `gate` | output | `result` | | |
@@ -278,15 +305,19 @@ One release version covers the images, the charts and the clients: `vX.Y.Z` name
 Python client are built at that version.
 
 Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
-revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
-in that release's copy of the document, which is also a release asset.
+revision is additive (a new route, a new optional field); a major revision is breaking. The one exception, a security fix in
+a patch release, is below. The revision a release shipped is in that release's copy of the document, which is also a
+release asset.
 
 | Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
-| `clearance-core.json` | 1.1.0 | v0.76.0 |
+| `clearance-core.json` | 1.2.0 | v0.76.0 |
+| `clearance-core.json` | 1.3.0 | v0.76.1 |
+| `clearance-core.json` | 1.4.0 | v0.77.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
+| `clearance-api.json` | 1.5.0 | v0.77.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
 Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
@@ -296,13 +327,17 @@ CI checks each pull request's two documents against the base branch's (`internal
 change fails without a new minor revision. A breaking one fails without a new major revision: a route, field or component
 removed, a field newly required in a request or newly optional in a response, a response's type or set of values changed,
 a request's narrowed, and any change the check cannot show to be additive.
+A response that names another component is additive when that component promises all that the old one did, and the old one
+stays in the document.
 (`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
 
 While the core is 0.x:
 
 - A breaking change to a stable item needs a **minor** release bump, a CHANGELOG entry under a **Breaking** heading, and
   an upgrade note in [upgrade.md](upgrade.md).
-- Patch releases never break a stable item.
+- Patch releases never break a stable item, with one exception: a security fix may narrow what a stable item accepts in a
+  patch release. Its entry stands under **Security** and says what is refused now, an upgrade note says what to do, and
+  the contract's revision moves by a minor step.
 
 From 1.0 the release version follows [semantic versioning](https://semver.org/spec/v2.0.0.html): a breaking change to a
 stable item is a major release.
@@ -352,6 +387,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core matches a member name in any case, the schema in one.
 - The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
   behind a good `action.properties.args` is ignored, while the schema checks both.
+- The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
+  description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
 The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
 clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
@@ -366,7 +403,7 @@ working.
 
 Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
 `argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
+([upgrade.md](upgrade/settings-and-names.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
 `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
 `CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
 (`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is
@@ -381,7 +418,7 @@ prefix `D/`, where `D` is the configured domain. The schema `$id` base applies o
 change-description work on (`change-description`, `kind`, `policy`, `clearance-yaml` and `agent-definition`), and comes from
 the compiled-in default, `clearancehq.dev` since 0.75.0 (`https://clearancehq.dev/schemas/`); the schemas published before
 them, the evidence and statement schemas among them, keep their own `$id` whatever the domain. From 0.75.0 every install
-names its domain: no chart and no service takes a default ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)).
+names its domain: no chart and no service takes a default ([upgrade.md](upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
 The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
 under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.

@@ -1,0 +1,1012 @@
+{
+  "apiVersion": "clearance.kind/v1",
+  "defaultTier": 1,
+  "description": "Example pack for a database-migration gate (examples/gates/db-migration): one item per statement of a pending PostgreSQL migration. A dropped or rewritten table or data is tier 3; a role, grant, owner or row-security change is tier 3; a statement the gate does not recognise is tier 3; an index is tier 2; the statements it recognises as harmless are the default tier 1. Copy it, rename it under your own reverse-DNS name, and sign it.",
+  "itemRules": [
+    {
+      "class": [
+        "data-integrity"
+      ],
+      "name": "db:data-loss",
+      "reason": "a dropped table or column, or a rewritten column or table, can lose data",
+      "tier": 3,
+      "types": [
+        "table"
+      ],
+      "when": "item.op == 'delete' || item.attrs.change in ['drop-column', 'rewrite-column', 'rewrite-table']"
+    },
+    {
+      "class": [
+        "data-integrity"
+      ],
+      "name": "db:data-rewrite",
+      "reason": "rows are updated, deleted, truncated or rewritten by code the gate cannot read",
+      "tier": 3,
+      "types": [
+        "data"
+      ],
+      "when": "item.op != 'create'"
+    },
+    {
+      "class": [
+        "privilege"
+      ],
+      "name": "db:privilege",
+      "reason": "a role or a grant changes who can reach the data",
+      "tier": 3,
+      "types": [
+        "role",
+        "grant"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "data-integrity"
+      ],
+      "name": "db:unrecognised",
+      "reason": "the gate does not recognise the statement, so it cannot call it harmless",
+      "tier": 3,
+      "types": [
+        "unknown"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "availability"
+      ],
+      "name": "db:index",
+      "reason": "an index build or drop changes how the database runs under load",
+      "tier": 2,
+      "types": [
+        "index"
+      ],
+      "when": "true"
+    }
+  ],
+  "itemTypes": [
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A table, schema or column: create-table, add-column, drop-column, rewrite-column, rewrite-table, drop-table.",
+      "ops": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "type": "table"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "Rows: insert, update, delete, truncate, or opaque code (a DO block) that may do any of them.",
+      "ops": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "type": "data"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "An index: create, alter or drop.",
+      "ops": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "type": "index"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A database role: create, alter or drop.",
+      "ops": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "type": "role"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A grant (create), a revoke (delete), or a change of owner or row security (update).",
+      "ops": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "type": "grant"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A statement recognised as harmless: a new view, sequence or schema, a comment.",
+      "ops": [
+        "create"
+      ],
+      "type": "other"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A statement the gate does not recognise, or could not read.",
+      "ops": [
+        "update"
+      ],
+      "type": "unknown"
+    }
+  ],
+  "name": "com.example.db-migration",
+  "root": "merkle/1",
+  "subjectSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "bind": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "sha256 of the bound migration files (clearance gate: bind.files)",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "output": {
+            "description": "sha256 of the redacted dry-run output (bind.output), when a gate binds it",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "bind"
+    ],
+    "type": "object"
+  },
+  "tests": [
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "create-table",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "table"
+          },
+          {
+            "attrs": {
+              "change": "insert",
+              "migration": "V2"
+            },
+            "id": "V2:1",
+            "op": "create",
+            "type": "data"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "dcc09275920c2c4a5c222e6d352eaf6458fb4f3470c60ad3aad369fffc7415db",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "tier": 1
+      },
+      "name": "a new table and its rows are tier 1"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "statement",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "other"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "9be0d4e3ff0280221f5a642432ba7f028be1d0e526d75505b6ad52333c2f928f",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "tier": 1
+      },
+      "name": "a view is tier 1"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "create-index",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "index"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "534ef8b856feee1e3da1b9e55e6cae990b179a3715734b80459247f2feeeadf3",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:index"
+        ],
+        "tier": 2
+      },
+      "name": "an index is tier 2"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "add-column",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "010fb08ea21229ad5a929dd0a4a798638079e576b1e8915fc938c7e587c3befa",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "tier": 1
+      },
+      "name": "an added column is tier 1"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "drop-column",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "d64580f90926bceef1574d27e96409383d46bafb4d127ff76c797521db8f9e0d",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss"
+        ],
+        "tier": 3
+      },
+      "name": "a dropped column is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "rewrite-column",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "69a3b910ac91b7ca3a2fa799fd8d9eb661531af001e20638234005e726db2c7b",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss"
+        ],
+        "tier": 3
+      },
+      "name": "a column rewritten in place is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "drop-table",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "delete",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "915d27ac55bedfb9e3399eadd1373686d3a4b39f57b64a94a1450aaaefcac01d",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss"
+        ],
+        "tier": 3
+      },
+      "name": "a dropped table is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "delete",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "delete",
+            "type": "data"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "9435967d86a5e7673bc1b593810fbebe7846adebd5cd5e658a4a4cfbaa5b69a1",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-rewrite"
+        ],
+        "tier": 3
+      },
+      "name": "deleted rows are tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "rewrite-table",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "3325f82af56f31450cf2de01fc47a47f3ab65a972542f16726243026681cefc1",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss"
+        ],
+        "tier": 3
+      },
+      "name": "a rewritten table is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "change-owner",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "grant"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "c7b62872a96ed55d28b13bea5f7b7d4cea1fa3972370aee169650e5a0bf462da",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:privilege"
+        ],
+        "tier": 3
+      },
+      "name": "a change of owner is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "unrecognised",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "unknown"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "25e2dadb7aae8761073ffdc060885cbf244df44599863d1bbbee7b6dc6c34fbe",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:unrecognised"
+        ],
+        "tier": 3
+      },
+      "name": "an unrecognised statement is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "opaque",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "data"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "1b0044709a9b7d8c5c36e4e34a9fac739deaaf0f49d045487f5e42646a5e7c93",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-rewrite"
+        ],
+        "tier": 3
+      },
+      "name": "a DO block is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "grant",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "grant"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "7029b82e46535b6511e6889992df684dc1d3303d10fccfe323d508a300998306",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:privilege"
+        ],
+        "tier": 3
+      },
+      "name": "a grant is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "create-role",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "role"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "ed5e19735ff00d73c42df1ac0f0d41bc32244bf473edac56dcdde559f0402853",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:privilege"
+        ],
+        "tier": 3
+      },
+      "name": "a role is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "create-index",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "index"
+          },
+          {
+            "attrs": {
+              "change": "drop-column",
+              "migration": "V2"
+            },
+            "id": "V2:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "82fbcbf97d25c14aa54caef944a50f5398afbf22473456c8f64c252d13358391",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss",
+          "db:index"
+        ],
+        "tier": 3
+      },
+      "name": "the highest statement decides"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "statement",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "create",
+            "type": "other"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "kind": "com.example.db-migration",
+          "root": "5936a230d05ce949ab07d9cb4a171c7772906eb9af2a7f7c6314ff6737d11408",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "refused": "DG-UNBOUND"
+      },
+      "name": "an unbound change is refused"
+    }
+  ],
+  "version": 1
+}

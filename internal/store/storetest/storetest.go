@@ -49,6 +49,7 @@ func Run(t *testing.T, open Opener) {
 		{"LatestConfig", testLatestConfig},
 		{"LatestModel", testLatestModel},
 		{"LatestModelWindow", testLatestModelWindow},
+		{"LatestModelRan", testLatestModelRan},
 		{"HasOutcome", testHasOutcome},
 		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
@@ -532,6 +533,7 @@ func testLatestModel(t *testing.T, open Opener) {
 	appendOne(t, s, reg("deploy.request", "ch-6", "a", "dev", "c1", opt{}))                           // another env
 	appendOne(t, s, reg("deploy.request", "ch-7", "b", "prod", "c1", opt{}))                          // another app
 	appendOne(t, s, reg("deploy.request", "ch-8", "a", "prod", "c1", opt{name: "other"}))             // another object
+	putStates(t, s, "ch-8", store.StateCleared)                                                       // ran (CF-45)
 	appendOne(t, s, reg("deploy.request", "ch-9", "a", "prod", "c1", opt{api: "other.example/v1"}))   // another group
 	appendOne(t, s, reg("deploy.request", "ch-10", "a", "prod", "c1", opt{target: "org/repo#7@abc"})) // a pull request's check
 	appendOne(t, s, reg("deploy.request", "ch-11", "a", "prod", "c1", opt{state: "denied"}))          // denied
@@ -544,6 +546,7 @@ func testLatestModel(t *testing.T, open Opener) {
 		t.Fatalf("other: %v, %v", got, err)
 	}
 	last := appendOne(t, s, reg("deploy.request", "ch-12", "a", "prod", "c1", opt{state: "cleared"}))
+	putStates(t, s, "ch-12", store.StateCleared)
 	appendOne(t, s, reg("deploy.recorded", "ch-13", "a", "prod", "c1", opt{state: "record-only"}))
 	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-13"); err != nil || got["hash"] != last["hash"] {
 		t.Fatalf("except ch-13: %v, %v", got, err)
@@ -584,6 +587,7 @@ func testLatestModelWindow(t *testing.T, open Opener) {
 	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
 	other := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "other"}
 	old := appendOne(t, s, reg("deploy.request", "ch-old", "c1", "llm", "org/repo@abcdef0", "cleared", true))
+	putStates(t, s, "ch-old", store.StateCleared)
 	// window members that are never the answer: a pull request's check, a denied registration, the change excepted
 	appendOne(t, s, reg("deploy.request", "ch-pr", "c1", "other", "org/repo#7@abc", "holding", true))
 	appendOne(t, s, reg("deploy.request", "ch-denied", "c1", "other", "org/repo@abcdef0", "denied", true))
@@ -599,6 +603,7 @@ func testLatestModelWindow(t *testing.T, open Opener) {
 		t.Fatalf("at the window's edge: %v, %v", got, err)
 	}
 	newest := appendOne(t, s, reg("deploy.request", "ch-new", "c1", "other", "org/repo@abcdef0", "cleared", true))
+	putStates(t, s, "ch-new", store.StateCleared)
 	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-self"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("past the window: %v, %v", got, err)
 	}
@@ -608,6 +613,118 @@ func testLatestModelWindow(t *testing.T, open Opener) {
 	if err := s.Atomic(bg, func(tx store.Tx) error {
 		if got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, ""); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("tx past the window: %v, %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// putStates writes change id in each state in turn, one transaction each, as the gate moves it (CF-45).
+func putStates(t *testing.T, s store.Store, id string, states ...string) {
+	t.Helper()
+	for _, st := range states {
+		if err := s.Atomic(bg, func(tx store.Tx) error {
+			return tx.PutChange(bg, change(id, "a", st, "org/repo", 0, id, "2026-01-01"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// testLatestModelRan (CF-45): LatestModel names only a model that ran. A registration whose change was held and then
+// denied, expired or superseded is skipped; one whose change was cleared, whatever followed, counts, and so does a
+// record-only one. A change with no row answers from the chain: a deploy.clear that left it cleared counts, one by one
+// of several people (the change still holding) does not.
+func testLatestModelRan(t *testing.T, open Opener) {
+	s := open(t, nil)
+	reg := func(id, cluster, model string) store.Record {
+		return appendOne(t, s, store.Event{"tool": "deploy.request", "target": "org/repo@" + id,
+			"change": map[string]any{"id": id, "app": "a", "env": "prod", "cluster": cluster, "state": "holding"},
+			"serving_models": []any{map[string]any{"apiVersion": "serving.kserve.io/v1beta1", "kind": "InferenceService", "namespace": "ns", "name": "llm",
+				"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": model}}}}})
+	}
+	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
+	from := func(cluster, except string) string {
+		t.Helper()
+		got, err := s.LatestModel(bg, "a", "prod", cluster, llm, except)
+		if errors.Is(err, store.ErrNotFound) {
+			return "none"
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got["serving_models"].([]any)[0].(map[string]any)["values"].([]any)[0].(map[string]any)["value"].(string)
+	}
+	// held-then-denied v4 after a cleared v2: from v2
+	reg("d-v2", "denied", "v2")
+	putStates(t, s, "d-v2", "holding", store.StateCleared)
+	reg("d-v4", "denied", "v4")
+	putStates(t, s, "d-v2", "superseded")
+	putStates(t, s, "d-v4", "holding", "denied")
+	if got := from("denied", ""); got != "v2" {
+		t.Fatalf("held then denied v4: from %s, want v2", got)
+	}
+	// held-then-superseded v4 (by v5, the registration reading): from v2
+	reg("s-v2", "superseded", "v2")
+	putStates(t, s, "s-v2", store.StateCleared)
+	reg("s-v4", "superseded", "v4")
+	putStates(t, s, "s-v2", "superseded")
+	putStates(t, s, "s-v4", "holding")
+	reg("s-v5", "superseded", "v5")
+	putStates(t, s, "s-v4", "superseded")
+	putStates(t, s, "s-v5", "holding")
+	if got := from("superseded", "s-v5"); got != "v2" {
+		t.Fatalf("held then superseded v4: from %s, want v2", got)
+	}
+	// held-then-expired is the same
+	reg("e-v2", "expired", "v2")
+	putStates(t, s, "e-v2", store.StateCleared)
+	reg("e-v4", "expired", "v4")
+	putStates(t, s, "e-v4", "holding", "expired")
+	if got := from("expired", ""); got != "v2" {
+		t.Fatalf("held then expired v4: from %s, want v2", got)
+	}
+	// cleared-then-superseded v3 counts
+	reg("c-v2", "cleared", "v2")
+	putStates(t, s, "c-v2", store.StateCleared)
+	reg("c-v3", "cleared", "v3")
+	putStates(t, s, "c-v2", "superseded")
+	putStates(t, s, "c-v3", "holding", store.StateCleared)
+	reg("c-v4", "cleared", "v4")
+	putStates(t, s, "c-v3", "superseded")
+	putStates(t, s, "c-v4", "holding")
+	if got := from("cleared", "c-v4"); got != "v3" {
+		t.Fatalf("cleared then superseded v3: from %s, want v3", got)
+	}
+	// a change cleared and then excepted (it landed out of band) ran too
+	putStates(t, s, "c-v3", "exception")
+	if got := from("cleared", "c-v4"); got != "v3" {
+		t.Fatalf("cleared then exception v3: from %s, want v3", got)
+	}
+	// a record-only registration counts with no change row
+	appendOne(t, s, store.Event{"tool": "deploy.recorded", "target": "org/repo@r-v6", "change": map[string]any{"id": "r-v6", "app": "a", "env": "prod", "cluster": "cleared", "state": "record-only"},
+		"serving_models": []any{map[string]any{"apiVersion": "serving.kserve.io/v1beta1", "kind": "InferenceService", "namespace": "ns", "name": "llm",
+			"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": "v6"}}}}})
+	if got := from("cleared", "c-v4"); got != "v6" {
+		t.Fatalf("record-only v6: from %s, want v6", got)
+	}
+	// no change row: the chain answers
+	reg("n-v2", "chain", "v2")
+	appendOne(t, s, store.Event{"tool": "deploy.clear", "change": map[string]any{"id": "n-v2", "app": "a", "env": "prod", "cluster": "chain", "state": store.StateCleared}})
+	reg("n-v3", "chain", "v3")
+	appendOne(t, s, store.Event{"tool": "deploy.clear", "change": map[string]any{"id": "n-v3", "app": "a", "env": "prod", "cluster": "chain", "state": "holding"}})
+	if got := from("chain", ""); got != "v2" {
+		t.Fatalf("no row: from %s, want v2", got)
+	}
+	// a change that clears in the transaction that reads counts there
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		if err := tx.PutChange(bg, change("d-v4", "a", store.StateCleared, "org/repo", 0, "d-v4", "2026-01-01")); err != nil {
+			return err
+		}
+		got, err := tx.LatestModel(bg, "a", "prod", "denied", llm, "")
+		if err != nil || got["change"].(map[string]any)["id"] != "d-v4" {
+			t.Fatalf("tx: %v, %v", got, err)
 		}
 		return nil
 	}); err != nil {

@@ -324,8 +324,14 @@ writes for definitions, targets, protection and outcomes). Revision 11 adds it t
 gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
 core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
 (a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
-reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the
-next free one at the time the change merges.
+reads the tasks its own principal opened. The revision number is the next free one at the time the change merges.
+
+Task ownership is per caller: the session reader's task is the pair (`caller.principal`, `task_id`), so two callers that
+use the same `task_id` have two separate tasks, and a record is visible only to the caller it names. The caller chooses
+the id, so choose it at random, with at least 128 bits from a cryptographically secure random number generator (for
+example 32 hex characters). A `session.open` that asks for no `task_id` gets `t-<session id>` (a leading `s-` removed),
+which is only as unguessable as the session id the caller sent. A person's read is keyed differently: the claimed
+`principal` of the first `session.open` of the `task_id`, whichever caller wrote it.
 
 ## The audit.event kind (C-23)
 
@@ -346,7 +352,7 @@ The core writes the kind itself for two events, with itself as `provider` and no
 
 The core's own records of a mirrored stream ([sync.md](sync.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
 `sync.accepted`, each with `principal` (verified: the admin who registered the stream, the caller who sent the batch) and `sync`
-(the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier; for a batch its first and last
+(the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier, plus `readers` when the stream has or had any, `[]` when the change cleared them; for a batch its first and last
 `seq`, its count, the stream's head hash after it and the RFC 6962 root over the batch's record hashes). The mirrored records
 themselves are not in this chain. `sync.accepted` is written in the transaction that stores the batch.
 
@@ -375,12 +381,14 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | Field | Group | On | Tag |
 |---|---|---|---|
 | `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
-| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
-render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same
-app, environment and cluster that names the object, and fills the `from` the plugin could not send
-([subjects.md](gate/subjects.md)). A pull request's check registration and a denied one are not read. The read runs
+render, it takes, per `InferenceService`, the newest registration of a pushed commit (`pr: 0`) of the same app,
+environment and cluster that names the object and whose model ran, and fills the `from` the plugin could not send
+([subjects.md](gate/subjects.md)). A model ran when its change was ever cleared (a change cleared and later superseded
+counts) or it was recorded in record-only mode (CF-45). A pull request's check registration is not read, and neither is
+one whose change was never cleared: held and then denied, expired or superseded. The read runs
 inside the registration's transaction, so it is bounded: it looks only at the target's newest 500 registration records
 that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatever object, state or pull request it
 names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first
@@ -391,7 +399,8 @@ long since have been replaced. The field is not
 
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
-Optional fields, additive (`x-clearance-revision` is 12; the `schema` string is unchanged, so a record is still
+Optional fields, additive (`x-clearance-revision` was 12 for them, and is 15 with
+`business_ref_key`; the `schema` string is unchanged, so a record is still
 `clearance.evidence/v1`), one revision for the foreign profile ([core.md](core/binary-api.md#the-foreign-profile-gw-2)) and for
 trace correlation:
 
@@ -404,6 +413,7 @@ trace correlation:
 | `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
 | `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
 | `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
+| `business_ref_key` | provenance | revision 15 (OC-3): a record whose `business_ref` is hashed: the id of the key it was hashed with | verified |
 
 On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
 the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
@@ -420,10 +430,16 @@ checks them. They are written on every decision it records, native and foreign, 
 | Field | Read from | Recorded as |
 |---|---|---|
 | `trace_id`, `span_id` | the W3C `traceparent` header (`00-<32 hex>-<16 hex>-<2 hex>`) | the 32-hex trace id and 16-hex parent span id, as sent |
-| `business_ref` | the `baggage` header's one key named by `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`; unset by default, so no baggage is read) | the SHA-256 (hex) of the value; the value itself only when the calling provider has `intent_capture: full`, as for `intent` |
+| `business_ref` | the `baggage` header's one key named by `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`; unset by default, so no baggage is read) | the HMAC-SHA-256 (hex) of the value under the core's correlation key; the value itself only when the calling provider has `intent_capture: full`, as for `intent` |
+| `business_ref_key` | the correlation key | the first 16 hex of SHA-256 over the key, on every record with a hashed `business_ref` |
 
-- `business_ref` is an **unsalted** SHA-256 of the business key's value, so anyone who can guess the value (an order or
-  ticket number) can confirm it by hashing the guess. Treat it as a correlation handle, not a secret.
+- `business_ref` is a **keyed** hash (revision 15): without the key, a reader of records cannot confirm a guessed order
+  or ticket number by hashing it. The key is a file of at least 32 random bytes
+  (`CLEARANCE_CORRELATION_HMAC_KEY_FILE`, chart `core.correlation.hmacKey.existingSecret`), and the core does not start
+  with `businessKey` set and no key. Whoever holds the key, or may ask the lookup below, can still test a guess.
+- **Rotation.** Change the key and restart the core and clearance-api. Records written from then on carry the new
+  `business_ref_key`. Earlier records are not rewritten, and the lookup below does not find them by value.
+- Records that 0.76.x wrote have an unsalted SHA-256 in `business_ref` and no `business_ref_key`. They stay as written.
 - A malformed `traceparent` (wrong length or separators, not lowercase hex, version `ff`, an all-zero trace or span id,
   or more than one header) is **ignored**: nothing is recorded, the call is decided as it would have been, and the
   core logs that a correlation header was ignored. So is an unusable baggage value (empty, over 256 bytes, not UTF-8, a
@@ -434,6 +450,12 @@ checks them. They are written on every decision it records, native and foreign, 
   fields.
 - Finding a record from a trace: `GET /v1/evidence?trace=<trace id>` and `clearance evidence --trace <trace id>` list
   the records that carry it (newest first, within what the caller may see).
+- Finding a record from the business value: `GET /v1/evidence?business=<value>` and `clearance evidence --business
+  <value>` take the **raw** value. clearance-api hashes it with its current key and lists the records whose
+  `business_ref` and `business_ref_key` match, newest first, within what the caller may see. It does not find records
+  written under an older key, records that keep the value itself (`intent_capture: full`), or records from 0.76.x.
+  Without the key the filter is refused (400). Clearance does not log the value, but it is part of the request's URL, so
+  a proxy or load balancer in front of clearance-api may log it.
 
 A gateway ties its own span to the record the other way round: the answer's `decision_id` is the record's `seq`, so it
 sets it as an attribute of the span that made the call (for example `clearance.decision_id`), and a person goes from
@@ -453,6 +475,12 @@ them on every `deploy.outcome` it reports:
 
 `outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
 status beside it. Both are the gate's word, like every member of `outcome`.
+
+## The apply path of a change (revision 16: SDK-10, experimental)
+
+`apply_path`, `{declared, status, environment?, detail?}`, is optional and additive: it is on every `deploy.*` record about a
+change whose registration declared an `applyPath`, and on no other. It is claimed, never in the record's `verified` list. Its
+values, and why `status` is not `verified` yet: [cli-gate.md](cli-gate.md#the-apply-path).
 
 ## Versioning rule
 

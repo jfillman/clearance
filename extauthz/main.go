@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 )
 
 var version = "dev"
@@ -42,6 +44,7 @@ type config struct {
 	listen, coreURL, tokenFile, caFile string
 	tlsCert, tlsKey, clientCA          string
 	timeout                            time.Duration
+	maxCalls                           int
 	settings                           Settings
 }
 
@@ -55,6 +58,7 @@ func configFromEnv(getenv func(string) string) (config, error) {
 		tlsKey:    getenv("CLEARANCE_EXTAUTHZ_TLS_KEY_FILE"),
 		clientCA:  getenv("CLEARANCE_EXTAUTHZ_CLIENT_CA_FILE"),
 		timeout:   2 * time.Second,
+		maxCalls:  defaultMaxCalls,
 		settings: Settings{
 			AgentExtension: orDefault(getenv("CLEARANCE_EXTAUTHZ_AGENT_EXTENSION"), "clearance.agent"),
 			AgentHeader:    getenv("CLEARANCE_EXTAUTHZ_AGENT_HEADER"),
@@ -70,6 +74,13 @@ func configFromEnv(getenv func(string) string) (config, error) {
 			return c, fmt.Errorf("CLEARANCE_EXTAUTHZ_TIMEOUT %q is not a positive duration", v)
 		}
 		c.timeout = d
+	}
+	if v := getenv("CLEARANCE_EXTAUTHZ_MAX_CALLS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxCallsCeiling {
+			return c, fmt.Errorf("CLEARANCE_EXTAUTHZ_MAX_CALLS %q is not a whole number from 1 to %d", v, maxCallsCeiling)
+		}
+		c.maxCalls = n
 	}
 	if v := getenv("CLEARANCE_EXTAUTHZ_MODEL_PATHS"); v != "" {
 		c.settings.ModelPaths = strings.Split(v, ",")
@@ -109,15 +120,34 @@ func httpClient(caFile string, timeout time.Duration) (*http.Client, error) {
 
 // The gRPC server's limits. A message over maxRecvMsgSize is refused by gRPC, which the gateway takes as a deny, and
 // nothing is recorded; it leaves room above maxBody for the headers and attributes. maxConcurrentStreams is per
-// connection: it bounds what one connection can make the adapter hold, not the total over many.
+// connection: it bounds what one connection can make the adapter hold, and admission bounds the total over all of them.
+// maxCallsCeiling refuses a bound that would be no bound.
 const (
 	maxRecvMsgSize       = 2 << 20
 	maxConcurrentStreams = 16
+	maxCallsCeiling      = 10000
+	// maxHeaderListSize is the most gRPC metadata a call may carry. grpc-go's default is 16 MiB, which the server would
+	// decode from every stream's headers, a refused one's too, before the bound on calls in flight is asked. The request
+	// being checked, with its own headers, travels in the message and is not counted here.
+	//
+	// What Envoy's ext_authz client sends, each field counted as HTTP/2 counts it (name + value + 32 bytes): the
+	// pseudo-headers, content-type, te, user-agent and grpc-timeout are about 0.5 KiB; request id, forwarded-for and
+	// tracing headers (tracestate up to 512 bytes) about 1.5 KiB. That is 2 KiB, and 16 KiB leaves 14 KiB for what an
+	// operator adds with the filter's initial_metadata, such as a token.
+	//
+	// It does not limit how many refused calls grpc-go keeps; listener.go does.
+	maxHeaderListSize = 16 << 10
 )
 
-// newGRPCServer is the listener's server with its limits.
-func newGRPCServer(creds grpc.ServerOption) *grpc.Server {
-	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams))
+// newGRPCServer is the listener's server with its limits. extra is for tests: a later option wins. A connection that has
+// not finished its handshake is closed after the admission's connectionTimeout, unless extra names another.
+func newGRPCServer(creds grpc.ServerOption, a *admission, extra ...grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append([]grpc.ServerOption{creds, grpc.MaxRecvMsgSize(maxRecvMsgSize),
+		grpc.MaxConcurrentStreams(maxConcurrentStreams), grpc.MaxHeaderListSize(maxHeaderListSize),
+		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept),
+		grpc.StatsHandler(connContext{}),
+		grpc.ConnectionTimeout(a.connectionTimeout),
+		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: a.maxIdle})}, extra...)...)
 }
 
 // certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a
@@ -197,7 +227,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 2
 	}
-	gs := newGRPCServer(creds)
+	adm := newAdmission(cfg.maxCalls, cfg.timeout, log)
+	gs := newGRPCServer(creds, adm)
 	authv3.RegisterAuthorizationServer(gs, &Server{
 		Core:     &Core{URL: cfg.coreURL, TokenFile: cfg.tokenFile, Client: hc},
 		Settings: cfg.settings, Timeout: cfg.timeout, Log: log,
@@ -205,8 +236,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(gs, hs)
 	log.Info("clearance-extauthz starting", "version", version, "listen", lis.Addr().String(), "core", cfg.coreURL,
-		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String())
-	err = serveUntilDrained(ctx, func() error { return gs.Serve(lis) }, func() {
+		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String(), "max_calls", cfg.maxCalls)
+	err = serveUntilDrained(ctx, func() error { return gs.Serve(adm.listen(lis)) }, func() {
 		hs.Shutdown()
 		drain(gs, drainPeriod)
 	})

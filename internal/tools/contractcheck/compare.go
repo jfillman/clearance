@@ -23,7 +23,11 @@ const (
 
 const refPrefix = "#/components/schemas/"
 
-type differ struct{ changes []change }
+type differ struct {
+	changes  []change
+	old, new map[string]any  // each document's component schemas
+	refs     map[string]bool // the pairs of components a response's changed $ref is being compared through
+}
 
 func (d *differ) additive(where, what string) {
 	d.changes = append(d.changes, change{where: where, what: what})
@@ -69,7 +73,8 @@ func object(v any) map[string]any {
 // compare is every difference from old to new that a client could see. Descriptions, summaries and titles are
 // prose, and info.version is what judge holds the differences against.
 func compare(old, new map[string]any) []change {
-	d := &differ{}
+	schemas := func(doc map[string]any) map[string]any { return object(object(doc["components"])["schemas"]) }
+	d := &differ{old: schemas(old), new: schemas(new), refs: map[string]bool{}}
 	uses := directions(old, new)
 	keys(old, new, func(k string, o, n any, _, _ bool) {
 		switch k {
@@ -473,10 +478,34 @@ func (d *differ) schema(where string, old, new any, dir direction) {
 			}
 			// A further oneOf member can make a value match twice, so only anyOf widens.
 			d.set(at, before, after, k == "anyOf" && dir == request)
-		default: // $ref, format, pattern, the bounds, and whatever comes next
+		case "$ref":
+			d.ref(at, ov, nv, dir)
+		default: // format, pattern, the bounds, and whatever comes next
 			d.same(at, ov, nv)
 		}
 	})
+}
+
+// ref is a $ref that names another component. In a response it is additive when the new component promises all that the
+// old one did and the old one is still there, for the clients that name their types by it. In a request it breaks.
+func (d *differ) ref(where string, old, new any, dir direction) {
+	from, _ := old.(string)
+	to, _ := new.(string)
+	from, ok1 := strings.CutPrefix(from, refPrefix)
+	to, ok2 := strings.CutPrefix(to, refPrefix)
+	before, inOld := d.old[from]
+	after, inNew := d.new[to]
+	_, kept := d.new[from]
+	if dir != response || !ok1 || !ok2 || !inOld || !inNew || !kept {
+		d.same(where, old, new)
+		return
+	}
+	pair := from + " -> " + to
+	d.additive(where, pair)
+	if !d.refs[pair] {
+		d.refs[pair] = true
+		d.schema(where+" ("+pair+")", before, after, dir)
+	}
 }
 
 func onlyAnyOf(s map[string]any) bool {

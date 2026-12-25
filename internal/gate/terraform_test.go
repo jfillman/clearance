@@ -205,19 +205,27 @@ func TestADestroyInAProtectedWorkspaceNeverClearsByPolicy(t *testing.T) {
 func TestALooserWorkspacesBlockIsDGPolicy(t *testing.T) {
 	gone := plan(nil, res("aws_instance.bastion", "aws_instance", destroy))
 	for name, ws := range map[string]any{
-		"unprotect":        map[string]any{"unprotected": []any{"network/lab/*"}},
-		"tier 1 types":     map[string]any{"tiers": map[string]any{"1": map[string]any{"types": []any{"aws_iam_role"}}}},
-		"tier 0 types":     map[string]any{"tiers": map[string]any{"0": map[string]any{"types": []any{"aws_instance"}}}},
-		"protected: false": map[string]any{"protected": false},
-		"a non-list":       map[string]any{"protected": "network/*"},
-		"a non-string":     map[string]any{"tiers": map[string]any{"3": map[string]any{"types": []any{3}}}},
-		"other keys":       map[string]any{"tiers": map[string]any{"3": map[string]any{"kinds": []any{"Secret"}}}},
-		"not a mapping":    []any{"network/lab"},
+		"unprotect":                         map[string]any{"unprotected": []any{"network/lab/*"}},
+		"tier 1 types":                      map[string]any{"tiers": map[string]any{"1": map[string]any{"types": []any{"aws_iam_role"}}}},
+		"tier 0 types":                      map[string]any{"tiers": map[string]any{"0": map[string]any{"types": []any{"aws_instance"}}}},
+		"protected: false":                  map[string]any{"protected": false},
+		"a non-list":                        map[string]any{"protected": "network/*"},
+		"a non-string":                      map[string]any{"tiers": map[string]any{"3": map[string]any{"types": []any{3}}}},
+		"other keys":                        map[string]any{"tiers": map[string]any{"3": map[string]any{"kinds": []any{"Secret"}}}},
+		"not a mapping":                     []any{"network/lab"},
+		"a tier-3 glob over 256 characters": map[string]any{"tiers": map[string]any{"3": map[string]any{"types": []any{strings.Repeat("a", 257)}}}},
+		"a tier-2 glob over 256 characters": map[string]any{"tiers": map[string]any{"2": map[string]any{"types": []any{"aws_vpc", strings.Repeat("a", 257)}}}},
 	} {
 		_, err := classify(t, tfChange(gone, map[string]any{"policy": map[string]any{"workspaces": ws}}), baseline)
 		if r, s := ruleOf(err); r != "DG-POLICY" || s != 400 {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// A glob of exactly 256 characters (counted as characters, not bytes) loads, and the plan is tiered by its rules.
+	long := map[string]any{"workspaces": map[string]any{"tiers": map[string]any{"3": map[string]any{"types": []any{strings.Repeat("é", 256)}},
+		"2": map[string]any{"types": []any{strings.Repeat("a", 256)}}}}}
+	if c := mustClassify(t, tfChange(plan(nil, res("aws_vpc.lab", "aws_vpc", update, "/tags/Owner")), map[string]any{"policy": long}), baseline); c.Tier != 1 {
+		t.Fatalf("a 256-character glob: tier %d %v", c.Tier, c.Reasons)
 	}
 	f := newGate(t)
 	out := f.register(t, "ci", tfChange(gone, map[string]any{"policy": map[string]any{"workspaces": map[string]any{"unprotected": []any{"*"}}}}))
@@ -317,7 +325,11 @@ func TestARegisteredPlanIsRecordedWithItsSubject(t *testing.T) {
 	if stored.Subject == nil || stored.Subject.PlanJSONDigest != planJSON || stored.Subject.Summary.Update != 1 {
 		t.Fatalf("stored %+v", stored.Subject)
 	}
-	for _, rec := range f.records(t, "") {
+	recs := f.changeRecords(t)
+	if len(recs) == 0 {
+		t.Fatal("no records")
+	}
+	for _, rec := range recs {
 		subj, _ := rec["subject"].(map[string]any)
 		d, _ := subj["digests"].(map[string]any)
 		if subj["kind"] != "terraform-plan" || subj["name"] != "network/lab" || d["sha256"] != planDigest ||

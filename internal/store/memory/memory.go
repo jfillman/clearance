@@ -33,6 +33,7 @@ type Store struct {
 	records [][]byte     // canonical record bytes, by seq
 	head    evidence.Checkpoint
 	changes map[string]store.Change
+	cleared map[string]bool // the changes ever written in store.StateCleared (CF-45: Postgres's ever_cleared column)
 	defs    []store.Definition
 	targets map[string]store.TargetSet
 	protect map[string]store.ProtectionSet
@@ -69,7 +70,7 @@ var ErrTxDone = errors.New("memory: transaction is finished")
 
 // New returns an empty store.
 func New() *Store {
-	return &Store{head: evidence.Start, changes: map[string]store.Change{}, targets: map[string]store.TargetSet{}, protect: map[string]store.ProtectionSet{}, tokens: map[string]store.Token{},
+	return &Store{head: evidence.Start, changes: map[string]store.Change{}, cleared: map[string]bool{}, targets: map[string]store.TargetSet{}, protect: map[string]store.ProtectionSet{}, tokens: map[string]store.Token{},
 		keys: map[string]store.SigningKey{}, feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, trees: map[string]store.TreePeople{}}
 }
 
@@ -111,7 +112,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	if closed {
 		return ErrClosed
 	}
-	t := &tx{s: s, head: head, changes: map[string]store.Change{}, tokens: map[string]store.Token{},
+	t := &tx{s: s, head: head, changes: map[string]store.Change{}, cleared: map[string]bool{}, tokens: map[string]store.Token{},
 		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, trees: map[string]store.TreePeople{}}
 	defer func() {
 		t.mu.Lock()
@@ -129,6 +130,9 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	s.head = t.head
 	for id, c := range t.changes {
 		s.changes[id] = c
+	}
+	for id := range t.cleared {
+		s.cleared[id] = true
 	}
 	if t.defs != nil {
 		s.defs = *t.defs
@@ -183,6 +187,7 @@ type tx struct {
 	records [][]byte
 	written []store.WrittenKey // the labels of records, counted only if the transaction commits
 	changes map[string]store.Change
+	cleared map[string]bool
 	defs    *[]store.Definition
 	targets map[string]store.TargetSet
 	protect map[string]store.ProtectionSet
@@ -232,10 +237,16 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	c.Record = bytes.Clone(c.Record)
 	// pg.py's upsert: an existing change keeps its app, env, repo, pr and head; state, expiry and record move.
 	if old, ok := t.change(c.ID); ok {
+		if old.State == store.StateCleared {
+			t.cleared[c.ID] = true // CF-45: as the Postgres upsert does, from the stored row
+		}
 		old.State, old.ExpiresAt, old.Record = c.State, c.ExpiresAt, c.Record
 		c = old
 	}
 	t.changes[c.ID] = c
+	if c.State == store.StateCleared {
+		t.cleared[c.ID] = true // CF-45: never unset
+	}
 	return nil
 }
 
@@ -447,6 +458,7 @@ type view struct {
 	head    evidence.Checkpoint
 	records [][]byte
 	changes map[string]store.Change
+	cleared map[string]bool
 	defs    []store.Definition
 	targets map[string]store.TargetSet
 	protect map[string]store.ProtectionSet
@@ -499,12 +511,20 @@ func (s *Store) view() (view, error) {
 	for k, v := range s.packets {
 		packets[k] = v
 	}
-	return view{packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), defs: s.defs,
+	return view{packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), cleared: flags(s.cleared), defs: s.defs,
 		tokens: tokens, keys: s.keys, lkeys: s.lkeys, feeds: feeds, atts: atts, glass: glass, trees: trees}, nil
 }
 
 func maps(m map[string]store.Change) map[string]store.Change {
 	out := make(map[string]store.Change, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func flags(m map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(m))
 	for k, v := range m {
 		out[k] = v
 	}
@@ -524,6 +544,9 @@ func (t *tx) view() (view, error) {
 	v.records = append(v.records, t.records...)
 	for id, c := range t.changes {
 		v.changes[id] = c
+	}
+	for id := range t.cleared {
+		v.cleared[id] = true
 	}
 	if t.defs != nil {
 		v.defs = *t.defs
@@ -744,9 +767,31 @@ func (v view) latestModel(app, env, cluster string, object store.ServingObject, 
 		if c["state"] == "denied" || c["id"] == except {
 			continue
 		}
+		// CF-45: a model that ran. A record-only registration always did; an enforced one only if its change was ever cleared.
+		if id, _ := c["id"].(string); r["tool"] == "deploy.request" && !v.everCleared(id) {
+			continue
+		}
 		return r, nil
 	}
 	return nil, store.ErrNotFound
+}
+
+// everCleared mirrors the Postgres read: a change with a row answers from the flag PutChange keeps, or its state
+// cleared; one with no row (a store loaded from a chain) from the chain's deploy.clear records whose change state is cleared, as the backfill does.
+func (v view) everCleared(id string) bool {
+	if v.cleared[id] {
+		return true
+	}
+	if c, ok := v.changes[id]; ok {
+		return c.State == store.StateCleared
+	}
+	for _, raw := range v.records {
+		r := decode(raw)
+		if c, _ := r["change"].(map[string]any); r["tool"] == "deploy.clear" && c["id"] == id && c["state"] == store.StateCleared {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) HasOutcome(ctx context.Context, seq int64) (bool, error) {

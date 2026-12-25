@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -61,6 +62,10 @@ type Config struct {
 	ExtraVias []string `json:"extraVias"`
 	// Fresh is how recent a person's sign-in must be per action (CLEARANCE_FRESH_AUTH_*; zero values: no requirement).
 	Fresh Freshness `json:"fresh"`
+	// RequireVerifiedApplyPath are the targets that require a verified apply path at tier 2 and above
+	// (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH, SDK-10), "[<kind glob>:]<cluster glob>/<env glob>" as ParseProtected
+	// reads them. Empty (the default): none does. FromEnv refuses any other value until the core records verified.
+	RequireVerifiedApplyPath []string `json:"requireVerifiedApplyPath,omitempty"`
 }
 
 // verifierApp matches the principals of a pipeline in an app's cicd namespace: <ns>/<sa> (in-cluster) and
@@ -109,6 +114,12 @@ type Service struct {
 	Directory Directory       // nil: nobody is in any group
 	Tools     review.Registry
 	Parse     definitions.Parser
+	// ApplyPathRules reads a GitHub environment's deployment protection rules for the github-environment apply path
+	// (the GitHub App), and ApplyPathAppID is the App's id a rule must name. nil: the path is recorded as claimed.
+	ApplyPathRules applypath.RuleLister
+	ApplyPathAppID string
+	// ApplyPathTimeout bounds those reads together, per registration; 0 is DefaultApplyPathTimeout.
+	ApplyPathTimeout time.Duration
 	// OnAnswered is called (non-blocking, after the commit) when a waiting GitHub deployment got its answer: the
 	// GitHub App's delivery poke.
 	OnAnswered []func()
@@ -167,6 +178,12 @@ func (s *Service) op(ctx context.Context, fn func(tx store.Tx, w *writer) error)
 			// The operation says its refusal leaves nothing behind (Register): roll the whole transaction back.
 			failed = w.fail
 			return w.fail
+		}
+		var long *store.IDTooLongError
+		if errors.As(result, &long) {
+			// The database refused the insert, so the transaction cannot commit: roll it back and answer with why.
+			failed = result
+			return result
 		}
 		w.signFeeds() // the touched clusters' grant feeds, in this transaction
 		if w.err != nil {
@@ -239,7 +256,7 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	ev := store.Event{
 		"ts": pycompat.ISO(w.now), "task_id": strOrNil(c.TaskID), "session": nil, "parent": nil, "principal": principal,
 		"agent": strOrNil(c.Agent), "tool": tool, "tier": nil, "decision": decision, "rule": strOrNil(rule),
-		"target": c.TargetOf(), "args_sha256": pycompat.ArgsDigest(args), "result": result, "app": c.App,
+		"target": c.TargetOf(), "args_sha256": pycompat.ArgsDigest(args), "result": evidence.CutResult(result), "app": c.App,
 		"boundary": "deployment", "change": c.Summary(), "subject": c.recordSubject(), "policy": c.PolicyGroup(),
 	}
 	for _, x := range extra {
@@ -373,6 +390,8 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		// until the app's owner is set and the change registered again (docs/directory.md, An app with no owner).
 		slog.WarnContext(ctx, "gate: the app has no owner group; no one can give its owner clear", "app", req.App, "change", req.ID())
 	}
+	// The apply path is read before the write, like the owner group: GitHub must not hold the lock or the transaction.
+	req.applyPath = s.assessApplyPath(ctx, p, req)
 	if req.Enforcement == EnforcementRecordOnly {
 		return s.registerRecordOnly(ctx, p, req, body)
 	}
@@ -465,6 +484,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		} else if cerr != nil {
 			return cerr
 		}
+		if err := s.applyPathRefusal(req, c.Tier); err != nil {
+			return err // refused whole: nothing superseded, opened or recorded
+		}
 		warnEmptyOwnerGroup(ctx, req, &c, emptyOwner)
 		now := PyTime{w.now}
 		to := map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
@@ -502,11 +524,12 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
+			ch.ApplyPath = req.applyPath // what this registration declared and the core found now
 			// The kind in force now decided this evaluation: its pack (a reload may have replaced it), the rules that
 			// fired and the description as sent this time, never the first registration's.
 			ch.Kind, ch.Description, ch.Firing = kindRef(req), req.Description, kindFiring(req, c.Policy)
 			if req.Description != nil {
-				ch.OperationalClasses = OperationalClasses(ch, c.Policy)
+				ch.OperationalClasses, ch.ClassMapping = OperationalClasses(ch, c.Policy), OperationalClassMapping()
 			}
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
 			w.takeTree(ch, req, c.Policy)
@@ -1225,52 +1248,64 @@ func WouldHave(c Classification) map[string]any {
 	if rule != "" {
 		text += " by rule " + rule
 	}
-	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": text}
+	// A rule names a kind, a path or a field of the request, and a reason an object or a path: what the record holds
+	// of them is bounded as a result is (the reasons as a whole list).
+	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": evidence.CutResult(text)}
 	if rule != "" {
-		m["rule"] = rule
+		m["rule"] = evidence.CutResult(rule)
 	}
 	// The reasons at the change's tier (CF-43), so a record-only record says which model it would hold, not only the rule.
-	var reasons []any
+	var subjects []string
 	for _, r := range c.Reasons {
 		if r.Tier == c.Tier {
-			reasons = append(reasons, r.Subject)
+			subjects = append(subjects, r.Subject)
 		}
 	}
-	if len(reasons) > 0 {
+	if len(subjects) > 0 {
+		var reasons []any
+		for _, s := range evidence.CutResults(subjects) {
+			reasons = append(reasons, s)
+		}
 		m["reasons"] = reasons
 	}
 	return m
 }
 
-// KindConfig is the record the core writes when a plugin principal's enforcement mode changes (OS-3).
+// KindConfig is the record the core writes when a principal's enforcement mode changes (OS-3).
 const KindConfig = "deploy.config"
 
 // recordModeChange writes one deploy.config record when mode differs from the last enforcement recorded for the
-// principal. The baseline when nothing was recorded is enforce (the default), so a principal's first registration in
-// enforce writes none and its first in record-only writes one. The record carries enforcement and
-// previous_enforcement; it opens no change and is verified by the core.
+// principal, and on the first registration it ever sees from that principal whatever the mode (CF-42), so every
+// principal's mode is on the chain. A first record carries enforcement only; a switch carries enforcement and
+// previous_enforcement. The record opens no change and is verified by the core.
 func (w *writer) recordModeChange(tx store.Tx, principal, mode string) error {
-	prev := EnforcementEnforce
 	last, err := tx.LatestConfig(w.ctx, principal)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	ev := store.Event{
+		"ts": pycompat.ISO(w.now), "task_id": nil, "session": nil, "parent": nil, "principal": principal, "agent": nil,
+		"tool": KindConfig, "tier": nil, "decision": "allow", "rule": nil, "target": principal,
+		"args_sha256": pycompat.ArgsDigest(map[string]any{"enforcement": mode}), "boundary": "deployment",
+		"enforcement": mode,
+	}
+	verified := []string{"enforcement"}
+	prev := ""
 	if err == nil {
-		if e, ok := last["enforcement"].(string); ok {
-			prev = e
+		prev, _ = last["enforcement"].(string)
+	}
+	// No record, or a stored record with no enforcement string, counts as no record: nothing shows a previous mode, so
+	// none is invented (CF-42).
+	if prev == "" {
+		ev["result"] = fmt.Sprintf("enforcement is %s (first registration from this principal)", mode)
+	} else {
+		if prev == mode {
+			return nil
 		}
+		ev["result"] = fmt.Sprintf("enforcement changed from %s to %s", prev, mode)
+		ev["previous_enforcement"] = prev
+		verified = append(verified, "previous_enforcement")
 	}
-	if prev == mode {
-		return nil
-	}
-	w.recordVerified([]string{"enforcement", "previous_enforcement"}, func() store.Record {
-		return w.append(store.Event{
-			"ts": pycompat.ISO(w.now), "task_id": nil, "session": nil, "parent": nil, "principal": principal, "agent": nil,
-			"tool": KindConfig, "tier": nil, "decision": "allow", "rule": nil, "target": principal,
-			"args_sha256": pycompat.ArgsDigest(map[string]any{"enforcement": mode}),
-			"result":      fmt.Sprintf("enforcement changed from %s to %s", prev, mode), "boundary": "deployment",
-			"enforcement": mode, "previous_enforcement": prev,
-		})
-	})
+	w.recordVerified(verified, func() store.Record { return w.append(ev) })
 	return w.err
 }

@@ -304,8 +304,8 @@ func TestSyncThirtyDayChainByteForByte(t *testing.T) {
 		}
 		l.chainOK()
 		// The batches ended below the signed size: five partial attestations are kept, and the last batch is the checkpoint.
-		atts, _ := l.rd().SyncAttestations(context.Background(), "lab")
-		cps, _ := l.rd().SyncCheckpoints(context.Background(), "lab")
+		atts, _ := l.rd().SyncAttestations(context.Background(), "lab", -1, 1000)
+		cps, _ := l.rd().SyncCheckpoints(context.Background(), "lab", -1, 1000)
 		if len(atts) != 5 || len(cps) != 1 || cps[0].Size != total {
 			t.Fatalf("%d attestations, %d checkpoints", len(atts), len(cps))
 		}

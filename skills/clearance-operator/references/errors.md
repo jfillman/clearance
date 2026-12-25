@@ -8,6 +8,14 @@ Every code Clearance raises, from docs/errors.yaml (the source of the pages at h
 
 Refusals and decisions of the gate: registering a change, clearing and denying it, break glass, observations, policy and the people behind a change.
 
+### DG-APPLY-PATH
+
+- Where you see it: HTTP 403 on registering a change
+- What it means: The target requires a verified apply path at tier 2 and above, and the change does not show one.
+- The usual cause: The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today.
+- The fix: Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path).
+- Page: https://docs.clearancehq.dev/e/DG-APPLY-PATH/
+
 ### DG-APPROVER-AUTOMATION
 
 - Where you see it: HTTP 403 on clear
@@ -628,6 +636,14 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - The fix: Set `CLEARANCE_WAIT_IMAGE`; the `hold:` line links the change.
 - Page: https://docs.clearancehq.dev/e/CMP-FAULT-WAIT-IMAGE/
 
+### CMP-REFUSED-ANSWER
+
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-ANSWER: <summary>
+- What it means: The core answered about another app, environment, cluster, repository or tree than the plugin asked about.
+- The usual cause: Something other than your core answers at CLEARANCE_URL, or a proxy in between mixes up its answers. A refusal is never worked around, so the plugin never falls back.
+- The fix: Check that `CLEARANCE_URL` is your core.
+- Page: https://docs.clearancehq.dev/e/CMP-REFUSED-ANSWER/
+
 ### CMP-REFUSED-BY-CORE
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>
@@ -691,6 +707,14 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - The usual cause: A newer head registered a change that replaced this one, which was still holding or cleared: a new head on the same pull request, or, for a pushed commit, one for the same app, environment and cluster. A superseded change is never cleared. A decision is never worked around, so the plugin never falls back.
 - The fix: Sync the newer commit.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED/
+
+### CMP-REFUSED-TOKEN
+
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-TOKEN: <summary>
+- What it means: The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository.
+- The usual cause: The core's signing key was replaced and the plugin's trusted key was not, the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back.
+- The fix: Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token.
+- Page: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN/
 
 ### CMP-RENDER-FETCH
 

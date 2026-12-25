@@ -67,7 +67,7 @@ component: core
     record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
     verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never
     runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
-    (`ErrCheckpointHeadMismatch`, [Upgrading](../upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Every other finding gets
+    (`ErrCheckpointHeadMismatch`, [Upgrading](../upgrade/restore-and-recover.md#a-chain-that-disagrees-with-a-checkpoint)). Every other finding gets
     past the start's own check, and the marker below keeps the core in chain-suspect.
   - **The chain-suspect marker (CF-7).** When a pass enters chain-suspect, the store also writes a row to
     `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`, and `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`)
@@ -106,7 +106,7 @@ component: core
     careless or automated restart; the [evidence ledger](ledger.md#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot
     match, guards against a database-level attacker (it detects a rewrite within the size its witnesses countersigned), together
     with an alert that fires on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect == 1`
-    once the metrics listener is on ([Detecting tampering](../install.md#detecting-tampering)). A rollback to the release before
+    once the metrics listener is on ([Detecting tampering](../install/chart.md#detecting-tampering)). A rollback to the release before
     ignores the marker (it does not know the table), so it can start writable; its own start verification may still find the
     bad record and refuse the start (it verifies the whole chain from genesis); a record changed after that start goes
     undetected until the next restart, because it has no background pass or chain-suspect state.
@@ -196,9 +196,11 @@ in progress or interrupted (the next start drops and rebuilds an interrupted one
 records: each page is a range scan of the index of its kind with no Sort, and the look-back and the audit-gap read read a
 small part of the scope's history. It logs the time of one full statement and asserts no duration.
 
-**Evidence by session or task.** Three more indexes from the same background build serve `GET /v1/evidence` and its counts:
+**Evidence by session or task.** Four more indexes from the same background build serve `GET /v1/evidence` and its counts:
 `clearance_evidence_session` and `clearance_evidence_task` (the records of one session or one task, by `seq`), and
-`clearance_evidence_session_open` (who opened each task, which every read by a person who is not an auditor looks up).
+`clearance_evidence_session_open` (who opened each task, which every read by a person who is not an auditor looks up)
+and `clearance_evidence_session_open_caller` (the same by verified caller and task, which a session reader's read looks
+up).
 Until they are valid, those reads can scan the whole chain, and on a chain of millions of records they can pass
 `statement_timeout` and answer 503. The query above checks them too, with their names in its list.
 

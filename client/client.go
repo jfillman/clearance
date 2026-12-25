@@ -310,7 +310,17 @@ func (c *Client) ReportGranted(ctx context.Context, cluster string, req *GrantRe
 // RegisterChange registers (or re-evaluates) a change; the caller is a verifier. Registering is idempotent, so it
 // is retried as an evaluation is.
 func (c *Client) RegisterChange(ctx context.Context, req *ChangeRequest) (*Change, error) {
-	var out Change
+	out, err := c.RegisterChangeWithToken(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &out.Change, nil
+}
+
+// RegisterChangeWithToken is RegisterChange, answering the change's live clearance token beside it when it is cleared.
+// Verify the token before acting on it.
+func (c *Client) RegisterChangeWithToken(ctx context.Context, req *ChangeRequest) (*RegisteredChange, error) {
+	var out RegisteredChange
 	if err := c.call(ctx, call{op: "registerChange", method: "POST", path: "/v1/clearances", body: req,
 		retry: retryAny}, &out); err != nil {
 		return nil, err

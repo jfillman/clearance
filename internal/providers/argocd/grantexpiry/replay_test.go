@@ -3,6 +3,7 @@ package grantexpiry
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
@@ -49,6 +50,12 @@ func waitJob(mutate func(job, pod, ctr map[string]any)) map[string]any {
 	return map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": waitname.For("app", "prod", "example-cluster"), "namespace": "prot",
 		"labels": map[string]any{"clearance.hangar.io/injected": "wait"}, "annotations": map[string]any{"argocd.argoproj.io/hook": "PreSync"}},
 		"spec": job}
+}
+
+// trustArgs are what a plugin with trusted keys adds to the Job's arguments (cmp/job.go, waitJobFor).
+func trustArgs() []any {
+	return []any{"--tree", strings.Repeat("c", 64), "--app", "app", "--env", "prod", "--cluster", "example-cluster", "--repo", "example/gitops.app",
+		"--issuer", "https://clearance.example.test/core", "--trusted-key-thumbprints", strings.Repeat("A", 43) + "," + strings.Repeat("-", 43)}
 }
 
 func withCA(_, pod, ctr map[string]any) {
@@ -116,6 +123,8 @@ func TestReplayTestAdmissionCases(t *testing.T) {
 			"metadata": map[string]any{"name": "web"}}, grants: []agent.Grant{g1}, vap: true, hook: true},
 		// -- the injected PreSync wait Job
 		{name: "admit: the Job exactly as the CMP builds it, no stamp, no grant entry", obj: waitJob(nil), grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "admit: the Job of a plugin with trusted keys", obj: waitJob(func(_, _, c map[string]any) { c["args"] = append(c["args"].([]any), trustArgs()...) }),
+			grants: []agent.Grant{g1}, vap: true, hook: true},
 		{name: "admit: the Job with the CMP's CA volume and mount", obj: waitJob(withCA), grants: []agent.Grant{g1}, vap: true, hook: true},
 		{name: "admit: the CA volume with the API server's defaultMode 420", obj: waitJob(func(j, p, c map[string]any) {
 			withCA(j, p, c)
@@ -131,6 +140,12 @@ func TestReplayTestAdmissionCases(t *testing.T) {
 		"another image": func(_, _, c map[string]any) { c["image"] = "busybox" },
 		"an extra --url style flag": func(_, _, c map[string]any) {
 			c["args"] = []any{"--change", "ch-1", "--timeout", "1h", "--url", "http://evil"}
+		},
+		"some of the trust arguments": func(_, _, c map[string]any) { c["args"] = append(c["args"].([]any), trustArgs()[:12]...) },
+		"another flag among the trust arguments": func(_, _, c map[string]any) {
+			a := trustArgs()
+			a[8], a[9] = "--url", "http://evil"
+			c["args"] = append(c["args"].([]any), a...)
 		},
 		"a different args shape": func(_, _, c map[string]any) {
 			c["args"] = []any{"--url", "http://evil", "--timeout", "1h", "--change", "ch-1"}

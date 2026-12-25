@@ -22,7 +22,7 @@ import (
 // ContractVersion is the contract's info.version, an API revision (docs/consumers.md, "Version policy"): bumped by
 // hand, the minor for each additive change (a new route, a new optional field) and the major for a breaking one.
 // internal/tools/contractcheck holds a pull request to it.
-const ContractVersion = "1.3.0"
+const ContractVersion = "1.5.0"
 
 // PublishedSchema is a type the contract carries as a component although no route takes it yet, because it is a
 // published schema (schemas/, by its $id) that providers and SDKs build against. Its components are strict, as a
@@ -424,6 +424,20 @@ func (g *schemaGen) fields(t reflect.Type, props map[string]any, required *[]str
 				vals = append(vals, v)
 			}
 			props[name] = map[string]any{"type": "string", "enum": vals}
+		}
+		if m := f.Tag.Get("maxbytes"); m != "" {
+			// maxbytes:"N" on a string (or *string) field: the parser refuses a value over N bytes of UTF-8. It is said in the
+			// description and not as maxLength: that counts characters, and a narrower request is a breaking revision.
+			n, err := strconv.Atoi(m)
+			ft := f.Type
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if err != nil || n < 1 || ft.Kind() != reflect.String {
+				g.fail(fmt.Errorf("contract: %s.%s has a maxbytes tag that is not a length of a string", t, f.Name))
+				continue
+			}
+			props[name].(map[string]any)["description"] = fmt.Sprintf("At most %d bytes of UTF-8; a longer value is refused.", n)
 		}
 		omit := strings.Contains(opts, "omitempty")
 		if g.strict[t] || g.open[t] {

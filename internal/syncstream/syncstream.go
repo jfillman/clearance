@@ -23,6 +23,25 @@ import (
 // pageSize is how many records or hashes one read takes: memory stays at one page however long the stream.
 const pageSize = 1000
 
+// notePageSize is how many checkpoints or attestations one read takes, so no one statement grows with the stream.
+const notePageSize = 500
+
+// allByKey reads every row of a keyed list, a page at a time.
+func allByKey[T any](ctx context.Context, id string, page func(context.Context, string, int64, int) ([]T, error), key func(T) int64) ([]T, error) {
+	var out []T
+	for after := int64(-1); ; {
+		rows, err := page(ctx, id, after, notePageSize)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+		if len(rows) < notePageSize {
+			return out, nil
+		}
+		after = key(rows[len(rows)-1])
+	}
+}
+
 // FrontierOf reads a frontier as the store keeps it (hex node hashes) for the first count leaves.
 func FrontierOf(count int64, hexes []string) (syncverify.Frontier, error) {
 	hs, err := syncverify.DecodeHashes(hexes)
@@ -163,14 +182,15 @@ func StateOf(st store.SyncStream, last *store.SyncCheckpoint) State {
 	return out
 }
 
-// MayUse says whether a caller is one of the stream's registered principals (a glob match) or an admin: the check both
-// reads of a stream make before a row is returned.
+// MayUse says whether a caller is one of the stream's registered principals or readers (a glob match) or an admin: the
+// check the reads of a stream make before a row is returned. It never lets a caller write: a write checks the principals
+// alone.
 func MayUse(principal string, st store.SyncStream, admins []string) bool {
-	return pycompat.MatchAny(principal, admins) || pycompat.MatchAny(principal, st.Principals)
+	return pycompat.MatchAny(principal, admins) || pycompat.MatchAny(principal, st.Principals) || pycompat.MatchAny(principal, st.Readers)
 }
 
-// Denied is a caller that may not read a stream: 403 for a caller that is neither one of the stream's principals nor an
-// admin, whether or not the stream exists (so the route is no oracle for which streams exist), 404 for an admin and an
+// Denied is a caller that may not read a stream: 403 for a caller that is neither one of the stream's principals or readers
+// nor an admin, whether or not the stream exists (so the route is no oracle for which streams exist), 404 for an admin and an
 // unknown stream. A zero status is no refusal.
 type Denied struct {
 	Status  int
@@ -232,6 +252,10 @@ type Report struct {
 	// theirs: the chain half of Verify, before any checkpoint is looked at.
 	ChainOK  bool
 	Problems []string
+	// Row is the stream's row as read at the start: the head the checks are bounded to. Newest is the sender's newest
+	// checkpoint held in full that verified, nil when there is none. Both mean nothing unless OK.
+	Row    store.SyncStream
+	Newest *store.SyncCheckpoint
 }
 
 // OK says whether every check passed.
@@ -253,6 +277,9 @@ func (r *Report) problem(format string, a ...any) {
 //     the note's signed root;
 //   - the attested count is rebuilt as the largest of those n and sizes and compared with the cached one.
 //
+// Every check is bounded to the head the stream row names when it is first read: what a write commits meanwhile is left
+// out, so it neither fails the check nor changes what it found.
+//
 // An error is a read that failed; a check that failed is a Problem.
 func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) {
 	s, err := r.SyncStream(ctx, id)
@@ -260,14 +287,41 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 		return Report{}, err
 	}
 	rep := Report{Stream: s.ID, Origin: s.Origin, Binding: s.Binding, AnchorCount: s.AnchorCount, Cached: s.AttestedCount, Diverged: s.Diverged,
-		Count: s.AnchorCount, Head: s.AnchorHash}
-	cps, err := r.SyncCheckpoints(ctx, id)
+		Count: s.AnchorCount, Head: s.AnchorHash, Row: s}
+	cps, err := allByKey(ctx, id, r.SyncCheckpoints, func(c store.SyncCheckpoint) int64 { return c.Size })
 	if err != nil {
 		return rep, err
 	}
-	atts, err := r.SyncAttestations(ctx, id)
+	atts, err := allByKey(ctx, id, r.SyncAttestations, func(a store.SyncAttestation) int64 { return a.N })
 	if err != nil {
 		return rep, err
+	}
+	// A row the first read of the stream does not account for is left out only when the stream's row, read again, now
+	// does: a write committed meanwhile. Otherwise it stays, and the checks below name it.
+	var now *store.SyncStream
+	current := func() (store.SyncStream, error) {
+		if now == nil {
+			c, err := r.SyncStream(ctx, id)
+			if err != nil {
+				return c, err
+			}
+			now = &c
+		}
+		return *now, nil
+	}
+	var later error
+	arrived := func(key int64) bool {
+		if key <= s.AttestedCount {
+			return false
+		}
+		c, err := current()
+		later = errors.Join(later, err)
+		return err == nil && c.AttestedCount > s.AttestedCount && key <= c.AttestedCount
+	}
+	cps = slices.DeleteFunc(cps, func(c store.SyncCheckpoint) bool { return arrived(c.Size) })
+	atts = slices.DeleteFunc(atts, func(a store.SyncAttestation) bool { return arrived(a.N) })
+	if later != nil {
+		return rep, later
 	}
 	rep.Checkpoints, rep.Attestations = len(cps), len(atts)
 
@@ -300,8 +354,8 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 	}
 	take()
 	v := evidence.Resume(evidence.Checkpoint{Count: s.AnchorCount, Head: s.AnchorHash})
-	for from := s.AnchorCount; ; {
-		recs, err := r.SyncRecords(ctx, id, from, pageSize)
+	for from := s.AnchorCount; from < s.HeadCount; {
+		recs, err := r.SyncRecords(ctx, id, from, int(min(pageSize, s.HeadCount-from)))
 		if err != nil {
 			return rep, err
 		}
@@ -343,6 +397,21 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 	}
 	at := v.Checkpoint()
 	rep.Count, rep.Head = at.Count, at.Head
+	// A record past the head is left out only when the row has since moved over it.
+	more, err := r.SyncRecords(ctx, id, s.HeadCount, 1)
+	if err != nil {
+		return rep, err
+	}
+	if len(more) > 0 {
+		now = nil
+		c, err := current()
+		if err != nil {
+			return rep, err
+		}
+		if c.HeadCount <= more[0].Seq {
+			rep.problem("the stream row says %d records, and a record is stored at %d past them", s.HeadCount, more[0].Seq)
+		}
+	}
 	if at.Count != s.HeadCount || at.Head != s.HeadHash {
 		rep.problem("the stream row says %d records ending %s, the records give %d ending %s", s.HeadCount, s.HeadHash, at.Count, at.Head)
 	}
@@ -367,6 +436,7 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 			rep.problem("checkpoint %d: its root is not the root of the held hashes", c.Size)
 		default:
 			rep.Attested = max(rep.Attested, c.Size)
+			rep.Newest = &c // cps is by size
 		}
 	}
 	for _, a := range atts {

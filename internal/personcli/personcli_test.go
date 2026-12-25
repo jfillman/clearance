@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1012,5 +1013,58 @@ func TestCoverageRetriesABusyAPI(t *testing.T) {
 	_, api = serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/coverage": ok(map[string]any{"scope": "s", "state": "blind", "clean": false, "text": "x"})})
 	if code, _, _ := newHarness(t, api).run((*Env).Coverage, "s"); code != 3 {
 		t.Errorf("blind: %d", code)
+	}
+}
+
+// OC-3: --business sends the raw value as the business filter, encoded once, and prints the record it finds.
+func TestEvidenceByBusinessValue(t *testing.T) {
+	const value = "JIRA-1 x"
+	f, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/evidence": func(w http.ResponseWriter, r *http.Request) {
+		items := []any{}
+		if r.URL.Query().Get("business") == value {
+			items = append(items, map[string]any{"seq": 7, "ts": "2026-11-01T10:00:00Z", "tool": "repo.pr.open", "principal": "user:erin", "decision": "allow"})
+		}
+		jsonAnswer(w, 200, map[string]any{"items": items, "next": nil})
+	}})
+	h := newHarness(t, api)
+	code, out, errw := h.run((*Env).EvidenceList, "--business", value, "-o", "table")
+	if code != 0 {
+		t.Fatalf("%d %s", code, errw)
+	}
+	if u, _ := url.Parse(f.last()); u.Query().Get("business") != value || !strings.Contains(u.RawQuery, "business=JIRA-1+x&") {
+		t.Errorf("the raw value, encoded once: %s", f.last())
+	}
+	if !strings.Contains(out, "repo.pr.open") || !strings.Contains(out, "user:erin") {
+		t.Errorf("table: %s", out)
+	}
+}
+
+// A filter given with no value (`--app "$APP"` with APP not set) is refused before any call: left out, it would match
+// everything.
+func TestAFilterWithNoValueIsRefused(t *testing.T) {
+	f, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){})
+	h := newHarness(t, api)
+	for _, c := range []struct {
+		run     func(*Env, context.Context, []string) int
+		args    []string
+		filters string
+	}{
+		{(*Env).ChangesList, nil, "app env state tier since"},
+		{(*Env).ExceptionsList, nil, "scope kind tool app since until"},
+		{(*Env).EvidenceList, nil, "trace business tool app coverage since until principal agent"},
+		{(*Env).Coverage, nil, "from to"},
+		{(*Env).Watch, nil, "types app change tool"},
+		{(*Env).ExceptionsResolve, []string{"--all-matching", "--as", "still-live", "--yes"}, "scope kind tool app since until"},
+		{(*Env).BreakglassList, nil, "cluster"},
+	} {
+		for _, name := range strings.Fields(c.filters) {
+			args := append(slices.Clone(c.args), "--"+name, "")
+			if code, _, errw := h.run(c.run, args...); code != ExitUsage || !strings.Contains(errw, "--"+name+" has no value") {
+				t.Errorf("%v: exit %d, %s", args, code, errw)
+			}
+		}
+	}
+	if n := len(f.seen); n != 0 {
+		t.Errorf("%d calls were made", n)
 	}
 }

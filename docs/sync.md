@@ -55,7 +55,7 @@ no-store`. Times are RFC 3339 UTC. Hashes are lowercase hex SHA-256, as the evid
 open: a receiver refuses to start with `sync.receive.enabled` unless an appender, a registered stream or an admin principal
 is configured. Authentication is the core's existing workload authentication (an audience-bound, expiring token); the
 protocol adds no token format and no shared secret. Authorization is by registry: the caller's principal must match the
-registered provider's globs (entries) or the stream's registered principals (records, checkpoints and the stream reads).
+registered provider's globs (entries) or the stream's registered principals (records, checkpoints and the stream reads) or, for the stream reads alone, its readers.
 
 ## `POST /v1/sync/entries`
 
@@ -454,7 +454,7 @@ unattested stream as verified.
 ## `GET /v1/sync/streams/{id}`
 
 The state a sender resumes from. Read-only, served by the core and by the read API; the handler authenticates the caller and
-checks the principal against the stream's registered principals before reading a row, and an unknown stream is `403` for a
+checks the principal against the stream's registered principals and readers before reading a row, and an unknown stream is `403` for a
 non-admin, so the route is not an oracle for which streams exist.
 
 <!-- schema:streamState -->
@@ -491,6 +491,7 @@ created by a first write.
   "origin": "site-a-log",
   "vkeys": ["site-a-log+2a2edcca+AYLvGXF9tJA/l4JvlX3ze0cApSVi5BZbEelpHYlncZir"],
   "principals": ["site-a/sender"],
+  "readers": ["reporting/collector"],
   "binding": "checkpoint"
 }
 ```
@@ -499,6 +500,9 @@ created by a first write.
   (public; more than one for the sender's own key rotation; keep a retired key listed while stored checkpoints are signed by it,
   since `clearance verify --stream` checks every stored note again). A stream with no binding may list none.
 - **`principals`** are the globs of the callers that may write and read the stream (1 to 32).
+- **`readers`** (optional, **beta**) are the globs of the callers that may read the stream and never write it (0 to 32, under the
+  rules of `principals`; `null` is `400`). A caller in both lists writes, by `principals`. A receiver from before this field
+  answers it `400`: upgrade the receiver before you send it.
 - **`binding`** is `checkpoint` or `none` ([above](#binding-a-continuation-to-its-sender)).
 - **`anchor`** (optional) is where the stream starts, `{count, hash, frontier}` ([above](#the-anchor-and-its-frontier)); absent,
   from genesis. An anchor above 0 without its frontier is `400`, and so is a frontier that is not the compact range of `count`
@@ -511,16 +515,21 @@ The answer is `201` for a new stream and `200` when the id was held:
 {"stream": "site-a", "created": true, "head": {"count": 0, "hash": "0000000000000000000000000000000000000000000000000000000000000000"}}
 ```
 
-The same registration again changes nothing and records nothing. The keys and the principals may be replaced (a key rotation, a
-new sender identity), and each replacement is recorded; the origin, the binding and the anchor are what pin the chain and are
+The body is the whole registration: **an update without `readers` clears the list**, as an empty list does, and the reader's next
+request is `403`. A client that does not know the field drops the readers when it rotates a key; one more `PUT` restores them.
+
+The same registration again (an absent `readers` and `[]` are equal) changes nothing and records nothing. The keys, the principals
+and the readers may be replaced (a key rotation, a new sender identity), and each replacement is recorded; the origin, the binding and the anchor are what pin the chain and are
 never changed (`409`; register a new id). The registration is recorded in the chain, in the transaction that stores it, as a
 `sync.stream.register` record (`principal`: the admin; `sync`: the stream, origin, binding, keys, principals and the anchor with its
-frontier). Nothing deletes a stream.
+frontier, and `readers` when the list before or after the change is not empty, so clearing it is recorded as `[]`). Nothing
+deletes a stream.
 
 ### What the receiver stores
 
 Four additive tables (migration 3, expand-only, [upgrade.md](upgrade.md)): `clearance_sync_streams`, `clearance_sync_records`,
-`clearance_sync_checkpoints` and `clearance_sync_attestations`.
+`clearance_sync_checkpoints` and `clearance_sync_attestations`. Migration 7 adds one nullable column, `clearance_sync_streams.readers` (NULL: no readers); a
+table-level grant covers it.
 
 - **Records** are the sender's canonical bytes, verbatim, one row per `(stream, seq)`; a mirrored record is **not** appended to the
   receiver's chain (its hash covers its own `seq` and `prev_hash`), so the copy verifies as the source does.
@@ -634,9 +643,18 @@ reason is the core's fixed sentence for the code, never what the sender wrote. A
 `GET /v1/sync/streams/{id}` ([above](#get-v1syncstreamsid)) is served by the core and by clearance-api. clearance-api also serves
 `GET /v1/sync/streams/{id}/records?from=&limit=`: the stream's records verbatim, from seq `from` (default: the start of the stream) up
 to `limit` (default and ceiling as `GET /v1/evidence`), in the shape of `GET /v1/evidence` (`items`, `next`) with `assurance` beside
-each record: `received` or `attested`. Both reads authenticate the caller and check it against the stream's registered principals (or
-an admin) before a row is read; anyone else is `403`, and so is an unknown stream for a non-admin, so the routes are no oracle for which
-streams exist (an admin gets `404`). A delegate acting for a person is not a registered principal.
+each record: `received` or `attested`. Both reads authenticate the caller and check it against the stream's registered principals and
+readers (or an admin) before a row is read; anyone else is `403`, and so is an unknown stream for a non-admin, so the routes are no oracle for which
+streams exist (an admin gets `404`). A delegate acting for a person is not a registered principal or reader.
+
+A reader sees the whole stream, unredacted, as a principal does, and no other stream. It is `403` on every write:
+`POST /v1/sync/records`, `POST /v1/sync/checkpoints`, `POST /v1/sync/entries` and `PUT /v1/sync/streams/{id}`, unless its identity
+is also named for that write.
+
+**After a rollback to a core without `readers`**, the older core ignores the list: a reader is `403`, and a `PUT` that has
+`readers` is `400`. Nothing opens up. But a `PUT` without it, on the older core, changes `principals` and `vkeys`, leaves the
+stored list alone, and its record does not mention readers, so **after the upgrade the old readers have access again**. After
+upgrading, send each registration again if a reader was meant to be removed.
 
 ### Verifying a mirrored stream
 
@@ -646,7 +664,10 @@ prints of the source chain (`ok <count> head <hash>`), so a copy and its source 
 every stored attestation (its proof from `n` to the signed size), rebuilds the attested count from those rows alone and compares it
 with the cached one. Both open the database read-only. `verify` exits `0` when everything verifies and every record is attested, `1`
 when a check fails, and `2` when nothing failed but some records are `received` only: an unattested stream is never reported as
-verified.
+verified. Both check up to the head the stream has when they start, and read the checkpoints and attestations a page at a time.
+
+`clearance packet --stream <id> --dsn <dsn>` makes an [evidence packet](packet.md#a-packet-of-a-mirrored-stream) from a
+stream, after the same checks.
 
 ### What is not in this release
 

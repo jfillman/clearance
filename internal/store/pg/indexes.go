@@ -71,9 +71,16 @@ var MapIndexes = []struct{ Name, DDL string }{
 	// The read by trace id (GET /v1/evidence?trace=, OC-1): few records carry one, so the index holds only those.
 	{"clearance_evidence_trace", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_trace ON clearance_evidence ((record->>'trace_id'), seq)
   WHERE record->>'trace_id' IS NOT NULL`},
+	// The read by business value (GET /v1/evidence?business=, OC-3), on the recorded ref.
+	{"clearance_evidence_business", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_business ON clearance_evidence ((record->>'business_ref'), seq)
+  WHERE record->>'business_ref' IS NOT NULL`},
 	// Who opened each task (api's `opened`, part of every read by a person who is not an auditor): the first session.open
 	// record of every task, in the order its DISTINCT ON wants. Without it each such read scanned the whole chain.
 	{"clearance_evidence_session_open", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open ON clearance_evidence ((record->>'task_id'), seq)
+  WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
+	// The same for a session reader, whose tasks are keyed on (verified caller, task_id): api's `openedByCaller` in the
+	// order its DISTINCT ON wants, and its per-task probe, which must not walk other callers' opens of the same id.
+	{"clearance_evidence_session_open_caller", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open_caller ON clearance_evidence ((record->'caller'->>'principal'), (record->>'task_id'), seq)
   WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
 }
 

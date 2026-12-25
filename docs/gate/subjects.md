@@ -62,9 +62,10 @@ class: a capacity change is `availability` (the class table above) and an exposu
   model field's new value, redacted as above
   ([evidence.md](../evidence.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
   pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
-  object (group, kind, namespace and name, across API versions), the newest admitted registration of a pushed commit of
-  the same app, environment and cluster whose `serving_models` names it: a `deploy.request` whose change was not denied,
-  or a record-only `deploy.recorded`. A pull request's check registration, a denied registration and the change's own
+  object (group, kind, namespace and name, across API versions), the newest registration of a pushed commit of the same
+  app, environment and cluster whose `serving_models` names it and whose model ran: a `deploy.request` whose change was
+  ever cleared (cleared and later superseded counts), or a record-only `deploy.recorded` (CF-45). A pull request's check
+  registration, a registration whose change was never cleared (held and then denied, expired or superseded) and the change's own
   earlier records (a re-registration of the same commit) are not read, and a newer registration that names only other
   objects does not hide it. For each model field that record names, the core fills `from` with the value recorded
   there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
@@ -249,7 +250,13 @@ OIDC token, which registers for its own repository only, `DG-REPO`):
 
 **The Terraform baseline** (`GatePolicy`: `TFTier3Types`, `TFTagFields`), the maximum over the plan's resource
 changes (no-op and read entries are skipped) and its paths (the path rules apply: a `clearance.yaml` in the infra
-repo is tier 3):
+repo is tier 3). The table is the rules of the embedded kind `terraform-plan`
+(`internal/kinds/builtin/terraform-plan.json`), run by the same engine as a kind loaded from a pack: `clearance kinds
+lint` runs its fixtures. Each resource change gives one reason, the first item rule that fires on it (the rules are
+in order of tier), or `tf:<action>` at the default tier 2 when none fires. A policy that sets other `TFTier3Types`,
+`TFTagFields` or tier-2 types (a `clearance.yaml`'s `workspaces.tiers`) replaces the `tf-type` rows and the
+`tf:tag-only` fields of the kind, so it has exactly the effect it had. The core sets the fact `protected` itself; a
+caller's value is never read.
 
 | Rule | Tier | Reason (subject, rule) |
 |---|---|---|
@@ -280,6 +287,8 @@ The type globs (fnmatch on the resource type), by category: **iam** `aws_iam_*`,
 `aws_elasticache_*`, `aws_memorydb_*`, `aws_dax_*`, `aws_keyspaces_*`, `aws_timestreamwrite_*`, `google_sql_*`,
 `google_spanner_*`, `google_bigtable_*`, `google_firestore_*`, `google_alloydb_*`, `azurerm_*sql*`,
 `azurerm_cosmosdb_*`, `azurerm_redis_*`. `GET /v1/clearance-policy` serves them under `terraform`.
+`clearance kinds explain terraform-plan --table` prints this table as rule rows
+([Rule tables](../change-description.md#rule-tables-sdk-13)); a test checks the two agree.
 
 **Protected workspaces.** A Terraform change is protected by its environment, as a GitOps change is: the core decides
 from `gate.protectedEnvironments`, a request that says `protected: false` is refused (`DG-PROTECTED`), and a change to
@@ -298,7 +307,7 @@ workspaces:
 ```
 
 Anything else in the block (an `unprotected` list, `tiers` 0 or 1, a key other than `types`, a value that is not a
-list of strings) is `DG-POLICY`, and, as for the gitops block, the change is denied by policy rather than the file
+list of strings, a `types` glob over 256 characters) is `DG-POLICY`, and, as for the gitops block, the change is denied by policy rather than the file
 ignored. Approvers and the TTL are the file's top-level `approvers` and `ttlDays`, shared by both kinds.
 
 **The record.** The change on record (`GET /v1/clearances`, `/v1/clearances/{id}`) carries `subject`: the request's
