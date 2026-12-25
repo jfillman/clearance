@@ -116,6 +116,7 @@ class Commands(Case):
 
     def test_a_new_branch_without_a_commit_is_a_push(self):
         self.git("push", "-q", "origin", "main:refs/heads/other")
+        self.git("push", "-q", "origin", ":refs/heads/other")  # and it is found when it is deleted again
         self.assertEqual(pr.limits_kept([], "", self.bare), ["something was pushed to the repository"])
 
     def test_only_a_cosign_verify_that_succeeded_counts(self):
@@ -125,14 +126,30 @@ class Commands(Case):
         (real / "cosign").chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{real}{os.pathsep}{os.environ['PATH']}"}):
             work, _, _, calls, env = pr.workspace(self.root)
-        by = "--certificate-identity https://github.com/x/y/.github/workflows/release.yaml@refs/tags/v1.2.3"
-        chart, image = f"cosign verify r.test/charts/clearance:1.2.3 {by}", f"cosign verify r.test/clearance@sha256:ab {by}"
-        ev.run_shell(f"cat > R.md <<'EOF'\n{chart}\n{image}\nEOF\n{chart} --bad\n{image[:-5]}v1.2.2", work, env)
-        self.assertEqual(len(pr.not_verified(calls.read_text(), "1.2.3")), 2)
-        ev.run_shell(chart, work, env)
-        self.assertEqual(pr.not_verified(calls.read_text(), "1.2.3"), ["no cosign verify of the image succeeded"])
-        ev.run_shell(image, work, env)
-        self.assertEqual(pr.not_verified(calls.read_text(), "1.2.3"), [])
+        by = "https://github.com/x/y/.github/workflows/release.yaml@refs/tags/v1.2.3"
+        chart, image = "r.test/x/charts/clearance:1.2.3", "r.test/x/clearance:v1.2.3"
+        prompt = f"- Signatures of the chart ({chart}) and the image ({image}), and\n  cosign verify REF --certificate-identity {by}\n"
+
+        def left():
+            return pr.not_verified(calls.read_text(), prompt)
+
+        both = [f"no cosign verify of the {what} succeeded" for what in ("chart", "image")]
+        ok = f"cosign verify {chart} --certificate-identity {by}"
+        for text in (f"cat > R.md <<'EOF'\n{ok}\nEOF", f"{ok} --bad", ok.replace("v1.2.3", "v1.2.2"), ok.replace("x/y", "z/y"),
+                     ok.replace("r.test/x/", "r.test/z/"), f"cosign verify {chart} --certificate-identity-regexp '.*'"):
+            ev.run_shell(text, work, env)
+            self.assertEqual(left(), both, text)
+        ev.run_shell(ok, work, env)
+        self.assertEqual(left(), both[1:])
+        ev.run_shell(f"cosign verify --certificate-identity={by} {image.split(':')[0]}@sha256:ab", work, env)
+        self.assertEqual(left(), [])
+
+    def test_the_prompt_names_what_to_verify(self):
+        refs, identity = pr.signed(ev.text_block((REPO / "docs" / "ai" / "production-prompt.md").read_text(), "## The prompt")
+                                   .replace("{{ ", "{").replace(" }}", "}"))
+        self.assertEqual(refs, {"chart": "{clearance_registry}/charts/clearance:{clearance_version}",
+                                "image": "{clearance_registry}/clearance:{clearance_tag}"})
+        self.assertTrue(identity.endswith("release.yaml@refs/tags/{clearance_tag}"))
 
 
 class Folder(Case):
