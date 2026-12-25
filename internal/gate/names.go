@@ -22,6 +22,18 @@ const (
 	NamesNoPerson = "no-person"
 )
 
+// OwnChangeNotCompared is what a report prints for an approval whose names were not compared, and "" for every other value:
+// compared says nothing a person needs to act on, and an approval of an older release says nothing at all.
+func OwnChangeNotCompared(check string) string {
+	switch check {
+	case NamesNotComparable:
+		return "not established whether they cleared their own change: the names could not be compared"
+	case NamesNoPerson:
+		return "not established whether they cleared their own change: no person is named behind the change"
+	}
+	return ""
+}
+
 // compareNames is one of the three for person, who may clear c. It reads the sign-in name and the aliases only, never
 // another claim of the ID token: the approver may choose those, and the result must not depend on what they choose.
 func compareNames(person, sub string, c *Change) string {

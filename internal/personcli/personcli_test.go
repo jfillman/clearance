@@ -657,6 +657,25 @@ func TestSetAsideApprovalDoesNotCount(t *testing.T) {
 	}
 }
 
+// An approval whose name the core could not compare with the people behind the change says so; compared and an older core's
+// approval say nothing.
+func TestAnApprovalSaysWhenTheNamesWereNotCompared(t *testing.T) {
+	const line = "not established whether they cleared their own change"
+	for check, want := range map[string]string{"compared": "", "": "", "not-comparable": "the names could not be compared", "no-person": "no person is named behind the change"} {
+		c := maps.Clone(change1)
+		ap := map[string]any{"person": "user:erin", "role": "owner", "at": "2026-11-01T11:00:00+00:00"}
+		if check != "" {
+			ap["own_change_check"] = check
+		}
+		c["approvals"] = []any{ap}
+		_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances/c-1": ok(c)})
+		code, out, errw := newHarness(t, api).run((*Env).ChangesShow, "c-1", "-o", "table")
+		if code != 0 || strings.Contains(out, line) != (want != "") || !strings.Contains(out, want) {
+			t.Errorf("%q: %d %s\n%s", check, code, errw, out)
+		}
+	}
+}
+
 func TestChangesHistoryAndMissingRoute(t *testing.T) {
 	recs := map[string]any{"items": []any{
 		map[string]any{"seq": 5, "tool": "deploy.request", "ts": "2026-11-01T10:00:00Z", "principal": "ci/x", "record": map[string]any{"decision": "allow", "result": "registered"}},

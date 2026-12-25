@@ -680,7 +680,7 @@ func (b *builder) humanCleared() section {
 		for _, x := range l {
 			m, _ := x.(map[string]any)
 			hc.Approvers = append(hc.Approvers, Approver{Person: str(m, "person"), Sub: str(m, "sub"), Iss: str(m, "iss"), Role: str(m, "role"),
-				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind")})
+				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind"), OwnChangeCheck: str(m, "own_change_check")})
 			as = append(as, token.Approval{Sub: str(m, "sub"), Iss: str(m, "iss"), Person: str(m, "person"), Via: str(m, "via"),
 				Role: str(m, "role"), At: str(m, "at"), Kind: str(m, "kind")})
 		}

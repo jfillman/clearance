@@ -215,7 +215,11 @@ readback checked of the change is [below](#what-the-readback-checked).
 **Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
 `token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
-from the records".
+from the records". `own_change_check` is on an approver when the record has it
+([what it says](gate/people.md#own-change-check)). The PDF prints a line for an approval whose name could not be compared,
+or that had no person's name to compare with: "not established whether they cleared their own change". It prints nothing
+for `compared`, which does not say that two people were involved, and nothing for an approval of an older release. The CSV
+does not have the field.
 
 **AI identities.** Each agent that appears on a record in the window: principals, records, allowed and denied, the
 changes it proposed, the provenance levels, and the model versions (claimed by the runtime provider).
