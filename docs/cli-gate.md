@@ -352,7 +352,9 @@ readback:
   same difference. The detail names the applied change that set an expectation, if one did: this is how a change made
   by hand after that change's clean readback is found. A difference that change's readback already filed as
   `digest-mismatch` can appear once more as `drift`. What a change applied during the readback sets is left to the next
-  run, which folds that change again. The baseline is local while this is experimental; no chain record holds it.
+  run, which folds that change again. Two causes can give a `drift` that is none: an apply that is finished but whose
+  outcome is not reported yet when drift runs, and a runner clock that runs ahead of the core's. Check for both before
+  you act on one. The baseline is local while this is experimental; no chain record holds it.
 - **Not built.** The evidence packet does not show applied values yet: it does not say which fields were value-checked,
   presence-only or not checked.
 
