@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -654,6 +656,32 @@ func TestRequiredWitnessesHoldTheWrites(t *testing.T) {
 	c.stop()
 	same(t, before, contents(t, backup))
 	onlyAsked(t, backup, r.ws[0])
+}
+
+// A held core's store embeds the whole database store and refuses its writes one by one. So a method that the database store
+// gains is one a held core would run: put it here once it is either refused in heldStore or known to write nothing.
+func TestAHeldStoreDecidesOnEveryMethod(t *testing.T) {
+	decided := map[string]string{
+		"Atomic": "refused", "UnlessSuspect": "refused", "WriteCheckpoint": "refused", "WriteStartCheckpoint": "refused",
+		"PutLedgerCheckpoint": "refused", "MarkCheckpointed": "refused",
+		"EnterChainSuspect": "the marker of a finding, which a held core must write",
+		"Begin":             "Opened calls it, once every witness has answered", "BackfillEverCleared": "only Begin runs it", "BuildIndexes": "only Begin runs it",
+	}
+	for _, m := range []string{"ChainSuspect", "Close", "Head", "StartedFrom", "VerifyChain", "Written"} {
+		decided[m] = "writes nothing"
+	}
+	db, held, reader := reflect.TypeFor[*pg.Store](), reflect.TypeFor[heldStore](), reflect.TypeFor[*pg.Reader]() // a Reader only reads
+	for i := range db.NumMethod() {
+		name := db.Method(i).Name
+		if _, reads := reader.MethodByName(name); !reads && decided[name] == "" {
+			t.Errorf("pg.Store.%s: refuse it in heldStore if it writes, then name it here", name)
+		}
+	}
+	for name := range decided {
+		if _, ok := held.MethodByName(name); !ok {
+			t.Errorf("%s: no such method any more", name)
+		}
+	}
 }
 
 // A held core refuses every write for good, those of a request that is still running when another core takes over included.
