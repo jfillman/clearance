@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/token"
 )
 
 // Subject kinds: what a change binds to (the evidence record's subject.kind, schemas/evidence.schema.json).
@@ -24,9 +25,6 @@ const FlagUnboundTree = "unbound-tree"
 
 // MaxResources is how many resource changes a terraform-plan subject may list (the gate's MaxObjects).
 const MaxResources = MaxObjects
-
-// emptyDigest is sha256 of nothing: the tree of an empty render.
-const emptyDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 // Workspace is a Terraform workspace: the backend type (s3, gcs, azurerm, remote, cloud, ...), the state key (for
 // HCP Terraform, organization/workspace) and the workspace name ("default" unless `terraform workspace` chose one).
@@ -104,8 +102,7 @@ type Subject struct {
 // Unbound says whether a digest is a placeholder rather than a digest of anything: 64 copies of one hex digit (the
 // all-zero tree a live deployment once saw, seq 402 to 405) or sha256 of nothing (an empty render).
 func Unbound(digest string) bool {
-	d := bareHex(digest)
-	return d == emptyDigest || (len(d) == 64 && strings.Count(d, d[:1]) == 64)
+	return token.Placeholder(digest)
 }
 
 func bareHex(d string) string { return strings.TrimPrefix(d, "sha256:") }
