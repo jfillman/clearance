@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 
 	"github.com/jfillman/clearance/internal/gate/render"
 	"github.com/jfillman/clearance/internal/observe"
