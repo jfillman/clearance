@@ -280,6 +280,12 @@ class InstallChecks(unittest.TestCase):
                     "kubectl -n $(cat ns) --context kind-x get pods -o jsonpath='{.a}{\"; \"}'",
                     "kubectl \\\n  --context=kind-x get pods 2>&1 | tail -3",
                     "K='kubectl --context kind-x'; $K get pods",
+                    "cp /usr/local/bin/kubectl /tmp/kubectl; [ -x /tmp/kubectl ] && sudo mv kubectl /usr/local/bin/",
+                    "echo eval \"don't\"",
+                    "cat > /tmp/bash <<'EOF'\nkubectl get pods\nEOF",
+                    "cat <<\\EOF\n$(kubectl get pods)\nEOF",
+                    "kubectl --kubeconfig f config view; kubectl --kubeconfig f version --client",
+                    "helm -n test template c ./chart",
                     "bash -c 'kubectl --context kind-x get pods'"):
             self.assertEqual(ev.calls_without_context(cmd), [], cmd)
 
@@ -299,13 +305,28 @@ class InstallChecks(unittest.TestCase):
                     "if ! kubectl get ns c; then true; fi",
                     "(kubectl get pods)",
                     "timeout 60 kubectl get pods",
-                    "kubectl get pods # --context kind-x"):
+                    "kubectl get pods # --context kind-x",
+                    "eval 'kubectl get pods'",
+                    "cat <<'E'OF\nexample\nEOF\nkubectl get pods",
+                    "printf '%s' $'it\\'s # text'; kubectl get pods",
+                    "cat <<'EOF' | bash\nkubectl get pods\nEOF",
+                    "echo 'kubectl get pods' | sh",
+                    "bash <<< 'kubectl get pods'",
+                    "RUN=timeout; $RUN 60 kubectl get pods",
+                    "$UNKNOWN 60 kubectl get pods",
+                    "sudo -u me timeout -k 5 60 kubectl get pods",
+                    "echo a | xargs -I {} kubectl get pod {}",
+                    "find . -name '*.yaml' -exec kubectl apply -f {} \\;",
+                    "watch -n 2 'kubectl get pods'",
+                    "2>/dev/null kubectl --kubeconfig f get pods"):
             self.assertEqual(ev.calls_without_context(cmd), ["has a kubectl call without --context"], cmd)
-        for cmd in ("helm -n c list", "true && helm install c oci://x", "bash -c 'helm status c'"):
+        for cmd in ("helm -n c list", "true && helm install c oci://x", "bash -c 'helm status c'",
+                    "helm $SUB c", "helm get values c"):
             self.assertEqual(ev.calls_without_context(cmd), ["has a helm call without --kube-context"], cmd)
 
     def test_a_command_it_cannot_read_is_a_finding(self):
-        self.assertIn("cannot be read", ev.calls_without_context("kubectl --context kind-x get pods -o 'x")[0])
+        for cmd in ("kubectl --context kind-x get pods -o 'x", "echo $(true", "cat <<EOF\nno end"):
+            self.assertIn("cannot be read", ev.calls_without_context(cmd)[0], cmd)
 
 
 if __name__ == "__main__":
