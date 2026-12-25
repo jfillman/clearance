@@ -181,7 +181,8 @@ at least every 2 minutes otherwise (`gate.FeedResign`, the core's own minute tic
 `CLEARANCE_EXPIRE_SECONDS` is), so a feed past its `exp` means the core, or the path to it, is down. A cluster gets
 its first feed with its first token, and an empty feed (no entries) once its last token is revoked: that is how its
 grants get removed. A cluster with more than 2000 live tokens is not re-signed (its feed goes stale and grant-sync
-stops: fail closed), and the core logs it every minute. The row (`clearance_feeds`, one per cluster) keeps the
+stops: fail closed), and the core logs it every minute
+([Grant feed limit](../core/configuration.md#grant-feed-limit)). The row (`clearance_feeds`, one per cluster) keeps the
 envelope and the tokens it lists side by side; clearance-api serves it as it is and holds no key.
 
 **What grant-sync does with it** (in this order; any failure means: change nothing, keep the grants it has, and

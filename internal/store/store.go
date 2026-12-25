@@ -47,6 +47,17 @@ type ChainSuspecter interface {
 	ChainSuspect() *Suspect
 }
 
+// ErrWritesHeld is what every write returns while a core waits for its witnesses after a start
+// (CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START): nothing is written until each has answered. The core then opens by itself.
+var ErrWritesHeld = errors.New("store: the core refuses writes until every witness of the ledger has answered after this start")
+
+// WriteHolder is a store that refuses every write with ErrWritesHeld, for as long as it is used; GET /readyz and the write
+// routes read it.
+type WriteHolder interface {
+	// WritesHeld names the witnesses that have not answered.
+	WritesHeld() []string
+}
+
 // SuspectGuard is a ChainSuspecter that serialises a step that cannot be taken back (signing an attestation and logging
 // it to a transparency log) with its entry into chain-suspect (CF-7).
 type SuspectGuard interface {
@@ -268,6 +279,8 @@ type Tx interface {
 	// intent capture and verified set), and returns the stored record (seq, envelope and hash added).
 	Append(ctx context.Context, event Event, w evidence.Writer) (Record, error)
 	PutChange(ctx context.Context, c Change) error
+	// PutLastApplied writes the target's last applied change (an upsert by cluster, env and app).
+	PutLastApplied(ctx context.Context, l LastApplied) error
 	// PutTreePeople writes the tree's people (an upsert by key; the gate only ever writes a superset).
 	PutTreePeople(ctx context.Context, t TreePeople) error
 	ReplaceDefinitions(ctx context.Context, defs []Definition) error
@@ -344,6 +357,12 @@ type Reader interface {
 	// their outcome records (outcome.seq), at most limit (SDK-11's readback fold, D-12). Which rows a window with more
 	// than limit gives is the store's choice: the caller only learns that there are more.
 	ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]Change, error)
+	// LastApplied is the change last applied on the target (ErrNotFound when no outcome said applied): one primary-key read.
+	LastApplied(ctx context.Context, cluster, env, app string) (LastApplied, error)
+	// LapsedRunning are the ids of the changes that are their target's last applied one, in time (LastApplied.InTime), still
+	// in state cleared, and whose token is revoked: the ones whose token lapsed at the horizon in a core that did not
+	// except the running version. By id, at most limit.
+	LapsedRunning(ctx context.Context, limit int) ([]string, error)
 	// CountHolding is how many changes in state holding name cluster in their record (CF-38's grant report): a count, not
 	// the records, so a report every few seconds costs one indexed read.
 	CountHolding(ctx context.Context, cluster string) (int, error)

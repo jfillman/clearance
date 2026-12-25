@@ -469,6 +469,9 @@
         "stallAfter": {
           "type": "string"
         },
+        "requireWitnessAtStart": {
+          "type": "boolean"
+        },
         "persistence": {
           "type": "object",
           "properties": {

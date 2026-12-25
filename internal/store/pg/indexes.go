@@ -82,6 +82,19 @@ var MapIndexes = []struct{ Name, DDL string }{
 	// order its DISTINCT ON wants, and its per-task probe, which must not walk other callers' opens of the same id.
 	{"clearance_evidence_session_open_caller", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open_caller ON clearance_evidence ((record->'caller'->>'principal'), (record->>'task_id'), seq)
   WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
+	// A page of evidence that starts from the person (api's personPageSQL): the person's own opens, whose tasks are the
+	// candidates, and one index for each other way to see a record. They hold the first 200 characters of a name, not all
+	// of it: a B-tree entry has a size limit, and a longer name would make the database refuse the record. The opens are in
+	// the order of their tasks, so the read steps from task to task and passes over the other opens of each.
+	{"clearance_evidence_open_person", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_open_person ON clearance_evidence ((left(record->>'principal', 200)), (record->>'task_id'), seq)
+  WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
+	// Only a person's page reads it, so it leaves out the records of machines, which are most of those with no session.
+	{"clearance_evidence_person", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_person ON clearance_evidence ((left(record->>'principal', 200)), seq)
+  WHERE record->>'session' IS NULL AND record->>'principal' LIKE 'user:%'`},
+	{"clearance_evidence_agent", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_agent ON clearance_evidence ((left(record->>'agent', 200)), seq)
+  WHERE record->>'agent' IS NOT NULL`},
+	{"clearance_evidence_app_name", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_app_name ON clearance_evidence ((left(record->>'app', 200)), seq)
+  WHERE record->>'app' IS NOT NULL`},
 }
 
 // indexBuildTimeout bounds one index build (its own bound, not the statement timeout).

@@ -103,6 +103,8 @@ serve its own key and a token signed by it. With a pin, a token verifies only ag
 is used directly, and a key from `keys()` is used only when its recomputed RFC 7638 thumbprint is pinned. A token from
 any other key is `unpinned_key`. **`require_token`**: a missing token (`None`) is `missing`; without it `verify_token`
 returns `None` for no token and the caller proceeds. Off by default (beta): a client with neither option behaves as before.
+When `get_clearance` returns no token, compare the answer's `app`, `env`, `cluster` and `repo` with your own target before you
+act on `cleared`, and stop if any differs.
 
 The test vectors (a token of each kind, its key as PEM and JWKS, the expected claims and tampered copies, each with the
 reason it is refused) are `schemas/vectors/token-v1.json`; `sdk/gate`'s `TestTokenVectors` and

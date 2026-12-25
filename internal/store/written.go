@@ -32,7 +32,7 @@ var writtenKinds = func() map[string]bool {
 		breakglass.close breakglass.open
 		definition.load definition.reject definition.unload
 		deploy.answer deploy.attestation deploy.clear deploy.config deploy.degraded deploy.deny deploy.exception deploy.expire
-		deploy.outcome deploy.people deploy.recorded deploy.refuse deploy.request deploy.revoke
+		deploy.outcome deploy.people deploy.readback deploy.recorded deploy.refuse deploy.request deploy.revoke
 		directory.load
 		federated.decision
 		grc.push grc.report

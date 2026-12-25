@@ -62,6 +62,18 @@ func seedEverything(t *testing.T, s *Store) {
 				return err
 			}
 		}
+		// The change its target runs, whose token lapsed.
+		yes, lapsed := true, readToken("c5", "k1", time.Hour)
+		lapsed.RevokedAt = &readT0
+		if err := tx.PutChange(bg, store.Change{ID: "c5", App: "last", Env: "prod", State: "cleared", Repo: "o/r", PR: 10, Head: "h5", ExpiresAt: readT0, Record: json.RawMessage(`{"id":"c5"}`)}); err != nil {
+			return err
+		}
+		if err := tx.PutToken(bg, lapsed); err != nil {
+			return err
+		}
+		if err := tx.PutLastApplied(bg, store.LastApplied{Cluster: "k1", Env: "prod", App: "last", ChangeID: "c5", Seq: 4, At: readT0, InTime: &yes}); err != nil {
+			return err
+		}
 		if err := tx.PutTreePeople(bg, store.TreePeople{Key: "t|1", Target: "t", UpdatedAt: readT0, HasSource: true, Record: json.RawMessage(`{"proposers":["user:a"]}`)}); err != nil {
 			return err
 		}
@@ -165,6 +177,9 @@ func snapshot(t *testing.T, r store.Reader) map[string]string {
 	call("TreePeople", func() (any, error) { return r.TreePeople(bg, "t|1") })
 	call("TreePeopleNone", func() (any, error) { return r.TreePeople(bg, "nope") })
 	call("TreePeopleForTarget", func() (any, error) { return r.TreePeopleForTarget(bg, "t", readT0.Add(-time.Hour), 10) })
+	call("LastApplied", func() (any, error) { return r.LastApplied(bg, "k1", "prod", "last") })
+	call("LastAppliedNone", func() (any, error) { return r.LastApplied(bg, "k1", "prod", "nope") })
+	call("LapsedRunning", func() (any, error) { return r.LapsedRunning(bg, 10) })
 	call("Definitions", func() (any, error) { return r.Definitions(bg) })
 	call("Targets", func() (any, error) { return r.Targets(bg) })
 	call("Protections", func() (any, error) { return r.Protections(bg) })
@@ -236,7 +251,7 @@ func TestEveryReadAgreesAcrossStoreTransactionAndReader(t *testing.T) {
 	}
 	// Not vacuous: what was seeded is found (no error, a non-empty answer), what was not is ErrNotFound.
 	for _, name := range []string{"Receipts", "EventRecord", "LatestHealth", "LatestConfig", "HasCoreStatement", "Change", "ChangesForPR", "ChangesForHead",
-		"ChangesCleared", "ChangesHolding", "ChangesApplied", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "Definitions", "Targets", "Protections", "Token",
+		"ChangesCleared", "ChangesHolding", "ChangesApplied", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "LastApplied", "LapsedRunning", "Definitions", "Targets", "Protections", "Token",
 		"TokensDue", "SigningKeys", "LiveTokens", "Feed", "FeedClusters", "Attestation", "Packet", "Breakglass", "BreakglassOpen", "LedgerKeys",
 		"SyncStream", "SyncHashes", "SyncRecords", "SyncCheckpoints", "LatestSyncCheckpoint", "SyncNotesCheckpoint", "SyncNotesAttestation", "SyncAttestations"} {
 		got := viaStore[name]
@@ -249,7 +264,7 @@ func TestEveryReadAgreesAcrossStoreTransactionAndReader(t *testing.T) {
 			t.Errorf("%s: %s / %s", name, viaStore[name], viaStore[name+"None"])
 		}
 	}
-	for _, name := range []string{"EventRecordNone", "LatestHealthNone", "LatestConfigNone", "AssuranceNone", "TreePeopleNone", "FeedNone", "SyncStreamNone", "LatestSyncCheckpointNone"} {
+	for _, name := range []string{"EventRecordNone", "LatestHealthNone", "LatestConfigNone", "AssuranceNone", "TreePeopleNone", "LastAppliedNone", "FeedNone", "SyncStreamNone", "LatestSyncCheckpointNone"} {
 		if !strings.HasSuffix(viaStore[name], "| "+store.ErrNotFound.Error()) {
 			t.Errorf("%s: %s, want not found", name, viaStore[name])
 		}

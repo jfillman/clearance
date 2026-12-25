@@ -20,6 +20,7 @@ import (
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/kinds"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/schemas"
 )
 
 // The outage actions a gate declares (Info.Outage), as the core's policy names them.
@@ -90,6 +91,7 @@ func (h *harness) gateRole(ctx context.Context) {
 	// tokens the core issues from here on are not issued in the gate's future.
 	h.offset.Store(0)
 	h.gateDescribe(ctx)
+	h.gateRootVectors(ctx)
 	h.gateSupersede(ctx)
 	h.gateReplay(ctx)
 	h.gateChangedDigest(ctx)
@@ -283,11 +285,11 @@ func (h *harness) gateDescribe(ctx context.Context) {
 	detail := fmt.Sprintf("%d registrations of %s, identical %v, rootFn %s root %s (the artifact's digest %s)",
 		len(regs), c.changeID, same, fn, short(root), short(c.digest))
 	if fn != describe.RootMerkle1 {
-		// The golden vectors (schemas/vectors) are merkle/1's: a tree/1 or plan/1 root is the artifact's own digest.
+		// A tree/1 or plan/1 root is the artifact's own digest; its golden vectors are gate.root-vectors'.
 		detail += "; the merkle/1 vectors do not apply to " + fn
 	} else {
 		// The harness recomputes each root with the reference merkle/1, which schemas/vectors pins; it has no route
-		// to run the vectors through the gate itself.
+		// to run the merkle/1 vectors through the gate itself.
 		detail += "; each root recomputes with merkle/1 (the function schemas/vectors pins)"
 	}
 	if applies > 0 {
@@ -297,6 +299,72 @@ func (h *harness) gateDescribe(ctx context.Context) {
 		detail += ": " + strings.Join(errs, "; ")
 	}
 	h.rep.add(id, title, pass, detail)
+}
+
+// rootVectorFiles are the golden vectors gate.root-vectors runs, by root function (schemas/vectors).
+var rootVectorFiles = map[string][]byte{
+	describe.RootTree1: schemas.TreeVectorsV1,
+	describe.RootPlan1: schemas.PlanVectorsV1,
+}
+
+// gate.root-vectors: every golden vector of the kind's root function, put through the gate's own function (PathRoot),
+// gives the vector's root. The core cannot recompute a tree/1 or plan/1 root, so this is what catches a gate that
+// computes one wrongly. A gate that declares no rootFns, or one of a merkle/1 kind, is not checked.
+func (h *harness) gateRootVectors(ctx context.Context) {
+	const id, title = "gate.root-vectors", "the gate's root function gives the golden vectors' roots"
+	k := h.kind
+	var fn string
+	if k != nil {
+		fn = k.Root
+	} else {
+		b, err := kinds.Builtin(h.opt.Kind)
+		if err != nil {
+			h.rep.add(id, title, false, err.Error())
+			return
+		}
+		fn = b.Root
+	}
+	switch {
+	case fn == describe.RootMerkle1:
+		h.rep.add(id, title, true, "not checked: the kind's root is merkle/1, which gate.describe-deterministic recomputes")
+		return
+	case len(h.info.RootFns) == 0:
+		h.rep.add(id, title, true, "not checked: the gate declares no rootFns, so its "+fn+" is taken on its word")
+		return
+	case !slices.Contains(h.info.RootFns, fn):
+		h.rep.add(id, title, true, fmt.Sprintf("not checked: the gate declares rootFns %v, not the kind's %s", h.info.RootFns, fn))
+		return
+	}
+	var file struct {
+		Cases []struct{ Name, Artifact, Root string } `json:"cases"`
+	}
+	if err := json.Unmarshal(rootVectorFiles[fn], &file); err != nil || len(file.Cases) == 0 {
+		h.rep.add(id, title, false, fmt.Sprintf("no golden vectors of %s (%v)", fn, err))
+		return
+	}
+	var passed, failed []string
+	for _, v := range file.Cases {
+		var ans RootResponse
+		cctx, cancel := context.WithTimeout(ctx, h.opt.Timeout)
+		err := h.call(cctx, "POST", h.provider+PathRoot, RootRequest{RootFn: fn, Artifact: &v.Artifact}, http.StatusOK, &ans)
+		cancel()
+		switch {
+		case err != nil:
+			failed = append(failed, v.Name+": "+truncate(err.Error(), 200))
+		case ans.Root != v.Root:
+			failed = append(failed, fmt.Sprintf("%s: root %q, want %s", v.Name, truncate(ans.Root, 80), v.Root))
+		default:
+			passed = append(passed, v.Name)
+		}
+	}
+	detail := fmt.Sprintf("%d of %d %s vectors gave their root", len(passed), len(file.Cases), fn)
+	if len(passed) > 0 {
+		detail += ": " + strings.Join(passed, ", ")
+	}
+	if len(failed) > 0 {
+		detail += "; failed: " + strings.Join(failed, "; ")
+	}
+	h.rep.add(id, title, len(failed) == 0, detail)
 }
 
 // gate.supersede-never-applied: a held change a newer head of the same pull request supersedes is never applied.

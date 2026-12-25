@@ -117,6 +117,8 @@ type ProbeResult struct {
 	Size uint64
 	// Detail is the witness's message or why its answer was not accepted.
 	Detail string
+	// Status is the HTTP status of the answer.
+	Status int
 }
 
 // maxProbeAnswer bounds what is read of a witness's answer: a few cosignature lines or a short message.
@@ -157,38 +159,29 @@ func ProbeWitness(ctx context.Context, client *http.Client, w PolicyWitness, sto
 	case resp.StatusCode == http.StatusOK:
 		// The cosignature must verify over the stored checkpoint's text under the key the policy names: an answer of 200 from
 		// anything else (a proxy, a different witness) is not agreement.
-		n, err := note.Open(append(append(append([]byte{}, text...), '\n'), answer...), note.VerifierList(w.Key))
-		if err != nil {
-			return ProbeResult{Verdict: ProbeRefused, Detail: "its 200 answer carries no cosignature that verifies under the policy's key: " + err.Error()}, nil
+		if msg := cosignatureProblem(w.Key, text, answer); msg != "" {
+			return ProbeResult{Verdict: ProbeRefused, Status: resp.StatusCode, Detail: msg}, nil
 		}
-		if n.Text != string(text) {
-			return ProbeResult{Verdict: ProbeRefused, Detail: "its 200 answer signs a text other than the checkpoint sent"}, nil
-		}
-		for _, s := range n.Sigs {
-			if s.Name == w.Key.Name() && s.Hash == w.Key.KeyHash() {
-				return ProbeResult{Verdict: ProbeSame, Size: cp.Size}, nil
-			}
-		}
-		return ProbeResult{Verdict: ProbeRefused, Detail: "its 200 answer carries no cosignature of its key"}, nil
+		return ProbeResult{Verdict: ProbeSame, Size: cp.Size, Status: resp.StatusCode}, nil
 	case resp.StatusCode == http.StatusConflict && resp.Header.Get("Content-Type") == "text/x.tlog.size":
 		size, err := strconv.ParseUint(msg, 10, 64)
 		if err != nil {
-			return ProbeResult{Verdict: ProbeRefused, Detail: fmt.Sprintf("its size answer %q is not a number", probeDetail(msg))}, nil
+			return ProbeResult{Verdict: ProbeRefused, Status: resp.StatusCode, Detail: fmt.Sprintf("its size answer %q is not a number", probeDetail(msg))}, nil
 		}
 		switch {
 		case size > cp.Size:
-			return ProbeResult{Verdict: ProbeAhead, Size: size}, nil
+			return ProbeResult{Verdict: ProbeAhead, Size: size, Status: resp.StatusCode}, nil
 		case size < cp.Size:
-			return ProbeResult{Verdict: ProbeBehind, Size: size}, nil
+			return ProbeResult{Verdict: ProbeBehind, Size: size, Status: resp.StatusCode}, nil
 		}
 		// Its size is the one sent, and still a conflict: not the protocol.
-		return ProbeResult{Verdict: ProbeRefused, Detail: fmt.Sprintf("it answered 409 with its size %d, the size sent", size)}, nil
+		return ProbeResult{Verdict: ProbeRefused, Status: resp.StatusCode, Detail: fmt.Sprintf("it answered 409 with its size %d, the size sent", size)}, nil
 	case resp.StatusCode == http.StatusConflict && msg == witnessForkMessage:
-		return ProbeResult{Verdict: ProbeFork, Size: cp.Size, Detail: msg}, nil
+		return ProbeResult{Verdict: ProbeFork, Size: cp.Size, Status: resp.StatusCode, Detail: msg}, nil
 	}
 	// Anything else, a plain 409 or a 422 included, is inconclusive: another witness implementation may use them for a
 	// different tree of the same size, and a proxy for anything at all. It fails the check without recording a finding.
-	return ProbeResult{Verdict: ProbeRefused, Detail: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, probeDetail(msg))}, nil
+	return ProbeResult{Verdict: ProbeRefused, Status: resp.StatusCode, Detail: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, probeDetail(msg))}, nil
 }
 
 // probeDetail keeps a witness's message to one short line.

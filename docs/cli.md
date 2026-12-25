@@ -259,7 +259,8 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 ([Backup and restore](backup.md)). Like `chain verify` it needs no sign-in and reads the database directly.
 
 ```
-clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [--timeout <duration>]
+clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness)
+                         [--checkpoint <file> [--log-keys <file>]] [--timeout <duration>]
 ```
 
 | Flag | Default | Meaning |
@@ -267,6 +268,7 @@ clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [-
 | `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the restored database. The checks read through a read-only pool; a finding is written to the database as a chain-suspect marker. |
 | `--witness-policy <file>` | `$CLEARANCE_LEDGER_WITNESS_POLICY_FILE` | The ledger's witness policy (the chart's `ledger.witnessPolicy`). **Every** witness it names is asked, whatever the quorum. |
 | `--no-witness` | off | The deployment never ran the ledger: check the chain only. Refused when the database holds a witnessed checkpoint. Excludes `--witness-policy`. |
+| `--checkpoint <file>`, `--log-keys <file>` | none | [A newer checkpoint](core/binary-api.md#check-a-restore-against-a-newer-checkpoint), and the log's vkeys. |
 | `--timeout <duration>` | `20s` | How long one witness may take to answer. |
 
 **Environment.** `CLEARANCE_DSN`, `CLEARANCE_LEDGER_WITNESS_POLICY_FILE` and the `CLEARANCE_DB_AUTH` settings, as for
@@ -283,20 +285,20 @@ What it checks, in order:
    (**ahead**) or fewer (**behind**); the 409 `clearance-witness` gives for a different tree of that size is a **fork**.
    Every `witness` line of the policy is asked, including one the quorum does not reach. The request never moves a
    witness forward: a witness accepts it only at the size it already holds, and then records nothing.
-4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records a
-   witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed checkpoint. A
-   finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq <n>: <reason>`), so
-   a core started on the database is in chain-suspect until `chain clear-suspect`; running the check again does not add a
-   second marker for the same finding. With the ledger on, a core does not start at all while the database's own witnessed
-   checkpoint or the ledger volume holds more records than the chain (`ErrChainBehind`); clearing the marker does not
-   change that ([Restoring](backup.md#restoring)).
+4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records
+   a witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed
+   checkpoint. A finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq
+   <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; a second run
+   adds none. A core with the ledger on asks its witnesses
+   at every start, so clearing the marker without the missing records brings a new one ([what to do
+   then](backup.md#when-the-records-are-gone-for-good)). A core that opens its log does not start while
+   the volume or the database's own checkpoint holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
 
 It fails closed. A witness that cannot be reached, refuses, answers with a cosignature that does not verify, is behind the
 database, or is ahead of the database's checkpoint but within the chain (the root it signed at that size cannot be checked
 without the log's checkpoint of that size), fails the check without a marker: nothing about the chain was found, and
 nothing was confirmed either. So does any other answer, a plain 409 or a 422 included: another witness implementation may
-answer a different tree of the same size that way, but so may a proxy, so it is reported as inconclusive and never
-recorded as a fork. A database with no witnessed checkpoint fails unless `--no-witness` is given. An uncleared marker
+answer a different tree of that size that way, but so may a proxy, so it is inconclusive and never a fork. A database with no witnessed checkpoint fails unless `--no-witness` is given. An uncleared marker
 already in the database is reported as a `note:` line; markers that cannot be read fail the check.
 
 A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file or a database that cannot be read prints
@@ -307,7 +309,7 @@ A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file
 |---|---|
 | 0 | the chain verifies and every witness holds the database's checkpoint (or, with `--no-witness`, the chain verifies and the database holds no witnessed checkpoint) |
 | 1 | a finding (recorded, or not recorded when the marker write failed), a check that could not be confirmed, a bad record, markers that cannot be read, or an error reading the policy or the database (no verdict line then) |
-| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
+| 2 | `REFUSED: ...` (the checkpoint file), or a usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
 
 ## `clearance kinds lint` and `clearance gate test` (beta)
 

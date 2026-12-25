@@ -190,11 +190,19 @@ destination and app from the cleared description, and `outcome {applied, digests
 digest of what was applied (the description's root when empty). The core attaches it to the change and sets
 `matched` when that digest is the cleared one; a gate that sees a difference also reports `DigestMismatch`. `Extra`
 adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like every member, they are claimed.
-`Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends.
+`Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends. When the answer has
+no token, compare its `App`, `Env`, `Cluster` and `Repo` with your own target before you act on `cleared`, and stop if any
+differs. This applies to `Wait` too; `Run` does it for you by registering its own target.
 `AppliedChanges(ctx, scope, env, kind, since, until)` (SDK-11, experimental) lists the target's changes recorded
 applied in the window, in outcome order, with `Complete` false when the core's answer was cut: what a readback folds
 ([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). The core answers a principal its provider's
 `protection` entries name for the scope.
+`Readback(ctx, ReadbackReport{ChangeID, Description, At, Values, Failed})` (experimental) records what a readback checked, as
+`deploy.readback` through the same outbox. `Values` are `CheckedValue{Type, ID, Pointer, Matched}`; `Failed` is one of the
+`Readback...` reasons, with no values. The change is of a kind loaded from a pack: the built-in kinds declare no values. There is no field for a value, a digest or an error's text: log those on the runner. The
+helper finds which fields are sensitive in the description, refuses a value the description does not declare, and cuts a long
+list, differences first. Whatever error `Readback` returns, such as
+the refusal of a core that does not take the record, treat it as a warning and never as a failed apply.
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail, when it was detected and `Addresses`
@@ -291,6 +299,16 @@ refuse one whose digest is not the cleared root (`Env.Artifact` is the changed a
 report a `digest-mismatch` (`Runner.DigestMismatch`) when the environment observed another digest, and honour
 `Change.Wait`. The applied state is whether the flow called `Env.Deploy`. A change landed under the outage rule has
 no outcome to report: its `deploy.degraded` report is in the outbox.
+
+`Options.Roots` (beta) lets the suite check the gate's root function, which the core cannot recompute. It maps `tree/1`
+or `plan/1` to a function from the artifact's bytes to the bare hex root. Give it the function the gate uses in
+production. The suite runs the [golden vectors](change-description.md#canonicalization-and-the-golden-vectors) of the
+kind's function through it (`gate.root-vectors`). Unset, the root is not checked.
+
+```go
+opt := gatetest.Options{Name: "db-gate", Kind: gate.KindManifestTree,
+	Roots: map[string]func([]byte) (string, error){"tree/1": treeRoot}}
+```
 
 `sdk/gate/example/main_test.go` runs the example gate this way to L2 (`TestTheExampleGateConformance`), and a broken
 copy that deploys when its wait ends, which fails `gate.wait-timeout-not-a-decision` and reaches no level

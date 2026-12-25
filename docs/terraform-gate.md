@@ -330,6 +330,6 @@ it is decided"); the change itself keeps its own 24 hour life.
 
 ## Not built
 
-The plan's `targeted` and the state's backend are flags, not read from the plan; the CLI does not verify the clearance
-token's signature on `release` (it trusts the core's answer over the authenticated channel, and the core re-checks the
-digest on `report`); a plan with more than 2000 resource changes is refused by the core.
+The plan's `targeted` and the state's backend are flags, not read from the plan; a plan with more than 2000 resource
+changes is refused by the core. Without a pinned key or `--require-token`, `release` does not check a clearance token: it
+trusts the core's answer over the authenticated channel, and the core checks the digest again on `report`.
