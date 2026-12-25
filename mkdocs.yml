@@ -17,8 +17,9 @@ nav:
       - Installing in five minutes: start/installing.md
       - Upgrading in five minutes: start/upgrading.md
       - Troubleshooting by symptom: start/troubleshooting.md
-      - Installing with the image and Helm chart:
+      - Installing with Argo CD or Helm:
           - Installing with the chart, overview: install.md
+          - Installing with Argo CD: install/argocd.md
           - Chart install, sizing and operation: install/chart.md
           - Chart values for image, callers, identities and database: install/values.md
           - Chart values for workloads, ledger, network and routes: install/values-workloads.md
@@ -139,6 +140,7 @@ hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py
   - tools/docs/hooks_map.py
+  - tools/docs/hooks_looks.py
 extra_css:
   - stylesheets/clearance.css
 extra_javascript:

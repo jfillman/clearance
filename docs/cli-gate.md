@@ -84,7 +84,9 @@ Every command takes these, except where the row names the commands:
 ### Tokens
 
 When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the change's token
-with the SDK against the description (kind, root, commit, target, repository, nonce, expiry) and a key. Which key is up to you:
+with the SDK against the description (kind, root, commit, target, repository, nonce, expiry) and a key. Without `--pr`
+the commit is not compared for a `manifest-tree` ([gate-sdk.md](gate-sdk.md#tokens-and-the-grant-feed)). Which key is
+up to you:
 
 - **By default, the keys the same core serves.** A substituted core could serve its own, so the gate prints one line on
   stderr saying the token is not pinned or required. `hold --no-wait` does not check the token by default; `release`

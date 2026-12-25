@@ -1,7 +1,7 @@
 ---
 summary: "A scratch gallery of the docs' diagram library (DOC-3): every diagram in one place until each moves to its own page."
 brief: >-
-  The thirteen diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
+  The diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
   tiers, the evidence chain, install shapes, the gate flow with exit codes, the agent path, outage behaviour by tier,
   upgrade and rollback, trust and signing, protection, and the product-domain migration. Each has a caption and a text
   description. This page is for authors; the diagrams move to their readers' pages in later changes.
@@ -72,6 +72,14 @@ Two of the three ways to install Clearance; the third, with the Argo CD plugin, 
 <figcaption>The third install shape: the core with the Argo CD plugin, its wait Job, agent and admission policy.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
 The third way to install Clearance: with the Argo CD plugin. The clearance-cmp plugin runs as a sidecar of Argo CD's repo-server, installed apart from the charts, and registers each rendered change with the core; while a change is held it adds a PreSync wait Job that waits on the core. The clearance-argocd-agent chart runs the agent, which reads cleared grants from the api and writes a ClearanceGrant in each protected namespace, and an admission policy that checks each object the Argo CD controller writes against that grant.
+</details>
+</figure>
+
+<figure class="clr-diagram" markdown>
+![Installing with Argo CD: first the namespace, database and Secret, then the core from Git, then the collectors and the plugin](install-order.svg)
+<figcaption>The order of an install with Argo CD. Git holds the version and the values, never a secret.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+First, before the first sync: the namespace, a Postgres database, and the database Secret, made by hand or by an ExternalSecret. Second, the core: your Git repository holds the Application, with the chart's version, and the values; Argo CD takes them, takes the published chart from the registry at ghcr.io, and applies the core and the read API, which use the database. Third, once the core is healthy: the audit collectors, then the agent and the Argo CD plugin, which gate your applications. Clearance's own Application is not gated.
 </details>
 </figure>
 

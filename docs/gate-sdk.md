@@ -207,10 +207,16 @@ report the core refuses during the same flush is moved to `rejected/`, not named
 `VerifyToken(ctx, changeID, description, token)` checks the token the core served for a change against what the gate
 described: the signature (against the trusted keys, below), the issuer (`Config.Issuer`, default `clearance`), expiry
 with 30 s leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id,
-the commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
+the commit (but see below), the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
 for a kind loaded from a pack, `plan_digest` for `terraform-plan`), and the repository (compared without case). No
 token is `ErrNoToken`. `Run` calls it for every cleared change. The `Grant`'s tier is the token's: `Run` refuses a
 change whose answered tier is not the one its token is signed for.
+
+For a `manifest-tree` described without a pull request (`source.pr` 0, such as a pushed merge commit) the commit is not
+compared: the core answers with the change that cleared the same tree on its pull request, and that token names the
+pull request's head. The tree, target and repository still have to match. A placeholder root (one repeated digit, or
+the digest of nothing) keeps the commit check. In this case `Claims.Subjects.Commit` in the `Grant` is the pull
+request's head, not the commit described: apply the content the gate described, and do not check out the token's commit.
 
 **The trusted keys** (Beta, SDK-19, [trust-model.md](gate/trust-model.md)). Without a pin they are the keys the core
 serves at `GET /v1/keys`: a substituted core could serve its own. `Config.TrustedKeys` (read with
