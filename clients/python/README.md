@@ -88,6 +88,9 @@ claims = core.verify_token(change_id, token_view, expect={
 })   # a dict of claims, or TokenVerificationError (.reason)
 ```
 
+For a pushed merge commit whose manifest tree was cleared on its pull request, leave `commit` out: the token names the
+pull request's head.
+
 It checks the DSSE signature (ES256, P-256), the issuer, expiry (30 s of clock leeway), the change id, the nonce the
 core served with the token (`token_view.nonce`), and the subject's kind and root (`manifest-tree`: `tree_root`;
 `terraform-plan`: `plan_digest`). Every doubt is a `TokenVerificationError` whose `reason` is one of `missing`,

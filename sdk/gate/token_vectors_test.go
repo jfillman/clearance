@@ -149,8 +149,9 @@ func verifyVector(t *testing.T, v tokenVectors, c tvCase) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The vectors expect no repository: the description names the token's own, as VerifyToken compares it.
-	d := Description{Source: describe.Source{Repo: tk.Claims.Subjects.Repo, Commit: e.Commit},
+	// The vectors expect no repository and no pull request: the description names the token's repository, as VerifyToken
+	// compares it, and a pull request, without which it does not compare a manifest tree's commit.
+	d := Description{Source: describe.Source{Repo: tk.Claims.Subjects.Repo, Commit: e.Commit, PR: 1},
 		Target:  describe.Target{Scope: e.Scope, Environment: e.Environment, App: e.App},
 		Subject: describe.Subject{Kind: e.Kind, Root: e.Root}}
 	tv := TokenView{Nonce: nonce}

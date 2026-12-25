@@ -28,6 +28,7 @@ class HooksMap(unittest.TestCase):
         svg = m["svg"]
         self.assertTrue(svg.startswith("<svg"), svg[:40])
         self.assertNotIn("@font-face", svg)
+        self.assertNotIn("prefers-color-scheme", svg)  # inline, the map takes the page's colours (DOC-20)
         self.assertNotIn('role="img"', svg)
         for p in m["parts"]:
             self.assertTrue(p["text"].startswith("This page is about "), p["text"])

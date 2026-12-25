@@ -265,7 +265,9 @@ type Gate interface {
 type Grant struct {
 	ChangeID string // "" when the change was never registered
 	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
-	// Claims are the verified token's claims; nil when Degraded.
+	// Claims are the verified token's claims; nil when Degraded. For a manifest tree described without a pull request,
+	// Claims.Subjects.Commit can be the head of the pull request that cleared the tree, not the commit described: apply
+	// what was described, never a checkout of the token's commit.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
 	Token *TokenView
@@ -490,6 +492,12 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
     keys are the pinned ones when Config pins any (a token from another key is
     ErrUnpinnedKey), else the core's (GET /v1/keys). No token is ErrNoToken.
     Any error means: do not act on this change.
+
+    The commit is not compared for a manifest tree described without a pull
+    request (Source.PR 0): a pushed merge commit answers with the change that
+    cleared the same tree on its pull request, whose token names that request's
+    head (clearedByTree in internal/gate, which looks up by app, environment,
+    cluster, repository and tree: all compared here).
 
 func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, error)
     Wait waits for changeID to leave the holding state and returns its answer,

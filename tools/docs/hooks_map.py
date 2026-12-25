@@ -8,8 +8,8 @@ freely.
 
 The hook inlines overview.svg once per build, prepared for the page template (overrides/partials/clr-map.html):
 each part's group is wrapped in a link to the part's page (`__CLR_BASE__` stands for the page's base URL, which the
-template fills in), the picture's own embedded fonts are dropped (the site already loads them), and its role="img"
-becomes a group so the links are reachable. The template marks the page's part; clearance.css highlights it and dims
+template fills in), the picture's own palette block is dropped (the site has the fonts and the colours), and its
+role="img" becomes a group so the links are reachable. The template marks the page's part; clearance.css highlights it and dims
 the rest. No network, no diagram script.
 
 Registered under `hooks:` in mkdocs.yml. Python standard library plus PyYAML, which mkdocs itself requires.
@@ -26,7 +26,6 @@ OVERVIEW_FILE = "visuals/overview.svg"
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 BASE = "__CLR_BASE__"
-FONT_FACE = re.compile(r"@font-face\s*\{[^}]*\}")
 KEYS = ("id", "label", "short", "summary", "page", "about")
 
 
@@ -77,9 +76,13 @@ def inline_svg(svg_text, parts):
     for tag in ("title", "desc"):
         for el in root.findall(q + tag):
             root.remove(el)
-    for style in root.iter(q + "style"):
-        if style.text:
-            style.text = FONT_FACE.sub("", style.text)
+    # The palette block (tools/docs/diagrams.py) is for the picture as a file: it embeds fonts the site already loads,
+    # and sets the colours from the computer's setting, over the page's. Inline, the page's --clr-* colours apply, so
+    # the map follows the header switch.
+    for el in list(root.iter()):
+        for style in el.findall(q + "style"):
+            if style.get("id") == "clr-palette":
+                el.remove(style)
     return ET.tostring(root, encoding="unicode")
 
 

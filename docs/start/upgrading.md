@@ -56,7 +56,7 @@ To roll back, revert that commit; past a no-rollback release, restore the backup
 ```shell
 clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
-  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
+  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
 helm test clearance -n clearance --logs           # verifies the evidence chain, read-only
 ```
 
@@ -69,7 +69,9 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
 !!! warning "Caution: three things that go wrong"
     1. **Rolling back past a no-rollback release.** The older core refuses to start with
        `schema_requires_newer_core`. The way back is to restore the pre-upgrade backup
-       ([backup and restore](../backup.md)), taken before you upgrade, then run `clearance restore verify`.
+       ([backup and restore](../backup.md)), taken before you upgrade, then run `clearance restore verify`. With Argo CD,
+       [stop its automated sync first](../backup.md#first-if-argo-cd-runs-the-install-stop-its-automated-sync), or it starts
+       the core again while you restore.
     2. **The wrong order.** A provider the new core would refuse is rejected with HTTP 412
        `provider_version_unsupported`, so upgrade it first. Some releases need the core first (0.70.0 and the plugin):
        `upgrade check` and the release's section in [the upgrade page](../upgrade.md) say which.

@@ -108,8 +108,13 @@ when the reader needs the condition ("TIER 2 OR 3") or the record kind.
 
 One SVG serves both themes. A source is drawn with the light colours; the render replaces every colour with its
 `var(--clr-*)` and writes one style block at the top of the SVG that sets those variables for light and, under
-`prefers-color-scheme: dark`, for dark, from `clearance.css`. The site follows the system theme, and so does an SVG
-loaded with `<img>`, so the two always agree. A colour that is not in the palette fails the render.
+`prefers-color-scheme: dark`, for dark, from `clearance.css`. A colour that is not in the palette fails the render.
+
+A page follows the computer's setting until the reader chooses Light or Dark with the switch in the header. An SVG
+loaded with `<img>` has its own query for the computer's setting: Chrome passes the page's choice on to it, WebKit
+(Safari) does not. So the site build makes `NAME.light.svg` and `NAME.dark.svg` from each `NAME.svg`
+(`tools/docs/hooks_looks.py`), and the page picks one, by the reader's choice or else by the computer's setting. Print
+is always light. There is nothing to draw or commit for this, and a page links `NAME.svg` as before.
 
 ## Words
 
@@ -160,7 +165,8 @@ or more, and fails a `depth: 2` page with no such figure before its first `##` h
 
 The overview map (`overview.svg`) is also shown small at the top of every page, as "you are here": the page's
 `component` glows amber, the other parts are dimmed, and a caption reads `You are here: <part> — <summary>`.
-`tools/docs/hooks_map.py` inlines the overview into each page and wraps each part in a link to its page; it relies on
+`tools/docs/hooks_map.py` inlines the overview into each page and wraps each part in a link to its page. Inline, the
+map takes the page's colours, so it follows the header switch. The hook relies on
 one contract only, so the picture can be redrawn freely:
 
 - every part in `components.yaml` is one `<g id="part-<id>" class="clr-part" data-part="<id>">` holding a `<title>`;

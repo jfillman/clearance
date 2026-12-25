@@ -1,6 +1,8 @@
 /* The Clearance docs in the platform family style: paper and ink, the Clearance green, Instrument Serif headings.
    Only Material's documented hooks are used (its CSS variables, via extra_css). Light and dark follow the system
-   preference: techdocs-core resets the theme palette, so Material's palette toggle cannot render here. Fonts are self-hosted in ./fonts (SIL OFL). */
+   preference until the reader picks one with the header switch (data-clr-scheme on <html>). The switch is ours:
+   techdocs-core resets the theme palette, so Material's palette toggle cannot render here. Fonts are self-hosted in
+   ./fonts (SIL OFL). */
 
 @font-face { font-family: "Geist"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/geist-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Geist"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/geist-latin-500-normal.woff2") format("woff2"); }
@@ -38,8 +40,35 @@
   --clr-red: #b23b2e;
   --clr-red-soft: #f6deda;
 }
+/* Dark is for the screen only: browsers leave backgrounds out of print, so dark colours would print pale text on
+   white. Both dark blocks say so, and a diagram swaps to its light file (.clr-print below). */
 @media (prefers-color-scheme: dark) {
-:root {
+@media screen {
+:root:not([data-clr-scheme="light"]) {
+  color-scheme: dark;
+  --clr-paper: #131619;
+  --clr-paper-2: #1b1f24;
+  --clr-raised: #1a1e23;
+  --clr-ink: #e8e4dc;
+  --clr-muted: #a1aab3;
+  --clr-soft: #7f8891;
+  --clr-green: #5fae84;
+  --clr-green-text: #5fae84;
+  --clr-rule: #e8e4dc24;
+  --clr-amber: #e8a33d;
+  --clr-amber-soft: #3a2c15;
+  --clr-sky: #6fb2d9;
+  --clr-green-soft: #16281f;
+  --clr-sky-soft: #152530;
+  --clr-red: #d9776a;
+  --clr-red-soft: #301a17;
+}
+}
+}
+/* The header switch set to dark (overrides/partials/clr-scheme-head.html): the same colours as the block above, which
+   tools/docs/hooks_looks_test.py holds equal. */
+@media screen {
+:root[data-clr-scheme="dark"] {
   color-scheme: dark;
   --clr-paper: #131619;
   --clr-paper-2: #1b1f24;
@@ -116,6 +145,27 @@
 .md-search__form { background-color: var(--clr-paper-2); }
 .md-search__input::placeholder { color: var(--clr-muted); }
 [data-md-toggle="search"]:checked ~ .md-header .md-search__form { background-color: var(--clr-raised); }
+
+/* The light and dark switch (DOC-20, overrides/partials/clr-scheme-switch.html): three radio buttons drawn as one
+   segmented control. The radios stay in the page (focus, arrow keys and screen readers are the browser's own). */
+.clr-scheme { display: flex; flex: 0 0 auto; margin: 0 .2rem; padding: 1px; border: 1px solid var(--clr-rule); border-radius: 1rem; }
+.clr-scheme__input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.clr-scheme__label { display: flex; padding: .2rem .25rem; border-radius: 1rem; color: var(--clr-muted); cursor: pointer; }
+.clr-scheme__label svg { width: .8rem; height: .8rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.clr-scheme__label:hover { color: var(--clr-ink); }
+.clr-scheme__input:checked + .clr-scheme__label { color: var(--clr-ink); background: var(--clr-paper-2); box-shadow: inset 0 0 0 1px var(--clr-muted); }
+.clr-scheme__input:focus-visible + .clr-scheme__label { outline: 2px solid var(--clr-green-text); outline-offset: 1px; }
+.clr-scheme__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* On a phone the switch takes room from the header's title: give some of it back from the title's margins. */
+@media screen and (max-width: 44.9375em) { [dir] .md-header__title { margin: 0 .2rem; } }
+@media print { .clr-scheme, .md-typeset .clr-copy-md { display: none; } }
+/* A diagram prints light: its second <img>, which holds the light file, takes the <picture>'s place
+   (tools/docs/hooks_looks.py). */
+img.clr-print, .md-typeset figure.clr-diagram img.clr-print { display: none; }
+@media print {
+  picture.clr-screen { display: none; }
+  img.clr-print, .md-typeset figure.clr-diagram img.clr-print { display: block; }
+}
 
 /* Headings: Instrument Serif for the page and its sections; small headings stay in Geist. */
 .md-typeset h1, .md-typeset h2, .md-typeset h3 {
