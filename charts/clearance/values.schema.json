@@ -3118,6 +3118,7 @@
       },
       "additionalProperties": false
     },
+    "probeOnly": {"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}}},
     "tests": {
       "type": "object",
       "properties": {

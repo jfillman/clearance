@@ -1467,3 +1467,7 @@ pages:
             text: "Checks that run at the same time."
           - set: verifyPage.limits.resultCacheSize
             text: "How many results are kept."
+      - title: A probe
+        settings:
+          - set: probeOnly.enabled
+            text: "Nothing reads it."

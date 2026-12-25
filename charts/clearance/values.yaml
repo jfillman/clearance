@@ -1497,6 +1497,11 @@ ingress:
   slack: *ingressDefaults
 
 # `helm test`: a pod that runs `clearance chain verify` against the database (read-only).
-# @docs level=4 feature=base
+# @docs level=2 feature=base
 tests:
   chainVerify: true
+
+# A probe of the settings summary; not for a release.
+# @docs level=4 feature=base
+probeOnly:
+  enabled: false
