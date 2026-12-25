@@ -14,7 +14,7 @@ import (
 // at step 3 is decided, not refused as unstamped), excludes the domain's grants, and still refuses an unstamped object.
 func TestTheWebhookReadsTheProductDomainStamp(t *testing.T) {
 	m, _ := product.NewMigration("clearance.example", "3")
-	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUser: argo, Now: func() time.Time { return now }, Product: m}, liveOnly, nil, nil)
+	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now }, Product: m}, liveOnly, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

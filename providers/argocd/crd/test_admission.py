@@ -5,7 +5,8 @@ binaries: etcd + kube-apiserver, no cluster, no network). No keys, no tokens: us
     KUBEBUILDER_ASSETS=$(setup-envtest use 1.36.2 -p path) python3 providers/argocd/crd/test_admission.py
 
 Without KUBEBUILDER_ASSETS it prints "skipped" and exits 0 (exits 1 under CI=true). Runs the whole matrix twice: Deny (both fields flipped)
-and Warn (the shipped mode: every refusal becomes a warning, nothing is refused, no active grant is allowed).
+and Warn (the shipped mode: every refusal becomes a warning, nothing is refused, no active grant is allowed). run_additional
+(CF-46) does the same for the chart's render with argocd.additionalApplicationControllers (needs helm).
 It also fails on any CEL evaluation error and checks the grant name reaches the API server's audit log.
 """
 import json
@@ -1423,6 +1424,134 @@ def run_bypass(deny):
     return results
 
 
+# CF-46: two further Argo CD controllers of the cluster, as argocd.additionalApplicationControllers lists them, and one it does not.
+LIMITED = "system:serviceaccount:platform-argocd:argocd-application-controller"
+GRANTED = "system:serviceaccount:second-argocd:argocd-application-controller"
+UNLISTED = "system:serviceaccount:third-argocd:argocd-application-controller"
+
+
+def run_additional(deny):
+    """CF-46: with argocd.additionalApplicationControllers set, both listed controllers are held to clearance-argocd-limits, and
+    the one with requireGrant: true to clearance-protected-writes too. A controller that is not listed is matched by neither.
+    The policies are the chart's own render."""
+    mode = "Deny" if deny else "Warn"
+    results, cel_errors = [], []
+    value = "argocd.additionalApplicationControllers"
+    policies = platform_policies(deny, "--set", f"{value}[0].serviceAccount=platform-argocd/argocd-application-controller",
+                                 "--set", f"{value}[0].requireGrant=false",
+                                 "--set", f"{value}[1].serviceAccount=second-argocd/argocd-application-controller",
+                                 "--set", f"{value}[1].requireGrant=true")
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def sh(args, doc=None, who=None):
+            ok, out = k.kubectl(args, doc, who)
+            if is_cel_error(out):
+                cel_errors.append(out)
+            return ok, out
+
+        def record(name, good, out):
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}/additional] {name}" + ("" if good else f"\n     out={out[:400]}"))
+
+        def check(name, want, got, expect_text=None):
+            """want: True = admitted with no warning, False = refused (in Warn: admitted with a warning)."""
+            ok, out = got
+            warned = "Warning: Validation failed" in out
+            good = (ok and not warned) if want else (not ok if deny else ok and warned)
+            record(name, good and (not expect_text or expect_text in out), f"ok={ok} warned={warned} {out}")
+
+        def need(args, doc=None, who=None):
+            ok, out = sh(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        def scale(who, n):
+            return sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p",
+                       json.dumps({"spec": {"replicas": n}})], who=who)
+
+        protected = {"clearance.hangar.io/protected": "true"}
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT, OTHER, LIMITED, GRANTED, UNLISTED):  # RBAC allows all of them everything
+            need(["create", "clusterrolebinding", "t-" + who.replace(":", "-"), "--clusterrole=cluster-admin", "--user=" + who])
+        for name in ("prot", "victim"):
+            need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name, "labels": protected}})
+        need(["create", "-f", "-"], deploy("web", H2))
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": policies})
+
+        # Wait until each policy answers for the last controller of its list: the limits, then the gate (with no active grant
+        # yet a Deny binding refuses; Warn admits in silence, so there the gate is probed under the grant below).
+        def until(what, probe, seen):
+            out = ""
+            for _ in range(60):
+                ok, out = probe()
+                if seen(ok, out):
+                    return
+                time.sleep(1)
+            raise RuntimeError(f"{what} never took effect: {out}")
+        until("clearance-argocd-limits", lambda: k.kubectl(["create", "--dry-run=server", "-f", "-"], endpoints("probe"), GRANTED),
+              lambda ok, out: "clearance-argocd-limits" in out)
+        if deny:
+            until("clearance-protected-writes", lambda: k.kubectl(["create", "--dry-run=server", "-f", "-"], cm("probe", H1), GRANTED),
+                  lambda ok, out: not ok and "clearance-protected-writes" in out)
+
+        print(f"-- no active grant ({mode})")
+        # Warn: parameterNotFoundAction Allow, so nothing is checked and nothing warns, as for the gated controller.
+        check("requireGrant: true, a ConfigMap create with no grant: " + ("refused" if deny else "admitted (parameterNotFoundAction Allow)"),
+              not deny, sh(["create", "--dry-run=server", "-f", "-"], cm("app-cm", H1), GRANTED), "clearance-protected-writes" if deny else None)
+
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+        until("the gate under the active grant", lambda: k.kubectl(["create", "--dry-run=server", "-f", "-"], cm("probe", H1), GRANTED),
+              lambda ok, out: "does not list /ConfigMap/probe" in out and "is not valid" not in out)
+
+        print(f"-- a ConfigMap create under a grant ({mode})")
+        check("requireGrant: false: an unstamped ConfigMap the grant does not list is admitted", True,
+              sh(["create", "-f", "-"], cm("by-limited"), LIMITED))
+        check("requireGrant: false: and its update", True,
+              sh(["patch", "configmap", "by-limited", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v2"}}'], who=LIMITED))
+        check("requireGrant: true: an unstamped ConfigMap is refused", False,
+              sh(["create", "-f", "-"], cm("by-granted"), GRANTED), "no clearance.hangar.io/rendered annotation")
+        check("requireGrant: true: a stamped ConfigMap the grant does not list is refused", False,
+              sh(["create", "-f", "-"], cm("by-granted-2", H1), GRANTED), "does not list /ConfigMap/by-granted-2")
+        check("requireGrant: true: the listed ConfigMap at another hash is refused", False,
+              sh(["create", "--dry-run=server", "-f", "-"], cm("app-cm", H3), GRANTED), "does not list /ConfigMap/app-cm")
+        check("requireGrant: true: the ConfigMap the grant lists, at its hash, is admitted", True,
+              sh(["create", "-f", "-"], cm("app-cm", H1), GRANTED))
+        check("the gated controller is still gated: an unlisted ConfigMap is refused", False,
+              sh(["create", "-f", "-"], cm("by-argo", H1), ARGO), "does not list /ConfigMap/by-argo")
+        check("the gated controller updates the listed ConfigMap", True,
+              sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v2"}}'], who=ARGO))
+        check("an unlisted controller's ConfigMap create is not matched", True, sh(["create", "-f", "-"], cm("by-unlisted"), UNLISTED))
+
+        print(f"-- the limits, for every listed controller ({mode})")
+        for i, (what, who) in enumerate((("the gated controller", ARGO), ("requireGrant: false", LIMITED), ("requireGrant: true", GRANTED))):
+            check(f"{what}: its write to scale is refused", False, scale(who, 2 + i), "deployments/scale subresource in a protected namespace")
+            check(f"{what}: its Endpoints write is refused", False,
+                  sh(["create", "--dry-run=server", "-f", "-"], endpoints("ep"), who), "may not write endpoints in a protected namespace")
+            check(f"{what}: its EndpointSlice write is refused", False,
+                  sh(["create", "--dry-run=server", "-f", "-"], endpointslice("es"), who), "may not write endpointslices in a protected namespace")
+            check(f"{what}: taking the protected label off a Namespace is refused", False,
+                  sh(["label", "namespace", "victim", "clearance.hangar.io/protected-", "--dry-run=server"], who=who),
+                  "may not remove clearance.hangar.io/protected=true")
+            check(f"{what}: its delete of a protected Namespace is refused", False,
+                  sh(["delete", "namespace", "victim", "--dry-run=server"], who=who), "or delete a namespace that carries it")
+        check("an unlisted controller's write to scale is not matched", True, scale(UNLISTED, 7))
+        check("an unlisted controller takes the label off: not matched", True,
+              sh(["label", "namespace", "victim", "clearance.hangar.io/protected-", "--dry-run=server"], who=UNLISTED))
+        check("an unlisted controller deletes a protected Namespace: not matched", True,
+              sh(["delete", "namespace", "victim", "--dry-run=server"], who=UNLISTED))
+        # The real writes, last: Deny keeps the Namespace, Warn lets it go with a warning.
+        check("requireGrant: false: the delete itself, not a dry run", False,
+              sh(["delete", "namespace", "victim", "--wait=false"], who=LIMITED), "or delete a namespace that carries it")
+        ok, out = sh(["get", "namespace", "victim", "-o", "jsonpath={.metadata.deletionTimestamp}"])
+        record("the Namespace is " + ("still there" if deny else "being deleted (or gone)"), (ok and not out) if deny else (bool(out)), out)
+        check("a listed controller cannot write a grant", False,
+              sh(["create", "--dry-run=server", "-f", "-"], grant("by-limited", {}), LIMITED), "only the Clearance grant-sync agent")
+    record("no CEL evaluation error in any response", not cel_errors, cel_errors[0] if cel_errors else "")
+    return results
+
+
 def main():
     if not os.environ.get("KUBEBUILDER_ASSETS"):
         if os.environ.get("CI") == "true":  # a green CI run must have tested something
@@ -1430,7 +1559,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False) + run_additional(deny=True) + run_additional(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 

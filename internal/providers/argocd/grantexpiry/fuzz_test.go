@@ -18,7 +18,7 @@ func FuzzServeHTTP(f *testing.F) {
 	f.Add([]byte(`{"request":{"object":"x"}}`))
 	f.Add([]byte(`{}`))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		h, err := NewHandler(Config{Mode: Enforce, ArgoCDUser: argo, Now: func() time.Time { return now }}, expiredOnly, nil, nil)
+		h, err := NewHandler(Config{Mode: Enforce, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now }}, expiredOnly, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,6 +10,9 @@
        two keys): the domain's key, and the legacy key on a namespace the domain's does not protect (fail closed). */ -}}
 {{- $oldKey := include "agent.shippedGroup" . -}}
 {{- $argoUser := include "agent.argocdUser" . -}}
+{{- /* CF-46: the other Argo CD controllers the operator names. All of them are limited; those with requireGrant are gated too. */ -}}
+{{- $limited := include "agent.additionalUsers" (dict "ctx" . "gated" false) -}}
+{{- $gatedToo := include "agent.additionalUsers" (dict "ctx" . "gated" true) -}}
 {{- $agentUser := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
 {{- $img := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.image) -}}
 {{- $prevImg := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.previousImage) -}}
@@ -50,6 +53,12 @@
 # Every matchConditions expression is has()-guarded: a CEL error in a match condition is a cluster-wide refusal under
 # failurePolicy Fail (a 2026-10-29 outage). The two usernames come from argocd.applicationControllerServiceAccount and
 # the agent's own service account.
+{{- if $limited }}
+#
+# argocd.additionalApplicationControllers names further Argo CD controllers. clearance-argocd-limits matches every one of
+# them beside the application-controller above; clearance-protected-writes (and the grant-expiry webhook) only those with
+# requireGrant: true. Where a comment here says "Argo CD's application controller", read each controller that policy matches.
+{{- end }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -88,7 +97,7 @@ spec:
     - name: argocd-application-controller-main-resource
       expression: >-
         has(request.userInfo) && has(request.userInfo.username) &&
-        request.userInfo.username == '{{ $argoUser }}' &&
+        request.userInfo.username {{ include "agent.userTest" (dict "first" $argoUser "more" $gatedToo) }} &&
         (!has(request.subResource) || request.subResource == '')
   variables:
     - name: ann
@@ -383,7 +392,7 @@ spec:
     - name: argocd-application-controller
       expression: >-
         has(request.userInfo) && has(request.userInfo.username) &&
-        request.userInfo.username == '{{ $argoUser }}'
+        request.userInfo.username {{ include "agent.userTest" (dict "first" $argoUser "more" $limited) }}
   # The namespace is read in variables, not in matchConditions: the API server gives match conditions no namespaceObject.
 {{- if not $domain }}
   variables:

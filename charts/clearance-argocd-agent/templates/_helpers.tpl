@@ -46,10 +46,68 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "agent.ge.argocdUser" -}}
 {{- .Values.grantExpiry.argocdUser | default (include "agent.argocdUser" .) -}}
 {{- end -}}
+{{- /* CF-46: the usernames of argocd.additionalApplicationControllers, comma-separated ("" for none): every entry, or with
+       "gated" true only those with requireGrant: true. agent.controllers.guards, run first (the order templates render in
+       is Helm's), holds each to <namespace>/<name>, so none carries a quote or a comma. */ -}}
+{{- define "agent.additionalUsers" -}}
+{{- include "agent.controllers.guards" .ctx -}}
+{{- $gated := .gated -}}
+{{- $users := list -}}
+{{- range (default list .ctx.Values.argocd.additionalApplicationControllers) -}}
+{{- if or (not $gated) .requireGrant -}}{{- $users = append $users (printf "system:serviceaccount:%s" (replace "/" ":" .serviceAccount)) -}}{{- end -}}
+{{- end -}}
+{{- join "," $users -}}
+{{- end -}}
+{{- /* The right-hand side of a match condition's username test: == 'first' alone, or in ['first', ...] with "more" (comma-separated). */ -}}
+{{- define "agent.userTest" -}}
+{{- if .more -}}in ['{{ .first }}', '{{ join "', '" (splitList "," .more) }}']{{- else -}}== '{{ .first }}'{{- end -}}
+{{- end -}}
+{{- /* CF-46: what argocd.additionalApplicationControllers refuses. In the templates and not only in values.schema.json, so an
+       install that skips the schema still cannot render an entry that is read as less than it says. */ -}}
+{{- define "agent.controllers.guards" -}}
+{{- $v := "argocd.additionalApplicationControllers" -}}
+{{- $entries := default list .Values.argocd.additionalApplicationControllers -}}
+{{- $ge := .Values.grantExpiry -}}
+{{- if and $entries (not .Values.admission.enabled) -}}
+{{- fail (printf "%s needs admission.enabled: true: the entries are matched by the admission policies this chart renders, and without them nothing limits those controllers" $v) -}}
+{{- end -}}
+{{- $gated := include "agent.argocdUser" . -}}
+{{- $agent := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
+{{- $seen := list -}}
+{{- $needsList := false -}}
+{{- range $i, $e := $entries -}}
+{{- if not (kindIs "map" $e) -}}{{ fail (printf "%s[%d] must be {serviceAccount: <namespace>/<name>, requireGrant: true or false}" $v $i) }}{{- end -}}
+{{- with keys (omit $e "serviceAccount" "requireGrant") -}}{{ fail (printf "%s[%d] has an unknown key %q (serviceAccount and requireGrant are the two it takes)" $v $i (first .)) }}{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" (toString $e.serviceAccount)) -}}
+{{- fail (printf "%s[%d].serviceAccount must be <namespace>/<name>, got %q" $v $i (toString $e.serviceAccount)) -}}
+{{- end -}}
+{{- if and (hasKey $e "requireGrant") (not (kindIs "bool" $e.requireGrant)) -}}{{ fail (printf "%s[%d].requireGrant must be true or false" $v $i) }}{{- end -}}
+{{- $user := printf "system:serviceaccount:%s" (replace "/" ":" $e.serviceAccount) -}}
+{{- if eq $user $gated -}}{{ fail (printf "%s[%d]: %s is the gated controller (argocd.applicationControllerServiceAccount), which every policy already matches" $v $i $e.serviceAccount) }}{{- end -}}
+{{- if and $ge.enabled (eq $user (include "agent.ge.argocdUser" $)) -}}{{ fail (printf "%s[%d]: %s is the gated controller the grant-expiry webhook is given (grantExpiry.argocdUser)" $v $i $e.serviceAccount) }}{{- end -}}
+{{- if eq $user $agent -}}{{ fail (printf "%s[%d]: %s is the agent's own service account, which writes the grants" $v $i $e.serviceAccount) }}{{- end -}}
+{{- if has $user $seen -}}{{ fail (printf "%s[%d]: %s is listed twice" $v $i $e.serviceAccount) }}{{- end -}}
+{{- $seen = append $seen $user -}}
+{{- if $e.requireGrant -}}{{- $needsList = true -}}{{- end -}}
+{{- end -}}
+{{- /* An agent image before 0.77.0 reads --argocd-user as one name, so with a list its webhook matches nobody and checks no expiry, the
+       gated controller's writes included. Only an image.tag that is a version ([v]X.Y or [v]X.Y.Z, with or without a -suffix) says
+       which release it is; any other tag, or one with a digest, is taken as the operator's own. An empty tag is this chart's release. */ -}}
+{{- $tag := toString (default "" .Values.image.tag) -}}
+{{- if and $ge.enabled $needsList (regexMatch "^v?[0-9]+[.][0-9]+([.][0-9]+)?(-[0-9A-Za-z.-]+)?$" $tag) -}}
+{{- $part := splitList "." (first (splitList "-" (trimPrefix "v" $tag))) -}}
+{{- if and (eq (atoi (index $part 0)) 0) (lt (atoi (index $part 1)) 77) -}}
+{{- fail (printf "%s: requireGrant: true with grantExpiry.enabled needs the agent image of 0.77.0 or later, and image.tag is %s: that webhook reads the list of controllers as one name, matches none of them and checks no expiry. Leave image.tag empty (the chart's own release) or raise it" $v $tag) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The webhook reads --argocd-user as a comma-separated list, and its match condition quotes the name: a name with one of these
+       would be one identity to the API server and another to the webhook (which would then allow it), or break the expression. */ -}}
+{{- if and $ge.enabled (regexMatch "[,'\\\\\r\n]" (toString $ge.argocdUser)) -}}{{ fail "grantExpiry.argocdUser is one username: it cannot hold a comma, a quote, a backslash or a line break (list further controllers in argocd.additionalApplicationControllers)" }}{{- end -}}
+{{- end -}}
 {{- /* What the admission policy refuses to render without (OS-2). */ -}}
 {{- define "agent.admission.guards" -}}
 {{- if not .Values.argocd.applicationControllerServiceAccount -}}
-{{- fail "admission.enabled: true needs argocd.applicationControllerServiceAccount (<namespace>/<name>): the policy admits writes from that one identity only, and the chart will not guess it (OpenShift GitOps' is typically openshift-gitops/openshift-gitops-argocd-application-controller, upstream Argo CD's argocd/argocd-application-controller)" -}}
+{{- fail "admission.enabled: true needs argocd.applicationControllerServiceAccount (<namespace>/<name>): the policy holds that identity's writes to the cleared grants, and the chart will not guess it (OpenShift GitOps' is typically openshift-gitops/openshift-gitops-argocd-application-controller, upstream Argo CD's argocd/argocd-application-controller)" -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" .Values.argocd.applicationControllerServiceAccount) -}}
 {{- fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" -}}
@@ -73,6 +131,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
        policy still denies. */ -}}
 {{- define "agent.guards" -}}
 {{- $ge := .Values.grantExpiry -}}
+{{- include "agent.controllers.guards" . -}}
 {{- if and .Values.gate.enforce (not (and $ge.enabled $ge.enforce)) (not $ge.acceptResidualRisk) -}}
 {{- fail "gate.enforce: true (the admission policy denies) needs grantExpiry.enabled: true and grantExpiry.enforce: true: the policy has no clock, so without an enforcing grant-expiry webhook an expired grant admits writes while the agent is stalled (I-44). Turn the webhook to enforce first, the policy to Deny after it; leave in reverse order (gate.enforce: false first, grantExpiry.enforce: false in a later change). The only override is grantExpiry.acceptResidualRisk: true (docs/gate.md, The grant-expiry webhook)" -}}
 {{- end -}}

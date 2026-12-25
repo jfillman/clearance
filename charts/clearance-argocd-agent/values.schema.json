@@ -90,6 +90,29 @@
             "3.6"
           ],
           "default": "3.5"
+        },
+        "additionalApplicationControllers": {
+          "type": "array",
+          "description": "The cluster's other Argo CD application controllers (CF-46). Every entry is matched by clearance-argocd-limits; one with requireGrant: true also by clearance-protected-writes and the grant-expiry webhook. Needs admission.enabled.",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "serviceAccount"
+            ],
+            "properties": {
+              "serviceAccount": {
+                "type": "string",
+                "description": "<namespace>/<name> of the controller's ServiceAccount.",
+                "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+              },
+              "requireGrant": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false
+          }
         }
       }
     },
