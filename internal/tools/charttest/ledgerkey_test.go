@@ -342,3 +342,19 @@ func TestTheTokenSecretPolicyNamesDoNotCollide(t *testing.T) {
 		t.Errorf("%q", long)
 	}
 }
+
+func TestRequireWitnessAtStart(t *testing.T) {
+	const name = "CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START"
+	e := env(container(t, find(render(t, "-f", valuesFile("full-values.yaml")), "Deployment", "t-clearance-core")))
+	if v, ok := e[name]; ok {
+		t.Errorf("by default the chart sets %s=%s", name, v)
+	}
+	e = env(container(t, find(render(t, "-f", valuesFile("full-values.yaml"), "--set", "ledger.requireWitnessAtStart=true"), "Deployment", "t-clearance-core")))
+	if e[name] != "true" {
+		t.Errorf("%s is %q", name, e[name])
+	}
+	out, err := helm(t, "-f", valuesFile("minimal-values.yaml"), "--set", "ledger.requireWitnessAtStart=true")
+	if err == nil || !strings.Contains(out, "ledger.requireWitnessAtStart needs ledger.enabled") {
+		t.Errorf("with the ledger off: %v\n%s", err, out)
+	}
+}

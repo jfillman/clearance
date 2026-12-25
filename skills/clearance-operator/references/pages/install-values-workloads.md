@@ -78,6 +78,7 @@ for the steps and [The evidence ledger](https://docs.clearancehq.dev/core/ledger
 | `ledger.checkpointInterval` | empty: `1m` | A Go duration, 1s to 1h. |
 | `ledger.tier3Wait` | `true` | A tier 3 change waits while evidence cannot be checkpointed. Off, it clears by policy without a checkpoint: the outage knob, not a fix. |
 | `ledger.stallAfter` | empty: three intervals and the witness timeout | How long records may wait for a witnessed checkpoint before the ledger counts as stalled. |
+| `ledger.requireWitnessAtStart` | `false` | After a start, the core refuses every write until each witness has answered that no record is missing. Off, a witness that is down holds nothing up ([what the core asks](https://docs.clearancehq.dev/core/ledger.md#the-witnesses-are-asked-at-every-start)). |
 | `ledger.persistence.{size,storageClass,accessMode}` | `1Gi`, empty, `ReadWriteOnce` | The log's tile volume, a rebuildable copy of the chain's hashes. One writer. |
 | `ledger.egress` | `[]` | NetworkPolicy egress rules to the witnesses, added to the core's when `networkPolicy.enabled`. |
 
