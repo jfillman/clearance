@@ -1,6 +1,8 @@
 package authn
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -99,5 +101,69 @@ func TestForeignClustersRefusedAtStart(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// Moving the single form into the list changes no answer: the same issuer, key set address, key policy, audience, cluster
+// name and service accounts, so the same principal or refusal for the same token.
+func TestTheSingleFormAndAnEntryOfTheListAnswerTheSame(t *testing.T) {
+	k, other := keys(t)
+	for name, c := range map[string][2]map[string]string{
+		"defaults": {
+			{"CLEARANCE_FOREIGN_ISSUER": issA + "/", "CLEARANCE_FOREIGN_CLUSTER": "eks-a", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS": "tower/*,ns/sa"},
+			{"CLEARANCE_FOREIGN_CLUSTERS": `[{"cluster":"eks-a","issuer":"` + issA + `/","serviceAccounts":["tower/*","ns/sa"]}]`},
+		},
+		"everything set": {
+			{"CLEARANCE_AUDIENCE": "aud", "CLEARANCE_FOREIGN_ISSUER": issA, "CLEARANCE_FOREIGN_CLUSTER": "eks-a", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS": "tower/*,ns/sa",
+				"CLEARANCE_FOREIGN_JWKS_URL": issB + "/keys", "CLEARANCE_FOREIGN_KEY_REFRESH": "2m", "CLEARANCE_FOREIGN_KEY_MAX_STALE": "20m"},
+			{"CLEARANCE_AUDIENCE": "aud", "CLEARANCE_FOREIGN_CLUSTERS": `[{"cluster":"eks-a","issuer":"` + issA + `","serviceAccounts":["tower/*","ns/sa"],"jwksURL":"` +
+				issB + `/keys","keyRefresh":"2m","keyMaxStale":"20m"}]`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var forms [2]*ForeignWorkloadAuthenticator
+			for i, e := range c {
+				a, err := FromEnv(env(e))
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, ok := a.(*CachingAuthenticator).Inner.(*RoutingAuthenticator).ByIssuer[issA].(*ForeignWorkloadAuthenticator)
+				if !ok {
+					t.Fatalf("form %d has no authenticator for %s", i, issA)
+				}
+				forms[i] = f
+			}
+			one, list := forms[0], forms[1]
+			if one.Name != list.Name || one.Issuer != list.Issuer || one.Audience != list.Audience || one.Leeway != list.Leeway || !slices.Equal(one.Allowed, list.Allowed) {
+				t.Errorf("the single form is %+v, the entry %+v", one, list)
+			}
+			if one.Keys.URL != list.Keys.URL || one.Keys.RefreshEvery != list.Keys.RefreshEvery || one.Keys.MaxStale != list.Keys.MaxStale || one.Keys.MinRefresh != list.Keys.MinRefresh {
+				t.Errorf("key sets: %s %s %s, and %s %s %s", one.Keys.URL, one.Keys.RefreshEvery, one.Keys.MaxStale, list.Keys.URL, list.Keys.RefreshEvery, list.Keys.MaxStale)
+			}
+			accepted := 0
+			for what, tok := range map[string]string{
+				"allowed by a glob": idToken(t, k, "k1", map[string]any{"iss": issA, "aud": one.Audience, "sub": "system:serviceaccount:tower:x"}),
+				"allowed by name":   idToken(t, k, "k1", map[string]any{"iss": issA, "aud": one.Audience, "sub": "system:serviceaccount:ns:sa"}),
+				"another account":   idToken(t, k, "k1", map[string]any{"iss": issA, "aud": one.Audience, "sub": "system:serviceaccount:ns:other"}),
+				"another audience":  idToken(t, k, "k1", map[string]any{"iss": issA, "aud": "else", "sub": "system:serviceaccount:ns:sa"}),
+				"another key":       idToken(t, other, "k1", map[string]any{"iss": issA, "aud": one.Audience, "sub": "system:serviceaccount:ns:sa"}),
+			} {
+				var got [2]string
+				for i, f := range forms {
+					f.Keys = staticJWKS(nil, jwksDoc(jwkOf(&k.PublicKey, "k1")))
+					p, err := f.Authenticate(bg, tok)
+					got[i] = fmt.Sprintf("%s %s %v", p.ID, p.Kind, err)
+					if err == nil {
+						accepted++
+					}
+				}
+				if got[0] != got[1] {
+					t.Errorf("%s: the single form answers %q, the entry %q", what, got[0], got[1])
+				}
+			}
+			if accepted != 4 {
+				t.Errorf("%d answers accepted a token, want 4 (two tokens, both forms)", accepted)
+			}
+		})
 	}
 }
