@@ -118,11 +118,12 @@ A witness cosigns the ledger's checkpoints, so the core can prove its log was no
 `clearance-witness`, and should run outside the core's failure domain (its own namespace at least, ideally another cluster).
 One replica only. The names below are examples.
 
-1. Make the keys, on a machine you trust. The secret keys go to files (mode 0600) and only the public keys are printed:
+1. Make the keys, on a machine you trust. The secret keys go to files (mode 0600) and only the public keys are printed, first the
+   witness's and then the log's:
 
    ```shell
-   clearance ledger keygen --witness --name example-witness --out witness.key   # prints the witness's public vkey
-   clearance ledger keygen --name example-log --out ledger.key                  # prints the log's public vkey
+   clearance ledger keygen --witness --name example-witness --out witness.key
+   clearance ledger keygen --name example-log --out ledger.key
    ```
 
 2. Create the two Secrets from those files. The chart never creates them:

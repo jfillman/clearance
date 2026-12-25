@@ -31,7 +31,7 @@ More: [People and other identities](../values.md#people-and-other-identities).
 | `oidc.audience` | text | `""`, **you fill it in**, with `oidc.issuer` | 2, sign-in | The audience of people's ID tokens. |
 | `oidc.allowedUsers` | list | `[]`, **you fill it in**, with `oidc.issuer` | 2, sign-in | Who may sign in, by the claim: `*@example.com`. |
 | `oidc.jwksURL` | text | `""`, then `<issuer>/keys` | 2, sign-in | Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`. |
-| `oidc.userClaim` | text | `""`, then `email` | 4, sign-in | The claim that names the person. |
+| `oidc.userClaim` | text | `""`, then `email` | 2, sign-in | The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change. |
 | `oidc.keyRefresh`<br>`foreignCluster.keyRefresh`<br>`githubActions.keyRefresh`<br>`auth.workload.keyRefresh` | duration | `""`, then `5m` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How often this issuer's public keys are read again, 1m to 1h. |
 | `oidc.keyMaxStale`<br>`foreignCluster.keyMaxStale`<br>`githubActions.keyMaxStale`<br>`auth.workload.keyMaxStale` | duration | `""`, then `1h` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How long the last good keys are used when the issuer does not answer, up to 24h. |
 
@@ -86,7 +86,7 @@ More: [Database](../values.md#database).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `database.existingSecret` | text | `""`, **you fill it in**, unless `cnpg.enabled` or externalSecrets makes it | 1 | Your Secret with the Postgres connection string. |
+| `database.existingSecret` | text | `""`, **you fill it in**, with with ``database.auth: password``, unless ``cnpg.enabled`` or `externalSecrets` makes it | 1 | Your Secret with the Postgres connection string. It must stay empty with `database.auth: iam`. |
 | `database.key` | text | `uri` | 4 | The connection string's name in that Secret. |
 | `database.reader.existingSecret` | text | `""`, the API uses the core's Secret, or the reader's with `cnpg.enabled`, and only reads | 4 | A Secret with a read-only connection string, for the API. |
 | `database.reader.key` | text | `uri` | 4 | The connection string's name in that Secret. |
