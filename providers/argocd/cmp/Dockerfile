@@ -33,6 +33,10 @@ COPY providers/ providers/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.pluginVersion=${VERSION}" \
       -o /out/clearance-cmp ./providers/argocd/cmp
+# The licence texts of everything linked into the image's programs (tools/licenses); it fails for a module that has none.
+COPY LICENSE NOTICE tools/licenses/main.go /licensing/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run /licensing/main.go -out /out/licenses -root /licensing -goos $TARGETOS -goarch $TARGETARCH ./providers/argocd/cmp
 
 # Downloads only (nothing here runs a target binary), so it runs on the build platform, from the pinned Go image.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS tools
@@ -57,6 +61,16 @@ RUN set -eu; \
     tar -xzf /tmp/kustomize.tgz -C /usr/local/bin kustomize; \
     chmod 0755 /usr/local/bin/helm /usr/local/bin/kustomize
 
+# The licence texts of helm and kustomize and of every module they were built from: each module is downloaded and compared
+# with the checksum in the program. The sums below are of the modules the programs name without one: helm's own, and
+# kustomize's own and the three it is built with from one source tree (its go.mod names their versions). Move them with the versions.
+FROM --platform=$BUILDPLATFORM tools AS tool-licenses
+COPY tools/licenses/main.go /licensing/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run /licensing/main.go programs -out /out/licenses \
+      /usr/local/bin/helm=helm.sh/helm/v4@${HELM_VERSION}=h1:esMHK7az2udPJvsRLA1EsxB7lJwqXcsb3biYnlFIjrg= \
+      /usr/local/bin/kustomize=sigs.k8s.io/kustomize/kustomize/v5@${KUSTOMIZE_VERSION}=h1:Pgsg5psubpVEy7Nf6S89PARg5VmmWUC1l9dC6Dl4PG0=,sigs.k8s.io/kustomize/api@v0.21.1=h1:lzqbzvz2CSvsjIUZUBNFKtIMsEw7hVLJp0JeSIVmuJs=,sigs.k8s.io/kustomize/cmd/config@v0.21.1=h1:/gxf3J1rQD9nfuL8fHlrTLeUL+JHWbK44eOnXJDYx0M=,sigs.k8s.io/kustomize/kyaml@v0.21.1=h1:IVlbmhC076nf6foyL6Taw4BkrLuEsXUXNpsE+ScX7fI=
+
 FROM ${BASE_IMAGE}
 ARG VERSION=dev
 ARG BASE_IMAGE
@@ -65,7 +79,7 @@ ARG BASE_IMAGE
 LABEL org.opencontainers.image.title="clearance-cmp" \
       org.opencontainers.image.description="Clearance's Argo CD plugin: renders, hashes and registers a change before Argo CD applies it" \
       org.opencontainers.image.source="https://github.com/jfillman/clearance" \
-      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.vendor="" \
       org.opencontainers.image.revision="" \
@@ -91,6 +105,8 @@ RUN microdnf install -y --nodocs --setopt=install_weak_deps=0 git-core ca-certif
     mkdir -p /home/argocd/cmp-server/config /home/argocd/cmp-server/config-canary /home/argocd/cmp-server/plugins && chown -R 999:0 /home/argocd && chmod -R g=u /home/argocd
 COPY --from=tools /usr/local/bin/helm /usr/local/bin/kustomize /usr/local/bin/
 COPY --from=build /out/clearance-cmp /usr/local/bin/clearance-cmp
+COPY --from=build /out/licenses /licenses
+COPY --from=tool-licenses /out/licenses /licenses
 COPY providers/argocd/cmp/plugin.yaml /home/argocd/cmp-server/config/plugin.yaml
 # The same plugin as `clearance-canary`, for a second sidecar that starts with --config-dir-path (docs/gate.md,
 # "Rolling out a plugin release"). Unused unless a sidecar points at it.

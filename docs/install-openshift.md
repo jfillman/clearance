@@ -441,7 +441,7 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 ## Moving to enforce
 
 **Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
-its last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
+its change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
 covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
 
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
