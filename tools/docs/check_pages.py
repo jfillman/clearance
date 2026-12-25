@@ -82,6 +82,7 @@ FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b%(c)s*?--version[ =]+%(v)s|
 # charts/clearance...) whose targetRevision is a fixed version, in a page's YAML or in a file under docs/examples/.
 TARGET_REVISION = re.compile(r"\btargetRevision:\s*" + _VERSION)
 CHART_SOURCE = re.compile(r"\bchart:\s*" + _QUOTE + r"clearance[\w-]*|\brepoURL:\s*" + _QUOTE + r"[^\s\"',}]*charts/clearance\b")
+PLACEHOLDER = re.compile(r"\{\{.*?\}\}")
 YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
 # What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
 EXAMPLE_VERSION = "CLEARANCE_VERSION"
@@ -504,7 +505,7 @@ def check_versions(path, name, text):
 
 
 def fixed_target_revisions(text):
-    """The line numbers of each fixed targetRevision whose mapping (its sibling keys, or its own line in the flow style)
+    """The line numbers of each fixed targetRevision whose mapping (its sibling keys, or its own {...} in the flow style)
     names a Clearance chart. Another chart's version, or a Git revision, is not ours to check."""
     lines = text.split("\n")
 
@@ -537,8 +538,34 @@ def fixed_target_revisions(text):
                     found.append(lines[j])
         return found
 
-    return [i + 1 for i, line in enumerate(lines)
-            if TARGET_REVISION.search(line) and any(CHART_SOURCE.search(s) for s in siblings(i))]
+    def flow_mapping(line, at):
+        """The keys of the flow mapping {...} around the position `at`, without the mappings inside it; None when there is
+        none on the line."""
+        line = PLACEHOLDER.sub(lambda m: "_" * len(m.group(0)), line)  # {{ clearance_version }} is not a mapping
+        depth, start = 0, at
+        while start > 0:
+            start -= 1
+            if line[start] == "}":
+                depth += 1
+            elif line[start] == "{":
+                if depth == 0:
+                    break
+                depth -= 1
+        else:
+            return None
+        own, depth = "", 0
+        for ch in line[start + 1:]:
+            if ch == "}" and depth == 0:
+                break
+            depth += (ch == "{") - (ch == "}")
+            own += ch if depth == 0 else " "
+        return own
+
+    def ours(i, m):
+        own = flow_mapping(lines[i], m.start())
+        return any(CHART_SOURCE.search(s) for s in ([own] if own is not None else siblings(i)))
+
+    return [i + 1 for i, line in enumerate(lines) if any(ours(i, m) for m in TARGET_REVISION.finditer(line))]
 
 
 def check_examples(docs):
