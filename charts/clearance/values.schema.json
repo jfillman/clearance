@@ -5,7 +5,7 @@
   "properties": {
     "global": {
       "type": "object",
-      "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written.",
+      "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written. Other keys are a parent chart's own, and are ignored.",
       "properties": {
         "imageRegistry": {
           "type": "string",
@@ -26,8 +26,7 @@
             }
           }
         }
-      },
-      "additionalProperties": false
+      }
     },
     "podSecurity": {
       "type": "object",
