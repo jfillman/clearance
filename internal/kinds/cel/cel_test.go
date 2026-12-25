@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	gocel "github.com/google/cel-go/cel"
-	"github.com/google/cel-go/checker"
+	gocel "cel.dev/cel-go/cel"
+	"cel.dev/cel-go/checker"
 
 	"github.com/jfillman/clearance/internal/kinds/cel"
 	"github.com/jfillman/clearance/internal/tfplan"

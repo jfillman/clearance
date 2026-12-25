@@ -13,8 +13,8 @@
 //	                                  (default CODEOWNERS,**/CODEOWNERS,.github/**)
 //	CLEARANCE_BASELINE_DENY_FIELDS    JSON pointers every agent is denied (default none)
 //	CLEARANCE_GATE_OUTSIDE_GROUPS     the gate baseline's outside groups, group refs (default none)
-//	CLEARANCE_GATE_OWNER_FALLBACK     the owner group of a change nobody names an owner for, when there is no outside
-//	                                  group (default none: such a change has no owner group)
+//	CLEARANCE_GATE_OWNER_FALLBACK     the owner group of a change nobody names an owner for (default none: the first
+//	                                  outside group, or no owner group when there is none)
 //	CLEARANCE_GATE_RELEASE_STAMPS     JSON pointers of the fields a release stamps on what it renders (a version label, a
 //	                                  release id), which the gate does not count as changes (default the standard
 //	                                  app.kubernetes.io/version label, on the object and its pod template)
@@ -168,7 +168,7 @@ func FromEnv(get func(string) string) (Vocabulary, error) {
 		v.AutomationIssuers = noneIsEmpty(s)
 	}
 	if s := get("CLEARANCE_APPROVER_ALIASES"); s != "" {
-		for _, g := range strings.Split(s, ";") {
+		for i, g := range strings.Split(s, ";") {
 			var names []string
 			for _, n := range strings.Split(g, "=") {
 				if n = strings.TrimSpace(n); n != "" {
@@ -176,7 +176,7 @@ func FromEnv(get func(string) string) (Vocabulary, error) {
 				}
 			}
 			if len(names) < 2 {
-				return v, fmt.Errorf("CLEARANCE_APPROVER_ALIASES: %q names fewer than two names", strings.TrimSpace(g))
+				return v, fmt.Errorf("CLEARANCE_APPROVER_ALIASES: group %d has fewer than two names", i+1) // its place, not its text: a support bundle has this error
 			}
 			v.ApproverAliases = append(v.ApproverAliases, names)
 		}

@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -123,6 +124,24 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 	}))
 	if err != nil || ev.Items[0].Tier != 2 || ev.Tier != 3 || len(ev.Change) != 1 || ev.Change[0].Error == "" {
 		t.Fatalf("a change rule error: %+v %v", ev, err)
+	}
+}
+
+// A rule cut off at the cost limit raises to tier 3 like any other error: it never reads as "the rule did not fire".
+func TestARuleOverItsCostLimitRaisesToTier3(t *testing.T) {
+	fields := make([]any, 400)
+	for i := range fields {
+		fields[i] = fmt.Sprintf("/f%d", i)
+	}
+	m := with(func(m map[string]any) {
+		at(m, "itemRules", 0)["when"] = "item.fields.exists(x, item.fields.exists(y, item.fields[0] + x + y == ''))"
+		at(m, "itemRules", 0)["tier"] = 1
+	})
+	ev, err := mustParse(t, m).Evaluate(evalDesc(t, func(d map[string]any) {
+		d["items"] = []any{map[string]any{"type": "table", "id": "t", "op": "update", "fields": fields}}
+	}))
+	if err != nil || ev.Tier != 3 || len(ev.Items[0].Firing) == 0 || !strings.Contains(ev.Items[0].Firing[0].Error, "cost limit exceeded") {
+		t.Fatalf("%+v %v", ev, err)
 	}
 }
 
