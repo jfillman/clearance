@@ -238,7 +238,7 @@ func TestPacketTakesTheNewestReadbackOfTheWindow(t *testing.T) {
 	v.readback("2026-10-12T07:11:00Z", chA, map[string]any{"values": []any{ok}})
 	v.outcome("2026-10-12T09:00:00Z", chA, true)
 	res := v.build(v.st)
-	if c := changeOf(t, res, chA); !c.Readback.BeforeOutcome {
+	if c := changeOf(t, res, chA); !c.Readback.BeforeOutcome || c.Readback.BeforeByTime {
 		t.Errorf("a readback of an earlier apply: %+v", c.Readback)
 	}
 	if cs, err := packet.CSVs(res.Packet); err != nil || !strings.Contains(string(cs["values.csv"]), "/columns,value checked,") ||
@@ -247,6 +247,45 @@ func TestPacketTakesTheNewestReadbackOfTheWindow(t *testing.T) {
 	}
 	if text := pdfText(packet.PDF(res.Packet)); !strings.Contains(strings.Join(strings.Fields(text), " "), "the change has a later outcome") {
 		t.Errorf("the PDF does not say so:\n%s", text)
+	}
+}
+
+// A readback that reaches the core after a second outcome has the higher seq. The packet goes by when the gate read the
+// target too, and says that it may be of an earlier apply: no more is known, as two clocks are compared.
+func TestPacketMarksAReadbackThatWasReadBeforeTheLatestOutcome(t *testing.T) {
+	const byTime, later = "read before the latest outcome was recorded, so it may be of an earlier apply", "the change has a later outcome"
+	for _, c := range []struct {
+		name, at string
+		second   string // a second outcome's time, recorded before the readback; the first is at 07:10:00
+		marked   bool
+	}{
+		{"applied again while the readback waited", "2026-10-12T07:11:00Z", "2026-10-12T07:12:00Z", true},
+		{"read after the second apply", "2026-10-12T07:13:00Z", "2026-10-12T07:12:00Z", false},
+		{"read in the second of the outcome", "2026-10-12T07:10:00Z", "", false},
+		{"read in the second of an outcome with a fraction", "2026-10-12T07:12:00Z", "2026-10-12T07:12:00.900Z", false},
+		{"a gate clock that is behind", "2026-10-12T07:09:59Z", "", true},
+		{"no time", "", "", true},
+		{"a time that cannot be read", "yesterday", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := valuedChain(t, dbItems()[1])
+			if c.second != "" {
+				v.outcome(c.second, chA, true)
+			}
+			v.readback("2026-10-12T07:20:00Z", chA, map[string]any{"at": c.at, "values": []any{entry("index", "accounts_by_owner", "/columns", "value", true)}})
+			res := v.build(v.st)
+			if rb := changeOf(t, res, chA).Readback; rb.BeforeOutcome != c.marked || rb.BeforeByTime != c.marked {
+				t.Errorf("%+v, want marked %t", rb, c.marked)
+			}
+			cs, err := packet.CSVs(res.Packet)
+			if err != nil || !strings.Contains(string(cs["values.csv"]), fmt.Sprintf(",db-gate,%t\n", c.marked)) {
+				t.Errorf("values.csv, want %t: %v\n%s", c.marked, err, cs["values.csv"])
+			}
+			text := strings.Join(strings.Fields(pdfText(packet.PDF(res.Packet))), " ")
+			if strings.Contains(text, byTime) != c.marked || strings.Contains(text, later) {
+				t.Errorf("the PDF, want marked %t:\n%s", c.marked, text)
+			}
+		})
 	}
 }
 
