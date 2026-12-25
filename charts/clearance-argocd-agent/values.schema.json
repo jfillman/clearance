@@ -1,8 +1,24 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "clearance-argocd-agent chart values (the platform key; other values are documented in values.yaml)",
+  "title": "clearance-argocd-agent chart values: every setting by name and type; an unknown name is refused",
   "type": "object",
+  "additionalProperties": false,
   "properties": {
+    "podSecurity": {
+      "type": "object",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them; the PreSync wait Job's form follows (set the plugin's CLEARANCE_POD_IDS to match).",
+      "properties": {
+        "ids": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "platform"
+          ],
+          "default": "fixed"
+        }
+      },
+      "additionalProperties": false
+    },
     "global": {
       "type": "object",
       "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written. Other keys are a parent chart's own, and are ignored.",
@@ -27,6 +43,48 @@
           }
         }
       }
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "pullPolicy": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cluster": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string"
     },
     "labels": {
       "type": "object",
@@ -78,6 +136,18 @@
       },
       "additionalProperties": false
     },
+    "apiURL": {
+      "type": "string"
+    },
+    "coreURL": {
+      "type": "string"
+    },
+    "issuer": {
+      "type": "string"
+    },
+    "tokenAudience": {
+      "type": "string"
+    },
     "argocd": {
       "type": "object",
       "properties": {
@@ -112,23 +182,399 @@
             },
             "additionalProperties": false
           }
-        }
-      }
-    },
-    "podSecurity": {
-      "type": "object",
-      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them; the PreSync wait Job's form follows (set the plugin's CLEARANCE_POD_IDS to match).",
-      "properties": {
-        "ids": {
-          "type": "string",
-          "enum": [
-            "fixed",
-            "platform"
-          ],
-          "default": "fixed"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "array"
+        },
+        "applicationControllerServiceAccount": {
+          "type": "string"
         }
       },
       "additionalProperties": false
+    },
+    "scope": {
+      "type": "string"
+    },
+    "protectedNamespaces": {
+      "type": "array"
+    },
+    "productDomain": {
+      "type": "string"
+    },
+    "domainMigration": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "grantAPI": {
+      "type": "string"
+    },
+    "waitJob": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "previousImage": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "statusURL": {
+          "type": "string"
+        },
+        "hostAlias": {
+          "type": "string"
+        },
+        "caConfigMap": {
+          "type": "string"
+        },
+        "previousURL": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tls": {
+      "type": "object",
+      "properties": {
+        "caConfigMap": {
+          "type": "string"
+        },
+        "caKey": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "trustedKeys": {
+      "type": "object",
+      "description": "The core's public keys this agent trusts (docs/gate/trust-model.md): a ConfigMap with a key file, thumbprints, or both. Both empty: any key clearance-api serves.",
+      "properties": {
+        "configMap": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thumbprints": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "metricsListen": {
+      "type": "string",
+      "pattern": "^$|:[0-9]{1,5}$",
+      "description": "host:port for the agent's own /metrics (docs/gate/argo-agent.md), with a numeric port (1 to 65535, checked at render); empty is off."
+    },
+    "grantInterval": {
+      "type": "string"
+    },
+    "scanInterval": {
+      "type": "string"
+    },
+    "exceptions": {
+      "type": "object",
+      "description": "The exception scan. ignoreManagers are field managers whose writes are not reported as out-of-band (CF-39).",
+      "properties": {
+        "ignoreManagers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "optIn": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "pluginName": {
+          "type": "string"
+        },
+        "denyApplications": {
+          "type": "array"
+        },
+        "interval": {
+          "type": "string"
+        },
+        "reportEvery": {
+          "type": "string"
+        },
+        "maxGrantBytes": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gateRule": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "select": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "projects": {
+                "type": "array"
+              },
+              "namespaces": {
+                "type": "array"
+              },
+              "labels": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "exempt": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "application": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "expires": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "The platform's gate rule (docs/gate.md, The gate rule). Empty: no rule."
+    },
+    "gateRuleOptions": {
+      "type": "object",
+      "properties": {
+        "exemptMax": {
+          "type": "string"
+        },
+        "releaseMax": {
+          "type": "integer"
+        },
+        "exemptionRecheck": {
+          "type": "string"
+        },
+        "exemptionRecheckTimeout": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gate": {
+      "type": "object",
+      "properties": {
+        "enforce": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "admission": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "createClock": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "grantExpiry": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "enforce": {
+          "type": "boolean"
+        },
+        "acceptResidualRisk": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer"
+        },
+        "skew": {
+          "type": "string"
+        },
+        "argocdUser": {
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        },
+        "maxCacheAge": {
+          "type": "string"
+        },
+        "syncWaves": {
+          "type": "object",
+          "properties": {
+            "certificate": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "deployment": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "webhook": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "certManager": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "issuerRef": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "duration": {
+                  "type": "string"
+                },
+                "renewBefore": {
+                  "type": "string"
+                },
+                "caDuration": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "caBundle": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ha": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer"
+        },
+        "leaseDuration": {
+          "type": "string"
+        },
+        "renewDeadline": {
+          "type": "string"
+        },
+        "retryPeriod": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "statusHeartbeat": {
+      "type": "string"
+    },
+    "alerts": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "checkedAtStaleAfter": {
+          "type": "string"
+        },
+        "expiredButValidFor": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostAliases": {
+      "type": "array"
     },
     "networkPolicy": {
       "type": "object",
@@ -161,49 +607,82 @@
               }
             ]
           }
-        }
-      }
-    },
-    "exceptions": {
-      "type": "object",
-      "description": "The exception scan. ignoreManagers are field managers whose writes are not reported as out-of-band (CF-39).",
-      "properties": {
-        "ignoreManagers": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "\\S"
-          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "apiServerCIDRs": {
+          "type": "array"
+        },
+        "clearanceCIDRs": {
+          "type": "array"
+        },
+        "clearancePorts": {
+          "type": "array"
         }
       },
       "additionalProperties": false
     },
-    "metricsListen": {
-      "type": "string",
-      "pattern": "^$|:[0-9]{1,5}$",
-      "description": "host:port for the agent's own /metrics (docs/gate/argo-agent.md), with a numeric port (1 to 65535, checked at render); empty is off."
+    "resources": {
+      "type": "object"
     },
-    "trustedKeys": {
+    "podAnnotations": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "notes": {
       "type": "object",
-      "description": "The core's public keys this agent trusts (docs/gate/trust-model.md): a ConfigMap with a key file, thumbprints, or both. Both empty: any key clearance-api serves.",
       "properties": {
-        "configMap": {
+        "openshiftGitops": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cmpImage": {
+      "type": "object",
+      "properties": {
+        "repository": {
           "type": "string"
         },
-        "key": {
-          "type": "string",
-          "minLength": 1
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
         },
-        "thumbprints": {
-          "type": "array",
-          "maxItems": 16,
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{43}$"
-          }
+        "digest": {
+          "type": "string"
         }
       },
       "additionalProperties": false
+    },
+    "waitImage": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Set by a chart that has this one as a dependency, for its condition. This chart does not read it."
     }
   }
 }

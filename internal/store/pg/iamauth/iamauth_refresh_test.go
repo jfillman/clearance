@@ -10,6 +10,10 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"github.com/aws/smithy-go"
 )
 
 // refreshing is a credential source whose first call gives credentials and whose later calls fail, such as STS or the
@@ -86,6 +90,47 @@ func TestTokenUsesValidCredentialsWhenTheRefreshFails(t *testing.T) {
 	}
 	if src.calls != 2 || !strings.Contains(logged.String(), "source not reached") {
 		t.Fatalf("no failed refresh happened (%d calls), so this shows nothing: %s", src.calls, logged)
+	}
+}
+
+// refusingSTS gives credentials once and then refuses the role, as STS does when its trust policy no longer names the pod.
+type refusingSTS struct{ calls int }
+
+func (r *refusingSTS) AssumeRoleWithWebIdentity(context.Context, *sts.AssumeRoleWithWebIdentityInput, ...func(*sts.Options)) (*sts.AssumeRoleWithWebIdentityOutput, error) {
+	r.calls++
+	if r.calls > 1 {
+		return nil, &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized to assume the role"}
+	}
+	return &sts.AssumeRoleWithWebIdentityOutput{Credentials: &types.Credentials{
+		AccessKeyId: aws.String("AKIDEXAMPLEEXAMPLE"), SecretAccessKey: aws.String("example-secret-key-not-real"),
+		SessionToken: aws.String("example-session-not-real"), Expiration: aws.Time(time.Now().Add(4 * time.Minute)),
+	}}, nil
+}
+
+type identityToken struct{}
+
+func (identityToken) GetIdentityToken() ([]byte, error) { return []byte("example-token-not-real"), nil }
+
+// A refusal is not a source that cannot be reached: the SDK returns it at once, although the credentials it has are valid.
+func TestTokenReportsARefusedRefreshWhileTheCredentialsAreValid(t *testing.T) {
+	src := &refusingSTS{}
+	a := &AWSRDS{Credentials: aws.NewCredentialsCache(
+		stscreds.NewWebIdentityRoleProvider(src, "arn:aws:iam::111122223333:role/example", identityToken{}))}
+	mint := func() (string, error) {
+		return a.Token(context.Background(), "db.example.invalid:5432", "region-a", "u")
+	}
+	if tok, err := mint(); err != nil || tok == "" {
+		t.Fatalf("with fresh credentials: token %v, err %v", tok != "", err)
+	}
+	tok, err := mint()
+	if src.calls != 2 {
+		t.Fatalf("no refresh happened (%d calls), so this shows nothing", src.calls)
+	}
+	if tok != "" || err == nil || !strings.Contains(err.Error(), "AccessDenied") {
+		t.Fatalf("token %v, err = %v", tok != "", err)
+	}
+	if strings.Contains(err.Error(), "expired at") {
+		t.Errorf("the error says that the credentials expired, and they are valid: %v", err)
 	}
 }
 

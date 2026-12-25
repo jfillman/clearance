@@ -137,7 +137,7 @@ More: [The Clearance provenance App](../../provenance-app.md).
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
 | `githubApp.enabled` | true or false | `false` | 3, GitHub App | Turns on the App's checks and its webhook. |
-| `githubApp.appId` | text | `""`, **you fill it in**, with `githubApp.enabled` | 3, GitHub App | The App's id on GitHub. |
+| `githubApp.appId` | text or number | `""`, **you fill it in**, with `githubApp.enabled` | 3, GitHub App | The App's id on GitHub. |
 | `githubApp.existingSecret` | text | `""`, **you fill it in**, with `githubApp.enabled`, unless `externalSecrets.githubApp` makes it | 3, GitHub App | Your Secret with the App's private key and webhook secret. |
 | `githubApp.privateKeyKey` | text | `private-key.pem` | 3, GitHub App | The private key's name in that Secret. |
 | `githubApp.webhookSecretKey` | text | `webhook-secret` | 3, GitHub App | The webhook secret's name in that Secret. |

@@ -175,6 +175,12 @@ when it gives up first the caller gets its plain `authorization failed` instead 
 denied either way. [agentgateway.yaml](https://github.com/jfillman/clearance/blob/main/tools/gateway-conformance/agentgateway.yaml)
 is the configuration the test uses.
 
+**Once the last adapter pod is gone,** the gateway denies every call, but at first each caller waits for the whole
+`requestTimeout`. In a test with agentgateway v1.8.1 that lasted 11 seconds after the pods ended, the time the gateway takes
+to give up its connection attempt to a pod that is gone. After that a denial took about a second at most. A call made just
+after the adapter is back can be denied too, when that attempt has not ended yet. Rolling restarts with two pods are not
+affected.
+
 With Traefik Hub there is no test yet.
 
 [The agent quickstart](../quickstart-agent.md) runs the same gateway and sample server, and takes you from two calls to

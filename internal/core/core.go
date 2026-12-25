@@ -340,7 +340,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		// now, not at someone's hold.
 		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set (%s), and this version cannot meet it: the core records "+
 			"every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would "+
-			"be refused. Unset it (chart: gate.requireVerifiedApplyPath; docs/cli-gate.md, The apply path)", strings.Join(v, ","))
+			"be refused. Unset it (docs/cli-gate.md, The apply path)", strings.Join(v, ","))
 	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
