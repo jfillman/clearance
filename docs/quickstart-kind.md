@@ -16,6 +16,8 @@ component: install
 
 # Quickstart: a protected Argo CD Application on kind
 
+*Following along? Go back to [step 1](start/follow-along.md#step-1).*
+
 <figure class="clr-diagram" markdown>
 ![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](visuals/life-of-a-change.svg)
 <figcaption>The life of a change, which the quickstart walks: the plugin registers it, it holds, you clear it, and the sync goes through.</figcaption>

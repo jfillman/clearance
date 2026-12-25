@@ -9,6 +9,8 @@ name: docs
 # and no page is over 6,000 words (the pages listed in OVERSIZE only up to their own limit);
 # tools/docs/check_home.py: the home page has at most 150 words of prose and every depth-2 page is one click from a role
 # door; every diagram figure has its caption and text description, and every depth-2 page leads with one.
+# tools/docs/check_follow.py: each step of docs/start/follow-along.md, and the first section of each five-minute page, has its
+# four parts and no other text, and each page a step links to leads back to it (DOC-19).
 # Each page's component is a part in docs/visuals/components.yaml, every part is named by a page, and every code
 # directory is placed in a part (the "you are here" map, DOC-13).
 # tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed diagram-design
@@ -50,6 +52,9 @@ jobs:
           python tools/docs/check_pages.py
           python tools/docs/check_home_test.py
           python tools/docs/check_home.py
+          python tools/docs/check_follow_test.py
+          python tools/docs/check_follow.py
+          python tools/chart-install-test/follow_along_test.py
           python tools/docs/life_of_a_change.py check
           python tools/docs/settings_ref_test.py
           python tools/docs/settings_ref.py check

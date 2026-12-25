@@ -21,6 +21,25 @@ While a provider cannot reach the core, the outage policy decides by tier. The b
 </details>
 </figure>
 
+## Read the code first
+
+**What you do.** Ask Argo CD what is wrong with your Application. Here it is named `shop`.
+
+```shell
+kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
+```
+
+**What you should see.** A message with a stable code in it, such as:
+
+```text
+...CMP-REFUSED-OUTAGE-HOLD: ...
+```
+
+**If you do not.** With no message, the change may be waiting for people: run `clearance inbox`. For anything else, find what you see in the
+table below.
+
+**Read more:** [every code, its cause and its fix](../e/index.md)
+
 ## What it is
 
 A table from what you see to the usual cause, with the page that explains it. Codes are the stable part: search
@@ -30,12 +49,7 @@ A table from what you see to the usual cause, with the page that explains it. Co
 
 When a sync, a clear, a call, a start or a verify does not do what you expected.
 
-## One example: read the code first
-
-```shell
-kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
-# CMP-REFUSED-OUTAGE-HOLD: ...    -> open /e/CMP-REFUSED-OUTAGE-HOLD/ for its cause and fix
-```
+## From what you see to the cause
 
 | You see | Usual cause | Next |
 |---|---|---|
@@ -62,6 +76,6 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 
 ## Go deeper
 
-- [Error and refusal codes](../e/index.md) and [the Argo CD plugin guide](../install-argocd-plugin.md)
+- [The Argo CD plugin guide](../install-argocd-plugin.md)
 - [Operator runbook for the Kubernetes collector](../observe-k8s-runbook.md)
 - [Backup, restore and the support bundle](../backup.md) for a support case

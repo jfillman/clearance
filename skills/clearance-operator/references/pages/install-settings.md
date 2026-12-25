@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Which settings matter, and when
 
+*Following along? Go back to [step 8](https://docs.clearancehq.dev/start/follow-along.md#step-8).*
+
 **To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
 else is off, or has a default that works.
 

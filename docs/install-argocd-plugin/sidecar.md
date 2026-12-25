@@ -12,6 +12,8 @@ component: gate
 
 # Installing the Argo CD plugin: prerequisites, the sidecar and doctor
 
+*Following along? Go back to [step 2](../start/follow-along.md#step-2).*
+
 
 The deployment gate's Argo CD half is a [Config Management Plugin](https://argo-cd.readthedocs.io/en/stable/operator-manual/config-management-plugins/)
 that runs as a **sidecar of the `argocd-repo-server` pod**. For an Application that names it, the plugin renders the

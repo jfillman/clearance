@@ -1,0 +1,65 @@
+# For practice only: a small sign-in service (Dex) with one person, alice@example.com, whose password is "password".
+# Never use it for an install you keep: use your own identity provider (steps/4-sign-in.yaml says which lines change).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sign-in
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex
+  namespace: sign-in
+data:
+  config.yaml: |
+    issuer: http://localhost:5556/dex      # your browser reaches it through clearance/connect.sh
+    storage: {type: memory}
+    web: {http: 0.0.0.0:5556}
+    oauth2: {skipApprovalScreen: true}
+    staticClients:
+      - {id: clearance-cli, name: The Clearance CLI, public: true}
+    enablePasswordDB: true
+    staticPasswords:
+      - email: alice@example.com
+        username: alice
+        userID: alice
+        hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"   # "password"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: sign-in
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: dex}
+  template:
+    metadata:
+      labels: {app: dex}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.45.1@sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462
+          command: [dex, serve, /etc/clearance-dex/config.yaml]   # not the image's entrypoint, which fills in templates
+          ports:
+            - {containerPort: 5556}
+          readinessProbe:
+            httpGet: {path: /dex/healthz, port: 5556}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /etc/clearance-dex, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: dex}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: sign-in
+spec:
+  selector: {app: dex}
+  ports:
+    - {port: 5556, targetPort: 5556}

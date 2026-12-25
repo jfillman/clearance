@@ -13,6 +13,8 @@ component: gate
 
 # The deployment gate: the Argo CD agent and the grant-expiry webhook
 
+*Following along? Go back to [step 7](../start/follow-along.md#step-7).*
+
 ## The Argo CD agent (G-ARGO-3, Built)
 
 Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/agent`, `go test`) and **passing the provider

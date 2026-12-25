@@ -22,17 +22,58 @@ First, before the first sync: the namespace, a Postgres database, and the databa
 </details>
 </figure>
 
+## Install it with Argo CD
+
+**What you do.** Copy the folder `docs/examples/argocd/` of the Clearance repository into your Git repository as `clearance/`. Replace its
+placeholders: your repository, your database's address range, your callers, and `CLEARANCE_VERSION` with `{{ clearance_version }}`. Push it. Then
+run these one block at a time. The second waits: paste `postgres://<user>:<password>@<host>:5432/<database>`; it is not shown.
+
+```shell
+kubectl create namespace clearance
+```
+
+```shell
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+```shell
+kubectl apply -f clearance/bootstrap.yaml
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
+```
+
+**What you should see.** The core is in place, and its evidence chain verifies. If it says *Progressing*, ask again in a minute.
+
+```shell
+kubectl -n argocd get application clearance \
+  -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revisions[0]}{"\n"}'
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+```
+
+```text
+Synced Healthy {{ clearance_version }}
+ok <count> head <hash>
+```
+
+**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If there is no such application,
+ask for `clearance-apps` instead, which makes it. If the core does not start,
+`kubectl -n clearance logs deploy/clearance-core` says why.
+
+**Read more:** [installing with Argo CD, with every file](../install/argocd.md)
+
 ## What it is
 
 Two parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
 (always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
-read-only). The Argo CD plugin, which gates your applications, and the OpenShift variant are separate guides.
+read-only). Argo CD does not run the chart's `helm test`; the chain
+check above is the same check. Clearance does not gate its own Application: if the core is down, its repair must not wait for it.
 
 ## When you need it
 
-When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newer and Postgres are all Clearance needs.
+When you move from the quickstart to a cluster you keep.
 
-## Preflight
+## Preflight: what must be there first
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
 - [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
@@ -46,60 +87,22 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 - [ ] The namespaces that call the core, under `networkPolicy.core.from`, and your database's address range under
       `networkPolicy.postgres.to`.
 
-## One install, with Argo CD
-
-This is the main way. Make the namespace and the database Secret:
-
-```shell
-kubectl create namespace clearance
-# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown
-read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
-```
-
-Copy [the example folder](https://github.com/jfillman/clearance/tree/main/docs/examples/argocd/) into your Git repository as
-`clearance/`. Replace its placeholders: your repository, your database's address range, your callers, and
-`CLEARANCE_VERSION` with `{{ clearance_version }}`. The Application's chart source is then:
-
-```yaml
-    - repoURL: ghcr.io/jfillman/charts
-      chart: clearance
-      targetRevision: {{ clearance_version }}
-```
-
-Push it, apply the one bootstrap file, and check:
-
-```shell
-kubectl apply -f clearance/bootstrap.yaml
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
-kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
-kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
-kubectl -n argocd get application clearance                                    # Synced, Healthy
-kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
-```
-
-Argo CD does not run the chart's `helm test`; the last command is the same check. Clearance's own Application is not gated by
-Clearance: if the core is down, its repair must not wait for it. The whole files, a Secret from a secret store, and what to add
-next are in [Installing with Argo CD](../install/argocd.md).
-
 ## The second way, with Helm
 
 The same namespace, Secret and values file, with no Argo CD:
 
 ```shell
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
-helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
+helm test clearance -n clearance --logs
 ```
 
-**OpenShift** uses the same chart with `podSecurity.ids: platform`, so the restricted-v2 security context constraint
-assigns the user IDs (no `runAsUser` is rendered), and a Route instead of an Ingress. It needs OpenShift 4.19 and
-OpenShift GitOps 1.21 or later. Its guide is a **draft**: it renders and passes the stand-in tests, but nothing has been
-run on an OpenShift cluster. A full values file is `docs/examples/openshift/clearance-values.yaml`.
+**OpenShift** uses the same chart. [Its guide](../install-openshift.md) is a **draft**: nothing has been run on an OpenShift cluster.
 
 ## Three things that go wrong
 
 !!! warning "Caution: three things that go wrong"
     1. **The render fails with "productDomain is not set".** Argo CD shows it on the Application, Helm on the command
-       line. Add the line to your values. The same refusal stops an upgrade from before 0.75.0, and changes nothing.
+       line. Add the line to your values. An upgrade from before 0.75.0 is refused the same way.
     2. **Nothing can reach the core.** The chart denies all ingress and egress; with no `networkPolicy.core.from`, no
        pod can call it. List the callers' namespaces.
     3. **A second core.** Do not scale the core or run a second release on one database: the second core fails on
@@ -108,9 +111,8 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
-- [Which settings matter, and when](../install/settings.md): six to install, and the rest when you need them
-- [Installing with Argo CD](../install/argocd.md): the files, the order, checking, upgrading and rolling back
-- [Installing: the chart and its values](../install.md): every value, sizing, the witness chart, the one-writer rule
-- [Installing on OpenShift](../install-openshift.md) and [the Argo CD plugin](../install-argocd-plugin.md)
-- [Quickstart on kind](../quickstart-kind.md) and [TLS](../tls.md)
+- [Which settings matter, and when](../install/settings.md)
+- [Installing: the chart and its values](../install.md)
+- [The Argo CD plugin](../install-argocd-plugin.md)
+- [TLS](../tls.md)
 - [The product domain](../product-domain.md)

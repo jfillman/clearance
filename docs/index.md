@@ -25,7 +25,8 @@ Clearance decides whether a change may proceed and records its decisions (one ex
 </details>
 </figure>
 
-[Ten minutes on kind](quickstart-kind.md){ .md-button .md-button--primary }
+[Follow along: ten steps on a practice cluster](start/follow-along.md){ .md-button .md-button--primary }
+[Ten minutes on kind](quickstart-kind.md){ .md-button }
 
 <div class="grid clr-doors" markdown>
 
@@ -46,7 +47,7 @@ See what it does and try it.
 <details markdown><summary>More</summary>
 
 - [The docs prompt](ai/docs-prompt.md): A copy-paste prompt that has an assistant answer questions about Clearance from a docs bundle only, citing the page and naming the version.
-- [Using Clearance with AI](ai/index.md): What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, two copy-paste prompts and a skill.
+- [Using Clearance with AI](ai/index.md): What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, three copy-paste prompts and a skill.
 - [The install prompt](ai/install-prompt.md): A copy-paste prompt that has an assistant install Clearance {{ clearance_tag }} on a test cluster, pinned to the release, asking before every change.
 
 </details>
@@ -81,7 +82,7 @@ Install it, run it, upgrade it.
 - [TLS between Clearance and its callers](tls.md): How to serve the core and the API over https from cert-manager certificates, and how callers verify them. Off by default.
 - [Verifying Clearance's images, offline and from a mirror](verify-images.md): How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
 - [The docs prompt](ai/docs-prompt.md): A copy-paste prompt that has an assistant answer questions about Clearance from a docs bundle only, citing the page and naming the version.
-- [Using Clearance with AI](ai/index.md): What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, two copy-paste prompts and a skill.
+- [Using Clearance with AI](ai/index.md): What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, three copy-paste prompts and a skill.
 - [The install prompt](ai/install-prompt.md): A copy-paste prompt that has an assistant install Clearance {{ clearance_tag }} on a test cluster, pinned to the release, asking before every change.
 
 </details>

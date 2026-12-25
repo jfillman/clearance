@@ -15,6 +15,8 @@ ids: [DOC-18]
 
 # The production prompt
 
+*Following along? Go back to [step 10](../start/follow-along.md#step-10).*
+
 A prompt for an assistant that can write files and run commands (Claude Code or another). **The assistant writes the
 files. You review and merge them, and Argo CD changes the cluster.** It is for Clearance **{{ clearance_tag }}**, the release
 these docs were built for. To try Clearance on a test cluster, use [the install prompt](install-prompt.md).
@@ -205,7 +207,7 @@ and left no point open. After a review it corrected one sentence of its runbook.
 installs that folder with Argo CD on a new kind cluster, and then the CI job of the runbook registers a change, which must be held.
 
 Since that run the prompt has new sentences on the runbook: it has only the steps of your route, the checks after an upgrade expect the
-new version, and the move to enforce waits for issue 691. No agent has followed those yet. **The Helm route and the route with a parent
+new version, and it says that a core before 0.78.0 stays in warn mode. No agent has followed those yet. **The Helm route and the route with a parent
 Application have never been run with an agent.**
 
 CI supplies what the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The

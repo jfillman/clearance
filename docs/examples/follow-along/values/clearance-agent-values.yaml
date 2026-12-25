@@ -1,0 +1,22 @@
+# The Argo CD agent and the cluster's rule for protected namespaces (docs/gate/argo-agent.md). Used from step 5.
+productDomain: clearancehq.dev
+domainMigration: {step: 3}               # a new install: only the new names
+
+cluster: follow-along                    # the same name as in api.feedReaders and in the web Application
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+argocd:
+  namespace: argocd
+  projects: [web]
+  applicationControllerServiceAccount: argocd/argocd-application-controller
+protectedNamespaces: [web-prod]
+# The same image and address as in the plugin's settings (argocd-values.yaml).
+waitJob:
+  image: ghcr.io/jfillman/clearance-wait:vCLEARANCE_VERSION
+  url: http://clearance-core.clearance.svc:8080
+
+# Warn mode: the rule is there, and it warns and refuses nothing. Step 7 changes this.
+admission:
+  enabled: true
+gate:
+  enforce: false

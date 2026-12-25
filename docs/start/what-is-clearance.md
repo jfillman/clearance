@@ -21,6 +21,29 @@ Four parts bring changes to the core: the agent path, the deployment gate, the T
 </details>
 </figure>
 
+## See it work
+
+**What you do.** Run the quickstart, on a computer with Docker or Podman. In about ten minutes it makes a small `kind` cluster, holds a
+change, and clears it. It needs `kind`, `kubectl`, `helm` 3.14 or later, `openssl`, `curl` and `python3`.
+
+```shell
+git clone https://github.com/jfillman/clearance.git && cd clearance
+hack/quickstart-kind.sh
+```
+
+**What you should see.** The last two lines are:
+
+```text
+...
+== done in <time>. Look around with: kubectl --context kind-clearance-quickstart -n argocd get applications
+== Remove it all with:   hack/quickstart-kind.sh cleanup
+```
+
+**If you do not.** Read the last line: it names the tool or the part that failed. Fix it and run the script again; it goes on from
+where it stopped.
+
+**Read more:** [the quickstart, step by step](../quickstart-kind.md)
+
 ## What it is
 
 Clearance is change assurance in the path of every change. It **decides and records; it enforces nothing**. At runtime an
@@ -37,17 +60,6 @@ It installs on its own: the core, a read-only API and a CLI, with no other platf
 - You deploy with Argo CD or Terraform and want a person, not only a pipeline, to clear risky changes.
 - An auditor asks what changed, who cleared it, and how you know. The records answer, and verify offline.
 
-## One example: see it work
-
-The quickstart builds a throwaway kind cluster with Argo CD and Clearance, holds one sync, and lets you clear it. It
-needs `kind`, `kubectl`, `helm` 3.14 or later, `openssl`, `curl`, `python3` and a running container runtime, Docker or Podman.
-
-```shell
-git clone https://github.com/jfillman/clearance.git && cd clearance
-hack/quickstart-kind.sh            # about ten minutes; run it again to resume
-hack/quickstart-kind.sh cleanup    # delete the cluster
-```
-
 ## Three things that go wrong
 
 !!! warning "Caution: three things that go wrong"
@@ -61,6 +73,7 @@ hack/quickstart-kind.sh cleanup    # delete the cluster
 
 ## Go deeper
 
+- [Follow along](follow-along.md): ten steps on a practice cluster, from nothing to a first packet
 - [The Clearance overview](../index.md), with every part and what is built
 - [The deployment gate](the-deployment-gate.md), [tiers and approvals](tiers-and-approvals.md),
   [the evidence chain](evidence-and-packets.md), [the agent path](the-agent-path.md)

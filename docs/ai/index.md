@@ -1,5 +1,5 @@
 ---
-summary: "What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, two copy-paste prompts and a skill."
+summary: "What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, three copy-paste prompts and a skill."
 brief: >-
   An assistant can read these docs too. /llms.txt lists every page with its
   summary; /llms/<audience>.txt bundles the pages for one audience in one file; every page has a Markdown copy at

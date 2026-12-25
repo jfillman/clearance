@@ -1,0 +1,28 @@
+# Step 5: the Argo CD agent and the rule for protected namespaces, in warn mode. Copied to clearance/apps/.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance-argocd-agent
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance-system
+  sources:
+    - repoURL: ghcr.io/jfillman/charts
+      chart: clearance-argocd-agent
+      targetRevision: CLEARANCE_VERSION
+      helm:
+        ignoreMissingValueFiles: true    # the second file arrives with step 7
+        valueFiles:
+          - $values/clearance/values/clearance-agent-values.yaml
+          - $values/clearance/values/7-enforce.yaml
+    - repoURL: https://git.example.com/platform/gitops.git   # your Git repository
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: [CreateNamespace=true]

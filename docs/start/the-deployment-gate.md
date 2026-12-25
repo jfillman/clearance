@@ -13,6 +13,8 @@ component: gate
 
 # The deployment gate
 
+*Following along? Go back to [step 5](follow-along.md#step-5).*
+
 <figure class="clr-diagram" markdown>
 ![The gate flow with exit codes: each command's numbers mean different things](../visuals/gate-flow.svg)
 <figcaption>Three commands ask the gate about a change. The same exit code does not mean the same thing in each.</figcaption>
@@ -20,6 +22,28 @@ component: gate
 clearance register registers a change from CI and does not wait: 0 cleared, 3 holding, 1 denied or unreachable, 2 bad input. clearance hold registers a Terraform plan and may wait, with the same codes. clearance-wait, the PreSync Job, polls until decided: 0 cleared, 1 denied, expired or superseded, 2 still holding at its deadline, 3 usage error.
 </details>
 </figure>
+
+## Register a change from CI
+
+**What you do.** Render your app before and after the change into two folders, and register the difference. `--url` is your core's address.
+
+```shell
+clearance register --url "$CLEARANCE_URL" --app shop --env prod --cluster prod-1 \
+  --before rendered-before/ --after rendered-after/ --check ci=pass --lines-changed 12
+echo "exit $?"
+```
+
+**What you should see.** The change has an id, a state and a tier. One that waits for people prints:
+
+```text
+<id> holding tier 2
+exit 3
+```
+
+**If you do not.** Exit 0 is good news: the change was cleared. Exit 1 means denied, refused or no answer, and exit 2 means an error in what
+you gave it, such as no token: in GitHub Actions give the job `permissions: id-token: write`, elsewhere pass `--token-file`. Add `--dry-run` to see the request without sending it.
+
+**Read more:** [the command and its options](../cli.md#clearance-register-ci-step)
 
 ## What it is
 
@@ -34,23 +58,16 @@ cleared at tier 0 and recorded.
 When production changes must pass a rule or a person before they land: Argo CD syncs (through the `clearance-cmp`
 plugin and a PreSync wait Job) or Terraform applies (`clearance hold` and `clearance release`).
 
-## One example: register from CI
-
-```shell
-clearance register --url "$CLEARANCE_URL" --app shop --env prod --cluster prod-1 \
-  --before rendered-before/ --after rendered-after/ --check ci=pass --lines-changed 12
-echo "exit $?"      # 0 cleared, 3 holding for people, 1 denied/refused/unreachable, 2 bad input
-```
-
-It prints `<id> <state> tier <n>`. Add `--dry-run` to print the request body and stop (exit 0), with no cluster. On
-GitHub Actions, `--repo`, `--head` and the OIDC token come from the job; the `register` action treats exit 3 as a pass,
-because the deployment protection rule keeps the deploy job waiting.
+## What the exit codes mean
 
 | Command | 0 | 3 | 1 | 2 |
 |---|---|---|---|---|
 | `register` | cleared | holding | denied, refused, unreachable | bad input, no URL or token |
 | `hold` | cleared | still holding | denied, refused, unreachable | bad input |
 | `clearance-wait` | cleared | usage error | denied, expired, superseded, refused | still holding at the deadline (24 hours), or chain-suspect |
+
+On GitHub Actions, `--repo`, `--head` and the OIDC token come from the job; the `register` action treats exit 3 as a pass,
+because the deployment protection rule keeps the deploy job waiting.
 
 ## Three things that go wrong
 
@@ -68,5 +85,5 @@ because the deployment protection rule keeps the deploy job waiting.
 
 - [The deployment gate, in full](../gate.md) and [the change description](../change-description.md)
 - [The Argo CD plugin guide](../install-argocd-plugin.md) and [the Terraform gate](../terraform-gate.md)
-- [The person CLI](../cli.md#clearance-register-ci-step) and [the quickstart](../quickstart-kind.md)
+- [The person CLI](../cli.md) and [the quickstart](../quickstart-kind.md)
 - [Error and refusal codes](../e/index.md)

@@ -21,22 +21,10 @@ The gateway sends the request with its bearer token. The core checks the token a
 </details>
 </figure>
 
-## What it is
+## Ask for one decision
 
-One HTTP route, `POST /access/v1/evaluation`, answers any gateway registered as a provider. The decision is a pure
-function of the request and the loaded policy: tiers, tripwires, path and field scope, narrow-only limits and CEL
-rules. Anything that fails to evaluate denies. Every decision is one evidence record, except a model call to a deployment with no model routes, which has a null
-`decision_id` and is not recorded; arguments are stored only as a
-SHA-256.
-
-## When you need it
-
-When you build or run a gateway for AI agents and want its calls gated and recorded.
-
-## One example
-
-The request carries the subject (with an optional `acting_as`), the action, the resource and a `context` holding the
-session, because the core holds none. Save this as `req.json`, set `context.now` to the current UTC time and `session.expires_at` to 30 minutes later, and send it:
+**What you do.** Save this request as `req.json`. Set `context.now` to the current UTC time and `session.expires_at` to 30 minutes later. Then
+send it, with the token of a registered gateway in `TOKEN`.
 
 ```json
 {"subject": {"type": "principal", "id": "user:alice", "properties": {"kind": "user", "tier_ceiling": 1}},
@@ -58,9 +46,29 @@ curl -sS -X POST "$CLEARANCE_URL/access/v1/evaluation" -H "Authorization: Bearer
   -H "Content-Type: application/json" -d @req.json
 ```
 
-The answer is `{"decision": true, "context": {"message": "allowed", "tier": 1, "spend": {...}}}`, plus `decision_id` and
-`record`. With the tool missing from `session.limits.tools` the same request answers `"decision": false` and `"rule": "R006"`,
-with a `hint`.
+**What you should see.** The call is allowed. The answer also has a `decision_id` and a `record`.
+
+```text
+{"decision": true, "context": {"message": "allowed", "tier": 1, "spend": {...}}, ...}
+```
+
+**If you do not.** With `"decision": false`, read `rule` and `hint`: they say what to change. A `400` means that the request
+has an error, or that `context.now` is more than 5 minutes off. A `403` means that no provider matches the token.
+
+**Read more:** [the request and the answer, field by field](../agent-path.md)
+
+## What it is
+
+One HTTP route, `POST /access/v1/evaluation`, answers any gateway registered as a provider. The decision is a pure
+function of the request and the loaded policy: tiers, tripwires, path and field scope, narrow-only limits and CEL
+rules. Anything that fails to evaluate denies. Every decision is one evidence record, except a model call to a deployment with no model routes, which has a null
+`decision_id` and is not recorded; arguments are stored only as a
+SHA-256. The request carries the session, because the core holds none. With the tool missing from `session.limits.tools`,
+the request above is denied with the rule `R006`.
+
+## When you need it
+
+When you build or run a gateway for AI agents and want its calls gated and recorded.
 
 ## Three things that go wrong
 
