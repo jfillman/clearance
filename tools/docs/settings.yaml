@@ -616,7 +616,7 @@ pages:
         settings:
           - set: database.existingSecret
             text: "Your Secret with the Postgres connection string. It must stay empty with `database.auth: iam`."
-            empty: {required: "with `database.auth: password`, unless `cnpg.enabled` or `externalSecrets` makes it"}
+            empty: {required: "database.auth: password, unless cnpg.enabled or `externalSecrets` makes it"}
           - set: database.key
             text: "The connection string's name in that Secret."
           - set: database.reader.existingSecret

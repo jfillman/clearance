@@ -63,7 +63,8 @@ says one core, so Argo CD would start it again in the middle of the restore. Mak
 
 1. In the Application that installs Clearance, remove `automated` from `syncPolicy`. In the same commit, set `targetRevision` to the
    version that ran when the backup was taken. Push it.
-2. Wait until Argo CD shows the change. This must print that version, and no `{"prune":true,"selfHeal":true}` after it:
+2. Wait until Argo CD shows the change. This must print that version, and no `{"prune":true,"selfHeal":true}` after it. An
+   Application with two sources, like the one in the example folder, also prints the branch of the second: `{{ clearance_version }} main`.
 
     ```shell
     kubectl -n argocd get application clearance -o jsonpath='{.spec.source.targetRevision}{.spec.sources[*].targetRevision} {.spec.syncPolicy.automated}{"\n"}'

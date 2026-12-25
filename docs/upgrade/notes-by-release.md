@@ -107,6 +107,11 @@ The core holds these request fields to a size, counted in bytes of UTF-8. No set
 
 ([agent-path.md](../agent-path.md))
 
+## 0.77.0: go to 0.78.0 instead
+
+0.77.0 has images and charts, but no GitHub release and none of the files attached to one. Upgrade to 0.78.0, and read the notes
+of both versions: what 0.77.0 changed is in 0.78.0 too.
+
 ## 0.77.0: each registering principal gets a config record at its first registration
 
 The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change

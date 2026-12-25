@@ -174,6 +174,8 @@ def empty_words(name, empty, bad):
             bad.append("%s: an empty default the program fills needs `from`, where its value is set" % name)
         return "then " + (text if " " in text else "`%s`" % text)
     if kinds[0] == "required":
+        if text.startswith("with ") or re.search("`" + SETTING.pattern, text):
+            bad.append("%s: write `required` without `with` in front and without backticks around a setting: the page adds both" % name)
         when = SETTING.sub(lambda m: "`%s`" % m.group(0), text)
         return "**you fill it in**" + (when[len("always"):] if when.startswith("always") else ", with " + when)
     return text

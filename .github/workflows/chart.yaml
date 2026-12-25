@@ -47,6 +47,8 @@ jobs:
       # The docs' two files to copy (docs/install/settings.md): the base alone, and the base with the production file (DOC-17).
       - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml
       - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml -f docs/examples/argocd/values/clearance-production-values.yaml
+      # The folder an agent made with the production prompt (docs/ai/production-prompt.md).
+      - run: helm lint charts/clearance --strict -f tools/chart-install-test/production/clearance/values/clearance-values.yaml -f tools/chart-install-test/production/clearance/values/clearance-production-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/optin-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/cluster-values.yaml
@@ -85,6 +87,8 @@ jobs:
           echo "== the docs' base and production values"
           helm template clearance charts/clearance -n clearance -f docs/examples/argocd/values/clearance-values.yaml \
             -f docs/examples/argocd/values/clearance-production-values.yaml | tools/kubeconform.sh
+          helm template clearance charts/clearance -n clearance -f tools/chart-install-test/production/clearance/values/clearance-values.yaml \
+            -f tools/chart-install-test/production/clearance/values/clearance-production-values.yaml | tools/kubeconform.sh
           # The agent chart too: its grant-expiry webhook, cert-manager objects and Prometheus Operator objects (I-44).
           for f in charts/clearance-argocd-agent/ci/*-values.yaml; do
             echo "== $f"

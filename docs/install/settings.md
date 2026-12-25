@@ -60,7 +60,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](../tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](../backup.md) |
-| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](../core/ledger.md#ledger-alerts) |
+| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `core.alerts.labels` (the labels your Prometheus selects by), `networkPolicy.core.metricsFrom` | [Ledger alerts](../core/ledger.md#ledger-alerts) |
 
 For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
 empty, it tries `<issuer>/keys`, which many providers do not have.
@@ -77,7 +77,8 @@ and nothing warns you. Do one of these:
 - set `oidc.userClaim` to a claim that holds the Git login; or
 - list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
 
-**Then prove it.** Let someone from the owner group write a harmless tier 2 change and try to clear it. Clearance must refuse with
+**Then prove it.** Let someone from the owner group write a harmless tier 2 change, such as another number of replicas, and try to
+clear it. Clearance must refuse with
 [`DG-PROPOSER`](../gate/exceptions.md). If it does not, authors can approve their own changes.
 [The people behind a change](../gate/people.md#the-people-behind-a-change-built) has the whole rule.
 

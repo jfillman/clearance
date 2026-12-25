@@ -229,5 +229,7 @@ ready, the images pinned by digest, `helm test` passing) and the commands the ag
 
 ## If you are installing for production
 
-Use [Installing Clearance](../install.md) yourself. The prompt refuses a production cluster on purpose: a production
-install needs your Postgres, your issuer, your signing key and your network, and a person who owns those choices.
+Use [the production prompt](production-prompt.md). This one refuses a production cluster on purpose: a production
+install needs your Postgres, your issuer, your signing key and your network, and a person who owns those choices. The
+production prompt asks you for them and writes the files; people and Argo CD change the cluster. To do it without an
+assistant, follow [Installing Clearance](../install.md).

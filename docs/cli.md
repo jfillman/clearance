@@ -3,7 +3,7 @@ summary: "Reference for the person CLI, clearance or clr: sign in, read, clear a
 brief: >-
   The person commands in the one clearance binary call the read API with your own ID token, so the API sees you,
   never a delegate, and shows what a portal's Clearance pages would. Writes (clear, deny, resolve, break-glass)
-  go to the core with the same token. The page covers installing the clr alias, configuration, signing in, the
+  go to the core with the same token. The page covers installing the command and its clr alias, configuration, signing in, the
   command list, and the exit codes. It also documents operator commands: upgrade check, chain verify and chain
   clear-suspect, restore verify and support-bundle (both beta), and trust-root build. It ends with examples, the
   writes in detail, and the server side of the API.
@@ -19,17 +19,25 @@ Using Clearance without a portal: sign in, read, and write. It is the existing `
 sees `user:<you>` (never a delegate) and shows you exactly what a portal's Clearance pages show you. The
 [writes](#writes) (clear, deny, resolve, break-glass) go to the core with the same token.
 
+## Install it
+
+With Go 1.26 or newer, at the release your core runs:
+
+```
+go install github.com/{{ clearance_repo }}/cmd/clearance@{{ clearance_tag }}
+```
+
+It goes to `$(go env GOBIN)` if that is set, otherwise to `$(go env GOPATH)/bin`. That folder must be on your `PATH`. The release ships no CLI archive yet.
+
 ## `clr`
 
-`clr` is the same binary under another name. Install it as a symlink; messages then say `clr`:
+`clr` is the same binary under another name, as a symlink; messages then say `clr`:
 
 ```
 ln -s "$(command -v clearance)" ~/bin/clr
 ```
 
-Nothing dispatches on the name beyond that, so a copy or a hard link works too. The release publishes the one image
-(`ghcr.io/jfillman/clearance`, distroless, no shell); it ships no CLI archive yet, so the symlink is yours to make
-where you install the binary.
+Nothing dispatches on the name beyond that, so a copy or a hard link works too.
 
 ## Configuration
 
@@ -428,7 +436,8 @@ Registers a deployment with the [deployment gate](gate.md) from a CI job and pri
 `--cluster` and `--after` (a directory of the rendered manifests at this commit); `--before` is the same at the commit
 before. `--url` (or `CLEARANCE_URL`) is the core's address, and the token is the CI job's OIDC token for `--audience`
 (default `clearance`), `CLEARANCE_ID_TOKEN` in GitLab CI, or `--token-file`. `--dry-run` prints the request body and
-stops. Its exit codes are its own, and are not the table below ([the gate flow](gate.md) shows all three gate commands):
+stops. `--proposer`, the author, is by default `user:$GITHUB_ACTOR`, or `user:$GITLAB_USER_LOGIN` in GitLab, and `unknown` without either:
+[it must match their sign-in name](install/settings.md#names-that-match). Its exit codes are its own, and are not the table below ([the gate flow](gate.md) shows all three gate commands):
 
 | Code | Meaning |
 |---|---|
