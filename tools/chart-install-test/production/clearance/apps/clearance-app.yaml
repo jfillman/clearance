@@ -1,0 +1,28 @@
+# The core and the read API: the published chart by version, with the values from this repository.
+# To upgrade, change targetRevision (RUNBOOK.md, "Upgrade").
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance              # also the Helm release name: the Services are clearance-core and clearance-api
+  namespace: argocd
+  # No protect annotation and no plugin: Clearance does not gate its own install.
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance       # a person creates it first: it holds the Secrets
+  sources:
+    - repoURL: ghcr.io/jfillman/charts   # an OCI registry, written without oci://
+      chart: clearance
+      targetRevision: 0.76.0
+      helm:
+        valueFiles:
+          - $values/clearance/values/clearance-values.yaml
+          - $values/clearance/values/clearance-production-values.yaml
+    - repoURL: http://gitops.example.test:8080/git/production.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

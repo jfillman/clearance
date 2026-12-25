@@ -1,0 +1,67 @@
+# Level 2, for production: read after clearance-values.yaml. No secret belongs in this file: it is in Git.
+
+# Q3: people sign in with your identity provider. Without this nobody can clear a held change.
+oidc:
+  issuer: https://idp.example.test
+  audience: clearance          # the default, accepted in Q3
+  # The jwks_uri of the issuer's discovery document, as given in Q3. The chart's default is <issuer>/keys.
+  jwksURL: https://idp.example.test/oauth2/keys
+  allowedUsers: ["*@example.test"]
+
+# Q4: who may deny any held change and open break-glass in an emergency.
+admins: ["user:dana@example.test"]
+
+# Q4: who is in which group, and which group owns which application. The owners clear a change of tier 2.
+directory:
+  groups:
+    team-web: {members: ["user:alice@example.test", "user:bob@example.test"]}
+    reviewers: {members: ["user:carol@example.test"]}
+  apps:
+    web: {owner: team-web}
+# Q4: a change of tier 3, the riskiest, also needs a person from this second group.
+vocabulary:
+  gateOutsideGroups: ["group:default/reviewers"]
+
+# The key that signs the token of each cleared change. A person makes it (RUNBOOK.md, step 1).
+signing:
+  existingSecret: clearance-signing-key
+
+# Q8: a signed log of the evidence, confirmed by the witness that the audit team runs outside this cluster.
+ledger:
+  enabled: true
+  key:
+    source: file
+    existingSecret: clearance-ledger-key
+  witnessPolicy: |
+    witness example-witness example-witness+d80fcc41+BBkhwozx/wbpzCUNMQ8EOo3oLR1y5tIhu8m8nRWhdzXO https://witness.example.test
+    quorum example-witness
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.0.2.20/32}   # the witness
+      ports: [{protocol: TCP, port: 443}]
+
+# Q8: there is no cert-manager, so the certificates come from your own CA, in two Secrets (RUNBOOK.md, step 1).
+# https is served beside plain http. Set plainHttp to false when every caller uses https.
+tls:
+  enabled: true
+  certManager:
+    enabled: false
+  existingSecrets:
+    core: clearance-core-tls
+    api: clearance-api-tls
+
+# Q8: alerts for a damaged chain and a stalled log. The cluster has the Prometheus Operator.
+core:
+  metricsListen: ":9090"
+  alerts:
+    enabled: true
+
+networkPolicy:
+  core:
+    metricsFrom:
+      # Q8: the namespace Prometheus runs in.
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  extraEgress:
+    - to:
+        - ipBlock: {cidr: 192.0.2.10/32}   # Q3: your identity provider, for its signing keys
+      ports: [{protocol: TCP, port: 443}]

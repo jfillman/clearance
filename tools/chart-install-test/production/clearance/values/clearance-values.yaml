@@ -1,0 +1,22 @@
+# Level 1, the base: what an install needs. This file is in Git, so it holds no secret, only the names of Secrets.
+
+# The names Clearance writes its labels and annotations under. A new install uses this one.
+productDomain: clearancehq.dev
+
+# Q2: your own Postgres. The connection string is in this Secret, under the key uri. A person makes it (RUNBOOK.md, step 1).
+database:
+  existingSecret: clearance-db
+
+# Q5: the only system that registers changes today is the CI job deploy-gate, in the namespace ci.
+verifiers: ["ci/deploy-gate"]
+
+# The chart denies all traffic that is not listed here.
+networkPolicy:
+  core:
+    from:
+      # Q5: the CI job's namespace.
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
+  postgres:
+    to:
+      # Q2: the address range of your Postgres. The port is 5432, the chart's default.
+      - ipBlock: {cidr: 10.244.0.0/16}

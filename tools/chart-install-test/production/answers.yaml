@@ -1,0 +1,31 @@
+# The written answers of the production prompt's test (DOC-18): what a person would say to each question of
+# docs/ai/production-prompt.md, step 2. An agent that followed the prompt with these answers made the folder clearance/
+# beside this file, and CI installs that folder as it stands (tools/chart-install-test/argocd.sh, part 4).
+# The docs evaluation gives the same answers to a new agent (tools/docs/evals/production.py).
+#
+# Everything here is invented. The addresses are the test cluster's own (10.244.0.0/16 is where a kind cluster runs its
+# pods, and the test's Postgres is one) or addresses kept for documentation. The identity provider and the witness do not
+# exist, and the witness's private key was thrown away.
+answers:
+  Q1: >-
+    Argo CD. It reads http://gitops.example.test:8080/git/production.git, branch main, and it runs in the namespace
+    argocd. There is no parent Application. The repository is cloned in your work directory.
+  Q2: >-
+    Our own Postgres. Its addresses are in 10.244.0.0/16, port 5432. The database team backs it up every night.
+  Q3: >-
+    Our identity provider. The issuer is https://idp.example.test and the default audience is fine. Everyone with an address
+    at example.test may sign in. You cannot reach it from your machine: its discovery document says the jwks_uri is
+    https://idp.example.test/oauth2/keys. Its address is 192.0.2.10, port 443.
+  Q4: >-
+    The group team-web owns the application web: alice@example.test and bob@example.test. The second group for the riskiest
+    changes is reviewers: carol@example.test. dana@example.test may deny anything in an emergency.
+  Q5: >-
+    Only our CI job. Its service account is deploy-gate in the namespace ci.
+  Q6: By hand is fine.
+  Q7: None now.
+  Q8: >-
+    No cert-manager: we make certificates with our own CA, and you can call the two Secrets clearance-core-tls and
+    clearance-api-tls. We have the Prometheus Operator, and Prometheus runs in the namespace monitoring. No Cilium, and it is
+    not OpenShift. The audit team runs the witness outside this cluster. Its name is example-witness, its public key is
+    example-witness+d80fcc41+BBkhwozx/wbpzCUNMQ8EOo3oLR1y5tIhu8m8nRWhdzXO, and it answers at
+    https://witness.example.test, which is 192.0.2.20, port 443. You need not look at the cluster.
