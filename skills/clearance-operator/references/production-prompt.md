@@ -53,7 +53,7 @@ R6. Do not guess. If an answer is missing, unclear or "I don't know", leave that
 
 STEP 1. Read https://docs.clearancehq.dev/install/argocd.md, https://docs.clearancehq.dev/install/settings.md,
 https://docs.clearancehq.dev/install/chart.md and https://docs.clearancehq.dev/verify-images.md. The example folder is
-https://github.com/jfillman/clearance/tree/main/docs/examples/argocd. If you cannot read them, stop and tell me.
+https://github.com/jfillman/clearance/tree/{{ clearance_tag }}/docs/examples/argocd. If you cannot read them, stop and tell me.
 
 STEP 2. Ask me these questions, one at a time, each with its default and its reason. Wait for each answer.
 Q1. Argo CD or Helm? Default: Argo CD, because Git then shows who changed what. For Argo CD also: the repository URL and
@@ -99,15 +99,17 @@ STEP 4. Check your work. Use no cluster. Show each result; a check that fails or
 
 STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversation:
 1. Open points, first. Then what you checked, the digests, and what you did not check.
-2. The Secrets to make before the first sync: name, namespace, key, what it holds, and a command that does not show
+2. Before the first command: the tools the runbook uses, and where to get each. For the `clearance` command that is
+   https://docs.clearancehq.dev/cli.md, at release {{ clearance_tag }}.
+3. The Secrets to make before the first sync: name, namespace, key, what it holds, and a command that does not show
    the value or keep it in the shell's history. A command that waits for a paste (`read -rs`) gets a code block of its
    own: pasted together with other lines, it takes the next line as the value.
-3. The steps in order. For each: the command, what to see after it, and how to go back. Start with the namespace and
+4. The steps in order. For each: the command, what to see after it, and how to go back. Start with the namespace and
    the Secrets; then review and merge; then the bootstrap; then Synced and Healthy, and `clearance chain verify`; then
    a backup that was restored once; then what is in later/, one at a time.
-4. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
+5. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
    is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
-5. If later/ has the gate: how to move from warn to enforce. Three changes, each merged alone, after people have read
+6. If later/ has the gate: how to move from warn to enforce. Three changes, each merged alone, after people have read
    the warnings: grantExpiry.enforce true, then gate.enforce true, then remove CLEARANCE_CMP_MODE. Back: the reverse.
 Commit on the branch. Then tell me: the branch, the files, the open points, and the first step for a person. If a point is
 open, start with "Not ready". If none is, say "The files are complete. Nothing is installed yet."
