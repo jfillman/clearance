@@ -155,3 +155,13 @@ cannot be declared as a containerPort or a NetworkPolicy port) that is not one t
 {{- if or (eq $p 8080) (eq $p (int .Values.webhook.port)) }}{{ fail (printf "metricsListen %q: the port is already the pod's health port (8080) or webhook.port (%d)" $v (int .Values.webhook.port)) }}{{ end -}}
 {{- $p -}}
 {{- end -}}
+{{- /* The image: by image.digest when set, else by tag (which may itself carry a digest). */ -}}
+{{- define "observe-k8s.image" -}}
+{{- $repo := include "observe.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-observe-k8s") -}}
+{{- if .Values.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) -}}{{- fail "image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (toString (.Values.image.tag | default (printf "v%s" .Chart.AppVersion))) -}}
+{{- end -}}
+{{- end -}}

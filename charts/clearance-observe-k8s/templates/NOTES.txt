@@ -1,3 +1,4 @@
+{{ include "observe-k8s.values" . -}}
 {{- if .Values.rules.argoControllerSubject }}
 WARNING: rules.argoControllerSubject is deprecated (0.69.0) and is read until the next major chart version. It is read now and wins over
 argocd.applicationControllerServiceAccount. Set argocd.applicationControllerServiceAccount to {{ regexReplaceAll "^system:serviceaccount:([^:]+):([^:]+)$" .Values.rules.argoControllerSubject "${1}/${2}" }} and remove it.
@@ -6,4 +7,7 @@ Product domain: {{ include "observe.domain" . }}{{ if not (trim (toString (.Valu
 {{- if and .Values.alerts.enabled .Values.networkPolicy.enabled (not .Values.networkPolicy.metricsFrom) }}
 WARNING: alerts.enabled and networkPolicy.enabled are set, but networkPolicy.metricsFrom is empty: the NetworkPolicy blocks the
 metrics port, so Prometheus cannot scrape the PodMonitor. Name your Prometheus's pods or namespace in networkPolicy.metricsFrom.
+{{- end }}
+{{- with include "observe-k8s.renamed" . }}
+DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
 {{- end }}

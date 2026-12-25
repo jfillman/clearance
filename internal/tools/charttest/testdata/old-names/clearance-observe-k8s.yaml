@@ -1,0 +1,3 @@
+# Every old setting name of charts/clearance-observe-k8s, each set away from its default.
+webhook:
+  tlsSecret: old-webhook-tls
