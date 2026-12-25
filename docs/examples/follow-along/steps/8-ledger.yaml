@@ -1,0 +1,13 @@
+# Step 8: a signed log of the evidence, confirmed by a witness. Copied to clearance/values/.
+ledger:
+  enabled: true
+  key:
+    source: file
+    existingSecret: clearance-ledger-key
+  witnessPolicy: |
+    witness example-witness WITNESS_PUBLIC_KEY http://witness-clearance-witness.clearance-witness.svc:8080
+    quorum example-witness
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-witness}}
+      ports: [{protocol: TCP, port: 8080}]

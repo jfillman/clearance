@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Connects this computer to Clearance in the cluster, in the background. Run it again when a connection is refused: a
+# connection ends when the pod behind it restarts.
+#
+#   clearance/connect.sh          connect
+#   clearance/connect.sh stop     disconnect
+set -euo pipefail
+pids="${TMPDIR:-/tmp}/clearance-follow-along-$(id -u).pids"
+
+if [ -f "$pids" ]; then
+  while read -r pid; do # only a process that is still one of ours
+    case "$(ps -o command= -p "$pid" 2> /dev/null || true)" in *kubectl*port-forward*) kill "$pid" || true ;; esac
+  done < "$pids"
+fi
+: > "$pids"
+if [ "${1:-}" = stop ]; then exit 0; fi
+
+connect() { # NAMESPACE SERVICE LOCAL-PORT PORT
+  kubectl -n "$1" port-forward --address 127.0.0.1 "svc/$2" "$3:$4" > /dev/null 2>&1 < /dev/null &
+  echo $! >> "$pids"
+  for _ in $(seq 1 30); do
+    kill -0 $! 2> /dev/null || break
+    if (exec 3<> "/dev/tcp/127.0.0.1/$3") 2> /dev/null; then echo "$2: localhost:$3"; return; fi
+    sleep 1
+  done
+  echo "$2: no connection on localhost:$3; is its pod running, and is the port free?" >&2
+  return 1
+}
+connect sign-in dex 5556 5556
+connect clearance clearance-core 18080 8080
+connect clearance clearance-api 18081 8080
+connect clearance postgres 15432 5432

@@ -1,0 +1,25 @@
+# Step 8: the witness. Copied to clearance/apps/. For an install you keep, run it somewhere else: another cluster, or
+# another team.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: witness                # also the Helm release name: the Service is witness-clearance-witness
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance-witness
+  source:
+    repoURL: ghcr.io/jfillman/charts
+    chart: clearance-witness
+    targetRevision: CLEARANCE_VERSION
+    helm:
+      valuesObject:
+        existingSecret: witness-key
+        key: witness-key
+        logs: LOG_PUBLIC_KEY
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

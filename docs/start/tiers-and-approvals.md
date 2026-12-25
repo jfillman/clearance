@@ -13,6 +13,8 @@ component: gate
 
 # Tiers and approvals
 
+*Following along? Go back to [step 6](follow-along.md#step-6).*
+
 <figure class="clr-diagram" markdown>
 ![Tiers and who must clear them](../visuals/tiers.svg)
 <figcaption>Tiers and who must clear them. The tier is the highest of anything the change touches.</figcaption>
@@ -20,6 +22,28 @@ component: gate
 Tier 0 (docs, tests, labels) and tier 1 (an image bump of 400 changed lines or fewer) are cleared by policy when checks hold, else they become tier 2. Tier 2 (any other change to an object's spec: replicas, resources, probes, a ConfigMap or a Service) needs one person from the owner group. Tier 3 (Secrets, RBAC, AppProject, Jobs, clearance.yaml, and any secret, service-account or security field such as secretKeyRef, envFrom, serviceAccountName or securityContext) needs two people, one from outside the owner group. The proposer never clears.
 </details>
 </figure>
+
+## Clear a change that waits
+
+**What you do.** Sign in, list the changes that wait for you, look at one, and clear it. Use its id in place of `c-123`.
+
+```shell
+clearance login
+clearance inbox
+clearance changes show c-123
+clearance changes clear c-123 --reason "reviewed the new limits"
+```
+
+**What you should see.** After you confirm, a tier 2 change is cleared by its one approval:
+
+```text
+approved c-123: the change is cleared, owner 1/1 (record <n>)
+```
+
+**If you do not.** An answer with a code that starts with `DG-` says why you may not clear it. If your sign-in is too old, run
+`clearance login` again. To refuse a change, use `clearance changes deny c-123 --reason "why"`.
+
+**Read more:** [the person CLI](../cli.md)
 
 ## What it is
 
@@ -38,17 +62,7 @@ last 7 days by default.
 
 When you decide who may clear what, or a change is held and you need to know why. A repository's `clearance.yaml` can
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
-
-## One example: clear a held change
-
-```shell
-clearance login                                   # a recent sign-in is required for every clear
-clearance inbox                                   # the changes you may clear now
-clearance changes show c-123                      # why this tier, and who has approved
-clearance changes clear c-123 --reason "reviewed the new limits"
-```
-
-Use `clearance changes deny c-123 --reason ...` to refuse it. Tier 3 asks for a terminal and a second person.
+Clearing a tier 3 change asks for a terminal and a second person.
 
 ## Three things that go wrong
 
@@ -65,5 +79,5 @@ Use `clearance changes deny c-123 --reason ...` to refuse it. Tier 3 asks for a 
 ## Go deeper
 
 - [The deployment gate: tiers, the baseline and `clearance.yaml`](../gate.md)
-- [The group directory file](../directory.md) and [the person CLI](../cli.md)
+- [The group directory file](../directory.md)
 - [The Argo CD plugin](../install-argocd-plugin.md), [Slack](../slack.md) and [the web UI](../web.md) for clearing

@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Chart values: image, callers, identities and database
 
+*Following along? Go back to [step 4](https://docs.clearancehq.dev/start/follow-along.md#step-4).*
+
 This page explains the values at length. Start with [which settings matter, and when](https://docs.clearancehq.dev/install/settings.md); it also links to a short
 list of every setting.
 

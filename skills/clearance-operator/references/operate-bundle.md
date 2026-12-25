@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Quickstart: a protected Argo CD Application on kind
 
+*Following along? Go back to [step 1](https://docs.clearancehq.dev/start/follow-along.md#step-1).*
+
 
 > Diagram: ![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](https://docs.clearancehq.dev/visuals/life-of-a-change.svg) The life of a change, which the quickstart walks: the plugin registers it, it holds, you clear it, and the sync goes through. The diagram in words A change is described when the plugin registers it. Clearance gives it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once; tiers 2 and 3 hold until the people the tier asks for clear them. A cleared change is applied by Argo CD, its outcome is reported, and the core signs an attestation. Every step is a record in the evidence chain.
 
@@ -127,17 +129,48 @@ This page is about install, which puts Clearance in place with charts, images, u
 > Diagram: ![Installing with Argo CD: first the namespace, database and Secret, then the core from Git, then the collectors and the plugin](https://docs.clearancehq.dev/visuals/install-order.svg) The order of an install with Argo CD. Git holds the version and the values, never a secret. The diagram in words First, before the first sync: the namespace, a Postgres database, and the database Secret, made by hand or by an ExternalSecret. Second, the core: your Git repository holds the Application, with the chart's version, and the values; Argo CD takes them, takes the published chart from the registry at ghcr.io, and applies the core and the read API, which use the database. Third, once the core is healthy: the audit collectors, then the agent and the Argo CD plugin, which gate your applications. Clearance's own Application is not gated.
 
 
+## Install it with Argo CD
+
+**What you do.** Copy the folder `docs/examples/argocd/` of the Clearance repository into your Git repository as `clearance/`. Replace its
+placeholders: your repository, your database's address range, your callers, and `CLEARANCE_VERSION` with `{{ clearance_version }}`. Push it. Then
+run this, and paste `postgres://<user>:<password>@<host>:5432/<database>` when it waits; it is not shown.
+
+```shell
+kubectl create namespace clearance
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+kubectl apply -f clearance/bootstrap.yaml
+```
+
+**What you should see.** The core is in place, and its evidence chain verifies.
+
+```shell
+kubectl -n argocd get application clearance \
+  -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revisions[0]}{"\n"}'
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+```
+
+```text
+Synced Healthy {{ clearance_version }}
+ok <count> head <hash>
+```
+
+**If you do not.** `kubectl -n argocd describe application clearance` says what Argo CD could not do. If the core does not start,
+`kubectl -n clearance logs deploy/clearance-core` says why.
+
+**Read more:** [installing with Argo CD, with every file](https://docs.clearancehq.dev/install/argocd.md)
+
 ## What it is
 
 Two parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
 (always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
-read-only). The Argo CD plugin, which gates your applications, and the OpenShift variant are separate guides.
+read-only). The Argo CD plugin, which gates your applications, is a separate guide. Argo CD does not run the chart's `helm test`; the chain
+check above is the same check. Clearance does not gate its own Application: if the core is down, its repair must not wait for it.
 
 ## When you need it
 
-When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newer and Postgres are all Clearance needs.
+When you move from the quickstart to a cluster you keep.
 
-## Preflight
+## Preflight: what must be there first
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
 - [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
@@ -151,51 +184,16 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 - [ ] The namespaces that call the core, under `networkPolicy.core.from`, and your database's address range under
       `networkPolicy.postgres.to`.
 
-## One install, with Argo CD
-
-This is the main way. Make the namespace and the database Secret:
-
-```shell
-kubectl create namespace clearance
-# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown
-read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
-```
-
-Copy [the example folder](https://github.com/jfillman/clearance/tree/main/docs/examples/argocd/) into your Git repository as
-`clearance/`. Replace its placeholders: your repository, your database's address range, your callers, and
-`CLEARANCE_VERSION` with `{{ clearance_version }}`. The Application's chart source is then:
-
-```yaml
-    - repoURL: ghcr.io/jfillman/charts
-      chart: clearance
-      targetRevision: {{ clearance_version }}
-```
-
-Push it, apply the one bootstrap file, and check:
-
-```shell
-kubectl apply -f clearance/bootstrap.yaml
-kubectl -n argocd get application clearance                                    # Synced, Healthy
-kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
-```
-
-Argo CD does not run the chart's `helm test`; the last command is the same check. Clearance's own Application is not gated by
-Clearance: if the core is down, its repair must not wait for it. The whole files, a Secret from a secret store, and what to add
-next are in [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md).
-
 ## The second way, with Helm
 
 The same namespace, Secret and values file, with no Argo CD:
 
 ```shell
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
-helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
+helm test clearance -n clearance --logs
 ```
 
-**OpenShift** uses the same chart with `podSecurity.ids: platform`, so the restricted-v2 security context constraint
-assigns the user IDs (no `runAsUser` is rendered), and a Route instead of an Ingress. It needs OpenShift 4.19 and
-OpenShift GitOps 1.21 or later. Its guide is a **draft**: it renders and passes the stand-in tests, but nothing has been
-run on an OpenShift cluster. A full values file is `docs/examples/openshift/clearance-values.yaml`.
+**OpenShift** uses the same chart. [Its guide](https://docs.clearancehq.dev/install-openshift.md) is a **draft**: nothing has been run on an OpenShift cluster.
 
 ## Three things that go wrong
 
@@ -211,10 +209,9 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 ## Go deeper
 
 - [Which settings matter, and when](https://docs.clearancehq.dev/install/settings.md): six to install, and the rest when you need them
-- [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md): the files, the order, checking, upgrading and rolling back
 - [Installing: the chart and its values](https://docs.clearancehq.dev/install.md): every value, sizing, the witness chart, the one-writer rule
-- [Installing on OpenShift](https://docs.clearancehq.dev/install-openshift.md) and [the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md)
-- [Quickstart on kind](https://docs.clearancehq.dev/quickstart-kind.md) and [TLS](https://docs.clearancehq.dev/tls.md)
+- [The Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md)
+- [TLS](https://docs.clearancehq.dev/tls.md)
 - [The product domain](https://docs.clearancehq.dev/product-domain.md)
 
 ---
@@ -229,6 +226,35 @@ This page is about install, which puts Clearance in place with charts, images, u
 > Diagram: ![Upgrade, rollback and version skew: check, upgrade providers, upgrade the core, and the way back](https://docs.clearancehq.dev/visuals/upgrade.svg) Upgrade, rollback and version skew. A contract migration closes the door back; a backup is the way through it. The diagram in words Run clearance upgrade check first; it names any release on the way that cannot be rolled back, so you take a backup. Upgrade any provider the new core would refuse, then the core, which applies migrations forward only. To roll back, start the older core, which accepts a newer schema if it meets the schema's min_core; after a contract migration, restore the backup instead.
 
 
+## Upgrade with Argo CD
+
+**What you do.** Check the new release first, with your core's address and a token in the file `token`. Go on only if the exit code is 0. Then set
+`targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, and merge it: Argo CD does the upgrade.
+
+```shell
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
+  --provider argocd-agent=0.74.0
+echo "exit $?"
+```
+
+**What you should see.** After the merge, the new version is in place, and the evidence chain still verifies.
+
+```shell
+kubectl -n argocd get application clearance \
+  -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revisions[0]}{"\n"}'
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+```
+
+```text
+Synced Healthy {{ clearance_version }}
+ok <count> head <hash>
+```
+
+**If you do not.** Exit 1 from the check means that something blocks the upgrade, and exit 2 that the check could not run: it says what. To roll
+back, revert the commit; past a no-rollback release, restore the backup instead.
+
+**Read more:** [upgrading with Argo CD, step by step](https://docs.clearancehq.dev/install/argocd.md#upgrade)
+
 ## What it is
 
 The schema is versioned. The new core applies the migrations it carries at start, each in one transaction, and a core
@@ -238,26 +264,6 @@ older than the schema's `min_core` refuses to start with `schema_requires_newer_
 ## When you need it
 
 Every upgrade, and before a rollback.
-
-## One example, with Argo CD
-
-The version is a line in Git, and a merge applies it. So check **before** you merge:
-
-```shell
-# exits 0: nothing blocks; 1: something does; 2: it could not run. Go on only on 0.
-clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
-  --provider argocd-agent=0.74.0
-```
-
-Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
-
-```shell
-kubectl -n argocd get application clearance                                    # Synced, Healthy
-kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
-```
-
-To roll back, revert that commit; past a no-rollback release, restore the backup instead. More:
-[upgrading with Argo CD, step by step](https://docs.clearancehq.dev/install/argocd.md#upgrade).
 
 ## The second way, with Helm
 
@@ -302,6 +308,25 @@ Source: https://docs.clearancehq.dev/start/troubleshooting.md (depth 2)
 > Diagram: ![Outage behaviour by tier: what each tier does while the core is unreachable](https://docs.clearancehq.dev/visuals/outage.svg) When the core cannot be reached, the tier decides: by default tiers 0 and 1 allow and record, and tiers 2 and 3 hold. The diagram in words While a provider cannot reach the core, the outage policy decides by tier. The baseline lets tiers 0 and 1 through and records them, and holds tiers 2 and 3 and any tier it cannot know. A change's own outage setting or the repository's clearance.yaml may tighten this, holding tiers 0 and 1 too. In the Argo CD plugin, anything not cleared and cached is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs.
 
 
+## Read the code first
+
+**What you do.** Ask Argo CD what is wrong with your Application. Here it is named `shop`.
+
+```shell
+kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
+```
+
+**What you should see.** A message with a stable code in it, such as:
+
+```text
+...CMP-REFUSED-OUTAGE-HOLD: ...
+```
+
+**If you do not.** With no message, the change may be waiting for people: run `clearance inbox`. For anything else, find what you see in the
+table below.
+
+**Read more:** [every code, its cause and its fix](https://docs.clearancehq.dev/e/index.md)
+
 ## What it is
 
 A table from what you see to the usual cause, with the page that explains it. Codes are the stable part: search
@@ -311,12 +336,7 @@ A table from what you see to the usual cause, with the page that explains it. Co
 
 When a sync, a clear, a call, a start or a verify does not do what you expected.
 
-## One example: read the code first
-
-```shell
-kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
-# CMP-REFUSED-OUTAGE-HOLD: ...    -> open /e/CMP-REFUSED-OUTAGE-HOLD/ for its cause and fix
-```
+## From what you see to the cause
 
 | You see | Usual cause | Next |
 |---|---|---|
@@ -343,7 +363,7 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 
 ## Go deeper
 
-- [Error and refusal codes](https://docs.clearancehq.dev/e/index.md) and [the Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md)
+- [The Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md)
 - [Operator runbook for the Kubernetes collector](https://docs.clearancehq.dev/observe-k8s-runbook.md)
 - [Backup, restore and the support bundle](https://docs.clearancehq.dev/backup.md) for a support case
 
@@ -354,6 +374,8 @@ Source: https://docs.clearancehq.dev/install/settings.md (depth 2)
 This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
 
 # Which settings matter, and when
+
+*Following along? Go back to [step 8](https://docs.clearancehq.dev/start/follow-along.md#step-8).*
 
 **To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
 else is off, or has a default that works.
@@ -612,9 +634,33 @@ This page is about the deployment gate, which tiers each change and holds or cle
 
 # The deployment gate
 
+*Following along? Go back to [step 5](https://docs.clearancehq.dev/start/follow-along.md#step-5).*
+
 
 > Diagram: ![The gate flow with exit codes: each command's numbers mean different things](https://docs.clearancehq.dev/visuals/gate-flow.svg) Three commands ask the gate about a change. The same exit code does not mean the same thing in each. The diagram in words clearance register registers a change from CI and does not wait: 0 cleared, 3 holding, 1 denied or unreachable, 2 bad input. clearance hold registers a Terraform plan and may wait, with the same codes. clearance-wait, the PreSync Job, polls until decided: 0 cleared, 1 denied, expired or superseded, 2 still holding at its deadline, 3 usage error.
 
+
+## Register a change from CI
+
+**What you do.** Render your app before and after the change into two folders, and register the difference. `--url` is your core's address.
+
+```shell
+clearance register --url "$CLEARANCE_URL" --app shop --env prod --cluster prod-1 \
+  --before rendered-before/ --after rendered-after/ --check ci=pass --lines-changed 12
+echo "exit $?"
+```
+
+**What you should see.** The change has an id, a state and a tier. One that waits for people prints:
+
+```text
+<id> holding tier 2
+exit 3
+```
+
+**If you do not.** Exit 0 is good news: the change was cleared. Exit 1 means denied, refused or no answer, and exit 2 means an error in what
+you gave it. Add `--dry-run` to see the request without sending it.
+
+**Read more:** [the command and its options](https://docs.clearancehq.dev/cli.md#clearance-register-ci-step)
 
 ## What it is
 
@@ -629,23 +675,16 @@ cleared at tier 0 and recorded.
 When production changes must pass a rule or a person before they land: Argo CD syncs (through the `clearance-cmp`
 plugin and a PreSync wait Job) or Terraform applies (`clearance hold` and `clearance release`).
 
-## One example: register from CI
-
-```shell
-clearance register --url "$CLEARANCE_URL" --app shop --env prod --cluster prod-1 \
-  --before rendered-before/ --after rendered-after/ --check ci=pass --lines-changed 12
-echo "exit $?"      # 0 cleared, 3 holding for people, 1 denied/refused/unreachable, 2 bad input
-```
-
-It prints `<id> <state> tier <n>`. Add `--dry-run` to print the request body and stop (exit 0), with no cluster. On
-GitHub Actions, `--repo`, `--head` and the OIDC token come from the job; the `register` action treats exit 3 as a pass,
-because the deployment protection rule keeps the deploy job waiting.
+## What the exit codes mean
 
 | Command | 0 | 3 | 1 | 2 |
 |---|---|---|---|---|
 | `register` | cleared | holding | denied, refused, unreachable | bad input, no URL or token |
 | `hold` | cleared | still holding | denied, refused, unreachable | bad input |
 | `clearance-wait` | cleared | usage error | denied, expired, superseded, refused | still holding at the deadline (24 hours), or chain-suspect |
+
+On GitHub Actions, `--repo`, `--head` and the OIDC token come from the job; the `register` action treats exit 3 as a pass,
+because the deployment protection rule keeps the deploy job waiting.
 
 ## Three things that go wrong
 
@@ -663,7 +702,7 @@ because the deployment protection rule keeps the deploy job waiting.
 
 - [The deployment gate, in full](https://docs.clearancehq.dev/gate.md) and [the change description](https://docs.clearancehq.dev/change-description.md)
 - [The Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md) and [the Terraform gate](https://docs.clearancehq.dev/terraform-gate.md)
-- [The person CLI](https://docs.clearancehq.dev/cli.md#clearance-register-ci-step) and [the quickstart](https://docs.clearancehq.dev/quickstart-kind.md)
+- [The person CLI](https://docs.clearancehq.dev/cli.md) and [the quickstart](https://docs.clearancehq.dev/quickstart-kind.md)
 - [Error and refusal codes](https://docs.clearancehq.dev/e/index.md)
 
 ---
@@ -674,9 +713,33 @@ This page is about the deployment gate, which tiers each change and holds or cle
 
 # Tiers and approvals
 
+*Following along? Go back to [step 6](https://docs.clearancehq.dev/start/follow-along.md#step-6).*
+
 
 > Diagram: ![Tiers and who must clear them](https://docs.clearancehq.dev/visuals/tiers.svg) Tiers and who must clear them. The tier is the highest of anything the change touches. The diagram in words Tier 0 (docs, tests, labels) and tier 1 (an image bump of 400 changed lines or fewer) are cleared by policy when checks hold, else they become tier 2. Tier 2 (any other change to an object's spec: replicas, resources, probes, a ConfigMap or a Service) needs one person from the owner group. Tier 3 (Secrets, RBAC, AppProject, Jobs, clearance.yaml, and any secret, service-account or security field such as secretKeyRef, envFrom, serviceAccountName or securityContext) needs two people, one from outside the owner group. The proposer never clears.
 
+
+## Clear a change that waits
+
+**What you do.** Sign in, list the changes that wait for you, look at one, and clear it. Use its id in place of `c-123`.
+
+```shell
+clearance login
+clearance inbox
+clearance changes show c-123
+clearance changes clear c-123 --reason "reviewed the new limits"
+```
+
+**What you should see.** After you confirm, a tier 2 change is cleared by its one approval:
+
+```text
+approved c-123: the change is cleared, owner 1/1 (record <n>)
+```
+
+**If you do not.** An answer with a code that starts with `DG-` says why you may not clear it. If your sign-in is too old, run
+`clearance login` again. To refuse a change, use `clearance changes deny c-123 --reason "why"`.
+
+**Read more:** [the person CLI](https://docs.clearancehq.dev/cli.md)
 
 ## What it is
 
@@ -695,17 +758,7 @@ last 7 days by default.
 
 When you decide who may clear what, or a change is held and you need to know why. A repository's `clearance.yaml` can
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
-
-## One example: clear a held change
-
-```shell
-clearance login                                   # a recent sign-in is required for every clear
-clearance inbox                                   # the changes you may clear now
-clearance changes show c-123                      # why this tier, and who has approved
-clearance changes clear c-123 --reason "reviewed the new limits"
-```
-
-Use `clearance changes deny c-123 --reason ...` to refuse it. Tier 3 asks for a terminal and a second person.
+Clearing a tier 3 change asks for a terminal and a second person.
 
 ## Three things that go wrong
 
@@ -722,7 +775,7 @@ Use `clearance changes deny c-123 --reason ...` to refuse it. Tier 3 asks for a 
 ## Go deeper
 
 - [The deployment gate: tiers, the baseline and `clearance.yaml`](https://docs.clearancehq.dev/gate.md)
-- [The group directory file](https://docs.clearancehq.dev/directory.md) and [the person CLI](https://docs.clearancehq.dev/cli.md)
+- [The group directory file](https://docs.clearancehq.dev/directory.md)
 - [The Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md), [Slack](https://docs.clearancehq.dev/slack.md) and [the web UI](https://docs.clearancehq.dev/web.md) for clearing
 
 ---
@@ -785,9 +838,41 @@ This page is about the evidence, the hash-chained record of every decision and o
 
 # The evidence chain and packets
 
+*Following along? Go back to [step 9](https://docs.clearancehq.dev/start/follow-along.md#step-9).*
+
 
 > Diagram: ![The evidence chain and an offline verify](https://docs.clearancehq.dev/visuals/evidence-chain.svg) The evidence chain, and how a packet verifies on a machine that cannot reach Clearance. The diagram in words Each record carries the hash of the one before. With the ledger on, each hash goes into a transparency log whose checkpoints a witness countersigns. The packet job writes records, inclusion proofs, the log keys, the witness policy and attestations, and the checkpoint when the ledger is on. clearance-verify checks the packet offline and exits 0, 1 or 2 (2 also for a usage error, and for a packet with no checkpoint).
 
+
+## Make a packet and check it
+
+**What you do.** In a clone of the Clearance repository, make a packet from its sample chain. For a live install, put
+`--dsn "$CLEARANCE_DSN"` in place of `--file`.
+
+```shell
+clearance packet --file internal/evidence/testdata/python-chain.jsonl --out ./packet --from 2026-01-01 --to 2026-12-01
+```
+
+**What you should see.** The files and the records pass. The sample has no witness, so the packet is not fully verified, and the exit
+code is **2**, which is not a pass.
+
+```shell
+clearance verify ./packet; echo "exit $?"
+```
+
+```text
+...
+  [PASS] manifest: <n> files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 4 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: ...
+...
+exit 2
+```
+
+**If you do not.** The folder after `--out` must be new or empty. `[FAIL]` and exit 1 mean that something was changed: do not
+rely on the packet.
+
+**Read more:** [verifying a packet offline](https://docs.clearancehq.dev/verify.md)
 
 ## What it is
 
@@ -800,20 +885,8 @@ landed uncleared, and how you know you would have seen it. It is built from the 
 
 For an audit or a customer review, or to prove after an incident that a record was not changed. Verification needs no
 access to Clearance. A hash chain alone cannot prove that: someone could rewrite a record and recompute the later hashes. The
-proof is a checkpoint, checked against log keys and a witness policy you trust. A packet with no checkpoint exits 2.
-
-## One example: chain, packet, verify
-
-```shell
-clearance chain verify --file chain.jsonl                 # ok <count> head <hash>
-clearance packet --file chain.jsonl --out ./packet --from 2026-01-01 --to 2026-12-01
-clearance verify ./packet --log-keys log-vkeys.txt --witness-policy witness-policy.txt
-echo "exit $?"      # 0 verified, 1 failed, 2 not established
-```
-
-On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the repository's sample chain
-(`internal/evidence/testdata/python-chain.jsonl`) with no keys, it prints `[PASS]` for the manifest and the records,
-`[NOT CHECKPOINTED]` for the ledger, and exits **2**.
+proof is a checkpoint, checked against log keys and a witness policy you trust. Give them to the check as
+`--log-keys log-vkeys.txt --witness-policy witness-policy.txt`. Exit 0 is verified, 1 is failed, 2 is not established.
 
 ## Three things that go wrong
 
@@ -831,7 +904,7 @@ On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the
 ## Go deeper
 
 - [The evidence record](https://docs.clearancehq.dev/evidence.md) and [the sync protocol](https://docs.clearancehq.dev/sync.md)
-- [The evidence packet](https://docs.clearancehq.dev/packet.md) and [verifying a packet offline](https://docs.clearancehq.dev/verify.md)
+- [The evidence packet](https://docs.clearancehq.dev/packet.md)
 - [Assurance providers and receipts](https://docs.clearancehq.dev/assurance.md), [the sampling call](https://docs.clearancehq.dev/sampling.md) and
   [the verification statement](https://docs.clearancehq.dev/statement.md)
 
@@ -1340,6 +1413,16 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 | `D-backstage-values` | The clearance chart values `backstage.url`, `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` | `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([directory.md](https://docs.clearancehq.dev/directory.md)); the new value wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-wait-job-fixed-name` | The wait Job's single fixed name `clearance-awaiting-approval`, still accepted by the `job-controller-wait-job` rule of the `clearance-observe-k8s` chart (`files/observe-rules.yaml`) | The per-Application name `clearance-awaiting-approval-<suffix>`, which the wait Job has had since v0.71.0; the rule already accepts it | v0.74.0 | v0.76.0, and not before 2027-03-16 |
 | `D-legacy-gate-keys` | The gate's labels and annotations under the legacy product domain's prefix, read at `domainMigration.step: 3`: the namespace labels `/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected` label, and observe-k8s's own annotations (`observe-k8s.<legacy domain>/...`). Every reader still accepts them; the agent and the grant-expiry webhook log the first such read and count each one, and the admission policies keep a namespace labelled only under the legacy prefix protected ([product-domain.md](https://docs.clearancehq.dev/product-domain.md#the-migration-of-a-running-install)) | The same keys under the product domain: `<domain>/protected`, `<domain>/protect`, ... (writers use them alone from step 3) | v0.76.0 | v1.1.0 (the first minor release after v1.0.0, so every 1.0.x release reads them), and not before 2027-03-22 |
+
+---
+
+# Follow along, from nothing to production
+
+Source: https://docs.clearancehq.dev/start/follow-along.md (depth 3)
+
+One path from nothing to production in nine steps: what you do, what you should see, and what to do if you do not.
+
+Full page: https://docs.clearancehq.dev/start/follow-along.md
 
 ---
 

@@ -25,7 +25,8 @@ Clearance decides whether a change may proceed and records its decisions (one ex
 </details>
 </figure>
 
-[Ten minutes on kind](quickstart-kind.md){ .md-button .md-button--primary }
+[Follow along: from nothing to production](start/follow-along.md){ .md-button .md-button--primary }
+[Ten minutes on kind](quickstart-kind.md){ .md-button }
 
 <div class="grid clr-doors" markdown>
 

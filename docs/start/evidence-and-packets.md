@@ -13,6 +13,8 @@ component: evidence
 
 # The evidence chain and packets
 
+*Following along? Go back to [step 9](follow-along.md#step-9).*
+
 <figure class="clr-diagram" markdown>
 ![The evidence chain and an offline verify](../visuals/evidence-chain.svg)
 <figcaption>The evidence chain, and how a packet verifies on a machine that cannot reach Clearance.</figcaption>
@@ -20,6 +22,36 @@ component: evidence
 Each record carries the hash of the one before. With the ledger on, each hash goes into a transparency log whose checkpoints a witness countersigns. The packet job writes records, inclusion proofs, the log keys, the witness policy and attestations, and the checkpoint when the ledger is on. clearance-verify checks the packet offline and exits 0, 1 or 2 (2 also for a usage error, and for a packet with no checkpoint).
 </details>
 </figure>
+
+## Make a packet and check it
+
+**What you do.** In a clone of the Clearance repository, make a packet from its sample chain. For a live install, put
+`--dsn "$CLEARANCE_DSN"` in place of `--file`.
+
+```shell
+clearance packet --file internal/evidence/testdata/python-chain.jsonl --out ./packet --from 2026-01-01 --to 2026-12-01
+```
+
+**What you should see.** The files and the records pass. The sample has no witness, so the packet is not fully verified, and the exit
+code is **2**, which is not a pass.
+
+```shell
+clearance verify ./packet; echo "exit $?"
+```
+
+```text
+...
+  [PASS] manifest: <n> files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 4 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: ...
+...
+exit 2
+```
+
+**If you do not.** The folder after `--out` must be new or empty. `[FAIL]` and exit 1 mean that something was changed: do not
+rely on the packet.
+
+**Read more:** [verifying a packet offline](../verify.md)
 
 ## What it is
 
@@ -32,20 +64,8 @@ landed uncleared, and how you know you would have seen it. It is built from the 
 
 For an audit or a customer review, or to prove after an incident that a record was not changed. Verification needs no
 access to Clearance. A hash chain alone cannot prove that: someone could rewrite a record and recompute the later hashes. The
-proof is a checkpoint, checked against log keys and a witness policy you trust. A packet with no checkpoint exits 2.
-
-## One example: chain, packet, verify
-
-```shell
-clearance chain verify --file chain.jsonl                 # ok <count> head <hash>
-clearance packet --file chain.jsonl --out ./packet --from 2026-01-01 --to 2026-12-01
-clearance verify ./packet --log-keys log-vkeys.txt --witness-policy witness-policy.txt
-echo "exit $?"      # 0 verified, 1 failed, 2 not established
-```
-
-On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the repository's sample chain
-(`internal/evidence/testdata/python-chain.jsonl`) with no keys, it prints `[PASS]` for the manifest and the records,
-`[NOT CHECKPOINTED]` for the ledger, and exits **2**.
+proof is a checkpoint, checked against log keys and a witness policy you trust. Give them to the check as
+`--log-keys log-vkeys.txt --witness-policy witness-policy.txt`. Exit 0 is verified, 1 is failed, 2 is not established.
 
 ## Three things that go wrong
 
@@ -63,6 +83,6 @@ On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the
 ## Go deeper
 
 - [The evidence record](../evidence.md) and [the sync protocol](../sync.md)
-- [The evidence packet](../packet.md) and [verifying a packet offline](../verify.md)
+- [The evidence packet](../packet.md)
 - [Assurance providers and receipts](../assurance.md), [the sampling call](../sampling.md) and
   [the verification statement](../statement.md)

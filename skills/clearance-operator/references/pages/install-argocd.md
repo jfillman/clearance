@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Installing Clearance with Argo CD
 
+*Following along? Go back to [step 3](https://docs.clearancehq.dev/start/follow-along.md#step-3).*
+
 This is the main way to install Clearance and keep it: Git holds the version and the values, and Argo CD applies them.
 If you do not run Argo CD, [install with Helm](https://docs.clearancehq.dev/install/chart.md#install) instead: it is the same chart and the same values file.
 

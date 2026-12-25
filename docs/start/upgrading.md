@@ -21,6 +21,35 @@ Run clearance upgrade check first; it names any release on the way that cannot b
 </details>
 </figure>
 
+## Upgrade with Argo CD
+
+**What you do.** Check the new release first, with your core's address and a token in the file `token`. Go on only if the exit code is 0. Then set
+`targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, and merge it: Argo CD does the upgrade.
+
+```shell
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
+  --provider argocd-agent=0.74.0
+echo "exit $?"
+```
+
+**What you should see.** After the merge, the new version is in place, and the evidence chain still verifies.
+
+```shell
+kubectl -n argocd get application clearance \
+  -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revisions[0]}{"\n"}'
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+```
+
+```text
+Synced Healthy {{ clearance_version }}
+ok <count> head <hash>
+```
+
+**If you do not.** Exit 1 from the check means that something blocks the upgrade, and exit 2 that the check could not run: it says what. To roll
+back, revert the commit; past a no-rollback release, restore the backup instead.
+
+**Read more:** [upgrading with Argo CD, step by step](../install/argocd.md#upgrade)
+
 ## What it is
 
 The schema is versioned. The new core applies the migrations it carries at start, each in one transaction, and a core
@@ -30,26 +59,6 @@ older than the schema's `min_core` refuses to start with `schema_requires_newer_
 ## When you need it
 
 Every upgrade, and before a rollback.
-
-## One example, with Argo CD
-
-The version is a line in Git, and a merge applies it. So check **before** you merge:
-
-```shell
-# exits 0: nothing blocks; 1: something does; 2: it could not run. Go on only on 0.
-clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
-  --provider argocd-agent=0.74.0
-```
-
-Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
-
-```shell
-kubectl -n argocd get application clearance                                    # Synced, Healthy
-kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
-```
-
-To roll back, revert that commit; past a no-rollback release, restore the backup instead. More:
-[upgrading with Argo CD, step by step](../install/argocd.md#upgrade).
 
 ## The second way, with Helm
 

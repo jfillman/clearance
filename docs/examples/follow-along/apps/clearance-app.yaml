@@ -1,0 +1,29 @@
+# The core and the read API: the published chart by version, with the values from your Git repository.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance              # also the Helm release name: the Services are clearance-core and clearance-api
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance
+  sources:
+    - repoURL: ghcr.io/jfillman/charts   # an OCI registry, written without oci://
+      chart: clearance
+      targetRevision: CLEARANCE_VERSION
+      helm:
+        # The last two arrive with steps 4 and 8, copied from clearance/steps/. Until then Argo CD skips them.
+        ignoreMissingValueFiles: true
+        valueFiles:
+          - $values/clearance/values/clearance-values.yaml
+          - $values/clearance/values/4-sign-in.yaml
+          - $values/clearance/values/8-ledger.yaml
+    - repoURL: https://git.example.com/platform/gitops.git   # your Git repository
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

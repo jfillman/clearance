@@ -14,6 +14,8 @@ ids: [DOC-17]
 
 # Which settings matter, and when
 
+*Following along? Go back to [step 8](../start/follow-along.md#step-8).*
+
 **To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
 else is off, or has a default that works.
 

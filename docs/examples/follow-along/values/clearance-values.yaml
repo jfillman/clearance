@@ -1,0 +1,37 @@
+# The core and the read API (docs/install/settings.md says what each setting is for). No secret belongs in this file.
+productDomain: clearancehq.dev
+
+database:
+  existingSecret: clearance-db           # made by hand in step 3
+signing:
+  existingSecret: clearance-signing-key  # made by hand in step 3: it signs the token of each cleared change
+
+# Who may register changes: Argo CD's repo-server, where the plugin runs.
+verifiers: ["argocd/argocd-repo-server"]
+providers:
+  - {name: argocd-cmp, version: "vCLEARANCE_VERSION", principals: ["argocd/argocd-repo-server"]}
+  # The wait Job runs in the app's namespace and only reads the change it waits for: it may write nothing.
+  - {name: argocd-wait, version: "vCLEARANCE_VERSION", principals: ["web-prod/default"]}
+  - name: argocd-agent
+    version: "vCLEARANCE_VERSION"
+    principals: ["clearance-system/clearance-argocd-agent"]
+    kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+api:
+  feedReaders:
+    - {principal: clearance-system/clearance-argocd-agent, cluster: follow-along}
+
+# The chart denies all traffic that is not listed.
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}   # the wait Job
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+  postgres:
+    to:
+      - podSelector: {matchLabels: {app: postgres}}   # practice/postgres.yaml; for your own: ipBlock: {cidr: <its range>}
