@@ -146,6 +146,7 @@ type Service struct {
 	mu      sync.Mutex
 	notify  Notifier
 	holding holdingCounts // clearance_gate_holding (RefreshHolding)
+	clears  clearCounts   // clearance_gate_clears_total (cleared)
 }
 
 // Watch is the gate's Notifier.Watch: a channel closed when change id is next written.
@@ -737,6 +738,7 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		return Decided{}, err
 	}
 	var out Decided
+	var names string // whether the approver's name could be compared (compareNames)
 	err := s.op(ctx, func(tx store.Tx, w *writer) error {
 		c, err := load(ctx, tx, changeID)
 		if err != nil {
@@ -781,6 +783,7 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		if err := checkApproverDistinct(c, person, who, sessionDigest(who.iss, who.sid), onBehalfOf != ""); err != nil {
 			return err
 		}
+		names = compareNames(person, who.sub, c)
 		now := PyTime{w.now}
 		c.Approvals = append(c.Approvals, Approval{person, via, role, pycompat.ISO(w.now), who.sub, who.iss, KindPerson, sessionDigest(who.iss, who.sid), ""})
 		c.UpdatedAt = now
@@ -828,6 +831,9 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		out = Decided{c.View(), recordSeq(rec)}
 		return nil
 	})
+	if err == nil {
+		s.cleared(ctx, changeID, names)
+	}
 	return out, err
 }
 

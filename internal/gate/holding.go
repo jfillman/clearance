@@ -48,13 +48,17 @@ func (s *Service) RefreshHolding(ctx context.Context) error {
 	return nil
 }
 
-// WriteMetrics writes the cached holding counts as Prometheus text (0 for both until the first RefreshHolding):
+// WriteMetrics writes the cached holding counts (0 for both until the first RefreshHolding) and the clears as Prometheus text:
 //
-//	clearance_gate_holding{reason}  gauge  changes in holding now: evidence-wait (with evidence_wait) or approvals (the rest)
+//	clearance_gate_holding{reason}      gauge    changes in holding now: evidence-wait (with evidence_wait) or approvals (the rest)
+//	clearance_gate_clears_total{names}  counter  approvals recorded by this process: compared, not-comparable or no-person (compareNames)
 func (s *Service) WriteMetrics(w io.Writer) error {
 	_, err := fmt.Fprintf(w, "# HELP clearance_gate_holding Changes in holding now, by what they wait for (refreshed every %ds).\n"+
 		"# TYPE clearance_gate_holding gauge\n"+
 		"clearance_gate_holding{reason=%q} %d\nclearance_gate_holding{reason=%q} %d\n",
 		int(HoldingEvery/time.Second), HoldingEvidenceWait, s.holding.evidence.Load(), HoldingApprovals, s.holding.approvals.Load())
-	return err
+	if err != nil {
+		return err
+	}
+	return s.clears.write(w)
 }
