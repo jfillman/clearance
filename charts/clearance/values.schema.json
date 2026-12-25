@@ -768,7 +768,10 @@
           "items": {
             "type": "string",
             "pattern": "^(?:[*?]|\\[(?:!(?:\\][^\\]]*|[^\\]][^\\]]*)|\\][^\\]]*|[^!\\]][^\\]]*)\\])*(?:[^*?\\[]|\\[!?\\]?[^\\]]*$)",
-            "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
+            "not": {
+              "pattern": "[,\\s]"
+            },
+            "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up. One glob an item: no comma or space, because the api splits its list at commas and trims each entry."
           },
           "description": "CLEARANCE_API_RECORD_READERS (beta): the service accounts that read every evidence record on the stream, and nothing else."
         }

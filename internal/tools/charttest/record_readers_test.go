@@ -21,6 +21,12 @@ func TestAPIRecordReadersRenderOnlyWhenSet(t *testing.T) {
 			t.Errorf("api.recordReaders=%s rendered", bad)
 		}
 	}
+	// One glob an item: the api splits the list at commas and trims each entry, so these would hide a refused one.
+	for _, bad := range []string{`["*,exporters/one"]`, `[" *"]`, `["* "]`, `["exporters/one, *"]`} {
+		if _, err := helm(t, append(base, "--set-json", "api.recordReaders="+bad)...); err == nil {
+			t.Errorf("api.recordReaders=%s rendered", bad)
+		}
+	}
 }
 
 // recordReadersEnv is the api's env with api.recordReaders set, for TestFullCoversEveryAPIVariable (as sessionReadersEnv).
