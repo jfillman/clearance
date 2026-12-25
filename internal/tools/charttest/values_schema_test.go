@@ -154,6 +154,11 @@ func TestTheSchemasNameExactlyTheSettings(t *testing.T) {
 					path := prefix + k
 					v, ok := value.(map[string]any)[k]
 					if !ok {
+						// An old name of a renamed setting: in the schema only. TestTheNameTableEqualsTheChartsAndTheDocs
+						// holds these to the list of renames.
+						if p.(map[string]any)["deprecated"] == true {
+							continue
+						}
 						found[path] = true
 						if !slices.Contains(extra, path) {
 							t.Errorf("%s is in values.schema.json and not in values.yaml", path)

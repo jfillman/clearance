@@ -56,6 +56,9 @@
             "number"
           ]
         },
+        "digest": {
+          "type": "string"
+        },
         "pullPolicy": {
           "type": "string"
         }
@@ -87,6 +90,47 @@
       "type": "string"
     },
     "labels": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use applicationLabels.",
+      "properties": {
+        "app": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        },
+        "env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "applicationLabels": {
       "type": "object",
       "description": "The Application labels that name the app and the environment a change is registered under. Empty: the Application's name, and no environment label.",
       "properties": {
@@ -118,6 +162,32 @@
       "additionalProperties": false
     },
     "annotations": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use applicationAnnotations.",
+      "properties": {
+        "releaseId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "applicationAnnotations": {
       "type": "object",
       "description": "The annotation a chart renders its release id under. Empty: the plugin's own stamp only.",
       "properties": {
@@ -143,6 +213,14 @@
       "type": "string"
     },
     "issuer": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use tokenIssuer."
+    },
+    "tokenIssuer": {
       "type": "string"
     },
     "tokenAudience": {
@@ -640,42 +718,102 @@
       "properties": {
         "openshiftGitops": {
           "type": "boolean"
+        },
+        "cmpImage": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "digest": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "waitImage": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "digest": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
     },
     "cmpImage": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use notes.cmpImage.",
       "properties": {
         "repository": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tag": {
           "type": [
             "string",
-            "number"
+            "number",
+            "null"
           ]
         },
         "digest": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
     },
     "waitImage": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use notes.waitImage.",
       "properties": {
         "repository": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tag": {
           "type": [
             "string",
-            "number"
+            "number",
+            "null"
           ]
         },
         "digest": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
