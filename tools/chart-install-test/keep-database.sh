@@ -190,10 +190,10 @@ helm package "$work/probe" -d "$work/repo" >/dev/null
 helm repo index "$work/repo" --url http://charts.keep-charts.svc:8080
 kubectl create namespace keep-charts
 kubectl -n keep-charts create configmap repo --from-file="$work/repo"
-kubectl -n keep-charts apply -f - <<Y
+kubectl apply -f - <<Y
 apiVersion: v1
 kind: Pod
-metadata: {name: charts, labels: {app: charts}}
+metadata: {name: charts, namespace: keep-charts, labels: {app: charts}}
 spec:
   containers:
     - name: httpd
@@ -205,7 +205,7 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: charts}
+metadata: {name: charts, namespace: keep-charts}
 spec: {selector: {app: charts}, ports: [{port: 8080}]}
 ---
 # The core install has no API server, which is what makes this project elsewhere.
