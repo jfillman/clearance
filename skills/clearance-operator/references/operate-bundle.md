@@ -140,8 +140,9 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 ## Preflight
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
-- [ ] A Postgres database, and its DSN in a Secret with key `uri` (or set `cnpg.enabled: true` for CloudNativePG). No
-      secret goes into Git.
+- [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
+      Git. The chart can make the database with `cnpg.enabled: true`, but not for an install you keep: removing the release or
+      turning the value off [deletes the database and the evidence](https://github.com/jfillman/clearance/issues/682).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
       legacy domain.
 - [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs

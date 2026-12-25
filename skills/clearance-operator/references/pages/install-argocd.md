@@ -124,7 +124,18 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
   ([Argo CD: Helm](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/)). The chart is public, so it needs no credential.
 - **The Application's name is the Helm release name.** Keep `clearance`, or the Services get other names.
 - **The chart needs no sync wave, no `CreateNamespace` and no `ServerSideApply`.** Its order is in the readiness of its pods.
-- **Deleting the Application leaves Clearance running**: it has no `resources-finalizer`. The evidence is in Postgres.
+
+!!! warning "Caution: deleting the Application can delete the evidence"
+    - **`argocd app delete clearance` and *Delete* in the UI cascade by default**: they remove Clearance from the cluster, with or
+      without a finalizer in the file ([Argo CD: App Deletion](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/)).
+    - **With `cnpg.enabled`, the database is one of the chart's objects**, so that delete takes the evidence with it. So does
+      setting `cnpg.enabled` to `false` when you move to another database, because the Application has `prune: true`. Until
+      [issue 682](https://github.com/jfillman/clearance/issues/682) is fixed, use a database of your own
+      (`database.existingSecret`, as in the example) for an install you keep.
+    - **A plain `kubectl delete` of the Application, or `argocd app delete clearance --cascade=false`, leaves Clearance running.**
+      The example has no `resources-finalizer`; with one, `kubectl delete` cascades too.
+    - **The parent, `clearance-apps`**: a cascading delete also deletes the `clearance` Application, but Clearance keeps running,
+      because that Application has no finalizer. A plain delete leaves the `clearance` Application in place as well.
 
 ## 3. Check it
 
