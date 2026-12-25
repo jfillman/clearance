@@ -40,7 +40,10 @@
   --clr-red: #b23b2e;
   --clr-red-soft: #f6deda;
 }
+/* Dark is for the screen only: browsers leave backgrounds out of print, so dark colours would print pale text on
+   white. Both dark blocks say so, and a diagram swaps to its light file (.clr-print below). */
 @media (prefers-color-scheme: dark) {
+@media screen {
 :root:not([data-clr-scheme="light"]) {
   color-scheme: dark;
   --clr-paper: #131619;
@@ -61,8 +64,10 @@
   --clr-red-soft: #301a17;
 }
 }
+}
 /* The header switch set to dark (overrides/partials/clr-scheme-head.html): the same colours as the block above, which
    tools/docs/hooks_looks_test.py holds equal. */
+@media screen {
 :root[data-clr-scheme="dark"] {
   color-scheme: dark;
   --clr-paper: #131619;
@@ -81,6 +86,7 @@
   --clr-sky-soft: #152530;
   --clr-red: #d9776a;
   --clr-red-soft: #301a17;
+}
 }
 
 :root {
@@ -153,6 +159,13 @@
 /* On a phone the switch takes room from the header's title: give some of it back from the title's margins. */
 @media screen and (max-width: 44.9375em) { [dir] .md-header__title { margin: 0 .2rem; } }
 @media print { .clr-scheme { display: none; } }
+/* A diagram prints light: its second <img>, which holds the light file, takes the <picture>'s place
+   (tools/docs/hooks_looks.py). */
+img.clr-print, .md-typeset figure.clr-diagram img.clr-print { display: none; }
+@media print {
+  picture.clr-screen { display: none; }
+  img.clr-print, .md-typeset figure.clr-diagram img.clr-print { display: block; }
+}
 
 /* Headings: Instrument Serif for the page and its sections; small headings stay in Geist. */
 .md-typeset h1, .md-typeset h2, .md-typeset h3 {

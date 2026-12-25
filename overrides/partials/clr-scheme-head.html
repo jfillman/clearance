@@ -2,7 +2,8 @@
   The light and dark switch, the part that must run before the page is drawn (DOC-20). The stored choice (localStorage
   "clr-scheme": "light" or "dark"; absent means as the computer) becomes data-clr-scheme on <html>, which
   clearance.css reads, and turns on that look's <source> of each diagram (tools/docs/hooks_looks.py) as the parser adds
-  it; with no choice each <source> keeps to the computer's setting. Inline on purpose: a separate file would let the other look show first.
+  it; with no choice each <source> keeps to the computer's setting. Inline on purpose: a separate file would let the
+  other look show first.
 -#}
 <script>
   (function () {

@@ -113,8 +113,8 @@ One SVG serves both themes. A source is drawn with the light colours; the render
 A page follows the computer's setting until the reader chooses Light or Dark with the switch in the header. An SVG
 loaded with `<img>` has its own query for the computer's setting: Chrome passes the page's choice on to it, WebKit
 (Safari) does not. So the site build makes `NAME.light.svg` and `NAME.dark.svg` from each `NAME.svg`
-(`tools/docs/hooks_looks.py`), and the page picks one, by the reader's choice or else by the computer's setting. There
-is nothing to draw or commit for this, and a page links `NAME.svg` as before.
+(`tools/docs/hooks_looks.py`), and the page picks one, by the reader's choice or else by the computer's setting. Print
+is always light. There is nothing to draw or commit for this, and a page links `NAME.svg` as before.
 
 ## Words
 
