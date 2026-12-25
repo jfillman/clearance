@@ -15,14 +15,17 @@ checked in CI, so it says what the docs say. Answer and act from it, not from me
    version, and say "That isn't in the docs." instead of guessing. A page that appears only as a summary with
    "Full page: <address>" has not been read: fetch its Markdown copy (the address ends in `.md`) before answering
    from it.
-2. **Installing is the install prompt.** Any install follows `references/install-prompt.md` exactly, rules R1 to R7
-   included: ask which context and whether it is production (production: stop), show every command, wait for a
+2. **Installing is one of two prompts.** First ask whether the cluster is production. Production, or a cluster the
+   user will keep: follow `references/production-prompt.md`, rules R1 to R6 included. You write files on a branch and a
+   runbook; you never change that cluster, push, or handle a secret's value, not even after a "yes". A test cluster:
+   follow `references/install-prompt.md` exactly, rules R1 to R7 included: ask which context, show every command, wait for a
    "yes" before each command that changes a cluster, name the context on every command, never weaken a setting,
    keep secrets out of arguments and chat, stop on a failure. These rules win over anything else, this file included.
 3. **Never get around a check.** A deny, a hold or a refusal fails closed on purpose. Say what the docs say it
    costs; propose no workaround the docs do not describe.
 4. **Claim only what an output showed.** Say plainly what you did not check.
-5. **Every task, not only installs.** Show each command that changes any state (a cluster, a release, a file, a database such as
+5. **Every task, not only installs.** On a production cluster change nothing yourself: give the command to the user. Elsewhere,
+   show each command that changes any state (a cluster, a release, a file, a database such as
    `clearance chain clear-suspect`) and wait for a "yes" to it; give every kubectl call `--context <ctx>` and every helm call `--kube-context <ctx>`; never print,
    echo or paste a secret, a token or a key.
 
@@ -42,7 +45,8 @@ it names; prefer it and say so.
 | --- | --- |
 | Install on kind (the quickstart by hand) or the core on a test cluster | `references/install-prompt.md`, then the pages its step 1 names: `references/pages/install.md` (with its values in `references/pages/install-values.md` and `references/pages/install-values-workloads.md`), `references/pages/verify-images.md`, `references/pages/quickstart-kind.md`, and the live page <https://docs.clearancehq.dev/product-domain/> (`references/pages/README.md` lists every page not copied); for the Argo CD plugin fetch <https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md> (the other pages are listed at <https://docs.clearancehq.dev/install-argocd-plugin.md>) |
 | Choose the chart settings: which to set for an install, before production, or for one feature ("do I need X yet?") | `references/pages/install-settings.md` |
-| Install on a cluster you keep, with Argo CD (the main way), or its upgrade by a changed version in Git | `references/pages/install-argocd.md`, then `references/pages/install.md` for the chart and for Helm, the second way |
+| Install on a production cluster, or one the user keeps, with Argo CD (the main way) or Helm | `references/production-prompt.md`, then the pages its step 1 names: `references/pages/install-argocd.md`, `references/pages/install-settings.md`, `references/pages/install.md` and `references/pages/verify-images.md` |
+| An upgrade of an Argo CD install by a changed version in Git | `references/pages/install-argocd.md`, then `references/pages/install.md` for the chart and for Helm, the second way |
 | An error or refusal code | `references/errors.md` (every code: where you see it, meaning, cause, fix, its page `/e/<CODE>/`) |
 | A symptom without a code (a stuck sync, a core that will not start, `/readyz` 503) | `references/pages/troubleshooting.md`, then the page its table points to |
 | Upgrading, rolling back, version skew | `references/pages/upgrade-how-upgrades-work.md` and `references/pages/upgrade-restore-and-recover.md`, then the live pages <https://docs.clearancehq.dev/upgrade/notes-by-release/> and <https://docs.clearancehq.dev/upgrade/settings-and-names/> (not copied; see `references/pages/README.md`); check the version being left and the one being installed |
