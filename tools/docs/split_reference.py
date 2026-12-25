@@ -76,7 +76,7 @@ GATE = [
         (948, "## Tier 3 approvers"), (989, "## Unvouched commits")]),
     ("exceptions", "The deployment gate: protected environments, outage, exceptions and break-glass", [
         (1060, "## Protected environments"), (3828, "## A person's resolution")]),
-    ("argo-agent", "The deployment gate: the Argo CD agent and the grant-expiry webhook", [
+    ("argo-agent", "The deployment gate: the Argo CD agent", [
         (1379, "## The Argo CD agent")]),
     ("grant-expiry-webhook", "The deployment gate: the grant-expiry webhook", [(1604, "## The grant-expiry webhook")]),
     ("subjects", "The deployment gate: platform kinds, the change id and the Terraform plan", [

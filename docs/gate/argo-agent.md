@@ -11,7 +11,7 @@ depth: 3
 component: gate
 ---
 
-# The deployment gate: the Argo CD agent and the grant-expiry webhook
+# The deployment gate: the Argo CD agent
 
 *Following along? Go back to [step 7](../start/follow-along.md#step-7).*
 
