@@ -307,6 +307,15 @@ type Change struct {
 	// ApplyPath is the apply path the change's gate declared and what the core found of it (SDK-10), from its
 	// records' apply_path; absent when none was declared.
 	ApplyPath *ApplyPath `json:"apply_path,omitempty"`
+	// Readback is the newest record of what the gate's readback checked, and Values a line for each value of a change that
+	// has a description and was applied: at most MaxValueLines, those that differ first. ValuesOmitted counts the rest, and
+	// ValuesOmittedNotChecked those of them whose value was not checked. ValuesNote says the other values are not known.
+	// All absent for a change without a description.
+	Readback                *Readback   `json:"readback,omitempty"`
+	Values                  []ValueLine `json:"values,omitempty"`
+	ValuesOmitted           int         `json:"values_omitted,omitempty"`
+	ValuesOmittedNotChecked int         `json:"values_omitted_not_checked,omitempty"`
+	ValuesNote              string      `json:"values_note,omitempty"`
 }
 
 // ApplyPathLine is how the packet prints an apply path: "no apply path" for none, else "apply path <declared>

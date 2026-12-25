@@ -89,6 +89,32 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 	}
 	do(put("changes.csv", []string{"change", "app", "env", "place", "subject_kind", "subject_sha256", "git_commit", "tier", "operational_class", "state",
 		"request_seq", "clear_seq", "cleared_by", "applied", "matched", "reported_by", "conformance", "rollback", "failed", "exception_seqs"}, rows))
+	// Written only when a change has values to speak of, so that a packet with none has the files it had.
+	rows = nil
+	has := false
+	for _, c := range pk.Changes {
+		if !c.hasValues() {
+			continue
+		}
+		has = true
+		// A readback older than the change's latest outcome checked an earlier apply: each of its rows says so.
+		seq, by, before := "", "", ""
+		if c.Readback != nil {
+			seq, by, before = fmt.Sprint(c.Readback.Seq), c.Readback.Reporter.Name, fmt.Sprint(c.Readback.BeforeOutcome)
+		}
+		for _, v := range c.Values {
+			rows = append(rows, []string{c.ID, v.Type, v.ID, v.Pointer, v.Line, seq, by, before})
+		}
+		if c.ValuesOmitted > 0 {
+			rows = append(rows, []string{c.ID, "", "", "", OmittedLine(c), seq, by, before})
+		}
+		if c.ValuesNote != "" {
+			rows = append(rows, []string{c.ID, "", "", "", c.ValuesNote, seq, by, before})
+		}
+	}
+	if has {
+		do(put("values.csv", []string{"change", "type", "id", "pointer", "result", "readback_seq", "readback_reported_by", "readback_before_latest_outcome"}, rows))
+	}
 	rows = nil
 	for _, h := range pk.HumanCleared {
 		for _, a := range h.Approvers {

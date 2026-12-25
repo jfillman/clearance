@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -206,5 +207,32 @@ func TestARequestThatGivesUpWaitingForASlotIsNotCountedAsBusy(t *testing.T) {
 	release = func() {}
 	if f.inChain(t, "left") {
 		t.Fatal("the record of a request that gave up is in the chain")
+	}
+}
+
+// refusingStore refuses every write with err.
+type refusingStore struct {
+	store.Store
+	err error
+}
+
+func (f *refusingStore) Atomic(context.Context, func(store.Tx) error) error { return f.err }
+
+// A core in chain-suspect tells a provider so: a retry does not help. Any other failure of the store keeps the plain message.
+func TestARecordRefusedForChainSuspectSaysSo(t *testing.T) {
+	f := inflightFixture(t, server.RecordsInflight{})
+	fs := &refusingStore{}
+	fs.Store = f.core.Server.SwapStore(fs)
+	for _, c := range []struct {
+		err     error
+		suspect bool
+	}{{fmt.Errorf("pg: %w", store.ErrChainSuspect), true}, {errors.New("the database is away"), false}} {
+		fs.err = c.err
+		code, retry, body := f.postRaw(t, observer, "fake-trail", "observation", observation("suspect", "RunInstances", true))
+		msg, _ := body["error"].(string)
+		if code != http.StatusServiceUnavailable || retry != "" || len(body) != 1 || strings.Contains(msg, "chain-suspect") != c.suspect ||
+			(msg == "the record could not be recorded") == c.suspect {
+			t.Errorf("%v: %d Retry-After %q %v", c.err, code, retry, body)
+		}
 	}
 }

@@ -216,14 +216,14 @@ indexes from the background build serve this:
 
 | Index | Holds |
 | --- | --- |
-| `clearance_evidence_open_person` | the `session.open` records with a task, by principal |
+| `clearance_evidence_open_person` | the `session.open` records with a task, by principal and task |
 | `clearance_evidence_person` | the records with no session whose principal is a person (`user:`) |
 | `clearance_evidence_agent` | the records that name an agent, by agent |
 | `clearance_evidence_app_name` | the records that name an app, by app |
 
 - **While one of them is missing**, the page is one walk along the chain, as before. The answer is the same.
 - **A person with many tasks, agents and apps** also gets a walk after the first 1,000 records. The limit is the square
-  root of the number of records in the chain, and 1,000 at most.
+  root of the number of records in the chain, and 1,000 at most. A task that the person opened many times counts once.
 - **A read with a filter on** a task, a session, a trace, a business value, an installation or a scope, and the list of
   exceptions, do not use the merge: an index of their own serves them.
 - **Cost on write.** A record with an agent and an app adds one entry of about 70 bytes to each of two indexes. Measured

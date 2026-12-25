@@ -612,7 +612,7 @@ func (c *gateCtx) report(ctx context.Context, deps gateDeps, id string, exitCode
 			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
 		}
 	}
-	if err := r.Flush(tctx); err != nil {
+	if err := flushReports(tctx, r, stderr); err != nil {
 		fmt.Fprintf(stderr, "clearance %s: the outcome is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
 		return exitDenied
 	}

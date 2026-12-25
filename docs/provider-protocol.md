@@ -287,9 +287,9 @@ For every change to a protected environment:
      "outcome": {"applied": true, "observed_revision": "25216f9...", "digests": {"sha256": "8b19..."}, "health": "Healthy"}}}
    ```
 
-   `change.id` names the change, and `outcome.digests.sha256` is the digest the provider actually applied: the
-   auditor's question 5 ("what deployed, and does it match what was cleared") is answered by comparing it with the
-   cleared change's `tree_digest` (docs/evidence.md). The core does not compare them yet; the harness does.
+   `change.id` names the change, and `outcome.digests.sha256` is the digest the provider actually applied: comparing
+   it with the cleared `tree_digest` says whether what deployed is what was cleared. The core does not compare them yet; the
+   harness does. A gate that reads the target back may then record what it checked: [`deploy.readback`](evidence.md#the-readback-of-a-change-revision-17-sdk-24-experimental).
 6. **Report exceptions.** A change seen in the environment that no clearance covers (a break-glass apply included)
    is a `deploy.exception` record: `principal`, `target`, `result`, `destination` {cluster, environment} and
    `exception` {kind: `out-of-band` | `drift` | `untraced-apply` | `digest-mismatch`, and what the kind carries}; the

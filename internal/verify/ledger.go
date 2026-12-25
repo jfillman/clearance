@@ -168,7 +168,9 @@ func statusFor(t trust) Status {
 	return NotChecked
 }
 
-func parseVKeys(raw []byte) ([]note.Verifier, error) {
+// ParseVKeys reads a --log-keys file: signed-note verifier keys, one per line, the key in use first. "#" starts a comment and
+// blank lines are skipped. A file with no key is an empty list, not an error.
+func ParseVKeys(raw []byte) ([]note.Verifier, error) {
 	var out []note.Verifier
 	for i, line := range strings.Split(string(raw), "\n") {
 		line, _, _ = strings.Cut(line, "#")
@@ -225,7 +227,7 @@ func (c *ctx) ledgerCheck() {
 	}
 	keysRaw, kt := c.material(c.opts.LogKeys, fileLogKeys)
 	polRaw, pt := c.material(c.opts.WitnessPolicy, filePolicy)
-	vs, err := parseVKeys(keysRaw)
+	vs, err := ParseVKeys(keysRaw)
 	if err != nil {
 		c.rep.add(Check{Name: "ledger checkpoint", Status: Fail, Trust: trustWords(kt), Detail: "the log keys: " + err.Error()})
 		return

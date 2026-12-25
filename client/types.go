@@ -33,7 +33,31 @@ var RecordKinds = []string{"session.open", "run.launch", "run.delete", "run.fini
 	"session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome",
 	"deploy.exception", "deploy.degraded", "federated.decision",
 	"observation", "assessment", "resolution", "observation.health", "observation.verification",
-	"grc.push", "grc.report"}
+	"grc.push", "grc.report", "deploy.readback"}
+
+// A deploy.readback's closed lists (evidence revision 17): Readback.Status, ReadbackValue.Check and Readback.Reason.
+const (
+	ReadbackRan    = "ran"
+	ReadbackFailed = "failed"
+
+	ReadbackCheckValue    = "value"    // compared with the value that was cleared
+	ReadbackCheckPresence = "presence" // only whether the field is there: the kind marks it sensitive
+
+	ReadbackInventoryMissing          = "inventory-missing"
+	ReadbackCommandFailed             = "command-failed"
+	ReadbackOutputUnreadable          = "output-unreadable"
+	ReadbackAppliedChangesUnavailable = "applied-changes-unavailable"
+	ReadbackAppliedChangesIncomplete  = "applied-changes-incomplete"
+	ReadbackTimeout                   = "timeout"
+	ReadbackOther                     = "other"
+)
+
+// ReadbackReasons are every reason a failed readback carries.
+var ReadbackReasons = []string{ReadbackInventoryMissing, ReadbackCommandFailed, ReadbackOutputUnreadable,
+	ReadbackAppliedChangesUnavailable, ReadbackAppliedChangesIncomplete, ReadbackTimeout, ReadbackOther}
+
+// MaxReadbackValues bounds Readback.Values.
+const MaxReadbackValues = 2000
 
 // CoverageUnavailable is a tool.call record's coverage: a T0 read the provider allowed while the core was
 // unreachable (the outage policy), posted once it answers.
@@ -444,6 +468,31 @@ type ProviderEvent struct {
 	// Verification is an observation.verification's {method, verified, reference?}: a feed's later proof that the
 	// observation About names was delivered unaltered.
 	Verification map[string]any `json:"verification,omitempty"`
+
+	// Readback is a deploy.readback's: what the gate's readback checked after the apply.
+	Readback *Readback `json:"readback,omitempty"`
+}
+
+// Readback is what a gate's readback checked (evidence revision 17). It has no member for a value, a digest or text of
+// the gate's own. At is when the gate read the target, in UTC and whole seconds (2026-01-02T15:04:05Z). Values are the
+// values it compared, and only those: a value that is not listed was not checked. A failed readback has a Reason and
+// no Values. Truncated says the list was cut.
+type Readback struct {
+	Status    string          `json:"status"`
+	At        string          `json:"at"`
+	Values    []ReadbackValue `json:"values,omitempty"`
+	Reason    string          `json:"reason,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
+// ReadbackValue is one value a readback checked: a field (a JSON pointer) of an item of the change, how it was checked
+// and whether it matched. Matched is required.
+type ReadbackValue struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Pointer string `json:"pointer"`
+	Check   string `json:"check"`
+	Matched *bool  `json:"matched"`
 }
 
 // String is a pointer to s, for ProviderEvent's optional fields.
@@ -1364,6 +1413,16 @@ type LedgerStatus struct {
 	Tier3Wait bool            `json:"tier3_wait"`
 	Holding   bool            `json:"holding"`
 	Witnesses []LedgerWitness `json:"witnesses,omitempty"`
+	// Comparison is how the question to the witnesses at the core's start stands (SC-16); absent from a core that predates it.
+	Comparison *LedgerComparison `json:"comparison,omitempty"`
+}
+
+// LedgerComparison is the comparison of the chain with the witnesses at the core's start. State is confirmed (every witness
+// answered, and none cosigned more than the chain holds), unconfirmed (Unconfirmed names the witnesses that have not answered)
+// or not-possible (there is no witnessed checkpoint to ask about).
+type LedgerComparison struct {
+	State       string   `json:"state"`
+	Unconfirmed []string `json:"unconfirmed,omitempty"`
 }
 
 // LedgerWitness is the last thing a witness did.
