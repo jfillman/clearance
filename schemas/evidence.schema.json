@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-8) declares mode and exit_code, the CLI gate's members of a deploy.outcome's outcome object, both optional and claimed, also additive. Revision 14 (CF-43) adds serving_models (on a registration record, deploy.request and deploy.recorded: per serving object of the change, its key and each model field's new value, redacted) and would_have.reasons (on deploy.recorded: the classification's reason texts at the change's tier), also additive. Revision 15 (OC-3) adds business_ref_key and makes a hashed business_ref a keyed hash, also additive. Revision 16 (SDK-10) adds apply_path (the apply path a gate declared, recorded as claimed for now) to every record of a change whose registration declared one, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 16,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-8) declares mode and exit_code, the CLI gate's members of a deploy.outcome's outcome object, both optional and claimed, also additive. Revision 14 (CF-43) adds serving_models (on a registration record, deploy.request and deploy.recorded: per serving object of the change, its key and each model field's new value, redacted) and would_have.reasons (on deploy.recorded: the classification's reason texts at the change's tier), also additive. Revision 15 (OC-3) adds business_ref_key and makes a hashed business_ref a keyed hash, also additive. Revision 16 (SDK-10) adds apply_path (the apply path a gate declared, recorded as claimed for now) to every record of a change whose registration declared one, also additive. Revision 17 (SDK-24) adds the deploy.readback kind and its readback object (what a gate's readback checked, by name and result only), also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 17,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -835,6 +835,126 @@
       },
       "x-clearance-group": "outcome",
       "description": "Optional: deployment result, observed revision and digest, health, rollback."
+    },
+    "readback": {
+      "type": "object",
+      "required": [
+        "status",
+        "at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ran",
+            "failed"
+          ],
+          "description": "ran: the readback read the target and compared the values listed. failed: it was due and compared nothing."
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "When the gate read the target, by its own clock: UTC, whole seconds."
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "id",
+              "pointer",
+              "check",
+              "matched"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "pointer": {
+                "type": "string",
+                "description": "The field, a JSON pointer that the item's valueDigests in the change's description names."
+              },
+              "check": {
+                "enum": [
+                  "value",
+                  "presence"
+                ],
+                "description": "value: compared with the value that was cleared. presence: only whether the field is there, for a field the kind marks sensitive; its value was not checked."
+              },
+              "matched": {
+                "type": "boolean",
+                "description": "Whether the value is what was cleared, or for presence whether the field is there."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "The values the readback compared, and only those: a value that is not listed was not checked. Always there on a readback that ran, never on a failed one."
+        },
+        "reason": {
+          "enum": [
+            "inventory-missing",
+            "command-failed",
+            "output-unreadable",
+            "applied-changes-unavailable",
+            "applied-changes-incomplete",
+            "timeout",
+            "other"
+          ],
+          "description": "Why the readback failed, on a failed one only."
+        },
+        "truncated": {
+          "const": true,
+          "description": "The list was cut: a value that is not listed may have been checked."
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "const": "ran"
+            }
+          },
+          "not": {
+            "required": [
+              "reason"
+            ]
+          },
+          "required": [
+            "values"
+          ]
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "failed"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "values"
+                ]
+              },
+              {
+                "required": [
+                  "truncated"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "reason"
+          ]
+        }
+      ],
+      "x-clearance-group": "outcome",
+      "description": "Revision 17 (SDK-24): on a deploy.readback only, what the readback of the gate that applied the change checked. Names and results: no value, no digest and no error text. Claimed: the core checks the shape, the sender and that each entry is a value the change's description declares, not the target."
     },
     "exception": {
       "type": "object",
