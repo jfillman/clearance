@@ -35,6 +35,8 @@ type PG struct {
 	openIndex atomic.Bool
 	// callerOpenIndex: the same for clearance_evidence_session_open_caller, which a session reader's lookup reads.
 	callerOpenIndex atomic.Bool
+	// The same for the indexes that a person's page is merged from (see personPage).
+	openPersonIndex, personIndex, agentIndex, appNameIndex, taskIndex atomic.Bool
 }
 
 var _ Store = (*PG)(nil)
@@ -252,6 +254,11 @@ func (s *PG) records(ctx context.Context, sql string, args []any) ([]Record, err
 		return nil, err
 	}
 	defer done()
+	return scanRecords(rows)
+}
+
+// scanRecords reads the rows of a statement that selects a record's text and its assurance, and closes them.
+func scanRecords(rows pgx.Rows) ([]Record, error) {
 	defer rows.Close()
 	out := []Record{}
 	for rows.Next() {
@@ -319,17 +326,28 @@ const seqBoundsSQL = "SELECT COALESCE((SELECT seq FROM clearance_evidence WHERE 
 	"(SELECT seq FROM clearance_evidence WHERE written_at >= $2 ORDER BY written_at, seq LIMIT 1)"
 
 func (s *PG) Evidence(ctx context.Context, f EvidenceFilter, v *Viewer, limit int, after *int64) ([]Record, error) {
+	if rs, ok, err := s.personPage(ctx, f, v, limit, after); ok || err != nil {
+		return rs, err
+	}
 	sql, args := evidenceSQL(f, v, limit, after, s.perTask(ctx, v))
 	return s.records(ctx, sql, args)
 }
 
 // evidenceSQL is the statement of one page of Evidence: newest seq first, seq < after.
 func evidenceSQL(f EvidenceFilter, v *Viewer, limit int, after *int64, perTask bool) (string, []any) {
+	return walkSQL(f, v, limit, after, nil, perTask)
+}
+
+// walkSQL is evidenceSQL, and with a floor only the records from that seq on.
+func walkSQL(f EvidenceFilter, v *Viewer, limit int, after, floor *int64, perTask bool) (string, []any) {
 	b := &q{perTask: perTask}
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	if after != nil {
 		b.add("e.seq < " + b.arg(*after))
+	}
+	if floor != nil {
+		b.add("e.seq >= " + b.arg(*floor))
 	}
 	col := "e.record::text"
 	if f.Slim { // the jsonb minus its heavy keys: they are dropped in the database, never sent or parsed
