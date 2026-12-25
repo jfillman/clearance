@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 )
 
 // I-44: the grant-expiry webhook, the gate-mode rule and the agent's HA in charts/clearance-argocd-agent.

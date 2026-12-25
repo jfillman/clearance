@@ -111,7 +111,8 @@ func clock(m map[string]any, k string) string {
 	return s
 }
 
-// needs is "owner 0/1, outside 0/1": the approvals held against the requirement, for display only (the gate decides).
+// needs is "owner 0/1, outside 0/1": the approvals that count (one that was set aside does not) against the requirement,
+// for display only (the gate decides).
 func needs(c map[string]any) string {
 	req := sub(c, "requirement")
 	if req == nil {
@@ -120,7 +121,7 @@ func needs(c map[string]any) string {
 	have := map[string]int{}
 	if aps, ok := c["approvals"].([]any); ok {
 		for _, a := range aps {
-			if m, ok := a.(map[string]any); ok {
+			if m, ok := a.(map[string]any); ok && str(m, "set_aside") == "" {
 				have[str(m, "role")]++
 			}
 		}
@@ -318,7 +319,11 @@ func showChangeTo(w io.Writer, e *Env, m map[string]any) {
 				if v := str(am, "via"); v != "" {
 					via = "  via " + v
 				}
-				fmt.Fprintf(w, "  %-8s %s  %s%s\n", str(am, "role"), clean(str(am, "person")), clock(am, "at"), clean(via))
+				aside := ""
+				if v := str(am, "set_aside"); v != "" {
+					aside = "  does not count: " + v
+				}
+				fmt.Fprintf(w, "  %-8s %s  %s%s%s\n", str(am, "role"), clean(str(am, "person")), clock(am, "at"), clean(via), clean(aside))
 			}
 		}
 	}

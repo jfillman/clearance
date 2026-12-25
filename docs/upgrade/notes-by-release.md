@@ -309,6 +309,23 @@ nothing is served more than 24 hours after the core last confirmed it. **An inst
 If you generate a client from `contract/clearance-core.json`: the answer of `POST /v1/clearances` has a new type name,
 `GateRegisteredChange`. It has every field of `GateChange`, unchanged, and more optional ones.
 
+## 0.77.0: calls from remote parts
+
+For an install that lets only listed paths through to the core, such as an allow-list in a proxy. **With no trusted key and no
+required token, the agent, the plugin, the wait Job, the grant-expiry webhook and the observers make no call that 0.76.0's did
+not make.** What an option adds:
+
+| Part | When | It also calls on the core |
+|---|---|---|
+| The Argo CD plugin | a trusted thumbprint, or a required token without a trusted key | `GET /v1/keys`; not when it holds the signing key in a file |
+| The wait Job | the plugin has a trusted key, also one in a file | `GET /v1/keys` |
+| `clearance-cmp doctor` | a trusted key | `GET /readyz`, and `GET /v1/keys` when the core does not name its signing key there |
+| `clearance hold`, `release` and `register` | a trusted key or a required token | `GET /v1/keys`, unless the key is in a file; `hold` and `register` also `GET /v1/clearances/{id}` |
+| `clearance gate drift`, and `gate report` with a `readback` block | always | `GET /v1/clearances` |
+
+From 0.75 or older: 0.76.0 added `PUT /v1/grant-reports/{cluster}` on the core, which the agent calls. Where that path is
+not let through, the agent's report fails, and the wait Job waits until its time limit for a grant that is already there.
+
 ## 0.77.0: `core.correlation.businessKey` needs an HMAC key
 
 Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`
@@ -326,6 +343,23 @@ and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A prog
 already written keep their unsalted SHA-256, and `?business=` does not find them
 ([evidence.md](../evidence.md#trace-and-business-correlation-oc-1)).
 
+## 0.77.0: clearance-extauthz bounds the calls of a pod
+
+Only an install with `extauthz.enabled` has to look at this. A pod now holds at most 16 calls at once over all its
+connections, and takes at most 128 connections. Before, only each connection was bounded, to 16 calls. **A gateway that opens
+several busy connections to one pod can now get denials it did not get before.** They are not recorded: the adapter logs
+`denied: the limit of calls in flight is reached`.
+
+If the log shows them under ordinary load, raise `extauthz.maxCallsInFlight`, and `extauthz.resources.limits.memory` by about
+`8Mi` for each call more ([extauthz.md](../core/extauthz.md)).
+
+## 0.77.0: `clearance packet` needs a place for temporary files
+
+Only a job that runs `clearance packet` with a read-only root file system, or with little disk, has to look at this. The
+command no longer holds the chain in memory: it writes the records from the window's start on to temporary files in
+`$TMPDIR` (`/tmp` when unset). **Where it cannot write there, it fails.** In a pod, mount an `emptyDir` there, one not backed by
+memory, with room for about the size of those records ([packet.md](../packet.md#memory-and-disk)).
+
 ## 0.77.0: mirrored streams are indexed after the first start
 
 Migration 9 (`sync-index`, expand) adds `clearance_sync_index` and `clearance_sync_index_state`, for
@@ -340,3 +374,77 @@ change.
   stream that holds records.
 - **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
   meanwhile.
+
+## 0.78.0: the chart's database outlives the release
+
+This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD
+prune and the deletion of the Argo CD Application leave the database in place
+([chart.md](../install/chart.md#removing-the-release-keeps-the-database)). Before, each of them deleted it with the evidence.
+
+- **Upgrade with `cnpg.enabled` unchanged.** An upgrade that also turns it off still deletes the database, because the new
+  chart then does not render it and cannot protect it. Turn it off, or uninstall, only after the upgrade, when this command
+  shows `helm.sh/resource-policy`:
+
+    ```shell
+    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
+    ```
+
+- **Under Argo CD the same holds for three volume claims**: the ledger's, the witness's and the Kubernetes observer's. Do not
+  turn one off in the sync that brings 0.78.0.
+- An uninstall now leaves the database behind. If you do not want it, delete it by name.
+
+## 0.78.0: check your own policy bundle, kind packs and observer rules first {#check-your-own-rules-cel}
+
+This is for an install with CEL rules of its own. Without them there is nothing to do.
+
+**If the new core refuses your policy bundle, the core stays down.** The chart stops the old pod before it starts the new one
+(`Recreate`), so nothing decides until you correct the bundle or roll the release back. An observer with a refused rule set
+does not start either, and records nothing meanwhile.
+
+The new CEL library estimates the worst-case cost of some expressions higher, and a rule whose estimate is over the limit is
+refused at the start. The limits are the same as before: 100,000 for a decision rule, and `cost_limit` (default 10,000) for an
+observer rule. In the rules that ship with Clearance the largest rise was from 451 to 515.
+
+Check with the new release before you upgrade:
+
+- **Policy bundle.** Start the new core on a workstation with your bundle files (readable by every user). It keeps everything in memory and needs no
+  database:
+
+  ```
+  docker run --rm -v "$PWD/bundle.json:/bundle.json:ro" \
+    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_BUNDLES=/bundle.json \
+    ghcr.io/jfillman/clearance:vX.Y.Z core --memory
+  ```
+
+  The bundle is accepted when the log says `clearance core serving` and lists its name under `bundles`; stop it with Ctrl-C.
+  `policy bundle loaded` comes earlier and is not enough: the rules are checked after it. A refusal ends the program with the
+  rule and its cost:
+
+  ```
+  core: core: loading the policy: decide: rule EX001: worst-case cost 120345 is over the limit 100000
+  ```
+
+  Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
+  `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
+  the rules are checked all the same.
+- **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
+  A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
+  is held for a person; it is never let through.
+- **Observer rules.** `clearance observe replay --rules <rules.yaml> <events.jsonl>` refuses a rule set the observer would refuse.
+  An empty events file is enough for that; recorded events also show what the rules decide.
+
+To correct a rule that is over the limit, make it do less work: one pass over a list instead of one inside another.
+
+## 0.78.0: the owner fallback comes before the outside group {#owner-fallback-wins}
+
+This is for an install that sets both `vocabulary.gateOwnerFallback` and `vocabulary.gateOutsideGroups`, and only for apps that
+have no owner in the change request or the directory. Until now such a change was owned by the first outside group, and the
+fallback was ignored. From 0.78.0 the fallback owns it.
+
+- **If the fallback group is empty, or your directory does not know it**, such a change cannot get its owner clear, and it stays
+  held.
+- **Before you upgrade**, check that the fallback group exists in your directory and has people in it: they give the owner clear
+  from now on. People who are only in the outside group can no longer give it; they still give the outside clear of a tier 3
+  change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
+- **A holding change** keeps its owner until it is registered again, and then takes the fallback group. A change that is already
+  decided keeps its owner and its decision.

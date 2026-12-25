@@ -141,8 +141,8 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
 - [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
-      Git. The chart can make the database with `cnpg.enabled: true`, but not for an install you keep: removing the release or
-      turning the value off [deletes the database and the evidence](https://github.com/jfillman/clearance/issues/682).
+      Git. Or let the chart make the database with `cnpg.enabled: true`, if the CloudNativePG operator is installed: it
+      [stays when the release is removed](https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
       legacy domain.
 - [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs
@@ -175,6 +175,9 @@ Push it, apply the one bootstrap file, and check:
 
 ```shell
 kubectl apply -f clearance/bootstrap.yaml
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 kubectl -n argocd get application clearance                                    # Synced, Healthy
 kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
 ```
@@ -210,6 +213,7 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
+- [Which settings matter, and when](https://docs.clearancehq.dev/install/settings.md): six to install, and the rest when you need them
 - [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md): the files, the order, checking, upgrading and rolling back
 - [Installing: the chart and its values](https://docs.clearancehq.dev/install.md): every value, sizing, the witness chart, the one-writer rule
 - [Installing on OpenShift](https://docs.clearancehq.dev/install-openshift.md) and [the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md)
@@ -263,7 +267,7 @@ To roll back, revert that commit; past a no-rollback release, restore the backup
 ```shell
 clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
-  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
+  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
 helm test clearance -n clearance --logs           # verifies the evidence chain, read-only
 ```
 
@@ -276,7 +280,9 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
 !!! warning "Caution: three things that go wrong"
     1. **Rolling back past a no-rollback release.** The older core refuses to start with
        `schema_requires_newer_core`. The way back is to restore the pre-upgrade backup
-       ([backup and restore](https://docs.clearancehq.dev/backup.md)), taken before you upgrade, then run `clearance restore verify`.
+       ([backup and restore](https://docs.clearancehq.dev/backup.md)), taken before you upgrade, then run `clearance restore verify`. With Argo CD,
+       [stop its automated sync first](https://docs.clearancehq.dev/backup.md#first-if-argo-cd-runs-the-install-stop-its-automated-sync), or it starts
+       the core again while you restore.
     2. **The wrong order.** A provider the new core would refuse is rejected with HTTP 412
        `provider_version_unsupported`, so upgrade it first. Some releases need the core first (0.70.0 and the plugin):
        `upgrade check` and the release's section in [the upgrade page](https://docs.clearancehq.dev/upgrade.md) say which.
@@ -345,6 +351,164 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 - [Error and refusal codes](https://docs.clearancehq.dev/e/index.md) and [the Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md)
 - [Operator runbook for the Kubernetes collector](https://docs.clearancehq.dev/observe-k8s-runbook.md)
 - [Backup, restore and the support bundle](https://docs.clearancehq.dev/backup.md) for a support case
+
+---
+
+Source: https://docs.clearancehq.dev/install/settings.md (depth 2)
+
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
+# Which settings matter, and when
+
+**To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
+else is off, or has a default that works.
+
+
+> Diagram: ![What is on after a base install, and what is off until you turn it on](https://docs.clearancehq.dev/visuals/settings-features.svg) After a base install three things are on. Everything else waits until you turn it on. The diagram in words On after a base install: the core, which decides and records each decision in the evidence chain; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, OpenTelemetry, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.
+
+
+## Level 1: the base, for everyone
+
+Copy [`clearance-values.yaml`](https://github.com/jfillman/clearance/blob/main/docs/examples/argocd/values/clearance-values.yaml) and
+put your own names in it. [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md) shows where it goes.
+
+| Setting | What to put there |
+|---|---|
+| `productDomain` | `clearancehq.dev`. If you upgrade an old install, keep [the domain it has](https://docs.clearancehq.dev/product-domain.md). |
+| `database.existingSecret` | The name of the Secret with your Postgres connection string. |
+| `verifiers` | Who may register a change: your CI job, as `<namespace>/<serviceaccount>`. |
+| `providers` | Only for an AI agent gateway: [its name, version and service account](https://docs.clearancehq.dev/core/binary-api.md#registered-providers-clearance_providers). |
+| `networkPolicy.core.from` | The namespaces those callers run in. |
+| `networkPolicy.postgres.to` | The address of your Postgres. |
+
+On a cluster with **Cilium**, also set `networkPolicy.kubeAPIServer.ciliumEntity: true`. Without it every caller gets a 401.
+
+That is enough to install Clearance, register changes and keep the evidence. A change of tier 0 or 1 whose checks pass is
+cleared by policy. A person cannot clear a held change yet: that is the first row of level 2.
+
+## Level 2: before production
+
+Keep the file of level 1. Add
+[`clearance-production-values.yaml`](https://github.com/jfillman/clearance/blob/main/docs/examples/argocd/values/clearance-production-values.yaml)
+as a second file. Take only the parts you are ready for. The first two go together; each of the others works alone.
+
+| What | Why | Settings | How |
+|---|---|---|---|
+| People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
+| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `vocabulary.approverAliases` | [Below](#names-that-match) |
+| Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `vocabulary.gateOutsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
+| The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `signing.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
+| The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
+| TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
+| The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
+| Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](https://docs.clearancehq.dev/backup.md) |
+| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](https://docs.clearancehq.dev/core/ledger.md#ledger-alerts) |
+
+For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
+empty, it tries `<issuer>/keys`, which many providers do not have.
+
+If the identity provider is outside the cluster, open the way to it in `networkPolicy.extraEgress`. If
+people are outside the cluster, they also need [a route](#your-platform) to the core.
+
+### Names that match
+
+Nobody may clear a change that they wrote. Clearance knows the author only by the name that CI sent with the change, and compares
+it with the name of the person who signs in. `alice@example.com` and the Git login `alice` are two names, so the rule stops nobody,
+and nothing warns you. Do one of these:
+
+- set `oidc.userClaim` to a claim that holds the Git login; or
+- list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
+
+**Then prove it.** Let someone from the owner group write a harmless tier 2 change and try to clear it. Clearance must refuse with
+[`DG-PROPOSER`](https://docs.clearancehq.dev/gate/exceptions.md). If it does not, authors can approve their own changes.
+[The people behind a change](https://docs.clearancehq.dev/gate/people.md#the-people-behind-a-change-built) has the whole rule.
+
+### The API server's address
+
+The core asks the Kubernetes API server who its callers are. This shows the addresses:
+
+```shell
+kubectl -n default get endpointslices -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[*].endpoints[*].addresses[*]}{"\n"}'
+```
+
+Put each one in `networkPolicy.kubeAPIServer.cidrs`, such as `192.0.2.30/32`. **On a managed cluster the addresses can change**, and
+then every caller gets a 401. Give the range of the subnets they come from. If you do not know it, keep the default, and know that it
+is open.
+
+## Level 3: when you need it
+
+Skip this until a sign in the third column is true for you. Each feature is off, and none needs another one unless its page says so.
+
+<!-- features:begin (tools/docs/settings_ref.py) -->
+
+### People
+
+| Feature | What it does | The sign that you need it | Turn it on with |
+|---|---|---|---|
+| [Slack](https://docs.clearancehq.dev/slack.md) | Tells people about held changes, and lets a linked person clear or deny one. | People miss held changes, or ask to clear them where they talk. | `slack.enabled` |
+| [Web UI](https://docs.clearancehq.dev/web.md) | Pages where people see, clear and deny changes, with their own sign-in. | The people who approve do not use a command line. | `web.enabled` |
+| [Your own portal](https://docs.clearancehq.dev/core/tokens.md#who-a-delegate-may-name-g8) | A service of yours acts for a person it names. | You already have a portal, and people should clear changes there. | `delegates` |
+
+### CI and Terraform
+
+| Feature | What it does | The sign that you need it | Turn it on with |
+|---|---|---|---|
+| [GitHub App](https://docs.clearancehq.dev/provenance-app.md) | Checks each pull request and can gate GitHub deployments. | You want the answer on the pull request, before the merge. | `githubApp.enabled` |
+| [CI sign-in](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) | Accepts the identity tokens of GitHub Actions, GitLab CI and others. | A CI job outside the cluster must register a change. | `githubActions.audience`, `ciIssuers` |
+| [Terraform](https://docs.clearancehq.dev/terraform-gate.md) | Holds a Terraform run until it is cleared. HCP Terraform needs the settings; plain CI needs only the CLI. | Terraform changes production too, and nobody holds those runs. | `hcpRunTask.enabled` |
+| [Kind packs](https://docs.clearancehq.dev/change-description.md#kind-packs-sdk-2-beta) | Teaches the gate a new kind of change, from a signed file. | A change you gate is of a kind the core does not know. | `gate.kindPacks` |
+
+### Agent gateways
+
+| Feature | What it does | The sign that you need it | Turn it on with |
+|---|---|---|---|
+| [ext_authz adapter](https://docs.clearancehq.dev/core/extauthz.md) | Answers an Envoy gateway's question about each agent call. | Your agent gateway speaks Envoy ext_authz and not Clearance's API. | `extauthz.enabled` |
+| [AuthZEN](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
+| [Policy bundles](https://docs.clearancehq.dev/core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
+| [Agent definitions](https://docs.clearancehq.dev/clearance-api.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
+| [Business reference](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
+
+### Evidence
+
+| Feature | What it does | The sign that you need it | Turn it on with |
+|---|---|---|---|
+| [GRC push](https://docs.clearancehq.dev/grc-push.md) | Sends a summary of each cleared change to Vanta. | Someone copies evidence into your GRC tool by hand. | `grc.enabled` |
+| [OpenTelemetry](https://docs.clearancehq.dev/core/otel.md) | Sends a span for each runtime decision to your collector. Its account can read every record. Beta. | You want agent decisions next to your traces. | `otelExport.enabled` |
+| [Sync](https://docs.clearancehq.dev/sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
+| [Collectors](https://docs.clearancehq.dev/observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
+| [Attestations](https://docs.clearancehq.dev/core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
+| [API readers](https://docs.clearancehq.dev/clearance-api.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
+| [Verify page](https://docs.clearancehq.dev/statement.md) | A public page that checks a statement. Do not turn it on before its security review. | People without the CLI must check a statement. | `verifyPage.enabled` |
+| [Recorder mode](https://docs.clearancehq.dev/install/chart.md#the-hosted-recorder-mode) | The core keeps records that others send, and decides nothing. | This core should only keep records that other cores send. | `mode: hosted-recorder` |
+
+### Your platform
+
+| Feature | What it does | The sign that you need it | Turn it on with |
+|---|---|---|---|
+| [OpenShift](https://docs.clearancehq.dev/install-openshift.md) | Lets the platform choose the user ids, and opens DNS on its port. | The cluster is OpenShift. | `podSecurity.ids: platform` |
+| [Routes](https://docs.clearancehq.dev/install/values-workloads.md#routes-and-tests) | A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack. | Something outside the cluster must reach Clearance. | `httpRoutes.{core,api,web,slack}.enabled`, `route.{core,api,web,slack}.enabled`, `ingress.{core,api,web,slack}.enabled` |
+| [Image mirror](https://docs.clearancehq.dev/verify-images.md) | Pulls every image from your own registry. | The cluster cannot reach `ghcr.io`. | `global.imageRegistry` |
+| [CloudNativePG](https://docs.clearancehq.dev/install/values.md#database) | Makes the Postgres database for you. It [stays when the release is removed](https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database), or when you turn this off. | You have the CloudNativePG operator and no database yet. | `cnpg.enabled` |
+| [IAM database sign-in](https://docs.clearancehq.dev/core/decisions-and-auth.md#database-authentication) | Connects with a short-lived token and no stored password. | The database is on AWS RDS and stored passwords are not allowed. | `database.auth: iam` |
+| [External Secrets](https://docs.clearancehq.dev/install/values.md#external-secrets-operator) | Makes the chart's Secrets from your secret store. | You run the External Secrets Operator and want the chart to make its ExternalSecrets. | `externalSecrets.enabled` |
+| [Other clusters](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) | Accepts workloads of another cluster as callers. | One core serves several clusters. | `foreignCluster.issuer`, `foreignClusters` |
+| [Protected environments](https://docs.clearancehq.dev/gate/exceptions.md#protected-environments) | Gates only the environments you list. | Development changes are held, and you want only production held. | `gate.protectedEnvironments` |
+| [No ClusterRole](https://docs.clearancehq.dev/core/decisions-and-auth.md#workload-authentication) | Checks callers' tokens without a cluster-wide permission. | You may install only into one namespace. | `auth.workload.mode: jwks` |
+| [Client certificates](https://docs.clearancehq.dev/tls.md#client-certificates) | Accepts a caller's TLS certificate in place of a token. Beta. | A gateway has a SPIFFE certificate and no Kubernetes token. | `tls.clientCAConfigMap` |
+
+<!-- features:end -->
+
+## Level 4: every setting, to look one up
+
+Each list gives the name, the type, the default, the level and one line. When a default is empty, the list says what empty means.
+
+- [Callers, policy and the gate](https://docs.clearancehq.dev/install/settings/gate.md), with names, images and signing
+- [People, identities and the database](https://docs.clearancehq.dev/install/settings/identity.md)
+- [The core, the API and the optional services](https://docs.clearancehq.dev/install/settings/workloads.md)
+- [The ledger, sync, TLS, network and routes](https://docs.clearancehq.dev/install/settings/network.md)
+
+The longer explanations are on two pages: [image, callers, identities and database](https://docs.clearancehq.dev/install/values.md), and
+[workloads, the ledger, network and routes](https://docs.clearancehq.dev/install/values-workloads.md).
 
 ---
 
@@ -817,6 +981,36 @@ Pin the charts' images by digest (`image.digest`, and the `digest` of the other 
 references need an `ImageTagMirrorSet`. Applying a mirror set restarts nodes' container runtime configuration, which is a
 cluster configuration change the gate itself treats as tier 3.
 
+## Licence texts in the images
+
+Every image has a directory `/licenses` with the licence texts of what is in it. Releases up to 0.77.0 do not have it.
+
+| In `/licenses` | What it is |
+|---|---|
+| `LICENSE`, `NOTICE` | Clearance's own: Apache License 2.0. |
+| `modules/<path>@<version>/` | The licence, notice and patent files of each Go module that is linked into the image's programs. |
+| `go/<version>/` | The Go standard library's. |
+| `clearance/<directory>/` | Other people's code that is kept in Clearance's repository. |
+| `WEB-UI.txt` | Only in the `clearance` image, see below. |
+
+The texts are taken at build time from the module versions the build uses, and the build fails when a module has none. The
+`clearance-cmp` image also carries Helm and kustomize: their modules are listed the same way. What an image's base brings
+(distroless Debian, or Red Hat UBI 9 for `clearance-cmp`) is not in this directory; the base image states its own terms.
+
+The images have no shell, so copy the directory out:
+
+```sh
+id=$(docker create ghcr.io/jfillman/clearance:vX.Y.Z)
+docker cp "$id":/licenses ./clearance-licenses
+docker rm "$id"
+```
+
+**One gap.** The web UI in the `clearance` image is built with open-source JavaScript libraries, React among them. Their
+licence texts are not in the image yet, and `WEB-UI.txt` says so. That file goes when the texts are there.
+
+The label `org.opencontainers.image.licenses` is `Apache-2.0`: the licence of Clearance's own program, not of everything
+in the image. In `clearance-cmp`, `com.redhat.license_terms` names the terms of its base.
+
 ## Owed live checks
 
 - A release cut with this workflow: the offline verification output on a machine with networking off.
@@ -1228,7 +1422,7 @@ Full page: https://docs.clearancehq.dev/consumers.md
 
 Source: https://docs.clearancehq.dev/install.md (depth 3)
 
-Installing Clearance, in pages: with Argo CD, the chart itself and Helm, and two pages of chart values.
+Installing Clearance, in pages: which settings matter, Argo CD, the chart itself and Helm, and the chart values.
 
 Full page: https://docs.clearancehq.dev/install.md
 
@@ -1271,6 +1465,46 @@ Source: https://docs.clearancehq.dev/install/values-workloads.md (depth 3)
 The Clearance chart values for workloads, the evidence ledger, NetworkPolicy, the other charts' egress to the core, and routes.
 
 Full page: https://docs.clearancehq.dev/install/values-workloads.md
+
+---
+
+# Every setting for callers, policy and the gate
+
+Source: https://docs.clearancehq.dev/install/settings/gate.md (depth 3)
+
+Every setting of the Clearance chart for names and images, callers, policy, the gate and signing, with type, default and level.
+
+Full page: https://docs.clearancehq.dev/install/settings/gate.md
+
+---
+
+# Every setting for people, identities and the database
+
+Source: https://docs.clearancehq.dev/install/settings/identity.md (depth 3)
+
+Every setting of the Clearance chart for sign-in, the group directory, other identities, the database and integrations, with type, default and level.
+
+Full page: https://docs.clearancehq.dev/install/settings/identity.md
+
+---
+
+# Every setting for the core, API and optional services
+
+Source: https://docs.clearancehq.dev/install/settings/workloads.md (depth 3)
+
+Every setting of the Clearance chart for the core, the API, the web UI, Slack, the gateway adapter, the GRC push and their pods.
+
+Full page: https://docs.clearancehq.dev/install/settings/workloads.md
+
+---
+
+# Every setting for ledger, sync, TLS, network and routes
+
+Source: https://docs.clearancehq.dev/install/settings/network.md (depth 3)
+
+Every setting of the Clearance chart for the evidence ledger, sync, TLS, network policy, routes and the verify page, with type, default and level.
+
+Full page: https://docs.clearancehq.dev/install/settings/network.md
 
 ---
 

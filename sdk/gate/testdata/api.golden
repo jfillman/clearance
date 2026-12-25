@@ -265,7 +265,9 @@ type Gate interface {
 type Grant struct {
 	ChangeID string // "" when the change was never registered
 	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
-	// Claims are the verified token's claims; nil when Degraded.
+	// Claims are the verified token's claims; nil when Degraded. For a manifest tree described without a pull request,
+	// Claims.Subjects.Commit can be the head of the pull request that cleared the tree, not the commit described: apply
+	// what was described, never a checkout of the token's commit.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
 	Token *TokenView
@@ -490,6 +492,12 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
     keys are the pinned ones when Config pins any (a token from another key is
     ErrUnpinnedKey), else the core's (GET /v1/keys). No token is ErrNoToken.
     Any error means: do not act on this change.
+
+    The commit is not compared for a manifest tree described without a pull
+    request (Source.PR 0): a pushed merge commit answers with the change that
+    cleared the same tree on its pull request, whose token names that request's
+    head (clearedByTree in internal/gate, which looks up by app, environment,
+    cluster, repository and tree: all compared here).
 
 func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, error)
     Wait waits for changeID to leave the holding state and returns its answer,
@@ -803,11 +811,6 @@ type Description struct {
 }
     Description is one change, described.
 
-func Parse(v any) (*Description, error)
-    Parse decodes a description strictly, as a request body is decoded (numbers
-    as json.Number; unknown fields refused), and validates it (Validate).
-    It does not bind the description to a kind: that is internal/kinds.
-
 func (d *Description) MarshalCanonical() ([]byte, error)
     MarshalCanonical is the description's canonical JSON (internal/canon).
     A nil Items is written as [], as the schema requires.
@@ -975,14 +978,6 @@ type Claims struct {
     Claims are what a token says. Field order is the JSON order; the payload is
     encoding/json of this struct.
 
-func Verify(ctx context.Context, raw []byte, keys KeySet, opts Options) (*Claims, error)
-    Verify checks a DSSE envelope (its JSON) against keys and opts and returns
-    its claims.
-
-func VerifyJWT(ctx context.Context, jwt string, keys KeySet, opts Options) (*Claims, error)
-    VerifyJWT checks the JWT projection against keys and opts and returns its
-    claims.
-
 func (c *Claims) Check() error
     Check is what Issue and Verify require of the claims themselves.
 
@@ -1014,38 +1009,6 @@ type Envelope struct {
 }
     Envelope is a DSSE envelope.
 
-func ParseEnvelope(raw []byte) (*Envelope, error)
-    ParseEnvelope decodes a DSSE envelope strictly: size-capped, unknown fields
-    refused, the clearance payloadType, one to MaxSignatures signatures.
-
-func SignDSSE(ctx context.Context, s Signer, payloadType string, payload []byte) (Envelope, error)
-    SignDSSE signs payload as a DSSE envelope of payloadType with s: the one
-    signing path tokens, feeds, attestations and (P-1) acceptance receipts
-    share.
-
-func SignFeed(ctx context.Context, s Signer, f Feed) (Envelope, error)
-    SignFeed signs f (its entries sorted by change id first) as a DSSE envelope.
-
-func SignRender(ctx context.Context, s Signer, r Render) (Envelope, error)
-    SignRender signs r as a DSSE envelope.
-
-
-==== github.com/jfillman/clearance/internal/token.Expect
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type Expect struct {
-	ClearanceID string
-	TreeRoot    string
-	PlanDigest  string
-	Commit      string
-	Cluster     string
-	// Kind is the subject kind the gate describes (subjects.kind). A gate pins it: a description's root does not
-	// cover its kind's name, so a token for the same root under another loaded kind is refused.
-	Kind string
-}
-    Expect is what the caller knows the token must be bound to; empty fields are
-    not checked.
-
 
 ==== github.com/jfillman/clearance/internal/token.Feed
 package token // import "github.com/jfillman/clearance/internal/token"
@@ -1074,10 +1037,6 @@ type Feed struct {
 }
     Feed is the signed document: one cluster's live clearance tokens when the
     core signed it.
-
-func VerifyFeed(raw []byte, keys KeySet, opts FeedOptions) (*Feed, error)
-    VerifyFeed checks a grant feed envelope (its JSON) against keys and opts and
-    returns the feed.
 
 func (f *Feed) Check() error
     Check is what SignFeed and VerifyFeed require of the feed itself.
@@ -1121,34 +1080,6 @@ type FeedOptions struct {
     required.
 
 
-==== github.com/jfillman/clearance/internal/token.KeySet
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type KeySet map[string]*ecdsa.PublicKey
-    KeySet is the verification keys by key id (GET /v1/keys).
-
-func ParseJWKS(raw []byte) (KeySet, error)
-    ParseJWKS reads a key set: P-256 ES256 signing keys only, each kid its
-    thumbprint (a kid that is not is refused, so a key set cannot alias one key
-    under another's id).
-
-func ParsePublicKeys(raw []byte) (KeySet, error)
-    ParsePublicKeys reads ECDSA P-256 public keys: one or more PKIX "PUBLIC KEY"
-    PEM blocks (as `openssl ec -pubout` writes them), or a JWKS (as GET /v1/keys
-    serves one). The result is by key id (the RFC 7638 thumbprint).
-
-
-==== github.com/jfillman/clearance/internal/token.NonceChecker
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type NonceChecker interface {
-	CheckNonce(ctx context.Context, c *Claims) error
-}
-    NonceChecker decides whether a verified token's nonce may be acted on: the
-    clearance's live nonce (the core), or one not seen before (a NonceCache).
-    It returns ErrReplay (wrapped) when not.
-
-
 ==== github.com/jfillman/clearance/internal/token.Object
 package token // import "github.com/jfillman/clearance/internal/token"
 
@@ -1163,19 +1094,6 @@ type Object struct {
 }
     Object is one rendered object of the change: its identity, its rendered
     hash, and whether this change touches it.
-
-
-==== github.com/jfillman/clearance/internal/token.Options
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type Options struct {
-	Issuer string
-	Now    func() time.Time // nil: time.Now
-	Leeway time.Duration    // 0: DefaultLeeway; negative: none
-	Expect Expect
-	Nonces NonceChecker // nil: replay is not checked (an offline grant-sync relies on the feed instead)
-}
-    Options are a verification's inputs. Issuer is required.
 
 
 ==== github.com/jfillman/clearance/internal/token.Policy
@@ -1214,32 +1132,6 @@ type Provenance struct {
     Provenance is who proposed the change and how sure Clearance is of it.
 
 
-==== github.com/jfillman/clearance/internal/token.Render
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type Render struct {
-	Issuer   string `json:"iss"`
-	ChangeID string `json:"change_id"`
-	TreeRoot string `json:"tree_root"`
-	App      string `json:"app"`
-	Env      string `json:"env"`
-	Cluster  string `json:"cluster"`
-	Repo     string `json:"repo"`
-	Tier     int    `json:"tier"`
-	IssuedAt int64  `json:"iat"`
-	Expires  int64  `json:"exp"`
-}
-    Render is the signed statement. Every field is required.
-
-func VerifyRender(raw []byte, keys KeySet, issuer string, now time.Time) (*Render, error)
-    VerifyRender checks a render statement's envelope (its JSON) against keys,
-    the issuer and the validity at now, with DefaultLeeway, and returns the
-    statement. What it is for is the caller's to compare.
-
-func (r *Render) Check() error
-    Check is what SignRender and VerifyRender require of the statement itself.
-
-
 ==== github.com/jfillman/clearance/internal/token.Signature
 package token // import "github.com/jfillman/clearance/internal/token"
 
@@ -1248,19 +1140,6 @@ type Signature struct {
 	Sig   string `json:"sig"`
 }
     Signature is one DSSE signature.
-
-
-==== github.com/jfillman/clearance/internal/token.Signer
-package token // import "github.com/jfillman/clearance/internal/token"
-
-type Signer interface {
-	KeyID() string
-	Public() *ecdsa.PublicKey
-	Sign(ctx context.Context, digest []byte) ([]byte, error)
-}
-    Signer signs a SHA-256 digest with ECDSA P-256 and returns the ASN.1 DER
-    signature. A file key (KeySigner) is the lab's; a KMS key is the same
-    interface (docs/core.md, The clearance token).
 
 
 ==== github.com/jfillman/clearance/internal/token.Subjects

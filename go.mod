@@ -3,9 +3,9 @@ module github.com/jfillman/clearance
 go 1.26.0
 
 require (
+	cel.dev/cel-go v0.33.5
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/gobwas/glob v0.2.3
-	github.com/google/cel-go v0.31.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/transparency-dev/formats v0.1.1

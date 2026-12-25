@@ -54,6 +54,42 @@ archive) is how much evidence a restore can lose.
 
 ## Restoring
 
+### First, if Argo CD runs the install: stop its automated sync
+
+The first step below scales the core to 0. With `selfHeal: true`, Argo CD puts back what differs from Git
+([Argo CD: automatic self-healing](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/#automatic-self-healing)), and the chart
+says one core, so Argo CD would start it again in the middle of the restore. Make the pause in Git:
+
+1. In the Application that installs Clearance, remove `automated` from `syncPolicy`. In the same commit, set `targetRevision` to the
+   version that ran when the backup was taken. Push it.
+2. Wait until Argo CD shows the change. This must print that version, and no `{"prune":true,"selfHeal":true}` after it:
+
+    ```shell
+    kubectl -n argocd get application clearance -o jsonpath='{.spec.source.targetRevision}{.spec.sources[*].targetRevision} {.spec.syncPolicy.automated}{"\n"}'
+    ```
+
+3. Do step 1 below, then wait four minutes: Argo CD reads Git about every three. The core must still be at 0 before you touch
+   the database: `kubectl -n clearance get deploy clearance-core clearance-api`.
+
+**A change to the Application in the cluster is not enough when something manages it.** A parent that heals itself, such as
+`clearance-apps` in [the example](install/argocd.md), puts `automated` back, unless it is set to
+[ignore that field](https://argo-cd.readthedocs.io/en/stable/operator-manual/cluster-bootstrapping/#ignoring-differences-in-child-applications).
+If you cannot push to Git, pause the parent first and then the Application:
+
+```shell
+for app in clearance-apps clearance; do
+  kubectl -n argocd patch application $app --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+done
+```
+
+An ApplicationSet has [a way of its own](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Controlling-Resource-Modification/).
+
+**Put `automated` back only after `clearance restore verify` has passed**, with Git on the version that fits the restored
+database. If you paused the parent, apply it again too (`kubectl apply -f clearance/bootstrap.yaml`). The sync then starts the
+core and `clearance-api`.
+
+### The steps
+
 1. **Stop the core** (scale its Deployment to 0). It is the chain's only writer. Scale `clearance-api` to 0 as well: it
    reads the same database and holds connections to it, so `dropdb` (or a `pg_restore --clean`) of that database is
    refused while it runs (`There are N other sessions using the database`).
@@ -71,12 +107,17 @@ archive) is how much evidence a restore can lose.
     The witness URLs in the policy are the ones the core uses, often in-cluster names (`http://<witness>.<namespace>.svc:8080`).
     Run the check from a pod in the cluster, or from a host with `kubectl port-forward` to the database and to each witness
     and a copy of the policy whose URLs point at the forwards. Change only the URLs: the names and vkeys must stay as they are.
-5. **On PASS, start the core** (and `clearance-api`). If the ledger volume survived and holds more records than the
-   restored chain (it was not restored with the database), delete its claim first: the core refuses to start on a volume
-   that is ahead of the chain (`ErrChainBehind`). The chart renders that claim, so after deleting it run `helm upgrade`
-   with the same values to create it again: scaling the Deployment back up alone leaves the core's pod `Pending` on a
-   claim that does not exist. An empty volume is rebuilt from the chain. The first records the core writes continue from
-   the witnessed head, and its next checkpoint goes to the witnesses as usual.
+5. **On PASS, start the core** (and `clearance-api`).
+    - **Under Argo CD, do not scale it up: put `automated` back, as above.** The Deployment still has the version that ran
+      before the restore, and only the sync changes it to the one in Git.
+    - With Helm, when the backup is from an older version, run `helm upgrade` with that `--version` instead of scaling it up:
+      the newer core would migrate the restored database again.
+
+    If the ledger volume survived and holds more records than the restored chain (it was not restored with the database),
+    delete its claim first: the core refuses to start on a volume that is ahead of the chain (`ErrChainBehind`). The chart
+    renders that claim, so the sync, or `helm upgrade` with the same values, creates it again; scaling the Deployment back up
+    alone leaves the core's pod `Pending` on a claim that does not exist. An empty volume is rebuilt from the chain. The first
+    records the core writes continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
 6. **On FAIL**, read the lines above the verdict:
     - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
       witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed

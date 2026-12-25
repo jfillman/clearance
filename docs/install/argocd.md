@@ -30,7 +30,8 @@ Git repository as `clearance/`:
 |---|---|
 | `clearance/bootstrap.yaml` | An Application that keeps `clearance/apps/` applied. You apply it once |
 | `clearance/apps/clearance-app.yaml` | The Application for the core and the read API |
-| `clearance/values/clearance-values.yaml` | The chart's values |
+| `clearance/values/clearance-values.yaml` | The chart's values: [the base](settings.md#level-1-the-base-for-everyone) |
+| `clearance/values/clearance-production-values.yaml` | Optional: [what to add before production](settings.md#level-2-before-production), as a second line in `valueFiles` |
 | `clearance/secrets/clearance-db.yaml` | Optional: an ExternalSecret for the database Secret |
 
 Replace four things: `git.example.com/platform/gitops.git` with your repository (in `bootstrap.yaml` and
@@ -52,10 +53,10 @@ files name Argo CD's namespace as `argocd`; change it if yours differs.
 - **The database Secret**, `clearance-db`, with the connection string under the key `uri`. No secret goes into Git. Make it
   in one of two ways:
 
-  By hand:
+  By hand. Run this line by itself, then paste `postgres://<user>:<password>@<host>:5432/<database>`. It is not shown, and not kept
+  in the shell's history:
 
   ```shell
-  # paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown and not kept in the shell's history
   read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
   ```
 
@@ -132,19 +133,36 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
 - **The Application's name is the Helm release name.** Keep `clearance`, or the Services get other names.
 - **The chart needs no sync wave, no `CreateNamespace` and no `ServerSideApply`.** Its order is in the readiness of its pods.
 
-!!! warning "Caution: deleting the Application can delete the evidence"
+!!! warning "Caution: deleting the Application removes Clearance"
     - **`argocd app delete clearance` and *Delete* in the UI cascade by default**: they remove Clearance from the cluster, with or
       without a finalizer in the file ([Argo CD: App Deletion](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/)).
-    - **With `cnpg.enabled`, the database is one of the chart's objects**, so that delete takes the evidence with it. So does
-      setting `cnpg.enabled` to `false` when you move to another database, because the Application has `prune: true`. Until
-      [issue 682](https://github.com/jfillman/clearance/issues/682) is fixed, use a database of your own
-      (`database.existingSecret`, as in the example) for an install you keep.
+    - **The evidence stays.** A database of your own is never one of the chart's objects. With `cnpg.enabled` the chart's
+      `Cluster` is one, but it is marked `Prune=false,Delete=false`: neither a cascading delete, nor a sync after you set
+      `cnpg.enabled` to `false`, removes it, its volumes or its data. After the second, the Application shows `OutOfSync`,
+      because the `Cluster` is on the cluster and not in the chart's output. A new Application with the same name and values
+      takes it over. What the kept database lacks, and how to delete it on purpose:
+      [chart.md](chart.md#removing-the-release-keeps-the-database).
+    - **An install from before this protection needs a sync of its own first.** Sync the newer chart with `cnpg.enabled`
+      unchanged, check that the `Cluster` has the annotations ([the command](chart.md#removing-the-release-keeps-the-database)),
+      and only then turn it off or delete the Application. If one sync does both, nothing puts the annotations on the
+      `Cluster`, and Argo CD deletes it with the evidence.
+    - **Deleting the namespace deletes the database**, with or without the annotations.
     - **A plain `kubectl delete` of the Application, or `argocd app delete clearance --cascade=false`, leaves Clearance running.**
       The example has no `resources-finalizer`; with one, `kubectl delete` cascades too.
     - **The parent, `clearance-apps`**: a cascading delete also deletes the `clearance` Application, but Clearance keeps running,
       because that Application has no finalizer. A plain delete leaves the `clearance` Application in place as well.
 
 ## 3. Check it
+
+After the first apply, wait for Argo CD to make the Application, sync it, and start the core:
+
+```shell
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
+```
+
+If the first line keeps waiting, look at the parent: `kubectl -n argocd describe application clearance-apps`. Then check:
 
 ```shell
 kubectl -n argocd get application clearance \
@@ -166,8 +184,8 @@ string from a place that can reach the database.
 Add these when the core is Healthy. Each calls the core, so it only fails and retries before that.
 
 1. **The audit collectors**, the [Kubernetes](../observe-k8s.md) and [AWS](../observe-aws.md) ones: copy `apps/clearance-app.yaml` to a new
-   file in `apps/`, and change the Application's name, the `chart` (`clearance-observe-k8s`), the values file and the
-   destination namespace. Give each chart the same `productDomain`.
+   file in `apps/`, and change the Application's name, the `chart` (`clearance-observe-k8s` or
+   `clearance-observe-aws`), the values file and the destination namespace. Give each chart the same `productDomain`.
 2. **The gate for your applications**: the `clearance-argocd-agent` chart the same way, then the plugin, which is a sidecar
    of Argo CD's own repo-server and not a chart ([its guide](../install-argocd-plugin/sidecar.md)). List the repo-server's service
    account in the core's `verifiers`, and its namespace in `networkPolicy.core.from`.
@@ -197,7 +215,8 @@ An upgrade is a changed version in Git. The sync is automatic, so the check come
 
 2. Read [the release's notes](../upgrade/notes-by-release.md). If the check names a no-rollback release,
    [take a backup](../backup.md).
-3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and merge it. Argo CD polls Git about every
+3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and `image.digest` too if your values set it (a digest
+   wins over the version). Merge it. Argo CD polls Git about every
    three minutes unless you have a webhook.
 4. [Check it](#3-check-it) again.
 
@@ -213,6 +232,8 @@ Revert the commit that changed `targetRevision`. `argocd app rollback` is refuse
 The schema only moves forward. Reverting works across expand migrations; past a no-rollback release the older core
 refuses to start, and the way back is the backup
 ([No-rollback releases and the way back](../upgrade/how-upgrades-work.md#no-rollback-releases-and-the-way-back)).
+**Before a restore, stop the automated sync, in Git**: otherwise Argo CD starts the core again while you restore
+([how, and when to turn it on again](../backup.md#first-if-argo-cd-runs-the-install-stop-its-automated-sync)).
 
 ## What is tested
 
@@ -223,5 +244,8 @@ filled, and installs it with Argo CD on a new kind cluster with a plain Postgres
 - a commit that changes only `targetRevision` upgrades it to the chart and image of the change under test, and the chain still holds
   what was recorded before;
 - what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions.
+
+The `keep-database` job (`tools/chart-install-test/keep-database.sh`) checks on Argo CD that the chart's own database outlives a
+prune and a cascading delete, and that a new Application takes it over.
 
 It does not test the ExternalSecret, the rollback, or the other charts under Argo CD.
