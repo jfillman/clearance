@@ -41,7 +41,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // The SDK's cache returns expired credentials without an error when their refresh fails. No token is signed with them.
 func TestTokenRefusesExpiredCredentials(t *testing.T) {
 	logged := captureLog(t)
-	expires := time.Now().Add(100 * time.Millisecond)
+	expires := time.Now().Add(2 * time.Second)
 	src := &refreshing{first: aws.Credentials{AccessKeyID: "AKIDEXAMPLEEXAMPLE", SecretAccessKey: "example-secret-key-not-real", CanExpire: true, Expires: expires}}
 	a := &AWSRDS{Credentials: aws.NewCredentialsCache(src)}
 	mint := func() (string, error) {
