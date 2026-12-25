@@ -228,6 +228,49 @@ func Drift(exp Expected, got Snapshot, during []AppliedChange) (drift, later []D
 	return drift, later
 }
 
+// Checked is one value a readback compared for a change: a field of an item, whether only its presence was compared
+// (a sensitive field), and whether it is what the change was cleared to make it.
+type Checked struct {
+	Item     ItemKey
+	Pointer  string
+	Presence bool
+	Matched  bool
+}
+
+// CheckedValues are the values the readback compared in expectations the change self set, sorted by address: what the
+// gate records as checked. A value a later change set again is that change's, and is not here; an item that should be
+// there and is not has every value unmatched.
+func CheckedValues(self string, exp Expected, got Snapshot) []Checked {
+	var out []Checked
+	for k, e := range exp { // an item expected absent has no fields (Fold)
+		for p, fe := range e.Fields {
+			if fe.By != self {
+				continue
+			}
+			o := observed(fe, got[k][p])
+			out = append(out, Checked{Item: k, Pointer: p, Presence: fe.Digest == Present, Matched: o == fe.Digest})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Item != b.Item {
+			return a.Item.String() < b.Item.String()
+		}
+		return a.Pointer < b.Pointer
+	})
+	return out
+}
+
+// observed is what the readback found of a field, o, as it is compared with its expectation: of a field expected as
+// Present, only whether it is there. A readback that maps such a field to its value has hashed a secret, and that digest
+// goes no further.
+func observed(fe FieldExpect, o string) string {
+	if fe.Digest == Present && o != "" {
+		return Present
+	}
+	return o
+}
+
 // differences are all differences between the expectation and the readback, sorted by address. Only declared fields
 // are compared (both sides carry only those), and of an item a change created or replaced, only the fields that change
 // declared: a field the target fills itself on create (a default, a generated id) is not value-checked unless the
@@ -244,7 +287,7 @@ func differences(exp Expected, got Snapshot, sc Scope) []Difference {
 			add(Difference{Item: k, Observed: Present, By: e.By})
 		case e.Present && found:
 			for p, fe := range e.Fields {
-				if o := fs[p]; o != fe.Digest {
+				if o := observed(fe, fs[p]); o != fe.Digest {
 					add(Difference{Item: k, Pointer: p, Expected: fe.Digest, Observed: o, By: fe.By})
 				}
 			}
