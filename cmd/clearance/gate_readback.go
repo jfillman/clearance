@@ -34,11 +34,14 @@ func init() {
 }
 
 // snapshotFile is a snapshot on disk: when it was taken, whether it covers the whole target, and each item's digests.
-// AppliedSeq is the seq of the last applied outcome the core had listed before the target was read (0: none): what is
-// at or below it is in the snapshot. It is absent when the core did not say, and in a file of an older gate.
+// AppliedSeq and AppliedAt are the highest seq and the highest time (outcome.at, the core's clock) of the applied
+// outcomes the core listed before the target was read; mark.after says what they decide. A seq of 0 with no time: it
+// listed none. The seq is absent when the core did not say, and in a file of an older gate; a file with a seq above 0
+// and no time is read as one without a seq.
 type snapshotFile struct {
 	At         string         `json:"at"`
 	AppliedSeq *int64         `json:"appliedSeq,omitempty"`
+	AppliedAt  string         `json:"appliedAt,omitempty"`
 	Whole      bool           `json:"whole"`
 	Items      []snapshotItem `json:"items"`
 }
@@ -50,7 +53,7 @@ type snapshotItem struct {
 }
 
 func toFile(m mark, whole bool, s generic.Snapshot) snapshotFile {
-	f := snapshotFile{At: m.at.UTC().Format(time.RFC3339), AppliedSeq: m.seq, Whole: whole, Items: []snapshotItem{}}
+	f := snapshotFile{At: m.at.UTC().Format(time.RFC3339), AppliedSeq: m.seq, AppliedAt: m.last, Whole: whole, Items: []snapshotItem{}}
 	for k, v := range s {
 		f.Items = append(f.Items, snapshotItem{k.Type, k.ID, v})
 	}
@@ -76,7 +79,11 @@ func (f snapshotFile) snapshot() (mark, generic.Snapshot, error) {
 		}
 		s[generic.ItemKey{Type: it.Type, ID: it.ID}] = v
 	}
-	return mark{at, f.AppliedSeq}, s, nil
+	m := mark{at: at, seq: f.AppliedSeq, last: f.AppliedAt}
+	if m.seq != nil && *m.seq > 0 && m.last == "" {
+		m.seq = nil // a seq without its time does not tell a restored core: go by time
+	}
+	return m, s, nil
 }
 
 func writeJSONFile(p string, v any) error {
@@ -165,50 +172,58 @@ func chainOf(ans *gate.AppliedChanges, self string, d *describe.Description) []g
 // errPartial is a list of applied changes the core cut: a comparison with it could blame a change for another's work.
 var errPartial = errors.New("the core listed only part of the target's applied changes in the window: nothing is compared (fail closed)")
 
-// clockMargin is how far the runner's clock and the core's may be apart: the window of applied changes is the runner's
-// time, an outcome has the core's, and what the margin adds to the window is told apart by seq (mark.after).
+// clockMargin is how far the runner's clock may be ahead of the core's where only the runner's says when a window of
+// applied changes starts: after a mark with no outcome's time (applied).
 const clockMargin = 10 * time.Minute
 
-// mark is a moment in the target's applied changes: when it was, by the runner's clock, and the seq of the last applied
-// outcome the core listed then (0: none; nil: not known).
+// mark is a moment in the target's applied changes: when it was, by the runner's clock, and the highest seq and the
+// highest outcome.at the core had listed by then (0 and "": none; a nil seq: not known).
 type mark struct {
-	at  time.Time
-	seq *int64
+	at   time.Time
+	seq  *int64
+	last string
 }
 
-// after is what of ans was applied after m: by seq, which no clock decides, or by time when m has no seq.
+// after is what of ans was applied after m: an outcome with a higher seq, or with a later time. Both are the core's, so
+// the runner's clock decides nothing. Normally they agree, and in one second the seq decides. A core restored from a
+// backup gives out lower seqs again: then the time tells. A core clock that was set back gives earlier times: then the
+// seq does. Only the two together, a restore while last is ahead of the real time, leave a change out until that time has
+// passed. A list of the outcomes seen, in place of the two bounds, would not do: a restored core can list an outcome that
+// a newer one of the same change had replaced before the mark, and it would count as new. A mark with no seq goes by the
+// runner's time.
 func (m mark) after(ans *gate.AppliedChanges) *gate.AppliedChanges {
 	if m.seq == nil {
 		return appliedFrom(ans, m.at)
 	}
-	return appliedAfter(ans, *m.seq)
+	return appliedAfter(ans, *m.seq, m.last)
 }
 
-func appliedAfter(ans *gate.AppliedChanges, seq int64) *gate.AppliedChanges {
+func appliedAfter(ans *gate.AppliedChanges, seq int64, last string) *gate.AppliedChanges {
 	out := &gate.AppliedChanges{Complete: ans.Complete}
 	for _, c := range ans.Items {
-		if c.Outcome != nil && c.Outcome.Seq > seq {
+		if c.Outcome != nil && (c.Outcome.Seq > seq || (last != "" && c.Outcome.At > last)) {
 			out.Items = append(out.Items, c)
 		}
 	}
 	return out
 }
 
-// lastSeq is the highest seq of ans, or old when it lists nothing.
-func lastSeq(ans *gate.AppliedChanges, old int64) int64 {
-	last := int64(0)
+// lastOf is the highest seq and the highest time of ans, or the old ones when it lists nothing.
+func lastOf(ans *gate.AppliedChanges, seq int64, at string) (int64, string) {
+	var s int64
+	var t string
 	for _, c := range ans.Items {
 		if c.Outcome != nil {
-			last = max(last, c.Outcome.Seq)
+			s, t = max(s, c.Outcome.Seq), max(t, c.Outcome.At)
 		}
 	}
-	if last == 0 {
-		return old
+	if s == 0 {
+		return seq, at
 	}
-	return last
+	return s, t
 }
 
-// markWait is how long mark waits for the core.
+// markWait is how long hold waits for the core to list the applied changes: it can go on without them.
 const markWait = 20 * time.Second
 
 // target is where the gate applies: the configuration's target and the flags over it.
@@ -226,34 +241,38 @@ func (c *gateCtx) target() generic.Target {
 	return t
 }
 
-// mark marks now, before the target is read for the first time. A core that cannot say what is applied stops nothing
-// here: the mark then has no seq, and the readback that starts from it goes by time. The runner is nil when there is none.
-func (c *gateCtx) mark(ctx context.Context, name string, stderr io.Writer) (*gate.Runner, mark) {
+// mark marks now, before the target is read for the first time. On an error the core did not say what is applied: the
+// mark is good all the same, has no seq, and a readback that starts from it goes by time. The runner is nil when there is
+// none.
+func (c *gateCtx) mark(ctx context.Context, wait time.Duration) (*gate.Runner, mark, error) {
 	m := mark{at: time.Now().UTC().Truncate(time.Second)}
 	r, err := c.runner()
-	if err == nil {
-		tctx, cancel := context.WithTimeout(ctx, markWait)
-		defer cancel()
-		t := c.target()
-		var ans *gate.AppliedChanges
-		if ans, err = c.applied(tctx, r, describe.Target{Scope: t.Scope, Environment: t.Environment}, m.at); err == nil {
-			seq := lastSeq(ans, 0)
-			m.seq = &seq
-			return r, m
-		}
+	if err != nil {
+		return nil, m, err
 	}
-	fmt.Fprintf(stderr, "clearance %s: warning: the next readback orders the applied changes by time, not by record: %s\n", name, err)
-	return r, m
+	tctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	t := c.target()
+	ans, err := c.applied(tctx, r, describe.Target{Scope: t.Scope, Environment: t.Environment}, m)
+	if err != nil {
+		return r, m, err
+	}
+	seq, last := lastOf(ans, 0, "")
+	m.seq, m.last = &seq, last
+	return r, m, nil
 }
 
-// applied reads the target's applied changes of the gate's kind from since until now, and clockMargin more on both
-// sides, refusing a partial answer. What was applied after a mark is mark.after of it.
-func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target, since time.Time) (*gate.AppliedChanges, error) {
-	since = since.Add(-clockMargin)
-	until := time.Now().UTC().Truncate(time.Second).Add(clockMargin)
-	if !since.Before(until) {
-		since = until.Add(-time.Second)
+// applied reads the target's applied changes of the gate's kind from around the mark on, refusing a partial answer. The
+// list starts early enough to miss none and may hold older ones: mark.after picks. It starts clockMargin before the mark,
+// or at the mark's last outcome when that is earlier (not when it is later: the core's clock may have been set back
+// since). It has no end: an outcome the core gave a future time is listed at once, not when that time comes and newer
+// changes are in the baseline.
+func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target, from mark) (*gate.AppliedChanges, error) {
+	since := from.at.Add(-clockMargin)
+	if t, err := time.Parse(time.RFC3339, from.last); err == nil && t.Before(since) {
+		since = t
 	}
+	until := time.Now().AddDate(100, 0, 0) // the read wants an end
 	ans, err := r.AppliedChanges(ctx, d.Scope, d.Environment, c.g.Config.Kind.Name, since, until)
 	if err != nil {
 		return nil, fmt.Errorf("reading the target's applied changes: %w", err)
@@ -303,7 +322,7 @@ func (c *gateCtx) readBack(ctx context.Context, deps gateDeps, r *gate.Runner, i
 		}
 		return res, at, gate.ReadbackOutputUnreadable, err
 	}
-	ans, err := c.applied(ctx, r, d.Target, from.at)
+	ans, err := c.applied(ctx, r, d.Target, from)
 	if errors.Is(err, errPartial) {
 		return res, at, gate.ReadbackAppliedChangesIncomplete, err
 	}
@@ -506,7 +525,7 @@ func (c *gateCtx) settled(ctx context.Context, deps gateDeps, list func(context.
 // the second has was applied during it, and the next run folds it again (generic.Drift). Before anything is reported the
 // second list is read once more after a wait: an apply may have finished whose outcome is not recorded yet.
 //
-// The first run only records the baseline. Exit 0 no drift (or a first baseline), 1 drift recorded or the readback
+// The first run only records the baseline, and none when the core does not list the applied changes. Exit 0 no drift (or a first baseline), 1 drift recorded or the readback
 // could not be made, 2 usage.
 func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Writer) int {
 	const name = "gate drift"
@@ -520,7 +539,11 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	p := driftFile(c.f.dir)
 	base, err := readSnapshot(p)
 	if errors.Is(err, os.ErrNotExist) {
-		_, m := c.mark(ctx, name, stderr)
+		// Without the core's answer there is no baseline: nobody waits for this run, and the next one makes it.
+		_, m, err := c.mark(ctx, c.f.timeout)
+		if err != nil {
+			return exitFor(name, err, stderr)
+		}
 		got, err := c.g.Readback(ctx, deps.describe, stderr)
 		if err != nil {
 			return exitFor(name, err, stderr)
@@ -543,7 +566,7 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 		return exitFor(name, err, stderr)
 	}
 	list := func(ctx context.Context) (*gate.AppliedChanges, error) {
-		return c.applied(ctx, r, describe.Target{Scope: t.Scope, Environment: t.Environment}, from.at)
+		return c.applied(ctx, r, describe.Target{Scope: t.Scope, Environment: t.Environment}, from)
 	}
 	now := mark{at: time.Now().UTC().Truncate(time.Second)}
 	first, err := func() (*gate.AppliedChanges, error) {
@@ -558,8 +581,8 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	if from.seq != nil {
 		old = *from.seq
 	}
-	last := lastSeq(first, old)
-	now.seq = &last
+	last, lastAt := lastOf(first, old, from.last)
+	now.seq, now.last = &last, lastAt
 	got, err := c.g.Readback(ctx, deps.describe, stderr)
 	if err != nil {
 		return exitFor(name, err, stderr)

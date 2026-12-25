@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -153,6 +154,7 @@ func stripSeq(t *testing.T, p string) {
 		t.Fatalf("%s has no appliedSeq: %s", p, raw)
 	}
 	delete(m, "appliedSeq")
+	delete(m, "appliedAt")
 	if raw, err = json.Marshal(m); err != nil {
 		t.Fatal(err)
 	}
@@ -406,9 +408,9 @@ func TestGateReportFromAnOlderInventory(t *testing.T) {
 	}
 }
 
-// A core that does not list the applied changes stops neither hold nor a first baseline: both warn, and the readback
-// that starts there goes by time.
-func TestGateWithoutTheAppliedChangesGoesByTime(t *testing.T) {
+// A core that does not list the applied changes does not stop hold: it warns, and report goes by time. A first drift run
+// ends with an error and leaves no baseline.
+func TestGateWithoutTheAppliedChanges(t *testing.T) {
 	l := newReadbackLab(t, nil)
 	refuse := func(yes bool) {
 		l.answers(func(w http.ResponseWriter, r *http.Request, _ string) bool {
@@ -429,8 +431,11 @@ func TestGateWithoutTheAppliedChangesGoesByTime(t *testing.T) {
 		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
 	}
 	id := strings.Fields(out)[0]
-	if code, out := l.drift(b); code != exitCleared || !strings.Contains(out, "by time, not by record") || !strings.Contains(out, "baseline recorded") {
-		t.Fatalf("baseline: exit %d\n%s", code, out)
+	if code, out := l.drift(b); code != exitDenied || !strings.Contains(out, "reading the target's applied changes") || strings.Contains(out, "baseline") {
+		t.Fatalf("a first drift run: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(b.driftBaseline()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("it left a baseline: %v", err)
 	}
 	refuse(false)
 	if code, out, stderr := g.run(t, gateRelease, l.deps(), "--clearance", id); code != exitCleared {
@@ -439,12 +444,22 @@ func TestGateWithoutTheAppliedChangesGoesByTime(t *testing.T) {
 	l.db.apply("", "view a")
 	l.through(b, "SQL", "view b")
 	l.reported(g, id)
-	l.noDrift(b, "two changes since")
 }
 
-// A core restored from an older backup gives its records seqs again that the baseline is past. A change applied since is
-// then reported as drift, once, and the run after it goes by the restored core's records.
-func TestGateDriftAfterTheCoreIsRestored(t *testing.T) {
+// restored is a core restored from a backup from before every change of l: it has none of them, and gives out their seqs
+// again. The target is the same, and g asks the new core from here on.
+func (l *readbackLab) restored(g *gateCLI) *readbackLab {
+	l.t.Helper()
+	nextSecond() // outcome.at is to the second, and a restore takes longer
+	n := newReadbackLab(l.t, nil)
+	n.db = l.db
+	g.common = append(slices.Clone(g.common), "--url", n.url)
+	return n
+}
+
+// restoredGate is a gate with a baseline of three changes, and the restored core.
+func restoredGate(t *testing.T) (gateCLI, *readbackLab) {
+	t.Helper()
 	old := newReadbackLab(t, nil)
 	g := old.gate()
 	for _, v := range []string{"view 1", "view 2", "view 3"} {
@@ -453,15 +468,113 @@ func TestGateDriftAfterTheCoreIsRestored(t *testing.T) {
 	if code, out := old.drift(g); code != exitCleared {
 		t.Fatalf("baseline: exit %d\n%s", code, out)
 	}
-	l := newReadbackLab(t, nil) // the restored core: it has none of the three
-	l.db = old.db
-	g.common = append(slices.Clone(g.common), "--url", l.url)
+	return g, old.restored(&g)
+}
+
+// After a restore of the core a new change has a seq the baseline is past, and a later time: it is no drift.
+func TestGateDriftAfterTheCoreIsRestored(t *testing.T) {
+	g, l := restoredGate(t)
 	id := l.through(g, "SQL", "view 4")
 	if f, err := readSnapshot(g.driftBaseline()); err != nil || *f.AppliedSeq <= clearanceOf(t, l.url, id).Outcome.Seq {
 		t.Fatalf("the restored core is not behind the baseline: %+v %v", f.AppliedSeq, err)
 	}
-	l.oneDrift(g, "a change after the restore", "repeatable/view 4")
-	l.noDrift(g, "the next run")
+	l.noDrift(g, "a change after the restore")
 	l.through(g, "SQL", "view 5")
 	l.noDrift(g, "a change after that")
+}
+
+// After a restore, a change that is in the baseline and is recorded again is no drift; a new change that somebody puts
+// back by hand to the baseline's value is.
+func TestGateDriftAfterARestoreFindsAnEdit(t *testing.T) {
+	g, l := restoredGate(t)
+	l.through(g, "SQL", "view 2")
+	l.noDrift(g, "recorded again")
+
+	g, l = restoredGate(t)
+	id := l.through(g, "JDBC", "view 1")
+	l.hand("SQL", "view 1")
+	if d := l.oneDrift(g, "put back by hand", "repeatable/view 1#/type"); !strings.Contains(d, "(expectation set by "+id+")") {
+		t.Errorf("the detail: %s", d)
+	}
+}
+
+// A change was applied twice and the backup is from between the two: the restored core lists the first outcome, which the
+// baseline's mark never saw. It is an old one all the same, and does not explain an edit back to its value.
+func TestGateDriftAfterARestoreShowsAnEarlierOutcome(t *testing.T) {
+	const earlier = -5 * time.Minute
+	old := newReadbackLab(t, nil)
+	g := old.gate()
+	old.through(g, "SQL", "view 1") // so that the baseline's seq is higher than any the restored core has
+	old.ahead.Store(int64(earlier))
+	id := old.through(g, "JDBC", "view a")
+	old.ahead.Store(0)
+	old.reported(g, id)
+	old.through(g, "SPRING_JDBC", "view a")
+	if code, out := old.drift(g); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s", code, out)
+	}
+	l := old.restored(&g)
+	l.ahead.Store(int64(earlier))
+	if again := l.through(g, "JDBC", "view a"); again != id { // and the target has the older value again
+		t.Fatalf("the restored core has %s, want %s", again, id)
+	}
+	l.ahead.Store(0)
+	l.oneDrift(g, "the older value", "repeatable/view a#/type")
+}
+
+// recordedAhead takes view through the gate; the core's clock is ahead by d for the outcome only.
+func (l *readbackLab) recordedAhead(g gateCLI, d time.Duration, typ, view string) string {
+	l.t.Helper()
+	id := l.change(g, typ, view)
+	l.ahead.Store(int64(d))
+	l.reported(g, id)
+	l.ahead.Store(0)
+	return id
+}
+
+// The core's clock was ahead at the baseline's last outcome and has been set back: later changes have earlier times. They
+// are listed and folded all the same.
+func TestGateDriftAfterTheCoresClockIsSetBack(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Success")
+	l.recordedAhead(g, 3*time.Hour, "SQL", "view b")
+	l.drift(g)
+	l.through(g, "SQL", "view c")
+	l.noDrift(g, "a change since")
+	id := l.through(g, "JDBC", "view a")
+	l.hand("SQL", "view a")
+	if d := l.oneDrift(g, "put back by hand", "repeatable/view a#/type"); !strings.Contains(d, "(expectation set by "+id+")") {
+		t.Errorf("the detail: %s", d)
+	}
+}
+
+// An outcome with a time in the future is in the first list after it, and so in the baseline's mark. Listed only once its
+// time has come, it would count as new and explain an edit back to what a newer change replaced.
+func TestGateDriftKnowsAnOutcomeFromTheFutureAtOnce(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	id := l.recordedAhead(g, 3*time.Hour, "JDBC", "view b")
+	at := clearanceOf(t, l.url, id).Outcome.At
+	l.through(g, "SPRING_JDBC", "view b")
+	l.drift(g)
+	if f, err := readSnapshot(g.driftBaseline()); err != nil || f.AppliedAt != at {
+		t.Fatalf("the baseline's time is %q, want the future outcome's %q (%v)", f.AppliedAt, at, err)
+	}
+	l.hand("JDBC", "view b")
+	l.oneDrift(g, "the older change's value", "repeatable/view b#/type")
+}
+
+// A mark with a seq and no time goes by the runner's time, unless the seq says that nothing was applied.
+func TestGateMarkWithoutATime(t *testing.T) {
+	for _, c := range []struct {
+		seq   int64
+		at    string
+		known bool
+	}{{0, "", true}, {7, "2026-01-02T03:04:05Z", true}, {7, "", false}} {
+		m, _, err := snapshotFile{At: "2026-01-02T03:04:05Z", AppliedSeq: &c.seq, AppliedAt: c.at}.snapshot()
+		if err != nil || (m.seq != nil) != c.known {
+			t.Errorf("seq %d, time %q: %+v %v", c.seq, c.at, m, err)
+		}
+	}
 }

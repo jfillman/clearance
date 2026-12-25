@@ -352,9 +352,16 @@ readback:
 - **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change. With `dryRun`,
   `describe.map.before` gives the described items' current values, and an item outside them is not compared.
 - **Order by record, not by clock.** Before it reads the target, the gate asks the core which changes are applied and keeps
-  the record number (`seq`) of the last one with the inventory or the baseline, as `appliedSeq`. A later readback folds the
-  changes above that number. The runner's clock and the core's may be up to 10 minutes apart. If `hold` or a first `drift` run
-  cannot get the list, it warns, and the next readback goes by time. It does the same with a file of an older gate.
+  the highest record number (`seq`) and the latest time among them with the inventory or the baseline, as `appliedSeq` and
+  `appliedAt`. Both come from the core. A later readback folds the changes with a higher number or a later time. So it still
+  works after the core is restored from a backup, which gives out lower numbers again, and after the core's clock is set back.
+  A readback that starts from a file of an older gate goes by the runner's clock.
+- **What can still go wrong.** In two cases a cleared change can be left out. It is then reported as `drift` or
+  `untraced-apply`, or an edit that puts it back to the old value is missed:
+  - The core is restored from a backup, and its clock was ahead before the restore. New changes are left out until the
+    latest time in the baseline has passed.
+  - The runner's clock is more than 10 minutes ahead of the core's, and the inventory or the baseline has no `appliedAt`,
+    because the core listed no applied change.
 - **Expected state.** `report` (after an applied outcome) reads the target back and asks the core for every change of
   the kind recorded applied on the same scope and environment since the inventory
   (`GET /v1/clearances?applied=true`, [binary-api.md](core/binary-api.md)), then folds them over the inventory in chain
@@ -378,7 +385,9 @@ readback:
 - **Who may read.** The core answers the applied-changes read only for a principal its provider's `protection` entries
   name for the scope (`"<principal glob>=<scope>"`, as `GET /v1/protection` reads), or an admin. The read is tied to
   that protection grant: there is no separate provider field for it, so a principal that may report a scope's
-  protection may read what was applied on it, and no other may.
+  protection may read what was applied on it, and no other may. `hold` and the first `drift` run need the same right as
+  `report`. Without it `hold` warns and goes on, and `report` exits 1 after the apply. `drift` exits 1, compares nothing and
+  writes no baseline. When `hold` could not read the list and `report` can, `report` goes by the runner's clock.
 - **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, with `--dir` kept between runs (a cache): the
   first run records a baseline; each later run folds the changes applied since the baseline over it and records every
   difference as one `drift` exception, then keeps the readback as the new baseline. The detail names the applied change that set an expectation, if one did: this is how a change made
@@ -392,9 +401,6 @@ readback:
   then decides. The wait needs 40 seconds of `--timeout` (default 5 minutes). Without that room, or when the core does not
   answer after the wait, `drift` says so and reports what it found. An outcome that comes later than the wait still gives
   one `drift` that is none: look for a change applied at that time before you act on one.
-- **After a restore of the core** from a backup, look at the target, then delete `--dir`/drift/baseline.json. The restored core
-  gives out record numbers that the baseline is already past. Until you delete it, a run can report a cleared
-  change as `drift`, and it can miss an edit that put a cleared change back to the old value.
 - **The same drift twice.** A run that cannot record its drift keeps the old baseline, so the next run reports the difference
   again. A value reported during an apply is reported again if it is still there in the next run. For a field without a digest the two exceptions read the same, also when the value changed again in between. A
   field you add to `sensitive` is reported once as drift by the next run, because the baseline still holds its digest.

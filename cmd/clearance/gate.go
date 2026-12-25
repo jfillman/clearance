@@ -325,7 +325,10 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 	var before mark
 	if c.g.Config.Readback != nil && !o.dryRun {
 		// Before the describe step: with inventory dryRun, that step reads the target.
-		r, before = c.mark(ctx, name, stderr)
+		var err error
+		if r, before, err = c.mark(ctx, markWait); err != nil {
+			fmt.Fprintf(stderr, "clearance %s: warning: the readback after the apply orders the applied changes by time, not by record: %s\n", name, err)
+		}
 	}
 	res, err := c.describeChange(ctx, deps, stderr)
 	if err != nil {
