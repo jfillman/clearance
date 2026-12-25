@@ -111,7 +111,10 @@ core and `clearance-api`.
 
     **The core asks too.** A core with the ledger on asks its witnesses the same question at every start, before it
     writes ([what it does with each answer](core/ledger.md#the-witnesses-are-asked-at-every-start)). So a restore that
-    lacks witnessed records starts in chain-suspect even if you skip this step. Run the check first all the same:
+    lacks witnessed records starts in chain-suspect even if you skip this step. The exception is a backup that holds no
+    witnessed checkpoint: the core then has nothing to ask about, and it writes, also with
+    `ledger.requireWitnessAtStart`. This check fails on such a database unless you pass `--no-witness`. Run the check
+    first all the same:
 
     - It fails when a witness does not answer. The core starts then, and asks again, unless you set
       `ledger.requireWitnessAtStart`.
@@ -136,8 +139,10 @@ core and `clearance-api`.
       checkpoint), or a witness cosigned a different tree. The finding is written to the database as a chain-suspect
       marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. A core
       that finds it by itself at its start writes the same kind of marker, and its reason begins with `core start:`.
-      With no finding, a core does not start at all while the database's own witnessed checkpoint holds more records
-      than its chain (the backup was not one consistent snapshot) or the ledger volume does (delete its claim). Look
+      A core that opens its ledger log does not start while the database's own witnessed checkpoint holds more
+      records than its chain (the backup was not one consistent snapshot) or the ledger volume does (delete its
+      claim). The log stays closed, and the core starts, in two cases: in chain-suspect after a finding or while a
+      witness has not answered, and while `ledger.requireWitnessAtStart` holds the writes. Look
       for a newer backup or a later recovery point that holds the missing records and restore that instead. If the
       records are gone for good, the loss is the exception: see
       [When the records are gone for good](#when-the-records-are-gone-for-good).

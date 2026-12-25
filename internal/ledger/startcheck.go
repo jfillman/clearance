@@ -109,7 +109,13 @@ func NewStartCheck(cfg LogConfig, chain int64, held *store.LedgerCheckpoint, log
 		c.every = maxAskEvery
 	}
 	if held == nil {
-		log.Info("ledger: the database holds no witnessed checkpoint, so the witnesses cannot be asked whether records are missing")
+		// The first start with the ledger on looks the same as a restored backup from before the first checkpoint.
+		if chain > 0 {
+			log.Warn("ledger: the chain has records and the database holds no witnessed checkpoint, so the witnesses cannot be asked whether records are missing: "+
+				"expected at the first start with the ledger on; after a restore, compare the chain with the ledger by hand", "records", chain)
+		} else {
+			log.Info("ledger: the database holds no witnessed checkpoint, so the witnesses cannot be asked whether records are missing")
+		}
 		return c, nil
 	}
 	c.held, c.possible, c.unusable = *held, true, HeldNoteProblem(*held)
@@ -347,7 +353,10 @@ func (t transport) settle(r *http.Request, ws []*askedWitness) (*http.Response, 
 				delete(w.sent, cp.Size)
 			}
 			if resp.StatusCode == http.StatusUnprocessableEntity {
-				clear(w.sent) // what it holds is no part of this log, so it is none of the checkpoints sent
+				// A witness compares the old size first and answers 409 with its own, so one that lost only its answer sends no
+				// 422. A 422 says that the proof from the size it holds does not verify: its tree is not this log's, and none of
+				// the checkpoints sent may excuse it. ProbeWitness carries no proof, so a 422 to it has no meaning: refused.
+				clear(w.sent)
 			}
 		}
 		return resp, nil

@@ -281,10 +281,10 @@ What it checks, in order:
    a witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed
    checkpoint. A finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq
    <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; a second run
-   adds no second marker for it. A core with the ledger on asks its witnesses again
+   adds none. A core with the ledger on asks its witnesses
    at every start, so clearing the marker without the missing records brings a new one ([what to do
-   then](backup.md#when-the-records-are-gone-for-good)). It does not start at all while
-   the ledger volume holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
+   then](backup.md#when-the-records-are-gone-for-good)). A core that opens its log does not start while
+   the volume or the database's own checkpoint holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
 
 It fails closed. A witness that cannot be reached, refuses, answers with a cosignature that does not verify, is behind the
 database, or is ahead of the database's checkpoint but within the chain (the root it signed at that size cannot be checked
