@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 
 	"github.com/jfillman/clearance/internal/vocab"
 )
@@ -196,6 +196,27 @@ func TestAScopeErrorIsToldOnceAnHour(t *testing.T) {
 	}
 	if s := told[2].String(); !strings.Contains(s, "scope.governed[0]") || !strings.Contains(s, "100 event(s)") || !strings.Contains(s, "no such key: team") {
 		t.Fatal(s)
+	}
+}
+
+// A noise rule cut off at the cost limit drops nothing: the write is assessed.
+func TestANoiseRuleOverItsCostLimitDropsNothing(t *testing.T) {
+	rs := mustRules(t)
+	raw := RawEvent{Provider: Kubernetes, Scope: "prod-eu-1", Raw: json.RawMessage(`{"auditID":"n1","stage":"ResponseComplete","verb":"update",
+	 "stageTimestamp":"2026-11-05T12:00:00Z","responseStatus":{"code":200},
+	 "user":{"username":"system:serviceaccount:kube-system:horizontal-pod-autoscaler"},
+	 "objectRef":{"resource":"deployments","subresource":"scale","namespace":"shop","name":"web"},
+	 "responseObject":{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":3}}}`)}
+	if _, d, rule, err := New(rs, nil, vocab.Default()).Process(raw); err != nil || d != Filtered || rule != "hpa-scale" {
+		t.Fatalf("the rule does not drop the write to begin with: %v %v %q", d, err, rule)
+	}
+	for i := range rs.noise {
+		if rs.noise[i].name == "hpa-scale" {
+			rs.noise[i].when = overLimit(t)
+		}
+	}
+	if a, d, rule, err := New(rs, nil, vocab.Default()).Process(raw); err != nil || d != Assessed || a == nil {
+		t.Fatalf("a rule that was cut off dropped the write: %v %v %q", d, err, rule)
 	}
 }
 
