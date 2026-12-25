@@ -62,6 +62,24 @@ required check); a branch that conflicts gets one comment and the `needs-rebase`
 conflict is gone. To keep a pull request out of
 it, turn auto-merge off.
 
+## A new setting in the Clearance chart
+
+The docs list every setting of `charts/clearance`, and the docs check fails until a new one is described:
+
+1. In `charts/clearance/values.yaml`, put `# @docs level=N feature=F` directly above the key: level 1 is the base install,
+   2 before production, 3 an optional feature, 4 rarely changed. A nested key without the line takes its parent's.
+2. In `tools/docs/settings.yaml`, add one line of text for the setting, and what its default means if it is empty. A new optional
+   feature also gets an entry under `features` and its name in the picture, `docs/visuals/settings-features.html`.
+
+Then run these and commit what they write (they need `pip install -r tools/docs/requirements.txt`):
+
+```
+python3 tools/docs/settings_ref.py write
+python3 tools/docs/skill_refs.py write
+python3 tools/docs/diagrams.py render      # only when you changed the picture
+make docs-check
+```
+
 ## GitHub Actions are pinned by commit SHA
 
 A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by

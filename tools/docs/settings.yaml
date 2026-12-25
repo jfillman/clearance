@@ -368,7 +368,7 @@ pages:
             text: "Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`."
             empty: {means: "nobody can give that second approval, so a tier 3 change cannot be cleared"}
           - set: vocabulary.gateOwnerFallback
-            text: "The group that owns an app with no owner in the directory. It is used only while `vocabulary.gateOutsideGroups` is empty; else the first of those owns it."
+            text: "The group that owns an app with no owner in the directory. It is used only while `vocabulary.gateOutsideGroups` is empty; else the first of those owns it ([issue 686](https://github.com/jfillman/clearance/issues/686))."
             empty: unused
           - set: vocabulary.gateReleaseStamps
             text: "Fields a release stamps on its objects, as JSON pointers. They do not count as a change."
