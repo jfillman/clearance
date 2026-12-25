@@ -392,3 +392,59 @@ prune and the deletion of the Argo CD Application leave the database in place
 - **Under Argo CD the same holds for three volume claims**: the ledger's, the witness's and the Kubernetes observer's. Do not
   turn one off in the sync that brings 0.78.0.
 - An uninstall now leaves the database behind. If you do not want it, delete it by name.
+
+## 0.78.0: check your own policy bundle, kind packs and observer rules first {#check-your-own-rules-cel}
+
+This is for an install with CEL rules of its own. Without them there is nothing to do.
+
+**If the new core refuses your policy bundle, the core stays down.** The chart stops the old pod before it starts the new one
+(`Recreate`), so nothing decides until you correct the bundle or roll the release back. An observer with a refused rule set
+does not start either, and records nothing meanwhile.
+
+The new CEL library estimates the worst-case cost of some expressions higher, and a rule whose estimate is over the limit is
+refused at the start. The limits are the same as before: 100,000 for a decision rule, and `cost_limit` (default 10,000) for an
+observer rule. In the rules that ship with Clearance the largest rise was from 451 to 515.
+
+Check with the new release before you upgrade:
+
+- **Policy bundle.** Start the new core on a workstation with your bundle files (readable by every user). It keeps everything in memory and needs no
+  database:
+
+  ```
+  docker run --rm -v "$PWD/bundle.json:/bundle.json:ro" \
+    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_BUNDLES=/bundle.json \
+    ghcr.io/jfillman/clearance:vX.Y.Z core --memory
+  ```
+
+  The bundle is accepted when the log says `clearance core serving` and lists its name under `bundles`; stop it with Ctrl-C.
+  `policy bundle loaded` comes earlier and is not enough: the rules are checked after it. A refusal ends the program with the
+  rule and its cost:
+
+  ```
+  core: core: loading the policy: decide: rule EX001: worst-case cost 120345 is over the limit 100000
+  ```
+
+  Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
+  `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
+  the rules are checked all the same.
+- **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
+  A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
+  is held for a person; it is never let through.
+- **Observer rules.** `clearance observe replay --rules <rules.yaml> <events.jsonl>` refuses a rule set the observer would refuse.
+  An empty events file is enough for that; recorded events also show what the rules decide.
+
+To correct a rule that is over the limit, make it do less work: one pass over a list instead of one inside another.
+
+## 0.78.0: the owner fallback comes before the outside group {#owner-fallback-wins}
+
+This is for an install that sets both `vocabulary.gateOwnerFallback` and `vocabulary.gateOutsideGroups`, and only for apps that
+have no owner in the change request or the directory. Until now such a change was owned by the first outside group, and the
+fallback was ignored. From 0.78.0 the fallback owns it.
+
+- **If the fallback group is empty, or your directory does not know it**, such a change cannot get its owner clear, and it stays
+  held.
+- **Before you upgrade**, check that the fallback group exists in your directory and has people in it: they give the owner clear
+  from now on. People who are only in the outside group can no longer give it; they still give the outside clear of a tier 3
+  change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
+- **A holding change** keeps its owner until it is registered again, and then takes the fallback group. A change that is already
+  decided keeps its owner and its decision.

@@ -458,7 +458,7 @@ func TestTheGatewayChecksSeeWhatTheyShould(t *testing.T) {
 			t.Errorf("%s not matched", m)
 		}
 	}
-	for _, m := range []string{"github.com/google/cel-go/cel", "github.com/jackc/pgx/v5", "net/http"} {
+	for _, m := range []string{"cel.dev/cel-go/cel", "github.com/jackc/pgx/v5", "net/http"} {
 		if gatewayModules.MatchString(m) {
 			t.Errorf("%s matched", m)
 		}

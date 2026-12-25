@@ -114,6 +114,27 @@ reader_reads() { # NS: log in over TCP as the api's role, with its password, and
 annotated() { # NS: the check docs/install/chart.md gives
   kubectl -n "$1" get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}' | grep 'helm.sh/resource-policy' >/dev/null
 }
+webhook_tries=6
+# operator_answers: until the API server reaches the operator's webhook. Just after the rollout its Service may not route to
+# the pod yet. It asks with a server-side dry run, which stores nothing, and tries again only when the webhook was not
+# reached: any other refusal ends the test.
+operator_answers() {
+  local try out wait
+  for ((try = 1; ; try++)); do
+    if out=$(kubectl create --dry-run=server -f - 2>&1 <<Y
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: webhook-probe, namespace: default}
+spec: {instances: 1, storage: {size: 1Gi}}
+Y
+    ); then return 0; fi
+    case $out in *"failed calling webhook"*) ;; *) die "the operator's webhook: $out" ;; esac
+    [ "$try" -lt "$webhook_tries" ] || die "the operator's webhook: not reached in $webhook_tries tries: $out"
+    wait=$((1 << (try - 1)))
+    echo "RETRY the operator's webhook: not reached (try $try of $webhook_tries), again in ${wait}s: $out"
+    sleep "$wait"
+  done
+}
 chart=$root/charts/clearance
 
 step "the operators"
@@ -121,6 +142,7 @@ kubectl apply --server-side -f "$CNPG_MANIFEST" >/dev/null
 kubectl create namespace argocd
 kubectl apply --server-side -n argocd -f "$ARGOCD_MANIFEST" >/dev/null
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=240s
+operator_answers
 
 step "control: the chart without the annotations"
 cp -R "$chart" "$work/unprotected"
