@@ -326,6 +326,16 @@ and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A prog
 already written keep their unsalted SHA-256, and `?business=` does not find them
 ([evidence.md](../evidence.md#trace-and-business-correlation-oc-1)).
 
+## 0.77.0: clearance-extauthz bounds the calls of a pod
+
+Only an install with `extauthz.enabled` has to look at this. A pod now holds at most 16 calls at once over all its
+connections, and takes at most 128 connections. Before, only each connection was bounded, to 16 calls. **A gateway that opens
+several busy connections to one pod can now get denials it did not get before.** They are not recorded: the adapter logs
+`denied: the limit of calls in flight is reached`.
+
+If the log shows them under ordinary load, raise `extauthz.maxCallsInFlight`, and `extauthz.resources.limits.memory` by about
+`8Mi` for each call more ([extauthz.md](../core/extauthz.md)).
+
 ## 0.77.0: mirrored streams are indexed after the first start
 
 Migration 9 (`sync-index`, expand) adds `clearance_sync_index` and `clearance_sync_index_state`, for
