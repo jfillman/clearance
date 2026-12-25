@@ -5,7 +5,10 @@ name: chart
 # published chart and image. release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
 # before it builds anything.
 on:
+  # A pull request runs this once, through pull_request: a push run on its branch would only repeat it. A branch without a
+  # pull request gets no run (open a draft for one), and a tag runs this through release.yaml.
   push:
+    branches: [main, "release/**"]
   pull_request:
   workflow_call:
 permissions:
