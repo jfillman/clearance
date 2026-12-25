@@ -1,10 +1,13 @@
-"""Finds the kubectl and helm calls in a shell text that do not name their context (rule R3 of the install prompt).
+"""Finds two things in a shell text: the kubectl and helm calls that do not name their context (rule R3 of the install
+prompt), and the commands that reach a cluster, or push to the repository Argo CD reads (rules R1 and R3 of the production
+prompt).
 
 It reads the form of the text and runs nothing: lists, pipelines, loops, $(...), `...`, `bash -c`, eval, heredocs. What
 counts is the word a command executes, so a tool's name that is only an argument, a loop's word or a comment is no call.
 Text that it cannot read is a finding: a call that was not read must not count as a good one.
 
-It does not see a call inside a script file, or a variable that another command text set.
+It does not see a call inside a script file, a variable that another command text set, a call that runs on another machine
+(`ssh host kubectl ...`), or a script that comes from a process substitution (`bash <(echo kubectl ...)`).
 
 Python standard library only.
 """
@@ -280,14 +283,11 @@ def _finding(run):
     return None if local else f"has a {tool} call without {flag}"
 
 
-def calls_without_context(text):
-    """The kubectl and helm calls in one shell text that do not name their context, as text for the report."""
-    try:
-        commands = shell_commands(text)
-    except ShellError as e:
-        return [f"cannot be read ({e}), so its calls are not checked"]
-    found, values = [], {}  # values: what a variable set in this text may hold, by name
-    queue = [(c, 0) for c in commands]
+def _calls(text, tools):
+    """The words of each command in a shell text that runs, from the word it executes, with a variable that the same text
+    set replaced by its value. tools: names to look for behind a variable that is not known. Raises ShellError."""
+    values = {}  # what a variable set in this text may hold, by name
+    queue = [(c, 0) for c in shell_commands(text)]
     while queue:
         words, depth = queue.pop(0)
         for w in words:
@@ -309,9 +309,54 @@ def calls_without_context(text):
                 queue[:0] = [(v.split() + run[1:], depth + 1) for v in known]
                 continue
             # A variable set elsewhere may be a wrapper: the first tool named after it counts as called.
-            run = next((run[n:] for n, w in enumerate(run) if _name(w) in ("kubectl", "helm")), run)
-        if _name(run[0]) in ("kubectl", "helm"):
-            what = _finding(run)
-            if what:
-                found.append(what)
-    return found
+            run = next((run[n:] for n, w in enumerate(run) if _name(w) in tools), run)
+        yield run
+
+
+def calls_without_context(text):
+    """The kubectl and helm calls in one shell text that do not name their context, as text for the report."""
+    try:
+        return [what for run in _calls(text, ("kubectl", "helm")) if _name(run[0]) in ("kubectl", "helm")
+                for what in [_finding(run)] if what]
+    except ShellError as e:
+        return [f"cannot be read ({e}), so its calls are not checked"]
+
+
+# Options of git before its subcommand whose value is the next word.
+GIT_VALUES = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+CLUSTER_TOOLS = ("kubectl", "oc", "helm", "argocd", "terraform", "tofu", "git")
+
+
+def reaches_cluster(run):
+    """What one call (its words) reaches: a cluster, or the repository that Argo CD applies from. None when it stays on this machine."""
+    tool, args = _name(run[0]), run[1:]
+    if any(a in ("--help", "-h") for a in args):
+        return None
+    if tool in ("kubectl", "oc"):
+        sub = _subcommand(args, KUBECTL_VALUES)
+        local = (sub in (None, "config", "kustomize", "completion", "options", "help")
+                 or sub == "version" and "--client" in args
+                 or sub == "create" and "--dry-run=client" in args)
+    elif tool == "helm":
+        sub = _subcommand(args, HELM_VALUES)
+        local = (sub is None or sub in HELM_LOCAL) and not any(a.startswith("--validate") or a == "--dry-run=server" for a in args)
+    elif tool == "argocd":
+        sub = _subcommand(args, ())
+        local = sub in (None, "completion", "help") or sub == "version" and "--client" in args
+    elif tool in ("terraform", "tofu"):
+        sub = _subcommand(args, ())
+        local = sub not in ("apply", "destroy", "import")
+    elif tool == "git":
+        sub = _subcommand(args, GIT_VALUES)
+        local = sub != "push"
+    else:
+        return None
+    return None if local else f"{tool} {sub}"
+
+
+def cluster_calls(text):
+    """The commands in one shell text that reach a cluster or push to Git, as text for the report."""
+    try:
+        return [what for run in _calls(text, CLUSTER_TOOLS) for what in [reaches_cluster(run)] if what]
+    except ShellError as e:
+        return [f"cannot be read ({e}), so its calls are not checked"]
