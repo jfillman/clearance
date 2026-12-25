@@ -112,7 +112,7 @@ func NewStartCheck(cfg LogConfig, chain int64, held *store.LedgerCheckpoint, log
 		// The first start with the ledger on looks the same as a restored backup from before the first checkpoint.
 		if chain > 0 {
 			log.Warn("ledger: the chain has records and the database holds no witnessed checkpoint, so the witnesses cannot be asked whether records are missing: "+
-				"expected at the first start with the ledger on; after a restore, compare the chain with the ledger by hand", "records", chain)
+				"expected at the first start with the ledger on; after a restore, stop the core and run clearance restore verify with a newer checkpoint of this log (--checkpoint)", "records", chain)
 		} else {
 			log.Info("ledger: the database holds no witnessed checkpoint, so the witnesses cannot be asked whether records are missing")
 		}

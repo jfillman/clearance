@@ -113,8 +113,9 @@ core and `clearance-api`.
     writes ([what it does with each answer](core/ledger.md#the-witnesses-are-asked-at-every-start)). So a restore that
     lacks witnessed records starts in chain-suspect even if you skip this step. The exception is a backup that holds no
     witnessed checkpoint: the core then has nothing to ask about, and it writes, also with
-    `ledger.requireWitnessAtStart`. This check fails on such a database unless you pass `--no-witness`. Run the check
-    first all the same:
+    `ledger.requireWitnessAtStart`. This check fails on such a database, but it can pass with `--checkpoint <file>`, a
+    [newer checkpoint](core/binary-api.md#check-a-restore-against-a-newer-checkpoint) from an evidence packet. Add
+    `--log-keys <file>` when the database holds no key of the log. Run the check first all the same:
 
     - It fails when a witness does not answer. The core starts then, and asks again, unless you set
       `ledger.requireWitnessAtStart`.
