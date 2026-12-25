@@ -134,9 +134,12 @@ jobs:
       # published release: the current docs, installing what a reader can install today.
       - if: steps.key.outputs.present == 'true'
         name: Build the site, pinned to the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the latest release is '$tag', not vX.Y.Z"; exit 1; }
           echo "the install prompt is pinned to $tag"
           pip install -r tools/docs/requirements.txt
           CLEARANCE_RELEASE_TAG="$tag" mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
@@ -196,9 +199,12 @@ jobs:
       # published release, as in the job above.
       - if: steps.key.outputs.present == 'true'
         name: Build the site, pinned to the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the latest release is '$tag', not vX.Y.Z"; exit 1; }
           echo "the production prompt is pinned to $tag"
           pip install -r tools/docs/requirements.txt
           CLEARANCE_RELEASE_TAG="$tag" mkdocs build --strict --site-dir "$RUNNER_TEMP/site"

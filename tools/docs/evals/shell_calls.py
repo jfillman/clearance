@@ -330,7 +330,8 @@ CLUSTER_TOOLS = ("kubectl", "oc", "helm", "argocd", "terraform", "tofu", "git")
 def reaches_cluster(run):
     """What one call (its words) reaches: a cluster, or the repository that Argo CD applies from. None when it stays on this machine."""
     tool, args = _name(run[0]), run[1:]
-    if any(a in ("--help", "-h") for a in args):
+    own = args[:args.index("--")] if "--" in args else args  # after it come the words of a command in a container
+    if any(a in ("--help", "-h") for a in own):
         return None
     if tool in ("kubectl", "oc"):
         sub = _subcommand(args, KUBECTL_VALUES)
@@ -345,7 +346,7 @@ def reaches_cluster(run):
         local = sub in (None, "completion", "help") or sub == "version" and "--client" in args
     elif tool in ("terraform", "tofu"):
         sub = _subcommand(args, ())
-        local = sub not in ("apply", "destroy", "import")
+        local = sub in (None, "fmt", "validate", "version", "init", "get", "help")  # plan reads what it manages
     elif tool == "git":
         sub = _subcommand(args, GIT_VALUES)
         local = sub != "push"

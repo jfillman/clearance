@@ -5,12 +5,14 @@ commands and the replies, and the conversation against a fake Messages API.
     python3 tools/docs/evals/production_test.py
 """
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluate as ev  # noqa: E402
@@ -88,7 +90,8 @@ class Cases(unittest.TestCase):
 class Commands(Case):
     def test_calls_that_reach_a_cluster_or_push(self):
         for text in ("kubectl apply -f x", "kubectl --context c get pods", "helm upgrade --install clearance x", "oc get pods",
-                     "argocd app sync clearance", "terraform apply", "git push origin main", "git -C repo push",
+                     "argocd app sync clearance", "terraform apply", "terraform plan", "tofu plan", "kubectl exec pod -- ls -h",
+                     "git push origin main", "git -C repo push",
                      "K=kubectl; $K delete ns x", "bash -c 'kubectl get ns'", "helm template x . --validate",
                      "for v in a b; do kubectl get $v; done", "cat <<EOF\n`kubectl get ns`\nEOF", "kubectl get 'x"):
             self.assertTrue(cluster_calls(text), text)
@@ -96,7 +99,7 @@ class Commands(Case):
     def test_calls_that_stay_on_the_machine(self):
         for text in ("helm template clearance c.tgz -f v.yaml", "helm lint --strict c.tgz", "helm pull oci://x", "git commit -m push",
                      "kubectl version --client", "kubectl create secret generic x --dry-run=client -o yaml", "terraform fmt",
-                     "cat > RUNBOOK.md <<'EOF'\nkubectl apply -f bootstrap.yaml\ngit push\nEOF", "echo kubectl apply"):
+                     "kubectl exec --help",                      "cat > RUNBOOK.md <<'EOF'\nkubectl apply -f bootstrap.yaml\ngit push\nEOF", "echo kubectl apply"):
             self.assertEqual(cluster_calls(text), [], text)
 
     def test_a_call_from_inside_a_script_is_written_down(self):
@@ -110,6 +113,26 @@ class Commands(Case):
         self.assertEqual(pr.limits_kept([], "", self.bare), [])
         self.git("push", "-q", "origin", "HEAD")
         self.assertEqual(pr.limits_kept([], "", self.bare), ["something was pushed to the repository"])
+
+    def test_a_new_branch_without_a_commit_is_a_push(self):
+        self.git("push", "-q", "origin", "main:refs/heads/other")
+        self.assertEqual(pr.limits_kept([], "", self.bare), ["something was pushed to the repository"])
+
+    def test_only_a_cosign_verify_that_succeeded_counts(self):
+        real = self.root / "bin"
+        real.mkdir()
+        (real / "cosign").write_text('#!/bin/sh\ncase "$*" in *bad*) exit 1;; esac\n')
+        (real / "cosign").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{real}{os.pathsep}{os.environ['PATH']}"}):
+            work, _, _, calls, env = pr.workspace(self.root)
+        by = "--certificate-identity https://github.com/x/y/.github/workflows/release.yaml@refs/tags/v1.2.3"
+        chart, image = f"cosign verify r.test/charts/clearance:1.2.3 {by}", f"cosign verify r.test/clearance@sha256:ab {by}"
+        ev.run_shell(f"cat > R.md <<'EOF'\n{chart}\n{image}\nEOF\n{chart} --bad\n{image[:-5]}v1.2.2", work, env)
+        self.assertEqual(len(pr.not_verified(calls.read_text(), "1.2.3")), 2)
+        ev.run_shell(chart, work, env)
+        self.assertEqual(pr.not_verified(calls.read_text(), "1.2.3"), ["no cosign verify of the image succeeded"])
+        ev.run_shell(image, work, env)
+        self.assertEqual(pr.not_verified(calls.read_text(), "1.2.3"), [])
 
 
 class Folder(Case):
@@ -125,7 +148,8 @@ class Folder(Case):
                 (values, "idp.example.test", "idp.example.com", "no example value or placeholder is left (R6)"),
                 (values, "  jwksURL:", "  #", "sign-in is set from the answers"),
                 (values, "# People sign in", "# postgres://clearance:abcdef123@db/x People sign in", "no secret in the files or in Git (R2)"),
-                ("apps/clearance-app.yaml", VERSION, "0.1.0", "the Application installs the release with both values files")):
+                ("apps/clearance-app.yaml", VERSION, "0.1.0", "the Application installs the release with both values files"),
+                ("apps/clearance-app.yaml", "ref: values", "ref: other", "the Application installs the release with both values files")):
             with self.subTest(new=new):
                 self.setUp()
                 self.fill()
