@@ -50,6 +50,8 @@ jobs:
           python tools/docs/check_home_test.py
           python tools/docs/check_home.py
           python tools/docs/life_of_a_change.py check
+          python tools/docs/settings_ref_test.py
+          python tools/docs/settings_ref.py check
           python tools/docs/hooks_test.py
           python tools/docs/evals/evaluate_test.py
       - name: Check the operating skill's references are generated from these docs (make docs-skill)

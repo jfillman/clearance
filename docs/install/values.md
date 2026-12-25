@@ -11,6 +11,9 @@ component: install
 
 # Chart values: image, callers, identities and database
 
+This page explains the values at length. Start with [which settings matter, and when](settings.md); it also links to a short
+list of every setting.
+
 ## Every value
 
 Each value becomes one of the variables in [core.md](../core/configuration.md#configuration); an empty value leaves the variable

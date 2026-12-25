@@ -1,4 +1,5 @@
-# The chart's values (docs/install/values.md has every one). No secret belongs in this file: it is in Git.
+# Level 1, the base: enough to install and use Clearance (docs/install/settings.md says what each one is for).
+# No secret belongs in this file: it is in Git.
 
 # A new install names this domain; an install being upgraded names its legacy domain (docs/product-domain.md).
 productDomain: clearancehq.dev

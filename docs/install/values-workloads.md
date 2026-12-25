@@ -11,6 +11,9 @@ component: install
 
 # Chart values: workloads, the ledger, network and routes
 
+This page explains the values at length. Start with [which settings matter, and when](settings.md); it also links to a short
+list of every setting.
+
 ## Workloads
 
 | Value | Default | Meaning |

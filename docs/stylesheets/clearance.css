@@ -317,3 +317,9 @@
 .md-typeset .grid.clr-doors > .card li a { font-weight: 600; }
 .md-typeset .md-button--primary { background-color: var(--clr-green-text); border-color: var(--clr-green-text); color: var(--clr-paper); }
 .md-typeset .md-button--primary:hover { background-color: var(--clr-green); border-color: var(--clr-green); color: var(--clr-paper); }
+
+/* DOC-17: the lists of every chart setting (tools/docs/settings_ref.py). A name is one word, so it never breaks in the middle. */
+.md-typeset .clr-settings table:not([class]) th,
+.md-typeset .clr-settings table:not([class]) td { min-width: 0; padding: .5em .7em; }
+.md-typeset .clr-settings td:first-child code { padding-left: 0; white-space: nowrap; }
+.md-typeset .clr-settings td:last-child { min-width: 11rem; }

@@ -1,0 +1,62 @@
+# Level 2, before production: used together with clearance-values.yaml, which stays as it is. List this file second in the
+# Application's valueFiles, or give Helm both with -f. docs/install/settings.md says what each part is for.
+#
+# Every name, address and key here is an example. First make the two Secrets, clearance-signing-key and clearance-ledger-key, and
+# install the witness: docs/install/chart.md says how. No secret belongs in this file: it is in Git.
+
+# People sign in with your identity provider.
+oidc:
+  issuer: https://idp.example.com
+  audience: clearance
+  allowedUsers: ["*@example.com"]
+
+# Who may deny any held change and open break-glass.
+admins: ["user:alice@example.com"]
+
+# Who is in which group, and which group owns which app. Without it no person can clear a tier 2 or 3 change.
+directory:
+  groups:
+    team-web: {members: ["user:alice@example.com", "user:bob@example.com"]}
+    reviewers: {members: ["user:carol@example.com"]}
+  apps:
+    web: {owner: team-web}
+# A tier 3 change also needs a person from one of these groups: group:default/<the name in the directory above>.
+vocabulary:
+  gateOutsideGroups: ["group:default/reviewers"]
+
+# The key that signs the token of each cleared change.
+signing:
+  existingSecret: clearance-signing-key
+
+# A signed log of the evidence chain, confirmed by a witness that runs somewhere else.
+ledger:
+  enabled: true
+  key:
+    source: file
+    existingSecret: clearance-ledger-key
+  witnessPolicy: |
+    witness example-witness REPLACE-WITH-THE-WITNESS-PUBLIC-KEY http://witness-clearance-witness.clearance-witness.svc:8080
+    quorum example-witness
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-witness}}
+      ports: [{protocol: TCP, port: 8080}]
+
+# https beside plain http, with certificates from cert-manager. Set plainHttp to false once every caller uses https.
+tls:
+  enabled: true
+
+# Alerts for a damaged chain and a stalled ledger. This needs the Prometheus Operator.
+core:
+  metricsListen: ":9090"
+  alerts:
+    enabled: true
+
+networkPolicy:
+  core:
+    metricsFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  extraEgress:
+    - to:
+        - ipBlock: {cidr: 192.0.2.10/32}   # your identity provider
+      ports: [{protocol: TCP, port: 443}]

@@ -1,6 +1,6 @@
 # clearance
 
-The core, api, web UI, Slack service, GRC service and hosted verify page. `values.yaml` documents every value; `docs/install.md` is the install guide.
+The core, api, web UI, Slack service, GRC service and hosted verify page. `values.yaml` documents every value; `docs/install/settings.md` says which matter, and when; `docs/install.md` is the install guide.
 
 ## Required: the product domain
 

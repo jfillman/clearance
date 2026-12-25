@@ -37,6 +37,8 @@ docs-check:
 	python3 tools/docs/check_pages.py
 	python3 tools/docs/check_home_test.py
 	python3 tools/docs/check_home.py
+	python3 tools/docs/settings_ref_test.py   # needs PyYAML: pip install -r tools/docs/requirements.txt
+	python3 tools/docs/settings_ref.py check
 	python3 tools/docs/skill_refs_test.py
 	python3 tools/docs/skill_refs.py check
 

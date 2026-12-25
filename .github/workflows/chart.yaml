@@ -39,6 +39,9 @@ jobs:
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/iam-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/jwks-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/keysets-values.yaml
+      # The docs' two files to copy (docs/install/settings.md): the base alone, and the base with the production file (DOC-17).
+      - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml
+      - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml -f docs/examples/argocd/values/clearance-production-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/optin-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/cluster-values.yaml
@@ -56,6 +59,10 @@ jobs:
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-openshift-forwarder.yaml
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml --set metricsListen=:9102 --set alerts.enabled=true --set alerts.exceptionSurge.enabled=true --set alerts.auditDetail.enabled=true
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
+      - name: the docs' list of settings has the chart's defaults (tools/docs/settings_ref.py rendered)
+        run: |
+          pip install pyyaml
+          python3 tools/docs/settings_ref.py rendered
       - name: promtool (the core alert rules' unit tests in the render tests)
         run: go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
       - name: render tests
@@ -70,6 +77,9 @@ jobs:
             echo "== $f"
             helm template clearance charts/clearance -n clearance -f "$f" | tools/kubeconform.sh
           done
+          echo "== the docs' base and production values"
+          helm template clearance charts/clearance -n clearance -f docs/examples/argocd/values/clearance-values.yaml \
+            -f docs/examples/argocd/values/clearance-production-values.yaml | tools/kubeconform.sh
           # The agent chart too: its grant-expiry webhook, cert-manager objects and Prometheus Operator objects (I-44).
           for f in charts/clearance-argocd-agent/ci/*-values.yaml; do
             echo "== $f"

@@ -23,7 +23,8 @@ Git repository as `clearance/`:
 |---|---|
 | `clearance/bootstrap.yaml` | An Application that keeps `clearance/apps/` applied. You apply it once |
 | `clearance/apps/clearance-app.yaml` | The Application for the core and the read API |
-| `clearance/values/clearance-values.yaml` | The chart's values |
+| `clearance/values/clearance-values.yaml` | The chart's values: [the base](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone) |
+| `clearance/values/clearance-production-values.yaml` | Optional: [what to add before production](https://docs.clearancehq.dev/install/settings.md#level-2-before-production), as a second line in `valueFiles` |
 | `clearance/secrets/clearance-db.yaml` | Optional: an ExternalSecret for the database Secret |
 
 Replace four things: `git.example.com/platform/gitops.git` with your repository (in `bootstrap.yaml` and
