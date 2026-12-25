@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -105,10 +106,16 @@ func (c *ctx) scopeInputs() (map[string]*observe.Input, error) {
 	if len(scopes) == 0 {
 		return out, nil
 	}
+	at, same := 0, true // the records are the ones recordsCheck read
 	err := c.eachLine(fileRecords, func(n int, ln []byte) {
 		r, _ := parseRecordLine(n, ln)
+		if r.line == 0 {
+			return
+		}
+		same = same && at < len(c.recs) && c.recs[at].hex() == r.computed
+		at++
 		scope := str(r.m, "scope")
-		if r.line == 0 || !scopes[scope] {
+		if !scopes[scope] {
 			return
 		}
 		in := out[scope]
@@ -142,6 +149,9 @@ func (c *ctx) scopeInputs() (map[string]*observe.Input, error) {
 			*into = append(*into, observe.Project(r.m))
 		}
 	})
+	if err == nil && (!same || at != len(c.recs)) {
+		err = errors.New("the file changed while it was verified")
+	}
 	return out, err
 }
 

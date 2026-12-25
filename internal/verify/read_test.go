@@ -2,12 +2,15 @@ package verify
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/canon"
 )
 
 // writePacketFile is a verifier's view of a directory that holds one file.
@@ -118,5 +121,34 @@ func TestProofsAreReadOnceWhenTheDocumentIsPlain(t *testing.T) {
 		if err != nil || (decErr != nil) != tc.bad || starts != tc.starts || (!tc.bad && !slices.Equal(seqs, tc.seqs)) {
 			t.Errorf("%s: %d starts, %v, %v, %v", tc.name, starts, seqs, err, decErr)
 		}
+	}
+}
+
+// When the records are read a second time, they must be the ones whose hashes were checked.
+func TestRecordsReadAgainMustBeTheOnesChecked(t *testing.T) {
+	line := func(seq int, scope string) string {
+		body := fmt.Sprintf(`{"scope":%q,"seq":%d,"tool":"observation"}`, scope, seq)
+		return fmt.Sprintf(`{"hash":%q,%s`, canon.SHA256Hex([]byte(body)), body[1:]) + "\n"
+	}
+	was := line(0, "a") + line(1, "b")
+	for name, now := range map[string]string{"the same": was, "one altered": line(0, "a") + line(1, "c"),
+		"one fewer": line(0, "a"), "one more": was + line(2, "a")} {
+		t.Run(name, func(t *testing.T) {
+			c := writePacketFile(t, fileRecords, was)
+			c.recordsCheck()
+			if len(c.recs) != 2 {
+				t.Fatalf("%+v", c.rep.Checks)
+			}
+			c.pk = &packetDoc{}
+			if err := json.Unmarshal([]byte(`{"coverage_statement":{"observation_health":[{"scope":"a"}]}}`), c.pk); err != nil || len(c.pk.statedScopes()) != 1 {
+				t.Fatal(err, c.pk.statedScopes())
+			}
+			if err := os.WriteFile(filepath.Join(c.dir, filepath.FromSlash(fileRecords)), []byte(now), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.scopeInputs(); (err == nil) != (name == "the same") {
+				t.Fatalf("error %v", err)
+			}
+		})
 	}
 }
