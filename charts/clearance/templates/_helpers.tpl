@@ -22,6 +22,7 @@
 {{- define "clearance.slackName" -}}{{ include "clearance.fullname" . }}-slack{{- end -}}
 {{- define "clearance.grcName" -}}{{ include "clearance.fullname" . }}-grc{{- end -}}
 {{- define "clearance.extauthzName" -}}{{ include "clearance.fullname" . }}-extauthz{{- end -}}
+{{- define "clearance.otelName" -}}{{ include "clearance.fullname" . }}-otel{{- end -}}
 {{- define "clearance.pgName" -}}{{ include "clearance.fullname" . }}-pg{{- end -}}
 
 {{- define "clearance.labels" -}}
@@ -250,7 +251,7 @@ the age mean nothing without it, so they are refused then rather than ignored. *
 {{- if eq $mode "jwks" -}}
 {{- $secs := int (include "clearance.workloadMaxAgeSeconds" .) -}}
 {{- /* The chart's own callers (grc, slack, extauthz) project tokens of 3600 s: a lower limit would refuse them. */ -}}
-{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled .Values.extauthz.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc, slack and extauthz project to the core; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
+{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled .Values.extauthz.enabled .Values.otelExport.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc, slack and extauthz project to the core and otelExport to the api; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
 {{- /* The signing key cache: refreshed every keyRefresh (1m to 1h, default 5m), trusted at most keyMaxStale (keyRefresh to 24h, default 1h) after the last fetch. */ -}}
 {{- $refresh := int (include "clearance.durationSeconds" (dict "v" $w.keyRefresh "def" "5m" "name" "auth.workload.keyRefresh" "min" 60 "max" 3600)) -}}
 {{- $stale := int (include "clearance.durationSeconds" (dict "v" $w.keyMaxStale "def" "1h" "name" "auth.workload.keyMaxStale" "min" 60 "max" 86400)) -}}
@@ -891,6 +892,7 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- if .Values.grc.enabled }}{{ fail "tls.plainHttp false is not supported with grc.enabled: that component calls the core and the api over plain http and has no CA setting yet" }}{{ end }}
 {{- if and .Values.web.enabled (not (.Values.web.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with web.enabled needs web.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); the web UI calls both over https" }}{{ end }}
 {{- if and .Values.extauthz.enabled (not (.Values.extauthz.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with extauthz.enabled needs extauthz.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's certificate (docs/tls.md); clearance-extauthz calls the core over https" }}{{ end }}
+{{- if .Values.otelExport.enabled }}{{ fail "tls.plainHttp false is not supported with otelExport.enabled: the exporter calls the api over plain http and has no CA setting for it (otelExport.caConfigMap is the OTLP receiver's)" }}{{ end }}
 {{- if and .Values.slack.enabled (not (.Values.slack.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with slack.enabled needs slack.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); clearance-slack calls both over https" }}{{ end }}
 {{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
@@ -1043,6 +1045,19 @@ clearance.wholeNumber renders a size from values as a whole number. Helm reads a
 {{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.extauthz.image.tag) -}}
 {{- end -}}
 {{- end -}}
+
+{{/* clearance-otel (OC-2): its principal at the api (its service account is <release>-clearance-otel) and its image. */}}
+{{- define "clearance.otelPrincipal" -}}{{ .Release.Namespace }}/{{ include "clearance.otelName" . }}{{- end -}}
+{{- define "clearance.otelImage" -}}
+{{- $repo := include "clearance.repo" (dict "ctx" . "repo" .Values.otelExport.image.repository "name" "clearance-otel") -}}
+{{- if .Values.otelExport.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.otelExport.image.digest) -}}{{- fail "otelExport.image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.otelExport.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.otelExport.image.tag) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* OC-3: the business_ref HMAC key, for the core (which hashes) and the api (which hashes a looked-up value). */}}
 {{- define "clearance.correlationKeyEnv" -}}
 {{- with .Values.core.correlation }}{{- with .hmacKey }}{{- if .existingSecret }}

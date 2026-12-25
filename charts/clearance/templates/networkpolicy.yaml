@@ -61,7 +61,7 @@ spec:
       {{- include "clearance.selector" (dict "ctx" $ "component" $component) | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
-    {{- if or $from $.Values.slack.enabled $.Values.grc.enabled (and $.Values.extauthz.enabled (eq $component "core")) }}
+    {{- if or $from $.Values.slack.enabled $.Values.grc.enabled (and $.Values.extauthz.enabled (eq $component "core")) (and $.Values.otelExport.enabled (eq $component "api")) }}
     - from:
         {{- with $from }}{{ toYaml . | nindent 8 }}{{ end }}
         {{- if $.Values.grc.enabled }}
@@ -75,6 +75,12 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "clearance.selector" (dict "ctx" $ "component" "extauthz") | nindent 14 }}
+        {{- end }}
+        {{- if and $.Values.otelExport.enabled (eq $component "api") }}
+        # clearance-otel, this release's own pod (it reads the api, never the core)
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" $ "component" "otel") | nindent 14 }}
         {{- end }}
         {{- if $.Values.slack.enabled }}
         # clearance-slack, this release's own pod
@@ -296,6 +302,36 @@ spec:
     {{- with $np.extauthz.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+{{- end }}
+{{- if .Values.otelExport.enabled }}
+{{- $u := urlParse .Values.otelExport.endpoint }}
+{{- $port := regexFind ":[0-9]+$" $u.host | trimPrefix ":" | default (ternary "443" "80" (eq $u.scheme "https")) }}
+---
+# clearance-otel: no ingress; egress to DNS, this release's api, and the port of otelExport.endpoint (the receiver is
+# wherever you named, so the destination is not pinned). No Postgres rule and no core rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.otelName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "otel") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "clearance.npEgressDNS" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "api") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    - ports:
+        - {protocol: TCP, port: {{ $port }}}
 {{- end }}
 {{- if .Values.grc.enabled }}
 ---
