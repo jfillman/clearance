@@ -85,8 +85,9 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 				return
 			}
 			if live && w.now.After(horizon(c)) {
-				// Past its horizon only a version known to have been applied in time has a token to keep. One applied late has
-				// at most a lapsed one that no refresh has revoked yet, and a superseded change's token has no horizon.
+				// Past its horizon a change has a live token only when that was minted for a version known to be applied in
+				// time. Any other's has lapsed, whether or not a refresh has revoked it yet, so refusing it here takes nothing
+				// from a running version whose row does not know yet. Kept, it would be minted again without a horizon.
 				last, err := lastApplied(w.ctx, w.tx, c)
 				if err != nil {
 					w.err = err

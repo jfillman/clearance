@@ -86,14 +86,18 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 }
 
 // endsRun ends the exemption of the version a target ran when ev, an outcome attached to no change (id is the change it
-// names, or ""), applied another tree there: the version has its horizon again, and one that a new head superseded loses its
+// names, or "", and named that change when the core knows it), applied another tree there: the version has its horizon again, and one that a new head superseded loses its
 // token, as after an attached apply. Only an outcome that shows it does this: its objects carry one tree (no mixed stamps),
 // which is not the running change's, and it does not name that change. A sync of the running version can come without an id
-// too, and objects without any stamp say nothing about what runs. The row then says false, not unknown, so neither the
+// too, and objects without any stamp say nothing about what runs. Nor does an outcome of another kind: a Terraform plan or a
+// change of a pack's kind can have the same cluster, environment and app, and its digest is of something else. The row then says false, not unknown, so neither the
 // store's fill nor RecoverLapsed gives the token back; a rollback within the horizon does (nowRuns).
-func (w *writer) endsRun(ev store.Event, id string) {
+//
+// A target without a row (between the first start on 0.78.0 and the end of the fill) keeps what it has: nothing here names
+// the version that ran.
+func (w *writer) endsRun(ev store.Event, id string, named *Change) {
 	oc, _ := ev["outcome"].(map[string]any)
-	if ok, _ := oc["applied"].(bool); w.err != nil || !ok {
+	if ok, _ := oc["applied"].(bool); w.err != nil || !ok || (named != nil && !isTree(named)) {
 		return
 	}
 	if mixed, _ := oc["mixed_stamps"].(bool); mixed {
@@ -101,7 +105,12 @@ func (w *writer) endsRun(ev store.Event, id string) {
 	}
 	ch, _ := ev["change"].(map[string]any)
 	tree, _ := ch["tree"].(string)
-	if tree == "" {
+	subj, _ := ev["subject"].(map[string]any)
+	kind, _ := subj["kind"].(string)
+	if kind != "" && kind != KindManifestTree {
+		return
+	}
+	if tree == "" && kind == KindManifestTree { // a gate built on the SDK names the kind and the digest, not the tree
 		dg, _ := oc["digests"].(map[string]any)
 		tree, _ = dg["sha256"].(string)
 	}

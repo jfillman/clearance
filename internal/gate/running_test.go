@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds/kindstest"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -378,8 +380,7 @@ func TestAnotherTreeWithoutAChangeEndsTheRunningVersionsToken(t *testing.T) {
 	}
 }
 
-// A rollback within the horizon makes the version the
-// running one again; one after it does not.
+// A rollback within the horizon makes the version the running one again; one after it does not.
 func TestARollbackAfterAnotherTreeWithoutAChange(t *testing.T) {
 	for _, late := range []bool{false, true} {
 		f, ks := withTokens(t)
@@ -397,6 +398,63 @@ func TestARollbackAfterAnotherTreeWithoutAChange(t *testing.T) {
 			f.inFeed(t, ks, "a late rollback")
 		} else {
 			f.inFeed(t, ks, "a rollback in time", a.ID)
+		}
+	}
+}
+
+// An outcome of another kind for the same cluster, environment and app says nothing about the tree that runs, whether its
+// subject says so or the change it names. One of a manifest tree that names its digest only in the outcome does.
+func TestAnOutcomeOfAnotherKindEndsNothing(t *testing.T) {
+	digest := treeOf("other")
+	for _, c := range []struct {
+		name    string
+		subject string       // the outcome's subject.kind; "" is none
+		tree    bool         // the outcome's change names the digest as its tree
+		named   *gate.Change // a change the core knows, named with a tree
+		ends    bool
+	}{
+		{name: "a plan's subject", subject: gate.KindTerraformPlan},
+		{name: "a pack kind's subject", subject: kindstest.KindName},
+		{name: "a plan's subject beside a tree", subject: gate.KindTerraformPlan, tree: true},
+		{name: "no subject"},
+		{name: "a plan's change", named: &gate.Change{Subject: &gate.Subject{Kind: gate.KindTerraformPlan}}},
+		{name: "a pack kind's change", named: &gate.Change{Description: &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: digest}}}},
+		{name: "a tree's subject", subject: gate.KindManifestTree, ends: true},
+	} {
+		for _, superseded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, superseded %t", c.name, superseded), func(t *testing.T) {
+				f, ks := withTokens(t)
+				a := f.release(t, "1", "1")
+				f.synced(t, a.ID, true)
+				if superseded {
+					f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+				}
+				ev := map[string]any{"ts": "2026-11-10T14:30:00Z", "tool": "deploy.outcome", "boundary": "deployment", "app": "gate-api",
+					"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"}, "target": "t", "principal": "p", "result": "applied",
+					"outcome": map[string]any{"applied": true, "digests": map[string]any{"sha256": digest}}}
+				if c.subject != "" {
+					ev["subject"] = map[string]any{"kind": c.subject, "digests": map[string]any{"sha256": digest}}
+				}
+				if c.tree {
+					ev["change"] = map[string]any{"tree": "sha256:" + digest}
+				}
+				if c.named != nil {
+					n := *f.get(t, a.ID)
+					n.ID, n.State, n.PR, n.Outcome, n.Subject, n.Description = "ch-00000000000000ab", "expired", 99, nil, c.named.Subject, c.named.Description
+					f.seed(t, &n)
+					ev["change"] = map[string]any{"id": n.ID, "tree": "sha256:" + digest}
+				}
+				if _, err := f.svc.RecordOutcome(f.ctx, ev, evidence.Writer{Provider: evidence.Provider{Name: "sdk-gate", Version: "1"}}); err != nil {
+					t.Fatal(err)
+				}
+				f.clock.advance(week + time.Hour)
+				f.refresh(t)
+				if c.ends {
+					f.inFeed(t, ks, "past the horizon")
+				} else {
+					f.inFeed(t, ks, "past the horizon", a.ID)
+				}
+			})
 		}
 	}
 }

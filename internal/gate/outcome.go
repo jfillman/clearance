@@ -144,7 +144,7 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		out = rec
 		if !attach {
 			if !s.Config.Off {
-				w.endsRun(ev, id)
+				w.endsRun(ev, id, c)
 			}
 			return w.err
 		}
