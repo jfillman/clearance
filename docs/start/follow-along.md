@@ -294,9 +294,11 @@ kubectl -n clearance exec -i deploy/postgres -- pg_restore --list < "$KEEP/clear
 ...TABLE DATA public clearance_evidence...
 ```
 
-**If you do not.** If something exists already, an earlier try made it. Remove it and start this step again: `rm -r ~/clearance-practice;
-git restore clearance/steps; kubectl delete namespace clearance-witness --ignore-not-found; kubectl -n clearance delete secret
-clearance-ledger-key --ignore-not-found`. Otherwise, `kubectl -n clearance logs deploy/clearance-core | grep ledger` says what the core is waiting for. Check that
+**If you do not.** If something exists already, an earlier try made it. If that try did not reach the push, remove what it made and
+start this step again: `rm -r ~/clearance-practice; git restore clearance/steps; kubectl delete namespace clearance-witness
+--ignore-not-found; kubectl -n clearance delete secret clearance-ledger-key --ignore-not-found`. After the push, the core has started
+its log with the first key and does not accept a second one: do step 10, then begin again in a new folder with an empty repository.
+Otherwise, `kubectl -n clearance logs deploy/clearance-core | grep ledger` says what the core is waiting for. Check that
 `clearance/steps/8-ledger.yaml` holds your witness's public key, the one in `witness.pub`.
 
 **Read more:** [what to set before production](../install/settings.md)
