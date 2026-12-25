@@ -22,7 +22,7 @@ unset, so the core's default applies. Lists are joined with commas.
 |---|---|---|
 | `image.repository` | empty: `<global.imageRegistry, default ghcr.io>/jfillman/clearance` | A value here is used as written. |
 | `image.tag` | `v` + the chart's appVersion | The release that packaged the chart. |
-| `image.digest` | | `sha256:...` of the image index; used instead of the tag. Pin by digest in production. |
+| `image.digest` | | `sha256:...` of the image index; used instead of the tag. Pin by digest in production. It also wins over the chart's version, so change it in the same commit as every upgrade: otherwise the new chart runs the old image. |
 | `image.pullPolicy`, `imagePullSecrets` | `IfNotPresent`, `[]` | |
 | `global.imageRegistry`, `global.imagePullSecrets` | empty | One registry for every image the chart renders (a mirror): it replaces the registry part (`ghcr.io`); an image's own `repository`, when set, wins. [Verifying images, offline and from a mirror](https://docs.clearancehq.dev/verify-images.md). Every Clearance chart has them, and ignores other keys under `global`, which are a parent chart's own. |
 | `nameOverride`, `fullnameOverride`, `commonLabels` | | |

@@ -7,6 +7,7 @@
 # People sign in with your identity provider.
 oidc:
   issuer: https://idp.example.com
+  jwksURL: https://idp.example.com/oauth2/keys   # jwks_uri in <issuer>/.well-known/openid-configuration
   audience: clearance
   allowedUsers: ["*@example.com"]
 
