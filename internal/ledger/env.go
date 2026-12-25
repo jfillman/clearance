@@ -63,12 +63,15 @@ const (
 //	                                      checkpointed
 //	CLEARANCE_LEDGER_STALL_AFTER          a Go duration: how long records may wait for a witnessed checkpoint before the
 //	                                      ledger counts as stalled (default three intervals plus the witness timeout)
+//	CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START  false (default) | true: after a start, writes are refused until every witness
+//	                                      has said that it cosigned no record the chain lacks
 func FromEnv(getenv func(string) string) (*Config, error) {
 	dir := getenv("CLEARANCE_LEDGER_DIR")
 	if dir == "" {
 		for _, k := range []string{"CLEARANCE_LEDGER_KEY_FILE", "CLEARANCE_LEDGER_WITNESS_POLICY_FILE", "CLEARANCE_LEDGER_RETIRED_KEYS_FILE",
 			"CLEARANCE_LEDGER_KEY_SOURCE", "CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN",
-			"CLEARANCE_LEDGER_KEY_ROTATION_LEAD", "CLEARANCE_LEDGER_KEY_MAX_AGE", "CLEARANCE_LEDGER_KEY_GENERATIONS", "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL", "CLEARANCE_LEDGER_TIER3_WAIT", "CLEARANCE_LEDGER_STALL_AFTER"} {
+			"CLEARANCE_LEDGER_KEY_ROTATION_LEAD", "CLEARANCE_LEDGER_KEY_MAX_AGE", "CLEARANCE_LEDGER_KEY_GENERATIONS", "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL", "CLEARANCE_LEDGER_TIER3_WAIT", "CLEARANCE_LEDGER_STALL_AFTER",
+			"CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START"} {
 			if getenv(k) != "" {
 				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_DIR is not: the ledger is off without its volume", k)
 			}
@@ -170,6 +173,13 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		cfg.Tier3Wait = false
 	default:
 		return nil, errors.New("CLEARANCE_LEDGER_TIER3_WAIT is true or false")
+	}
+	switch strings.ToLower(getenv("CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START")) {
+	case "", "false":
+	case "true":
+		cfg.RequireWitnessAtStart = true
+	default:
+		return nil, errors.New("CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START is true or false")
 	}
 	return cfg, nil
 }

@@ -275,13 +275,14 @@ What it checks, in order:
    (**ahead**) or fewer (**behind**); the 409 `clearance-witness` gives for a different tree of that size is a **fork**.
    Every `witness` line of the policy is asked, including one the quorum does not reach. The request never moves a
    witness forward: a witness accepts it only at the size it already holds, and then records nothing.
-4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records a
-   witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed checkpoint. A
-   finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq <n>: <reason>`), so
-   a core started on the database is in chain-suspect until `chain clear-suspect`; running the check again does not add a
-   second marker for the same finding. With the ledger on, a core does not start at all while the database's own witnessed
-   checkpoint or the ledger volume holds more records than the chain (`ErrChainBehind`); clearing the marker does not
-   change that ([Restoring](backup.md#restoring)).
+4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records
+   a witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed
+   checkpoint. A finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq
+   <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; running the
+   check again does not add a second marker for the same finding. A core with the ledger on asks its witnesses again
+   at every start, so clearing the marker without the missing records brings a new one ([what to do
+   then](backup.md#when-the-records-are-gone-for-good)). It does not start at all while
+   the ledger volume holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
 
 It fails closed. A witness that cannot be reached, refuses, answers with a cosignature that does not verify, is behind the
 database, or is ahead of the database's checkpoint but within the chain (the root it signed at that size cannot be checked

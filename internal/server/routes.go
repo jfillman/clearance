@@ -166,7 +166,7 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core starts in chain-suspect until an operator runs clearance chain clear-suspect.",
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core starts in chain-suspect until an operator runs clearance chain clear-suspect. With CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START it answers 503 after a start until every witness has answered, with their names in ledger.comparison.unconfirmed.",
 		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, still starting, or the chain is suspect", OneOf{Ready{}, Starting{}, Suspect{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},

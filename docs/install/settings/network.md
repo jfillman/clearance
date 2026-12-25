@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: the ledger, sync, TLS, network and routes
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 205 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 206 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -45,6 +45,7 @@ More: [Evidence ledger](../values-workloads.md#evidence-ledger).
 | `ledger.checkpointInterval` | duration | `""`, then `1m` | 4, the ledger | How often the log is signed and sent to the witnesses, 1s to 1h. |
 | `ledger.tier3Wait` | true or false | `true` | 4, the ledger | Holds tier 3 changes while the witnesses cannot confirm. |
 | `ledger.stallAfter` | duration | `""`, then three checkpoint intervals and 20s, so 3m20s | 4, the ledger | How long a record may wait for its witnesses before the ledger counts as stalled. |
+| `ledger.requireWitnessAtStart` | true or false | `false` | 4, the ledger | After a start, refuses every write until each witness has answered that no record is missing. |
 | `ledger.persistence.size` | text | `1Gi` | 4, the ledger | The size of the log's volume. |
 | `ledger.persistence.storageClass` | text | `""`, the cluster's default class | 4, the ledger | The volume's storage class. |
 | `ledger.persistence.accessMode` | text | `ReadWriteOnce` | 4, the ledger | The volume's access mode. The log has one writer. |

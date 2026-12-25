@@ -47,6 +47,17 @@ type ChainSuspecter interface {
 	ChainSuspect() *Suspect
 }
 
+// ErrWritesHeld is what every write returns while a core waits for its witnesses after a start
+// (CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START): nothing is written until each has answered. The core then opens by itself.
+var ErrWritesHeld = errors.New("store: the core refuses writes until every witness of the ledger has answered after this start")
+
+// WriteHolder is a store that refuses every write with ErrWritesHeld, for as long as it is used; GET /readyz and the write
+// routes read it.
+type WriteHolder interface {
+	// WritesHeld names the witnesses that have not answered.
+	WritesHeld() []string
+}
+
 // SuspectGuard is a ChainSuspecter that serialises a step that cannot be taken back (signing an attestation and logging
 // it to a transparency log) with its entry into chain-suspect (CF-7).
 type SuspectGuard interface {

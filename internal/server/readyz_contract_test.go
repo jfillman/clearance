@@ -7,7 +7,22 @@ import (
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/server"
 )
+
+// held is the body of a core that waits for its witnesses after a start.
+func held(t *testing.T) string {
+	t.Helper()
+	b, err := json.Marshal(server.Ready{Mode: "enforce", Error: "waiting for the ledger's witnesses to answer: w1", Ledger: &ledger.Status{
+		Enabled: true, State: ledger.StateWitnessUnavailable, Detail: "the log is not opened", Chain: 3, Witnessed: 3,
+		Comparison: &ledger.Comparison{State: ledger.ComparisonUnconfirmed, Unconfirmed: []string{"w1"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 // The /readyz 503 answer is a oneOf: each body the core sends matches exactly one member, so a client that validates the
 // answer against the contract accepts it (FS-5). Starting's state is declared as verifying or starting, which keeps a
@@ -54,6 +69,7 @@ func TestReadyz503BodiesMatchOneMember(t *testing.T) {
 		`{"state":"chain-suspect","seq":4,"reason":"hash mismatch"}`,
 		`{"state":"verifying","verified":10,"of":20}`,
 		`{"state":"starting"}`,
+		held(t),
 	} {
 		inst, err := jsonschema.UnmarshalJSON(strings.NewReader(body))
 		if err != nil {
