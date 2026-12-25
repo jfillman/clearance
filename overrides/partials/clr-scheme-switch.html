@@ -1,0 +1,28 @@
+{#-
+  The light and dark switch in the header (DOC-20): three radio buttons, so Tab reaches it, the arrow keys move it and
+  a screen reader says the group, the position and which is chosen. It is a <template> moved into Material's header,
+  before the search button, so it needs no copy of Material's header template and does not show without script.
+-#}
+<template id="clr-scheme-template">
+  <div class="clr-scheme" role="radiogroup" aria-label="Colour theme">
+    {% for value, name, icon in [
+      ("auto", "As the computer", '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'),
+      ("light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>'),
+      ("dark", "Dark", '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>'),
+    ] %}
+    <input class="clr-scheme__input" type="radio" name="clr-scheme" id="clr-scheme-{{ value }}" value="{{ value }}" autocomplete="off">
+    <label class="clr-scheme__label" for="clr-scheme-{{ value }}" title="{{ name }}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{{ icon }}</svg><span class="clr-scheme__name">{{ name }}</span></label>
+    {% endfor %}
+  </div>
+</template>
+<script>
+  (function () {
+    var template = document.getElementById("clr-scheme-template");
+    var header = document.querySelector(".md-header__inner");
+    if (!template || !header || !window.clrScheme) return;
+    var search = header.querySelector('label[for="__search"]');
+    header.insertBefore(template.content.cloneNode(true), search);
+    header.querySelector(".clr-scheme").addEventListener("change", function (e) { window.clrScheme.set(e.target.value); });
+    window.clrScheme.apply();
+  })();
+</script>

@@ -127,7 +127,15 @@ rm signing-key.pem
 ```
 
 Edit [`docs/examples/openshift/clearance-values.yaml`](examples/openshift/clearance-values.yaml): every host, issuer, CIDR and
-cluster name in it is a placeholder. Then:
+cluster name in it is a placeholder.
+
+**With OpenShift GitOps, the main way**: use the Application of [Installing with Argo CD](install/argocd.md), with
+`metadata.namespace: openshift-gitops` (in `bootstrap.yaml` too) and this file as the values. Do not add the plugin or the `protect`
+annotation to it. **Read**, not run: the instance's controller needs rights in the `clearance` namespace and to create the chart's
+ClusterRoleBinding to `system:auth-delegator`, which is an owed live check. After the sync, run
+`oc -n clearance exec deploy/clearance-core -- /clearance chain verify`.
+
+**With Helm, the second way:**
 
 ```shell
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version <release> -n clearance \
@@ -583,3 +591,5 @@ None of these has been run. Each is to be struck through, with the command and i
 13. The mirror and offline checks of [verify-images.md](verify-images.md#owed-live-checks).
 14. The sizing table, measured on a single-node cluster.
 15. A reader who has not seen Clearance follows this guide on a fresh cluster and reports every step they could not follow.
+16. OpenShift GitOps installs the core from the Application of [Installing with Argo CD](install/argocd.md): its controller may create
+    the chart's objects in `clearance` and its ClusterRoleBinding, and the Application is Healthy.

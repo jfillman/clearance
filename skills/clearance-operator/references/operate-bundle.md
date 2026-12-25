@@ -124,23 +124,25 @@ This page is about install, which puts Clearance in place with charts, images, u
 # Installing Clearance
 
 
-> Diagram: ![Install shapes: the core alone, with the Argo CD plugin, and on OpenShift](https://docs.clearancehq.dev/visuals/install-shapes.svg) Three install shapes: the core alone, with the Argo CD plugin, and OpenShift. The diagram in words The core alone: one core replica, the one writer of the evidence chain, and an api of two replicas that only reads, both on Postgres. With the Argo CD plugin: a sidecar of Argo CD's repo-server registers each change, and an agent chart writes grants. OpenShift: the same charts with platform-assigned IDs and a Route.
+> Diagram: ![Installing with Argo CD: first the namespace, database and Secret, then the core from Git, then the collectors and the plugin](https://docs.clearancehq.dev/visuals/install-order.svg) The order of an install with Argo CD. Git holds the version and the values, never a secret. The diagram in words First, before the first sync: the namespace, a Postgres database, and the database Secret, made by hand or by an ExternalSecret. Second, the core: your Git repository holds the Application, with the chart's version, and the values; Argo CD takes them, takes the published chart from the registry at ghcr.io, and applies the core and the read API, which use the database. Third, once the core is healthy: the audit collectors, then the agent and the Argo CD plugin, which gate your applications. Clearance's own Application is not gated.
 
 
 ## What it is
 
-Two charts-worth of parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
+Two parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
 (always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
-read-only). The Argo CD plugin and the OpenShift variant are separate guides.
+read-only). The Argo CD plugin, which gates your applications, and the OpenShift variant are separate guides.
 
 ## When you need it
 
-When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newer and Postgres are all it needs.
+When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newer and Postgres are all Clearance needs.
 
 ## Preflight
 
-- [ ] Kubernetes 1.27 or newer, `helm` 3, and a namespace.
-- [ ] A Postgres database, and its DSN in a Secret with key `uri` (or set `cnpg.enabled: true` for CloudNativePG).
+- [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
+- [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
+      Git. Or let the chart make the database with `cnpg.enabled: true`, if the CloudNativePG operator is installed: it
+      [stays when the release is removed](https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
       legacy domain.
 - [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs
@@ -149,25 +151,44 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 - [ ] The namespaces that call the core, under `networkPolicy.core.from`, and your database's address range under
       `networkPolicy.postgres.to`.
 
-## One install
+## One install, with Argo CD
+
+This is the main way. Make the namespace and the database Secret:
 
 ```shell
 kubectl create namespace clearance
-kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
-cat > values.yaml <<'EOF'
-productDomain: clearancehq.dev
-database:
-  existingSecret: clearance-db
-networkPolicy:
-  core:
-    from:
-      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
-  postgres:
-    to:
-      - ipBlock: {cidr: 10.0.12.0/24}
-verifiers: ["ci/deploy-gate"]      # your CI job's principal; add providers: [...] for each gateway
-EOF
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
+# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+Copy [the example folder](https://github.com/jfillman/clearance/tree/main/docs/examples/argocd/) into your Git repository as
+`clearance/`. Replace its placeholders: your repository, your database's address range, your callers, and
+`CLEARANCE_VERSION` with `{{ clearance_version }}`. The Application's chart source is then:
+
+```yaml
+    - repoURL: ghcr.io/jfillman/charts
+      chart: clearance
+      targetRevision: {{ clearance_version }}
+```
+
+Push it, apply the one bootstrap file, and check:
+
+```shell
+kubectl apply -f clearance/bootstrap.yaml
+kubectl -n argocd get application clearance                                    # Synced, Healthy
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
+```
+
+Argo CD does not run the chart's `helm test`; the last command is the same check. Clearance's own Application is not gated by
+Clearance: if the core is down, its repair must not wait for it. The whole files, a Secret from a secret store, and what to add
+next are in [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md).
+
+## The second way, with Helm
+
+The same namespace, Secret and values file, with no Argo CD:
+
+```shell
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f clearance/values/clearance-values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 
@@ -179,8 +200,8 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 ## Three things that go wrong
 
 !!! warning "Caution: three things that go wrong"
-    1. **`helm install` fails with "productDomain is not set".** Add the line above. The same refusal stops
-       `helm upgrade` from 0.75.0, and changes nothing.
+    1. **The render fails with "productDomain is not set".** Argo CD shows it on the Application, Helm on the command
+       line. Add the line to your values. The same refusal stops an upgrade from before 0.75.0, and changes nothing.
     2. **Nothing can reach the core.** The chart denies all ingress and egress; with no `networkPolicy.core.from`, no
        pod can call it. List the callers' namespaces.
     3. **A second core.** Do not scale the core or run a second release on one database: the second core fails on
@@ -189,7 +210,8 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
-- [Installing with the image and Helm chart](https://docs.clearancehq.dev/install.md): every value, sizing, the witness chart, the one-writer rule
+- [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md): the files, the order, checking, upgrading and rolling back
+- [Installing: the chart and its values](https://docs.clearancehq.dev/install.md): every value, sizing, the witness chart, the one-writer rule
 - [Installing on OpenShift](https://docs.clearancehq.dev/install-openshift.md) and [the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md)
 - [Quickstart on kind](https://docs.clearancehq.dev/quickstart-kind.md) and [TLS](https://docs.clearancehq.dev/tls.md)
 - [The product domain](https://docs.clearancehq.dev/product-domain.md)
@@ -216,10 +238,29 @@ older than the schema's `min_core` refuses to start with `schema_requires_newer_
 
 Every upgrade, and before a rollback.
 
-## One example
+## One example, with Argo CD
+
+The version is a line in Git, and a merge applies it. So check **before** you merge:
 
 ```shell
-# check exits 0: nothing blocks; 1: something does; 2: it could not run. The upgrade runs only on 0.
+# exits 0: nothing blocks; 1: something does; 2: it could not run. Go on only on 0.
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
+  --provider argocd-agent=0.74.0
+```
+
+Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
+
+```shell
+kubectl -n argocd get application clearance                                    # Synced, Healthy
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
+```
+
+To roll back, revert that commit; past a no-rollback release, restore the backup instead. More:
+[upgrading with Argo CD, step by step](https://docs.clearancehq.dev/install/argocd.md#upgrade).
+
+## The second way, with Helm
+
+```shell
 clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
   && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
@@ -239,7 +280,7 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
     2. **The wrong order.** A provider the new core would refuse is rejected with HTTP 412
        `provider_version_unsupported`, so upgrade it first. Some releases need the core first (0.70.0 and the plugin):
        `upgrade check` and the release's section in [the upgrade page](https://docs.clearancehq.dev/upgrade.md) say which.
-    3. **No product domain.** From 0.75.0 `helm upgrade` fails, changing nothing, until you add `productDomain`. An
+    3. **No product domain.** From 0.75.0 the chart does not render, so the upgrade changes nothing, until you add `productDomain`. An
        existing install names its legacy domain and keeps its names until it migrates
        ([the migration steps](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
@@ -1187,9 +1228,19 @@ Full page: https://docs.clearancehq.dev/consumers.md
 
 Source: https://docs.clearancehq.dev/install.md (depth 3)
 
-Installing Clearance with the image and Helm chart, in pages: the install itself and two pages of chart values.
+Installing Clearance, in pages: with Argo CD, the chart itself and Helm, and two pages of chart values.
 
 Full page: https://docs.clearancehq.dev/install.md
+
+---
+
+# Installing with Argo CD
+
+Source: https://docs.clearancehq.dev/install/argocd.md (depth 3)
+
+Install, check, upgrade and roll back Clearance with Argo CD: one Application, your values in Git, and no secret in Git.
+
+Full page: https://docs.clearancehq.dev/install/argocd.md
 
 ---
 

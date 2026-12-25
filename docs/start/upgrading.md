@@ -1,9 +1,9 @@
 ---
-summary: "Upgrade Clearance by checking the target release first, then helm upgrade: migrations run forward only at start, and some releases cannot be rolled back."
+summary: "Upgrade Clearance by checking the target release, then changing the version in Git, or helm upgrade; some releases cannot be rolled back."
 brief: >-
   Run clearance upgrade check for the target release before you upgrade: it says what the schema does, whether the
-  release is no-rollback, and which providers the new core would refuse, which go first. Then helm upgrade and helm
-  test. The core restarts rather than overlaps, verifies the chain from genesis, and applies its schema migrations at
+  release is no-rollback, and which providers the new core would refuse, which go first. Then change the version in Git
+  for Argo CD, or run helm upgrade, and verify the chain. The core restarts rather than overlaps, verifies the chain from genesis, and applies its schema migrations at
   start, forward only, under the writer lock. Rolling back works across expand migrations; past a no-rollback
   release the way back is to restore the pre-upgrade backup, never a downgrade.
 audience: [operate]
@@ -31,10 +31,29 @@ older than the schema's `min_core` refuses to start with `schema_requires_newer_
 
 Every upgrade, and before a rollback.
 
-## One example
+## One example, with Argo CD
+
+The version is a line in Git, and a merge applies it. So check **before** you merge:
 
 ```shell
-# check exits 0: nothing blocks; 1: something does; 2: it could not run. The upgrade runs only on 0.
+# exits 0: nothing blocks; 1: something does; 2: it could not run. Go on only on 0.
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
+  --provider argocd-agent=0.74.0
+```
+
+Then set `targetRevision: {{ clearance_version }}` in `clearance/apps/clearance-app.yaml`, merge it, and check the result:
+
+```shell
+kubectl -n argocd get application clearance                                    # Synced, Healthy
+kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify     # verifies the evidence chain, read-only
+```
+
+To roll back, revert that commit; past a no-rollback release, restore the backup instead. More:
+[upgrading with Argo CD, step by step](../install/argocd.md#upgrade).
+
+## The second way, with Helm
+
+```shell
 clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token \
   --provider argocd-agent=0.74.0 \
   && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
@@ -54,7 +73,7 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
     2. **The wrong order.** A provider the new core would refuse is rejected with HTTP 412
        `provider_version_unsupported`, so upgrade it first. Some releases need the core first (0.70.0 and the plugin):
        `upgrade check` and the release's section in [the upgrade page](../upgrade.md) say which.
-    3. **No product domain.** From 0.75.0 `helm upgrade` fails, changing nothing, until you add `productDomain`. An
+    3. **No product domain.** From 0.75.0 the chart does not render, so the upgrade changes nothing, until you add `productDomain`. An
        existing install names its legacy domain and keeps its names until it migrates
        ([the migration steps](../upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 

@@ -130,6 +130,39 @@ func TestRunClearsVerifiesAndApplies(t *testing.T) {
 	}
 }
 
+// A pushed merge commit whose tree was cleared on its pull request: Run answers with that change, grants it on its token,
+// which names the pull request's head, and the core attaches the outcome to it although the outcome names the merge
+// commit.
+func TestAMergeCommitIsGrantedAndItsOutcomeAttached(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	r := runner(t, core.URL, "", nil)
+	ctx := ctxFor(t, 30*time.Second)
+	onPR, err := r.Run(ctx, tree(head('a'), "pass"))
+	if err != nil || !onPR.Proceed {
+		t.Fatalf("on the pull request: %+v %v", onPR, err)
+	}
+	merged := tree(head('a'), "pass")
+	merged.d.Source.Commit, merged.d.Source.PR = head('f'), 0
+	res, err := r.Run(ctx, merged)
+	if err != nil || !res.Applied || res.Change.ID != onPR.Change.ID || merged.grant.Claims.Subjects.Commit != head('a') {
+		t.Fatalf("the merge commit: %+v grant %+v: %v", res, merged.grant, err)
+	}
+	if err := r.Outcome(ctx, OutcomeReport{ChangeID: res.Change.ID, Description: &merged.d, Applied: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := pendingReports(t, r); len(n) != 0 {
+		t.Fatalf("the outcome is not recorded: %v", n)
+	}
+	a, err := r.Clearance(ctx, res.Change.ID)
+	if err != nil || a.Outcome == nil || !a.Outcome.Applied || !a.Outcome.Matched {
+		t.Fatalf("the change's outcome: %+v %v", a, err)
+	}
+	recs := devRecords(t, core.URL, "deploy.outcome")
+	if len(recs) != 1 || recs[0]["unattached"] != nil {
+		t.Fatalf("outcome records %v", recs)
+	}
+}
+
 // A slow core: a wait whose answers never arrive in time resumes and never invents a decision. When the caller's
 // context ends first the result is ErrNoDecision and the change is still holding in the core; once the core answers
 // again the wait resumes and returns what the core decided.
