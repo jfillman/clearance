@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -29,8 +30,12 @@ type Readback struct {
 	Reason    string   `json:"reason,omitempty"`
 	Truncated bool     `json:"truncated,omitempty"`
 	Reporter  Reporter `json:"reported_by"`
-	// BeforeOutcome: the change has a later outcome than this readback, so it is of an earlier apply.
+	// BeforeOutcome: this readback is, or may be, of an earlier apply than the change's latest outcome: the outcome was
+	// recorded after it, or only the times say so (BeforeByTime).
 	BeforeOutcome bool `json:"before_latest_outcome,omitempty"`
+	// BeforeByTime: this readback was recorded after the latest outcome, but the gate read the target before that outcome
+	// was recorded, or did not say when. Two clocks are compared, so it may be of an earlier apply, and no more is known.
+	BeforeByTime bool `json:"before_latest_outcome_by_time,omitempty"`
 }
 
 // ValueLine is one value of a change and what is known of it: a field of an item and its line.
@@ -135,7 +140,10 @@ func (b *builder) valueLines(ctx context.Context, pk *Packet) error {
 			continue
 		}
 		if v.readback != nil {
-			v.readback.BeforeOutcome = c.Outcome != nil && c.Outcome.Seq > v.readback.Seq
+			if o, rb := c.Outcome, v.readback; o != nil {
+				rb.BeforeByTime = o.Seq < rb.Seq && !readSince(rb.At, o.TS)
+				rb.BeforeOutcome = o.Seq > rb.Seq || rb.BeforeByTime
+			}
 			c.Readback = v.readback
 		}
 		d, err := b.description(ctx, c.ID, v)
@@ -158,6 +166,20 @@ func (b *builder) valueLines(ctx context.Context, pk *Packet) error {
 		c.Values = lines
 	}
 	return nil
+}
+
+// readSince reports whether at, when a gate read the target, is not before recorded, the time of an outcome's record. at
+// has whole seconds, so both are compared in them. A record can wait in a gate's outbox while the change is applied
+// again, and then has the higher seq: only at tells. A gate reads the target after the core recorded the outcome, so a
+// clock that is right never makes an ordinary readback look old; one that is ahead can hide an old one. A time that
+// cannot be read is not since.
+func readSince(at, recorded string) bool {
+	a, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return false
+	}
+	r, err := time.Parse(time.RFC3339, recorded)
+	return err == nil && !a.Truncate(time.Second).Before(r.Truncate(time.Second))
 }
 
 // description is the change's own, from its row, when it is the one the chain's record names: its root is the subject
@@ -278,7 +300,10 @@ func ReadbackLine(rb *Readback) string {
 	default:
 		s += "ran"
 	}
-	if rb.BeforeOutcome {
+	switch {
+	case rb.BeforeByTime:
+		s += "; read before the latest outcome was recorded, so it may be of an earlier apply"
+	case rb.BeforeOutcome:
 		s += "; the change has a later outcome, which no readback on record checked"
 	}
 	return s

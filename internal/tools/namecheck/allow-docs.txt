@@ -19,5 +19,5 @@ docs/index.md 1
 docs/install-argocd-plugin/operating.md 2
 docs/install-argocd-plugin/settings.md 2
 docs/product-domain.md 10
-docs/upgrade/notes-by-release.md 1
+docs/upgrade/notes-0-69-to-0-75.md 1
 docs/upgrade/settings-and-names.md 3

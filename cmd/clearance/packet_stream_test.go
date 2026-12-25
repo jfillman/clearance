@@ -303,7 +303,8 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 		t.Fatal(err)
 	}
 	// Both commands finish under a timeout that cancels one statement over all the records. How long a page takes is the
-	// machine's: when one is cancelled, the timeout is doubled, and it must still cancel the statement over all.
+	// machine's: when one is cancelled, the timeout is doubled, twice at most, and it must still cancel the statement over all.
+	const most = 300 * time.Millisecond
 	t.Cleanup(func() { testStatementTimeout = 0 })
 	var out string
 	for timeout := 75 * time.Millisecond; ; timeout *= 2 {
@@ -328,6 +329,9 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 		}
 		if !strings.Contains(so+se, "57014") {
 			t.Fatalf("under %v: %d %q %q", timeout, code, so, se)
+		}
+		if timeout >= most {
+			t.Fatalf("a page did not fit in %v: %d %q %q", timeout, code, so, se)
 		}
 		t.Logf("a page took more than %v", timeout)
 	}

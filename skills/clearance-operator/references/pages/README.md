@@ -13,10 +13,11 @@ Full copies of the docs pages an install, an upgrade and troubleshooting need.
 - `verify-images.md`: Verifying images, offline and from a mirror
 - `upgrade-how-upgrades-work.md`: How upgrades work
 - `upgrade-restore-and-recover.md`: Restore and chain-suspect recovery
+- `upgrade-notes-by-release.md`: Upgrade notes for each release
 - `troubleshooting.md`: Troubleshooting by symptom
 
 Not copied here (they name platform-family products, which this repository's public skill does not carry): fetch the live page, and cite it.
 
 - The product domain and its migration: <https://docs.clearancehq.dev/product-domain/> (Markdown copy: <https://docs.clearancehq.dev/product-domain.md>)
 - Renamed values and vocabulary settings: <https://docs.clearancehq.dev/upgrade/settings-and-names/> (Markdown copy: <https://docs.clearancehq.dev/upgrade/settings-and-names.md>)
-- Upgrade notes for each release: <https://docs.clearancehq.dev/upgrade/notes-by-release/> (Markdown copy: <https://docs.clearancehq.dev/upgrade/notes-by-release.md>)
+- Upgrade notes for 0.69.1 to 0.75.0: <https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75/> (Markdown copy: <https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md>)

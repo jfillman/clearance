@@ -277,12 +277,16 @@ Experimental. For an applied change of a kind loaded from a pack, the packet say
   record and that each entry is a declared value of the change, not the comparison itself.
 - A readback is printed with its change: when no other record of the change is in the window, neither is.
 - The newest readback in the window stands. When the change has a later outcome, the section says that no readback checked it.
-- A difference is also an exception, and stays one under **Exceptions**. The lines never hold a value or a digest.
+- A readback can reach the core late, after the change was applied again. When the gate read the target before the latest outcome was
+  recorded, or the time cannot be read, the section says that the readback may be of an earlier apply. This compares the
+  gate's clock with the core's: a gate clock that is behind can cause the note on an ordinary change, and one that is ahead can hide it.
+- The gate also files an exception for a difference, under **Exceptions**. If that was refused, the difference is on its readback line
+  only. The lines never hold a value or a digest.
 - The declared values come from the core's row of the change, used only when its root is the one in the chain. When the row
   is gone (a store that does not answer fails the packet instead), is another description, or the packet is read from a dump, the packet prints what the readback listed and then
   `other values: not known, the description is not available`.
 - At most 2,000 lines are printed for a change, differences first. A count follows, with how many of the rest were not checked.
-- `packet.json` has `readback` and `values` on the change, and `csv/values.csv` has one row a value, with `readback_before_latest_outcome` when the change was applied again since. A packet with no such
+- `packet.json` has `readback` and `values` on the change, and `csv/values.csv` has one row a value, with `readback_before_latest_outcome` true when the readback is, or by its time may be, of an earlier apply. A packet with no such
   change has neither. `clearance verify` checks the readback's record like any other, not these lines.
 
 ## Freeze and incident reports

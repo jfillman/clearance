@@ -783,6 +783,7 @@ var indexedIDs = map[string]string{
 	"clearance_evidence_task":                "task_id",
 	"clearance_evidence_session_open":        "task_id",
 	"clearance_evidence_session_open_caller": "task_id",
+	"clearance_evidence_open_person":         "task_id",
 	"clearance_evidence_change":              "change.id",
 	"clearance_evidence_receipt":             "effect.repo or effect.pr",
 	"clearance_evidence_app":                 "principal",
