@@ -96,6 +96,13 @@ type gateFlags struct {
 	pr                                    *int64
 	checks                                []string
 	timeout                               time.Duration
+	trust                                 *trustFlags // nil: the command does not check the token (report)
+}
+
+// bindTrust adds the token trust options (trust.go, docs/gate/trust-model.md) to a command that lets an apply proceed.
+func (f *gateFlags) bindTrust(fs *flag.FlagSet) {
+	f.trust = &trustFlags{}
+	f.trust.bind(fs, "")
 }
 
 func (f *gateFlags) bind(fs *flag.FlagSet, env map[string]string) {
@@ -137,11 +144,21 @@ type gateCtx struct {
 	g    *generic.Gate
 	in   generic.Inputs
 	prov gate.Provenance
+	// trust is the pin and --require-token, loaded; empty for report, which checks no token.
+	trust *tokenTrust
+	noted bool // the not-pinned-or-required line is printed once per command (run is hold and release)
 }
 
 func (f *gateFlags) load(name string, env map[string]string) (*gateCtx, error) {
 	if !slices.Contains(igate.ProposerKinds, f.propKind) {
 		return nil, usagef("--proposer-kind is one of %s", strings.Join(igate.ProposerKinds, ", "))
+	}
+	trust := &tokenTrust{}
+	if f.trust != nil {
+		var err error
+		if trust, err = f.trust.load(env); err != nil {
+			return nil, err
+		}
 	}
 	g, err := generic.Load(f.config)
 	if err != nil {
@@ -176,7 +193,8 @@ func (f *gateFlags) load(name string, env map[string]string) (*gateCtx, error) {
 			proposer = "user:" + u
 		}
 	}
-	return &gateCtx{f: f, g: g, in: in, prov: gate.Provenance{Proposer: proposer, ProposerKind: f.propKind, Checks: checks}}, nil
+	return &gateCtx{f: f, g: g, in: in, prov: gate.Provenance{Proposer: proposer, ProposerKind: f.propKind, Checks: checks,
+		ApplyPath: g.Config.ApplyPath}, trust: trust}, nil
 }
 
 // runner is the gate SDK's runner for the configuration's provider: its outbox under --dir, every tier held while
@@ -195,7 +213,8 @@ func (c *gateCtx) runner() (*gate.Runner, error) {
 	}
 	return gate.New(gate.Config{Core: gate.ClientOptions{BaseURL: c.f.url, Token: tok, Provider: c.g.Config.Provider,
 		UserAgent: userAgent()}, OutboxDir: box,
-		Outage: map[int]gate.OutageAction{0: gate.OutageHold, 1: gate.OutageHold, 2: gate.OutageHold, 3: gate.OutageHold}})
+		Outage:      map[int]gate.OutageAction{0: gate.OutageHold, 1: gate.OutageHold, 2: gate.OutageHold, 3: gate.OutageHold},
+		TrustedKeys: c.trust.keys, TrustedThumbprints: c.trust.prints, RequireToken: c.trust.require})
 }
 
 // describeChange runs the describe step.
@@ -282,6 +301,7 @@ func gateHold(ctx context.Context, argv []string, deps gateDeps, stdout, stderr 
 	var o holdOpts
 	fs := flag.NewFlagSet("gate hold", flag.ContinueOnError)
 	f.bind(fs, deps.env)
+	f.bindTrust(fs)
 	fs.BoolVar(&o.noWait, "no-wait", false, "register and answer; exit 3 when the change is holding")
 	fs.DurationVar(&o.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "print the change description and stop")
@@ -292,6 +312,7 @@ func gateHold(ctx context.Context, argv []string, deps gateDeps, stdout, stderr 
 	if err != nil {
 		return exitFor("gate hold", err, stderr)
 	}
+	c.trust.noteOffFlag("gate hold", stderr)
 	_, _, code := c.hold(ctx, deps, o, stdout, stderr)
 	return code
 }
@@ -305,9 +326,6 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		return "", nil, exitFor(name, err, stderr)
 	}
 	d := res.Description
-	if c.g.Config.ApplyPath != "" {
-		fmt.Fprintf(stderr, "clearance %s: applyPath %s is declared; it is not recorded or checked yet (SDK-10)\n", name, c.g.Config.ApplyPath)
-	}
 	if o.dryRun {
 		raw, err := marshal(d, true)
 		if err != nil {
@@ -336,6 +354,10 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		return "", nil, exitFor(name, err, stderr)
 	}
 	fmt.Fprintf(stdout, "%s %s tier %d\n", ch.ID, ch.State, ch.Tier)
+	if ap := ch.ApplyPath; ap != nil {
+		// What the core found of the declared apply path (SDK-10): its finding, not the gate's.
+		fmt.Fprintf(stdout, "apply path %s: %s (%s)\n", ap.Declared, ap.Status, ap.Detail)
+	}
 	state := ch.State
 	var ans *gate.ClearanceAnswer
 	if state == "holding" {
@@ -369,7 +391,9 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		fmt.Fprintf(stderr, "clearance %s: %s is %s, not cleared: do not apply\n", name, ch.ID, state)
 		return ch.ID, d, exitDenied
 	}
-	if o.noWait {
+	if o.noWait && !c.trust.set() {
+		// Not checked here, as before the options existed: release checks the token before the apply.
+		c.noteUntrusted(name, stderr)
 		fmt.Fprintf(stdout, "root %s\n", d.Subject.Root)
 		return ch.ID, d, exitCleared
 	}
@@ -379,24 +403,37 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 			return ch.ID, d, exitDenied
 		}
 	}
-	if code := verifyToken(wctx, r, name, ch.ID, d, ans, stderr); code != exitCleared {
+	if code := c.verifyToken(wctx, r, name, ch.ID, d, ans, stderr); code != exitCleared {
 		return ch.ID, d, code
 	}
 	fmt.Fprintf(stdout, "root %s\n", d.Subject.Root)
 	return ch.ID, d, exitCleared
 }
 
-// verifyToken checks the change's clearance token against the core's keys and this description, when the core
-// issues tokens. A core with no signing key issues none: the gate then holds to the change's state and root as the
-// core answered them (the Terraform gate's check), and says so.
-func verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
-	if ans.Token == nil {
-		fmt.Fprintf(stderr, "clearance %s: the core issued no clearance token for %s (it has no signing key): the change's state and root are the check\n", name, id)
-		return exitCleared
+// noteUntrusted prints, once per command, that the token is neither pinned nor required.
+func (c *gateCtx) noteUntrusted(name string, stderr io.Writer) {
+	if !c.noted {
+		c.noted = true
+		noteUntrusted(name, stderr)
 	}
-	if _, err := r.VerifyToken(ctx, id, d, ans.Token); err != nil {
+}
+
+// verifyToken checks the change's clearance token against this description and the keys the gate trusts: the pinned
+// ones, or the core's when there is no pin. A core with no signing key issues no token: a pin or --require-token then
+// refuses, and otherwise the gate holds to the change's state and root as the core answered them, and says so.
+func (c *gateCtx) verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
+	if ans.Token == nil {
+		if r.RequireToken() { // --require-token, or a pin
+			fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
+			return exitDenied
+		}
+		fmt.Fprintf(stderr, "clearance %s: the core issued no clearance token for %s (it has no signing key): the change's state and root are the check\n", name, id)
+	} else if _, err := r.VerifyToken(ctx, id, d, ans.Token); err != nil {
 		fmt.Fprintf(stderr, "clearance %s: the clearance token does not verify: %s: do not apply\n", name, err)
 		return exitDenied
+	}
+	if !c.trust.set() {
+		c.noteUntrusted(name, stderr)
 	}
 	return exitCleared
 }
@@ -408,6 +445,7 @@ func gateRelease(ctx context.Context, argv []string, deps gateDeps, stdout, stde
 	var id string
 	fs := flag.NewFlagSet("gate release", flag.ContinueOnError)
 	f.bind(fs, deps.env)
+	f.bindTrust(fs)
 	fs.StringVar(&id, "clearance", "", "the change's id, from `clearance gate hold` (required)")
 	if _, code, ok := parseGateFlags("gate release", &f, fs, argv, stderr, false); !ok {
 		return code
@@ -419,6 +457,7 @@ func gateRelease(ctx context.Context, argv []string, deps gateDeps, stdout, stde
 	if err != nil {
 		return exitFor("gate release", err, stderr)
 	}
+	c.trust.noteOffFlag("gate release", stderr)
 	_, code := c.release(ctx, deps, id, stdout, stderr)
 	return code
 }
@@ -459,7 +498,7 @@ func (c *gateCtx) release(ctx context.Context, deps gateDeps, id string, stdout,
 		fmt.Fprintf(stderr, "clearance %s: %s: the root is %s but %s was cleared for %s: do not apply\n", name, why, d.Subject.Root, id, firstOf(cleared, "(none)"))
 		return nil, exitDenied
 	}
-	if code := verifyToken(tctx, r, name, id, d, ans, stderr); code != exitCleared {
+	if code := c.verifyToken(tctx, r, name, id, d, ans, stderr); code != exitCleared {
 		return nil, code
 	}
 	if err := saveChange(c.f.dir, id, d); err != nil {
@@ -580,6 +619,7 @@ func gateRun(ctx context.Context, argv []string, deps gateDeps, stdout, stderr i
 	var o holdOpts
 	fs := flag.NewFlagSet("gate run", flag.ContinueOnError)
 	f.bind(fs, deps.env)
+	f.bindTrust(fs)
 	fs.DurationVar(&o.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
 	apply, code, ok := parseGateFlags("gate run", &f, fs, argv, stderr, true)
 	if !ok {
@@ -593,6 +633,7 @@ func gateRun(ctx context.Context, argv []string, deps gateDeps, stdout, stderr i
 	if err != nil {
 		return exitFor("gate run", err, stderr)
 	}
+	c.trust.noteOffFlag("gate run", stderr)
 	id, _, code := c.hold(ctx, deps, o, stdout, stderr)
 	if code != exitCleared {
 		return code

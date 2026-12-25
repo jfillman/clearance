@@ -106,7 +106,9 @@ Three words. They say what a release will not change under you.
 - The `register` and `terraform` actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
-  lists every importable package and a test fails on any other.
+  lists every importable package and a test fails on any other. `syncverify.RecordBytes` returns a record's canonical JSON,
+  its `hash` included: the line a packet's `evidence/records.jsonl` has for it. The hash is SHA-256 of the same JSON
+  without that field.
 
 **Beta**
 
@@ -122,6 +124,14 @@ Three words. They say what a release will not change under you.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
+- A gate's trust in the clearance token (SDK-19, new in this release, off by default;
+  [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
+  `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
+  `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
+  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register` and on `clearance gate hold`, `release` and
+  `run`; the inputs `trusted-key-file`,
+  `trusted-key-thumbprint` and `require-token` of the `terraform` and `register` actions (in the table below, whose
+  rows are otherwise Stable). The `gate` action takes the same inputs and is Experimental as a whole.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -134,6 +144,7 @@ Three words. They say what a release will not change under you.
 - The core's opt-in `/metrics` endpoint (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`): a separate listener, off by default, in the Prometheus text format. The Go runtime names (`go_goroutines`, `go_memstats_*`, `go_gc_*`) and the core's gauges (`clearance_core_verify_records`, `clearance_core_verify_total_records`) may gain or lose series in a minor release with a CHANGELOG entry. The api's endpoint (`CLEARANCE_API_METRICS_LISTEN`) is Beta on the same terms.
 - The core's ledger and gate metrics on the same listener (new in this release): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on) and `clearance_gate_holding{reason}`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
 - The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in this release). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s/collector.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
+- The Argo CD agent's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`, chart `metricsListen`; new in this release): `clearance_agent_trusted_keys`, `clearance_agent_feed_reads_total{result}` (`verified`, `untrusted_key`, `refused`, `unavailable`) and `clearance_agent_feed_verified_timestamp_seconds` ([docs/gate/trust-model.md](gate/trust-model.md#the-agents-metrics)).
 - The core's records rate per sender (new in this release): the 429 with `Retry-After` on `POST /v1/records`, the settings
   `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`, the chart values `core.recordsRateLimit.perSecond` and `.burst`,
   and the counter `clearance_records_rejected_total{source,reason}` (reason `sender-rate`) on the core's metrics listener.
@@ -218,6 +229,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `register` | input | `after` | yes | |
 | `register` | input | `before` | no | `""` |
 | `register` | input | `audience` | no | `clearance` |
+| `register` | input | `trusted-key-file` | no | `""` |
+| `register` | input | `trusted-key-thumbprint` | no | `""` |
+| `register` | input | `require-token` | no | `false` |
 | `register` | input | `args` | no | `""` |
 | `register` | output | `result` | | |
 | `terraform` | input | `step` | all steps | |
@@ -233,6 +247,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `terraform` | input | `json` | no | `""` |
 | `terraform` | input | `apply-log` | report | `""` |
 | `terraform` | input | `audience` | no | `clearance` |
+| `terraform` | input | `trusted-key-file` | hold, release | `""` |
+| `terraform` | input | `trusted-key-thumbprint` | hold, release | `""` |
+| `terraform` | input | `require-token` | hold, release | `false` |
 | `terraform` | input | `args` | no | `""` |
 | `terraform` | output | `clearance` | | |
 | `terraform` | output | `result` | | |
@@ -245,6 +262,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `gate` | input | `apply-log` | no | `""` |
 | `gate` | input | `apply` | run | `""` |
 | `gate` | input | `audience` | no | `clearance` |
+| `gate` | input | `trusted-key-file` | hold, release, run | `""` |
+| `gate` | input | `trusted-key-thumbprint` | hold, release, run | `""` |
+| `gate` | input | `require-token` | hold, release, run | `false` |
 | `gate` | input | `args` | no | `""` |
 | `gate` | output | `clearance` | | |
 | `gate` | output | `result` | | |
@@ -294,8 +314,10 @@ release asset.
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-core.json` | 1.3.0 | v0.76.1 |
+| `clearance-core.json` | 1.4.0 | v0.77.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
+| `clearance-api.json` | 1.5.0 | v0.77.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
 Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
@@ -305,6 +327,8 @@ CI checks each pull request's two documents against the base branch's (`internal
 change fails without a new minor revision. A breaking one fails without a new major revision: a route, field or component
 removed, a field newly required in a request or newly optional in a response, a response's type or set of values changed,
 a request's narrowed, and any change the check cannot show to be additive.
+A response that names another component is additive when that component promises all that the old one did, and the old one
+stays in the document.
 (`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
 
 While the core is 0.x:

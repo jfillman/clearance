@@ -37,6 +37,10 @@
 //	                              comma-separated <cluster glob>/<env glob> entries: the environments the gate
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
+//	CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
+//	                              reserved (SDK-10, experimental): the targets that will require a verified apply path at
+//	                              tier 2 and above. The core records no apply path as verified yet, so it refuses to start
+//	                              with a value. Leave it unset
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
@@ -330,6 +334,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		ImageAllow: list(get("RUNTIME_IMAGES_EXTRA", "")), TrustedRegistries: list(get("CLEARANCE_TRUSTED_REGISTRIES", ""))}
 	if cfg.Gate.Protected, err = gate.ParseProtected(list(get("CLEARANCE_PROTECTED_ENVIRONMENTS", ""))); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_PROTECTED_ENVIRONMENTS: %w", err)
+	}
+	if v := list(get("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", "")); len(v) > 0 {
+		// Nothing is recorded verified yet, so a listed target would refuse every change at tier 2 and above: say so
+		// now, not at someone's hold.
+		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set (%s), and this version cannot meet it: the core records "+
+			"every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would "+
+			"be refused. Unset it (chart: gate.requireVerifiedApplyPath; docs/cli-gate.md, The apply path)", strings.Join(v, ","))
 	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
@@ -991,6 +1002,7 @@ func (c *Core) wire(ctx context.Context) error {
 		}
 		c.App = app
 		g.OnAnswered = append(g.OnAnswered, app.Poke)
+		g.ApplyPathRules, g.ApplyPathAppID = app, app.AppID() // the github-environment apply path (SDK-10)
 	}
 	if cfg.HCPRunTask != nil {
 		c.RunTask = &hcprun.Service{Config: cfg.HCPRunTask, Gate: g, Log: c.log}

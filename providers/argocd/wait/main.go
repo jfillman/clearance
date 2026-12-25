@@ -27,6 +27,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/statusurl"
 	"github.com/jfillman/clearance/internal/tlsutil"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 // Exit codes.
@@ -64,6 +65,9 @@ type Options struct {
 	GrantedTimeout time.Duration
 	// GrantedPoll is the time between two reads of a cleared change that is not yet granted (zero: 2 s).
 	GrantedPoll time.Duration
+	// Verify checks a cleared answer's clearance token (trust.go); nil: the answer's word is taken. A change it refuses is
+	// not cleared, whatever the answer says.
+	Verify func(context.Context, *client.ClearanceAnswer) error
 }
 
 // DefaultGrantedTimeout bounds the wait for the agent's grant (the agent's pass is 30 s, or 5 s while a change waits).
@@ -107,6 +111,49 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// checked is core with every cleared answer's token verified: a cleared answer whose token does not verify is an error,
+// so nothing in Wait can act on one.
+type checked struct {
+	Core
+	verify func(context.Context, *client.ClearanceAnswer) error
+}
+
+// errUntrusted is a cleared answer that is not believed.
+var errUntrusted = errors.New("the change's clearance token is not one this Job trusts")
+
+func (c checked) check(ctx context.Context, a *client.ClearanceAnswer) error {
+	if a.State != "cleared" {
+		return nil
+	}
+	err := c.verify(ctx, a)
+	if err != nil && !errors.Is(err, client.ErrCoreUnavailable) {
+		return fmt.Errorf("%w: %w", errUntrusted, err)
+	}
+	return err
+}
+
+func (c checked) Clearance(ctx context.Context, id string) (*client.ClearanceAnswer, error) {
+	a, err := c.Core.Clearance(ctx, id)
+	if err == nil {
+		err = c.check(ctx, a)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (c checked) Wait(ctx context.Context, id, known string, timeout time.Duration) (*client.WaitAnswer, error) {
+	a, err := c.Core.Wait(ctx, id, known, timeout)
+	if err == nil {
+		err = c.check(ctx, &a.ClearanceAnswer)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
 // Wait blocks until the change is cleared, or it cannot be, and returns the exit code and the message.
 func Wait(ctx context.Context, core Core, o Options) (int, string) {
 	if o.Now == nil {
@@ -114,6 +161,9 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 	}
 	if o.Sleep == nil {
 		o.Sleep = sleep
+	}
+	if o.Verify != nil {
+		core = checked{core, o.Verify}
 	}
 	deadline := o.Now().Add(o.Timeout)
 	logf := func(format string, a ...any) {
@@ -164,6 +214,8 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 			// change is read once more first, so one revoked in the last poll interval is not let through as cleared.
 			ans, err := core.Clearance(ctx, o.ChangeID)
 			switch {
+			case errors.Is(err, errUntrusted):
+				return ExitFailed, fmt.Sprintf("clearance refused: change %s: %v; nothing was applied", o.ChangeID, err)
 			case err != nil:
 				return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s could not be read again before --timeout ended (%v); nothing was applied", o.ChangeID, err)
 			case ans.State == "cleared" && ans.Granted != nil && *ans.Granted:
@@ -203,6 +255,8 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 				return ExitFailed, "clearance awaiting approval: interrupted"
 			}
 			continue
+		case errors.Is(err, errUntrusted):
+			return ExitFailed, fmt.Sprintf("clearance refused: change %s: %v; nothing was applied", o.ChangeID, err)
 		case errors.Is(err, client.ErrToken):
 			return ExitFailed, fmt.Sprintf("clearance awaiting approval: no token to call the core with (the projected clearance token): %v", err)
 		case errors.Is(err, client.ErrBadResponse):
@@ -258,12 +312,31 @@ func main() {
 	tokenFile := fs.String("token-file", orDefault(os.Getenv("CLEARANCE_TOKEN_FILE"), "/var/run/secrets/tokens/clearance"), "the projected service-account token, audience clearance")
 	caFile := fs.String("ca-file", orDefault(os.Getenv("CLEARANCE_CA_FILE"), defaultCA()), "extra root certificates (PEM) for an https core: a private in-cluster CA (CLEARANCE_CA_FILE; default /etc/clearance-ca/ca.crt when that file is mounted)")
 	grantedTimeout := fs.Duration("granted-timeout", orDefaultDur(os.Getenv("CLEARANCE_GRANTED_TIMEOUT"), DefaultGrantedTimeout), "how long a cleared change is waited for until the agent's active grant lists it (CLEARANCE_GRANTED_TIMEOUT); past it the wait exits 0 with a warning; negative: do not wait for the grant")
+	var want trust.Want
+	fs.StringVar(&want.Root, "tree", "", "the tree the change's token must be for; with a trusted key, --app, --env, --cluster and --repo too")
+	fs.StringVar(&want.App, "app", "", "the app the token must be for")
+	fs.StringVar(&want.Env, "env", "", "the environment the token must be for")
+	fs.StringVar(&want.Cluster, "cluster", "", "the cluster the token must be for")
+	fs.StringVar(&want.Repo, "repo", "", "the repository, owner/name, the token must be for")
+	issuer := fs.String("issuer", os.Getenv(trust.EnvIssuer), "the issuer the token must name ("+trust.EnvIssuer+"; default "+trust.DefaultIssuer+")")
+	prints := fs.String("trusted-key-thumbprints", os.Getenv(trust.EnvThumbprints), "the RFC 7638 thumbprints of the keys a cleared change's token may be signed by, comma separated ("+trust.EnvThumbprints+"); empty: a cleared answer is believed without a token")
 	termLog := fs.String("termination-log", "/dev/termination-log", "where the last line is written for Kubernetes")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(ExitUsage)
 	}
 	if *id == "" || *url == "" || *timeout <= 0 || *poll < time.Second || *poll > client.MaxWait {
 		fmt.Fprintln(os.Stderr, "clearance-wait: --change and --url are required; --timeout is positive; --poll is 1s to 60s")
+		os.Exit(ExitUsage)
+	}
+	want.ID = *id
+	tr, err := trust.FromEnv(func(name string) string {
+		return map[string]string{trust.EnvThumbprints: *prints, trust.EnvIssuer: *issuer}[name]
+	})
+	if err == nil && tr.Pin != nil && (want.Root == "" || want.App == "" || want.Env == "" || want.Cluster == "" || want.Repo == "") {
+		err = errors.New("--trusted-key-thumbprints needs --tree, --app, --env, --cluster and --repo")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "clearance-wait:", err)
 		os.Exit(ExitUsage)
 	}
 	readyBase, err := readyzBase(*url, *statusURL)
@@ -277,7 +350,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "clearance-wait:", err)
 		os.Exit(ExitUsage)
 	}
-	code, msg := Wait(context.Background(), c, Options{ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
+	var verify func(context.Context, *client.ClearanceAnswer) error
+	if tr.Pin != nil {
+		verify = verifier(tr, want, c.Keys, time.Now)
+	}
+	code, msg := Wait(context.Background(), c, Options{Verify: verify, ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
 		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr, GrantedTimeout: *grantedTimeout})
 	fmt.Println(msg)
 	if code != ExitCleared {

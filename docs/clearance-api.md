@@ -64,7 +64,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` (OC-1) and `business` (a raw business value, matched by its keyed hash: [evidence.md](evidence.md#trace-and-business-correlation-oc-1)) |
 | getEvidence | `GET /v1/evidence/{seq}` | **ported** |
 | verifyEvidence | `GET /v1/evidence/verify` | **ported** (auditors) |
-| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter, adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
+| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter but `business` (a 400), adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
 | getPolicy | `GET /v1/policy` | **ported** |
 | explainPolicy | `GET /v1/policy/explain` | **ported** (`decide.(*Engine).Trace`) |
 | listReceipts | `GET /v1/receipts` | **ported**; adds `installation` (C-10) |
@@ -480,7 +480,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
   to `outcomes=exclude`, one per decision or event, and say so in the answer (`"outcomes": "exclude"`); `include`
   counts both, `only` the outcomes. The list defaults to `include` (every record; `exclude` and `only` filter).
   v0-draft rows have no outcomes, so every count over them is unchanged.
-- **Counts take every list filter** (`task`, `session`, `principal`, `rule` too). api.py ignored them, so a portal's
+- **Counts take every list filter but `business`**, which is a 400 (`task`, `session`, `principal`, `rule` too). api.py ignored them, so a portal's
   Evidence page total with a rule filter counted every rule; now it counts what the list shows.
 - **Strict queries**: an unknown or repeated parameter is 400; `since`/`until` on evidence must be ISO times; `/v1/clearances` and `/v1/clearances/counts` both refuse an unknown `state` or a non-ISO `since` (api.py counted them as nothing).
   Comparison is still as text against the record's `ts`, as api.py, so a `ts` with no fraction sorts after every
@@ -647,7 +647,7 @@ All list endpoints are cursor-paginated (`limit`, max 200; `after`), newest firs
 | `GET /v1/evidence` | records filtered by `task`, `session`, `agent`, `tool`, `principal`, `decision`, `rule`, `app`, `since`, `until`; cursor is `seq` |
 | `GET /v1/evidence/{seq}` | one record, with its hash and assurance state; every served record is in the clearance.evidence/v1 shape, a v0-draft row with the `provider` and `subject` the api derived named in `projected` ([evidence.md](evidence.md)) |
 | `GET /v1/evidence/verify` | the chain checked from genesis (or `from`/`to`): `ok`, `count`, `head`, first bad `seq` |
-| `GET /v1/evidence/counts` | records you may see counted by `by` (rule, tool, agent, app, decision, coverage), same filters as the list: the 7-day hits on the Policy page. `by=cost` sums what runs cost instead, `per` task tree (default), session, agent or principal ([cost counts](#cost-counts-bycost)) |
+| `GET /v1/evidence/counts` | records you may see counted by `by` (rule, tool, agent, app, decision, coverage), same filters as the list but `business`: the 7-day hits on the Policy page. `by=cost` sums what runs cost instead, `per` task tree (default), session, agent or principal ([cost counts](#cost-counts-bycost)) |
 | `GET /v1/policy` | the policy in force: deny rules in evaluation order (id, name, CEL, message, hint, and the bundle it came from as `pack`), the tool registry with tiers, `core` plus the loaded bundles as `packs` |
 | `GET /v1/policy/explain` | "would this be allowed?": `agent`, `tool`, `args` (JSON); the real policy on a fresh session of that definition, the decision and every rule's verdict in order (the path). Records nothing, spends nothing |
 | `GET /v1/receipts` | PR receipts (`repo`, `pr`): what Clearance's agents opened, the commit, the paths |
@@ -870,7 +870,7 @@ and counted.
 
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.2.0), generated from the Go
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.5.0), generated from the Go
 route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may

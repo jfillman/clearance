@@ -2,9 +2,8 @@
   "apiVersion": "clearance.kind/v1",
   "name": "terraform-plan",
   "version": 1,
-  "description": "A saved Terraform plan (the Terraform gate, clearance hold). An item is a resource change: type the resource type, id its address, op create, update, delete or replace, fields the JSON pointers an update changes. No-op and read resources change nothing and are not items. The root is plan/1, the sha256 of the saved plan file. Its tiers are the core's Go until SDK-6 moves them into rules (docs/gate.md, The terraform-plan subject).",
+  "description": "A saved Terraform plan (the Terraform gate, clearance hold). An item is a resource change: type the resource type, id its address, op create, update, delete or replace, fields the JSON pointers an update changes. No-op and read resources change nothing and are not items. The root is plan/1, the sha256 of the saved plan file. Its tiers are the rules below, the Terraform baseline (docs/gate.md, The terraform-plan subject): an item's reason is the first item rule that fires on it (the rules are in order of tier, so it is the item's tier) or, when none fires, tf:<action> at the default tier. A deployment policy's tier-3 types, tag-only fields or tier-2 types replace the matching rules (the tf-type rows and tf:tag-only); the core sets the fact protected.",
   "root": "plan/1",
-  "builtin": true,
   "itemTypes": [
     {
       "type": "*",
@@ -16,7 +15,13 @@
         "properties": {
           "actions": {
             "description": "Terraform's action list for the resource.",
-            "enum": [["create"], ["update"], ["delete"], ["delete", "create"], ["create", "delete"]]
+            "enum": [
+              ["create"],
+              ["update"],
+              ["delete"],
+              ["delete", "create"],
+              ["create", "delete"]
+            ]
           },
           "actionReason": {"type": "string", "pattern": "^[a-z_]{1,64}$", "description": "Terraform's action_reason (replace_by_request: -replace)."}
         }
@@ -32,7 +37,11 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["backend", "key", "name"],
-        "properties": {"backend": {"type": "string"}, "key": {"type": "string"}, "name": {"type": "string"}}
+        "properties": {
+          "backend": {"type": "string"},
+          "key": {"type": "string"},
+          "name": {"type": "string"}
+        }
       },
       "versions": {
         "type": "object",
@@ -40,13 +49,556 @@
         "required": ["terraform", "providers"],
         "properties": {
           "terraform": {"type": "string"},
-          "providers": {"type": "object", "additionalProperties": {"type": "string"}}
+          "providers": {
+            "type": "object",
+            "additionalProperties": {"type": "string"}
+          }
         }
       },
       "targeted": {"type": "boolean", "description": "The plan was made with -target."},
       "planJsonDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-      "variableSetDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      "variableSetDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+      "protected": {
+        "type": "boolean",
+        "description": "Set by the core, never taken from a caller: the workspace is protected (the change's environment, or clearance.yaml's workspaces.protected). Absent counts as protected."
+      }
     }
   },
-  "defaultTier": 2
+  "defaultTier": 2,
+  "itemRules": [
+    {
+      "name": "tf:destroy",
+      "when": "(!has(change.subject.facts.protected) || change.subject.facts.protected == true) && item.attrs.actions == [\"delete\"]",
+      "tier": 3,
+      "reason": "a destroy in a protected workspace"
+    },
+    {
+      "name": "tf:replace",
+      "when": "(!has(change.subject.facts.protected) || change.subject.facts.protected == true) && size(item.attrs.actions) == 2",
+      "tier": 3,
+      "reason": "a replace (destroy and create) in a protected workspace"
+    },
+    {
+      "name": "tf-type:iam",
+      "types": ["aws_iam_*", "aws_ssoadmin_*", "aws_organizations_policy*", "aws_lambda_permission", "aws_s3_bucket_policy", "aws_sqs_queue_policy", "aws_sns_topic_policy", "aws_ecr_repository_policy", "aws_secretsmanager_secret_policy", "google_*_iam_*", "google_service_account*", "google_organization_policy", "azurerm_role_assignment", "azurerm_role_definition", "azurerm_user_assigned_identity", "azuread_*", "kubernetes_*role*", "kubernetes_service_account*"],
+      "when": "true",
+      "tier": 3,
+      "reason": "a tier-3 resource type (iam): any change to it, a tag included"
+    },
+    {
+      "name": "tf-type:security-group",
+      "types": ["aws_security_group", "aws_security_group_rule", "aws_default_security_group", "aws_vpc_security_group_*", "google_compute_firewall*", "azurerm_network_security_group", "azurerm_network_security_rule"],
+      "when": "true",
+      "tier": 3,
+      "reason": "a tier-3 resource type (security-group): any change to it, a tag included"
+    },
+    {
+      "name": "tf-type:network-acl",
+      "types": ["aws_network_acl", "aws_network_acl_*", "aws_default_network_acl"],
+      "when": "true",
+      "tier": 3,
+      "reason": "a tier-3 resource type (network-acl): any change to it, a tag included"
+    },
+    {
+      "name": "tf-type:kms",
+      "types": ["aws_kms_*", "google_kms_*", "azurerm_key_vault*"],
+      "when": "true",
+      "tier": 3,
+      "reason": "a tier-3 resource type (kms): any change to it, a tag included"
+    },
+    {
+      "name": "tf-type:database",
+      "types": ["aws_db_*", "aws_rds_*", "aws_dynamodb_*", "aws_docdb_*", "aws_neptune_*", "aws_redshift_*", "aws_elasticache_*", "aws_memorydb_*", "aws_dax_*", "aws_keyspaces_*", "aws_timestreamwrite_*", "google_sql_*", "google_spanner_*", "google_bigtable_*", "google_firestore_*", "google_alloydb_*", "azurerm_*sql*", "azurerm_cosmosdb_*", "azurerm_redis_*"],
+      "when": "true",
+      "tier": 3,
+      "reason": "a tier-3 resource type (database): any change to it, a tag included"
+    },
+    {
+      "name": "tf:tag-only",
+      "when": "item.attrs.actions == [\"update\"] && has(item.fields) && size(item.fields) > 0 && allUnder(item.fields, [\"/tags\",\"/tags_all\",\"/labels\",\"/description\"])",
+      "tier": 1,
+      "reason": "an update that changes only tags, labels or the description"
+    }
+  ],
+  "changeRules": [
+    {"name": "tf:no-change", "when": "size(change.items) == 0", "tier": 1, "reason": "a plan that changes nothing clears only with its checks"},
+    {
+      "name": "tf:targeted",
+      "when": "has(change.subject.facts.targeted) && change.subject.facts.targeted == true",
+      "raise": 1,
+      "floor": 2,
+      "reason": "a plan made with -target: one tier up, at least 2"
+    },
+    {
+      "name": "tf:replace-requested",
+      "when": "change.items.exists(i, has(i.attrs) && has(i.attrs.actionReason) && i.attrs.actionReason == \"replace_by_request\")",
+      "raise": 1,
+      "floor": 2,
+      "reason": "a resource -replace names: one tier up, at least 2"
+    }
+  ],
+  "tests": [
+    {
+      "name": "a destroy in a protected workspace is tier 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_instance",
+            "id": "aws_instance.bastion",
+            "op": "delete",
+            "attrs": {"actions": ["delete"]}
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf:destroy"]}
+    },
+    {
+      "name": "a replace in a protected workspace is tier 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_instance",
+            "id": "aws_instance.bastion",
+            "op": "replace",
+            "attrs": {"actions": ["create", "delete"]}
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf:replace"]}
+    },
+    {
+      "name": "a destroy elsewhere is the default tier",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "protected": false
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_instance",
+            "id": "aws_instance.bastion",
+            "op": "delete",
+            "attrs": {"actions": ["delete"]}
+          }
+        ]
+      },
+      "expect": {"tier": 2, "rules": []}
+    },
+    {
+      "name": "an IAM role is tier 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_iam_role",
+            "id": "aws_iam_role.ci",
+            "op": "create",
+            "attrs": {"actions": ["create"]}
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf-type:iam"]}
+    },
+    {
+      "name": "a tag on an IAM role is still tier 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_iam_role",
+            "id": "aws_iam_role.ci",
+            "op": "update",
+            "attrs": {"actions": ["update"]},
+            "fields": ["/tags/Owner"]
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf-type:iam", "tf:tag-only"]}
+    },
+    {
+      "name": "a tag-only update is tier 1",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_vpc",
+            "id": "aws_vpc.lab",
+            "op": "update",
+            "attrs": {"actions": ["update"]},
+            "fields": ["/tags/Owner", "/tags_all/Owner"]
+          }
+        ]
+      },
+      "expect": {"tier": 1, "rules": ["tf:tag-only"]}
+    },
+    {
+      "name": "a description-only update is tier 1",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_ec2_managed_prefix_list",
+            "id": "aws_ec2_managed_prefix_list.office",
+            "op": "update",
+            "attrs": {"actions": ["update"]},
+            "fields": ["/description"]
+          }
+        ]
+      },
+      "expect": {"tier": 1, "rules": ["tf:tag-only"]}
+    },
+    {
+      "name": "an update beyond tags is the default tier",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_vpc",
+            "id": "aws_vpc.lab",
+            "op": "update",
+            "attrs": {"actions": ["update"]},
+            "fields": ["/tags/Owner", "/enable_dns_hostnames"]
+          }
+        ]
+      },
+      "expect": {"tier": 2, "rules": []}
+    },
+    {
+      "name": "an update naming no fields is the default tier",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_vpc",
+            "id": "aws_vpc.lab",
+            "op": "update",
+            "attrs": {"actions": ["update"]}
+          }
+        ]
+      },
+      "expect": {"tier": 2, "rules": []}
+    },
+    {
+      "name": "an empty plan is tier 1",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": []
+      },
+      "expect": {"tier": 1, "rules": ["tf:no-change"]}
+    },
+    {
+      "name": "-target lifts a tag-only update to 2",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": true,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_vpc",
+            "id": "aws_vpc.lab",
+            "op": "update",
+            "attrs": {"actions": ["update"]},
+            "fields": ["/tags/Owner"]
+          }
+        ]
+      },
+      "expect": {"tier": 2, "rules": ["tf:tag-only", "tf:targeted"]}
+    },
+    {
+      "name": "-target lifts a create to 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": true,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_subnet",
+            "id": "aws_subnet.c",
+            "op": "create",
+            "attrs": {"actions": ["create"]}
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf:targeted"]}
+    },
+    {
+      "name": "-replace lifts an unprotected replace to 3",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "protected": false
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_instance",
+            "id": "aws_instance.b",
+            "op": "replace",
+            "attrs": {"actions": ["delete", "create"], "actionReason": "replace_by_request"}
+          }
+        ]
+      },
+      "expect": {"tier": 3, "rules": ["tf:replace-requested"]}
+    },
+    {
+      "name": "an action list Terraform never writes is refused",
+      "description": {
+        "subject": {
+          "kind": "terraform-plan",
+          "version": 1,
+          "rootFn": "plan/1",
+          "root": "1111111111111111111111111111111111111111111111111111111111111111",
+          "facts": {
+            "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+            "versions": {
+              "terraform": "1.9.8",
+              "providers": {}
+            },
+            "targeted": false,
+            "planJsonDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "variableSetDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "target": {"scope": "", "environment": "lab", "app": "network"},
+        "source": {"repo": "example/infra", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        "describedBy": {"provider": "core"},
+        "items": [
+          {
+            "type": "aws_vpc",
+            "id": "aws_vpc.lab",
+            "op": "replace",
+            "attrs": {"actions": ["read"]}
+          }
+        ]
+      },
+      "expect": {"refused": "DG-UNBOUND"}
+    }
+  ]
 }

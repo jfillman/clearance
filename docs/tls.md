@@ -85,6 +85,9 @@ Secret (`grantExpiry.tls.existingSecret`) and its CA (`grantExpiry.tls.caBundle`
 
 ## Client side
 
+TLS says which server answered. It does not say that the core's signing key signed a clearance: for that, give the gates the
+core's key ([gate/trust-model.md](gate/trust-model.md)). Use both.
+
 Every client takes an optional CA file (`CLEARANCE_CA_FILE`, or `--ca-file`): extra roots trusted **besides** the system roots,
 for a private CA. The server is always verified; there is no skip setting. A missing or empty CA file stops the client at start.
 

@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -757,10 +756,14 @@ var indexedIDs = map[string]string{
 	"clearance_evidence_event":               "source.event_id",
 }
 
+// indexRowFile is PostgreSQL's source file that makes index rows, as an error names it.
+const indexRowFile = "indextuple.c"
+
 // idTooLong is the *store.IDTooLongError of a failed insert of a record, nil for any other failure. SQLSTATE 54000
 // (program_limit_exceeded) is also other limits, so it counts only when the database names one of indexedIDs' indexes,
-// or says it could not make an index row (a value too big even for a page, where it names none). It is for the
-// insert of a record alone: the same code from another statement says nothing about an identifier.
+// or raises the error where it makes an index row (a value too big even for a page, where it names none). The message
+// cannot tell: it is in the database's language. It is for the insert of a record alone: the same code from another
+// statement says nothing about an identifier.
 func idTooLong(err error) *store.IDTooLongError {
 	var pe *pgconn.PgError
 	if !errors.As(err, &pe) || pe.Code != "54000" {
@@ -769,7 +772,7 @@ func idTooLong(err error) *store.IDTooLongError {
 	if field, ok := indexedIDs[pe.ConstraintName]; ok {
 		return &store.IDTooLongError{Field: field}
 	}
-	if strings.HasPrefix(pe.Message, "index row ") {
+	if pe.File == indexRowFile {
 		return &store.IDTooLongError{}
 	}
 	return nil

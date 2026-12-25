@@ -151,9 +151,9 @@ func TestPostgresRefusesALongIndexKeyWith54000(t *testing.T) {
 		if !errors.As(err, &pe) {
 			t.Fatalf("%d bytes: %v", n, err)
 		}
-		t.Logf("%d bytes: SQLSTATE %s, constraint %q, %s", n, pe.Code, pe.ConstraintName, pe.Message)
-		if pe.Code != "54000" || pe.ConstraintName != "long_ids_v" && !strings.HasPrefix(pe.Message, "index row ") {
-			t.Errorf("%d bytes: SQLSTATE %s, constraint %q, %s", n, pe.Code, pe.ConstraintName, pe.Message)
+		t.Logf("%d bytes: SQLSTATE %s, constraint %q, %s: %s", n, pe.Code, pe.ConstraintName, pe.File, pe.Message)
+		if pe.Code != "54000" || pe.ConstraintName != "long_ids_v" && pe.File != "indextuple.c" {
+			t.Errorf("%d bytes: SQLSTATE %s, constraint %q, %s: %s", n, pe.Code, pe.ConstraintName, pe.File, pe.Message)
 		}
 	}
 }

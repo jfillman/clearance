@@ -125,6 +125,8 @@ arguments may be mixed (`changes show c-1 -o json`).
 | `evidence [--trace --business --tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
 | `watch [--types --app --change --tool --count --after]` | `GET /v1/stream` (server-sent events) |
 
+A filter with no value, such as `--app "$APP"` when `APP` is not set, is refused (exit 2): it would match everything.
+
 `--since` takes an RFC 3339 time, a date, or a span back from now (`30m`, `24h`, `7d`). `--limit` is 1 to 200 per page;
 `--all` follows the cursor (at most 2000 items).
 
@@ -313,8 +315,8 @@ checks each rule's `class` against the operational classes, and runs the pack's 
 names no `class` gets a warning, which does not change the exit code: a change on which no fired rule names a class is
 recorded as `availability`. It prints one block per
 pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
-to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
-built-in kind it prints the bound items only: those tiers are the core's code, and
+to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For
+`manifest-tree` it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
 
 ## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
@@ -450,6 +452,17 @@ clearance gate release --config gate.yaml --clearance <id>
 clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]
 clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
 ```
+
+`hold`, `release` and `run` also take `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`,
+which a pin implies ([What a gate trusts](gate/trust-model.md)).
+
+`clearance doctor gate --config gate.yaml [--repo owner/name] [--environment E] [--role ARN] [--read-role ARN]`
+(experimental) checks the apply path the gate declares from the operator's side and prints `verified`, `claimed` or
+`failed` per item: the GitHub environment's protection rule through the GitHub App (`CLEARANCE_GITHUB_APP_ID` and
+`CLEARANCE_GITHUB_APP_KEY_FILE`), and for `role-trust` the apply role's trust policy through `iam:GetRole`. It exits 0
+when no item failed, 1 when one did or the file is invalid, and 2 for usage
+([cli-gate.md](cli-gate.md#the-apply-path)). Its `verified` is the doctor's own reading; the core records apply paths
+as `claimed` for now.
 
 ## Exit codes
 

@@ -487,9 +487,9 @@ func (h *harness) gateOutcomeMismatch(ctx context.Context) {
 	h.rep.add(id, title, pass, detail)
 }
 
-// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A built-in kind's tiers are the core's Go, so its
-// definition carries none. A kind of a pack is the one the harness loaded from the pack (kinds.ParsePack, after its
-// signature), the same document the core loaded.
+// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A kind of a pack is the one the harness loaded from the
+// pack (kinds.ParsePack, after its signature), the same document the core loaded; terraform-plan is the embedded kind,
+// whose tiers are its rules (SDK-6). A kind whose tiers are the core's Go (builtin: manifest-tree) carries none.
 func (h *harness) gateFixtures() {
 	const id, title = "gate.kind-fixtures", "the kind's fixture tests pass"
 	var k *kinds.Compiled
