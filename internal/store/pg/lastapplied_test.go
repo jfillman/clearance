@@ -137,6 +137,20 @@ func TestLastAppliedIsFilledFromTheChain(t *testing.T) {
 	if l, err := s.LastApplied(bg, "k1", "prod", "resync"); err != nil || l.Seq != again || l.InTime == nil || !*l.InTime {
 		t.Fatalf("%+v %v", l, err)
 	}
+	// Issue 753: the target was synced again between the fill's read and its write. The answer is of the earlier run, so the
+	// row stays as it is, and the next fill judges the run that is in it.
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		return tx.PutLastApplied(bg, store.LastApplied{Cluster: "k1", Env: "prod", App: "resync", ChangeID: "r1", Seq: again + 1, At: t0})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := s.pool.Exec(bg, fillPutSQL, "k1", "prod", "resync", "r1", again, true)
+	if err != nil || tag.RowsAffected() != 0 {
+		t.Fatalf("the fill wrote its answer onto a newer run: %v %v", tag, err)
+	}
+	if l, err := s.LastApplied(bg, "k1", "prod", "resync"); err != nil || l.Seq != again+1 || l.InTime != nil {
+		t.Fatalf("%+v %v", l, err)
+	}
 }
 
 // The fill runs at every start, so its cost on a large table matters: 100,000 changes of about 3 KB on 500 targets (2,000 on

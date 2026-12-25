@@ -42,7 +42,9 @@ func running(last *store.LastApplied) bool { return last != nil && last.InTime !
 
 // runs is whether its target runs c, for a change that a new head supersedes: its token stays in the grant feed until a
 // successor is applied. The target's row decides. Without one, or when c's own outcome is newer than it (a core of an earlier
-// release recorded that outcome after a rollback, and the store's fill has not come to it), c's outcome does.
+// release recorded that outcome after a rollback, and the store's fill has not come to it), c's outcome does. A row that
+// says false is of a change applied too late or replaced by a tree of no change (endsRun): no token is kept for it. One
+// that does not know yet (nil) keeps it, so that no running version loses its grant before the fill.
 func runs(ctx context.Context, r store.Reader, c *Change) (bool, error) {
 	if !isTree(c) {
 		return applied(c), nil
@@ -54,7 +56,7 @@ func runs(ctx context.Context, r store.Reader, c *Change) (bool, error) {
 	case err != nil:
 		return false, fmt.Errorf("gate: %w", err)
 	}
-	return l.ChangeID == c.ID || (applied(c) && c.Outcome.Seq > l.Seq), nil
+	return (l.ChangeID == c.ID && (l.InTime == nil || *l.InTime)) || (applied(c) && c.Outcome.Seq > l.Seq), nil
 }
 
 // nowRuns records that the outcome at seq applied c: its target runs it from now on.
@@ -81,6 +83,59 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 		}
 	}
 	w.err = w.tx.PutLastApplied(w.ctx, l)
+}
+
+// endsRun ends the exemption of the version a target ran when ev, an outcome attached to no change (id is the change it
+// names, or ""), applied another tree there: the version has its horizon again, and one that a new head superseded loses its
+// token, as after an attached apply. Only an outcome that shows it does this: its objects carry one tree (no mixed stamps),
+// which is not the running change's, and it does not name that change. A sync of the running version can come without an id
+// too, and objects without any stamp say nothing about what runs. The row then says false, not unknown, so neither the
+// store's fill nor RecoverLapsed gives the token back; a rollback within the horizon does (nowRuns).
+func (w *writer) endsRun(ev store.Event, id string) {
+	oc, _ := ev["outcome"].(map[string]any)
+	if ok, _ := oc["applied"].(bool); w.err != nil || !ok {
+		return
+	}
+	if mixed, _ := oc["mixed_stamps"].(bool); mixed {
+		return
+	}
+	ch, _ := ev["change"].(map[string]any)
+	tree, _ := ch["tree"].(string)
+	if tree == "" {
+		dg, _ := oc["digests"].(map[string]any)
+		tree, _ = dg["sha256"].(string)
+	}
+	if tree == "" || Unbound(tree) {
+		return
+	}
+	d, _ := ev["destination"].(map[string]any)
+	cluster, _ := d["cluster"].(string)
+	env, _ := d["environment"].(string)
+	app, _ := ev["app"].(string)
+	l, err := w.tx.LastApplied(w.ctx, cluster, env, app)
+	if errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		w.err = fmt.Errorf("gate: %w", err)
+		return
+	}
+	if l.ChangeID == id || (l.InTime != nil && !*l.InTime) {
+		return
+	}
+	c, err := load(w.ctx, w.tx, l.ChangeID)
+	if err != nil {
+		w.err = err
+		return
+	}
+	if c == nil || c.TreeDigest == "" || Unbound(c.TreeDigest) || bareHex(c.TreeDigest) == bareHex(tree) {
+		return
+	}
+	no := false
+	l.InTime = &no
+	if w.err = w.tx.PutLastApplied(w.ctx, l); w.err == nil && c.State == StateSuperseded {
+		w.revoke(c, "another tree applied", map[string]any{"tree": bareHex(tree)})
+	}
 }
 
 // RecoverLapsed gives running versions the token back that a core before this rule let lapse at the horizon, and returns

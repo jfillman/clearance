@@ -84,6 +84,16 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 			if live, w.err = runs(w.ctx, w.tx, c); w.err != nil {
 				return
 			}
+			if live && w.now.After(horizon(c)) {
+				// Past its horizon only a version known to have been applied in time has a token to keep. One applied late has
+				// at most a lapsed one that no refresh has revoked yet, and a superseded change's token has no horizon.
+				last, err := lastApplied(w.ctx, w.tx, c)
+				if err != nil {
+					w.err = err
+					return
+				}
+				live = running(last)
+			}
 		}
 		if live {
 			// The change its target runs stays live on its cluster until a successor applies (retireSuperseded): its token

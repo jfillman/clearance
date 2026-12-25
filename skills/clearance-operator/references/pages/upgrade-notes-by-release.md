@@ -349,14 +349,17 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
 
 - **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
   lost it this way. The Argo CD agent then writes the grant again.
-- **Before you set a cluster to `Deny`**, check that each protected namespace has a grant with `true` under `VALID`. `<domain>`
-  is your `productDomain`:
+- **Before you set a cluster to `Deny`**, check every application that deploys to a protected namespace. One line for each
+  namespace is not enough, because applications can share one. `<domain>` is your `productDomain`:
 
     ```shell
-    kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
+    kubectl get clearancegrants.<domain> -A -L '<domain>/app'
     ```
 
-  An empty list means that no grant was found, not that all is well.
+  Each application needs a line with its name under `APP`, the change it runs under `CLEARANCE` and `true` under `VALID`. A line
+  for a newer change does not cover the version that runs. A merged grant has no name under `APP`: look for the application in
+  the `app` fields of its `spec.objects`. An application you do not find has no valid grant, and an empty list means that no
+  grant was found, not that all is well.
 
   The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
 
