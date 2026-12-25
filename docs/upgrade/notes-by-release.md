@@ -393,7 +393,7 @@ prune and the deletion of the Argo CD Application leave the database in place
   turn one off in the sync that brings 0.78.0.
 - An uninstall now leaves the database behind. If you do not want it, delete it by name.
 
-## 0.78.0: a running version keeps its clearance
+## 0.78.0: a running version keeps its clearance {#running-version-keeps-its-clearance}
 
 Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant
 ended with it, so with the admission policy in `Deny` the namespace refused every matched write until the next release. From
@@ -401,7 +401,19 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
 ([tokens.md](../core/tokens.md#nonce-replay-and-a-new-head)).
 
 - **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
-  lost it this way, and logs the change ids. Wait for that before you set a cluster to `Deny`.
+  lost it this way. The Argo CD agent then writes the grant again.
+- **Before you set a cluster to `Deny`**, check that each protected namespace has a grant with `true` under `VALID`:
+
+    ```shell
+    kubectl get clearancegrants -A -l clearance.hangar.io/active=true
+    ```
+
+  The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
+
+    ```
+    "msg":"gate: running versions whose token had lapsed have it again","changes":["ch-…"]
+    ```
+
 - **Old exceptions.** While such a version had no grant, the Argo CD agent reported its objects as `deploy.exception` (`hash listed
   by no grant`). Those records stay in the chain. They name no change, so they do not stop the core from giving the token back.
 - **A version first applied after its 7 days** gets no token. Release it again.
