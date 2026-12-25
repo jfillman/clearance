@@ -353,6 +353,13 @@ several busy connections to one pod can now get denials it did not get before.**
 If the log shows them under ordinary load, raise `extauthz.maxCallsInFlight`, and `extauthz.resources.limits.memory` by about
 `8Mi` for each call more ([extauthz.md](../core/extauthz.md)).
 
+## 0.77.0: `clearance packet` needs a place for temporary files
+
+Only a job that runs `clearance packet` with a read-only root file system, or with little disk, has to look at this. The
+command no longer holds the chain in memory: it writes the records from the window's start on to temporary files in
+`$TMPDIR` (`/tmp` when unset). **Where it cannot write there, it fails.** In a pod, mount an `emptyDir` there, one not backed by
+memory, with room for about the size of those records ([packet.md](../packet.md#memory-and-disk)).
+
 ## 0.77.0: mirrored streams are indexed after the first start
 
 Migration 9 (`sync-index`, expand) adds `clearance_sync_index` and `clearance_sync_index_state`, for
