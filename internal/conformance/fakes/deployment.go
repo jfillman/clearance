@@ -47,7 +47,8 @@ func NewDeployment(name, version string) *Deployment {
 	return p
 }
 
-// treeRoot is the fake's tree/1: render.TreeDigest of the artifact's objects.
+// treeRoot is the fake's tree/1: render.TreeDigest of the artifact's objects. It is there for the root route only: the
+// fake's own flow hashes its artifact plainly. A real gate serves the function its flow uses.
 func (p *Deployment) treeRoot(artifact []byte) (string, error) {
 	if p.UnsortedTree {
 		return unsortedTreeRoot(artifact)

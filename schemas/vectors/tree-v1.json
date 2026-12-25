@@ -39,6 +39,16 @@
       "name": "keys out of order",
       "artifact": "bWV0YWRhdGE6CiAgbmFtZXNwYWNlOiBzaG9wCiAgbmFtZTogb3JkZXIKa2luZDogQ29uZmlnTWFwCmRhdGE6CiAgemVicmE6IGxhc3QKICBhcHBsZTogZmlyc3QKICBCYW5hbmE6IGNhcGl0YWxzIHNvcnQgYmVmb3JlIGxvd2VyIGNhc2UKICBhYTogdHdvIGxldHRlcnMKICBhOiBvbmUgbGV0dGVyCmFwaVZlcnNpb246IHYxCmJpbmFyeURhdGE6IHt9Cg==",
       "root": "9d6c63339e6b561e3bebb3cb2f19e40a224faf6760b21609c1671ad9c2a1abc9"
+    },
+    {
+      "name": "a string that needs escapes",
+      "artifact": "YXBpVmVyc2lvbjogdjEKa2luZDogQ29uZmlnTWFwCm1ldGFkYXRhOgogIG5hbWU6IGVzY2FwZXMKICBuYW1lc3BhY2U6IHNob3AKZGF0YToKICB0ZXh0OiAibGluZSBvbmVcbmxpbmUgdHdvXHR0YWIgXCJxdW90ZWRcIiBiYWNrXFxzbGFzaCBceDAxIFx4N2YgZW5kXG4iCg==",
+      "root": "791198f304391acbac5e33854a5b9218c1277fd219944e6efddc8baca0724a3e"
+    },
+    {
+      "name": "scalars that are not text",
+      "artifact": "YXBpVmVyc2lvbjogZXhhbXBsZS5jb20vdjEKa2luZDogU2V0dGluZ3MKbWV0YWRhdGE6CiAgbmFtZTogc2NhbGFycwogIG5hbWVzcGFjZTogc2hvcApzcGVjOgogIGZyYWN0aW9uOiAwLjUKICBuZWdhdGl2ZTogLTcKICBlbmFibGVkOiB0cnVlCiAgZGlzYWJsZWQ6IGZhbHNlCiAgbm90aGluZzogbnVsbAogIGVtcHR5VGV4dDogIiIKICBlbXB0eU1hcDoge30KICBlbXB0eUxpc3Q6IFtdCg==",
+      "root": "4e1ecb7ce909eaf86739db95afff27caf475f9a8c150159d708841402bfdf827"
     }
   ],
   "suite": "tree/1"
