@@ -1,0 +1,24 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [FAIL] packet.json: schema is "clearance.packet/v9", this verifier reads clearance.packet/v1
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [PASS] ledger: inclusion proofs: 19 records under the checkpoint (20 records) each prove into its root
+      trust: keys you supplied
+      - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained but not seen by a witness
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1

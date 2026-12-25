@@ -167,6 +167,29 @@ ledger, packet builder, server, `pgx` or `database/sql`; `TestVerifierLinksNothi
 appears. To make that true the signing side of attestations (`Attestor`, `BuildStatement`) moved from `internal/attest`
 to `internal/attestor`; the verify side stayed.
 
+## Memory and file size
+
+The verifier reads the records one line at a time and the inclusion proofs one at a time. It does not hold them, so a large
+packet does not need a large machine. What memory still grows with:
+
+- **The records**: about 150 bytes for each one, for its `seq`, its hash and how it is counted.
+- **The observations in the window**: a few fields of each, to rebuild the coverage statements.
+- **`packet.json`**: its text is held once, while it is decoded. A packet with many changes is the one that needs memory.
+
+Measured on 2026-12-25 with 100,000 records of about 1 KB, all under the checkpoint: the verifier held 22 MiB at most.
+
+Two kinds of packet need more, because part of them is read again in the way that takes memory. The result is the same.
+
+- A `proofs.json` that is not written as `clearance packet` writes it (damaged, a key twice, an unknown key) is read whole.
+- When the records are not in `seq` order, or the header writes its times in another form than the records do, the
+  observation records are held.
+
+If you verify packets from people you do not trust, run the verifier with a memory limit. If it runs out of memory, the packet
+has not passed.
+
+**A file over 1 GiB is refused**, and the packet then fails. `clearance packet` prints a warning when it writes such a file.
+Make packets of shorter windows instead.
+
 ## What it cannot do
 
 - It cannot show that a record was *right*, only that it is the record the log committed to and that the packet's

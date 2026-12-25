@@ -91,3 +91,36 @@ func TestPacketOSCALCommand(t *testing.T) {
 		t.Error("unknown mapping")
 	}
 }
+
+// A file of the packet over what `clearance verify` reads is named on stderr; the packet is written all the same.
+func TestPacketCommandWarnsOfAFileVerifyRefuses(t *testing.T) {
+	chain := packetChainFile(t)
+	run := func(limit int64) (dir, stderr string) {
+		was := verifyMaxFile
+		verifyMaxFile = limit
+		defer func() { verifyMaxFile = was }()
+		dir = filepath.Join(t.TempDir(), "p")
+		var so, se bytes.Buffer
+		if rc := packetRun(context.Background(), []string{"--file", chain, "--from", "2026-11-01", "--to", "2026-11-08", "--out", dir}, &so, &se); rc != 0 {
+			t.Fatalf("%d %s", rc, se.String())
+		}
+		return dir, se.String()
+	}
+	dir, said := run(verifyMaxFile)
+	if strings.Contains(said, "WARNING") {
+		t.Fatalf("a small packet: %q", said)
+	}
+	st, err := os.Stat(filepath.Join(dir, "evidence/records.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const warning = "WARNING: evidence/records.jsonl is"
+	if _, said := run(st.Size()); strings.Contains(said, warning) {
+		t.Errorf("a file of the limit's size: %q", said)
+	}
+	if dir, said := run(st.Size() - 1); !strings.Contains(said, warning) {
+		t.Errorf("a file over the limit: %q", said)
+	} else if _, err := os.Stat(filepath.Join(dir, "MANIFEST.json")); err != nil {
+		t.Error(err)
+	}
+}

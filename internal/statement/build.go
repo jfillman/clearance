@@ -151,6 +151,16 @@ type Derived struct {
 // compared with each other (the by-class list with its rows); a packet that disagrees with itself is an error, not a
 // statement.
 func Summarize(packetJSON, recordsJSONL []byte, profile string) (*Derived, error) {
+	return summarize(packetJSON, func() ([]SeqHash, error) { return RecordsOf(recordsJSONL) }, profile)
+}
+
+// SummarizeRecords is Summarize for a reader that read the records itself, line by line (RecordOf). recErr is what was
+// wrong with them, reported where Summarize would: after what is wrong with the packet's header.
+func SummarizeRecords(packetJSON []byte, recs []SeqHash, recErr error, profile string) (*Derived, error) {
+	return summarize(packetJSON, func() ([]SeqHash, error) { return recs, recErr }, profile)
+}
+
+func summarize(packetJSON []byte, records func() ([]SeqHash, error), profile string) (*Derived, error) {
 	if len(packetJSON) > MaxPacketJSON {
 		return nil, errors.New("packet.json is too large")
 	}
@@ -169,7 +179,7 @@ func Summarize(packetJSON, recordsJSONL []byte, profile string) (*Derived, error
 	if len(p.Coverage.Scopes) > MaxScopes {
 		return nil, fmt.Errorf("the packet has more than %d observed scopes", MaxScopes)
 	}
-	recs, err := RecordsOf(recordsJSONL)
+	recs, err := records()
 	if err != nil {
 		return nil, err
 	}
