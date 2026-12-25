@@ -49,3 +49,19 @@ func TestDoctorDirectoryBackstageNames(t *testing.T) {
 		}
 	}
 }
+
+// People with an email address and no login are named on the terminal, and only counted in a support bundle.
+func TestDoctorDirectoryPeopleWithoutALogin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory.yaml")
+	_ = os.WriteFile(path, []byte("apiVersion: clearance.directory/v1\ngroups:\n  a:\n    members: [user:erin@example.com, user:fay@example.com, user:gus]\napps:\n  web:\n    owner: a\n"), 0o600)
+	t.Setenv("CLEARANCE_DIRECTORY_FILE", path)
+	t.Setenv("CLEARANCE_APPROVER_ALIASES", "fay@example.com=fay")
+	var out, errb bytes.Buffer
+	if code := cli.Main(context.Background(), []string{"doctor", "directory"}, &out, &errb); code != 0 ||
+		strings.Count(out.String(), "[email-only]") != 1 || !strings.Contains(out.String(), "user:erin@example.com has no login") {
+		t.Errorf("the terminal: %d %s%s", code, out.String(), errb.String())
+	}
+	if text := doctorText(); !strings.Contains(text, "1 of 3 people have an email address and no login") || strings.Contains(text, "erin") {
+		t.Errorf("the support bundle: %s", text)
+	}
+}

@@ -150,7 +150,9 @@ clearance doctor directory --file directory.yaml --apps web,pipeline
 ```
 
 It names the file in use and its hash, exits 1 if the file is invalid, and warns on: an app whose owner group has no members (a
-change nobody can clear), an app named in `--apps` that the file does not list (no owner), and a group that owns no app. The general
+change nobody can clear), an app named in `--apps` that the file does not list (no owner), a group that owns no app, and a member who has an email address and no login, itself or by an approver alias
+(`CLEARANCE_APPROVER_ALIASES`, read from the environment): a change proposed under that person's login could be cleared by
+them ([people.md](gate/people.md)). A support bundle has the number of such members, not their names. The general
 `clearance doctor` (N-3) is not built; this is its directory check.
 
 ## Not in this
