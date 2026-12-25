@@ -303,13 +303,15 @@ One release version covers the images, the charts and the clients: `vX.Y.Z` name
 Python client are built at that version.
 
 Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
-revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
-in that release's copy of the document, which is also a release asset.
+revision is additive (a new route, a new optional field); a major revision is breaking. The one exception, a security fix in
+a patch release, is below. The revision a release shipped is in that release's copy of the document, which is also a
+release asset.
 
 | Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
+| `clearance-core.json` | 1.3.0 | v0.76.1 |
 | `clearance-core.json` | 1.4.0 | v0.77.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
@@ -331,7 +333,9 @@ While the core is 0.x:
 
 - A breaking change to a stable item needs a **minor** release bump, a CHANGELOG entry under a **Breaking** heading, and
   an upgrade note in [upgrade.md](upgrade.md).
-- Patch releases never break a stable item.
+- Patch releases never break a stable item, with one exception: a security fix may narrow what a stable item accepts in a
+  patch release. Its entry stands under **Security** and says what is refused now, an upgrade note says what to do, and
+  the contract's revision moves by a minor step.
 
 From 1.0 the release version follows [semantic versioning](https://semver.org/spec/v2.0.0.html): a breaking change to a
 stable item is a major release.
