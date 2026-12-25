@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The settings of charts/clearance that a pull request adds, removes or gives another default.
+"""The settings of charts/clearance that a pull request adds, removes or gives another default or level.
 
   settings_diff.py --base REV [--head REV] [--text-file FILE]
 
@@ -63,9 +63,13 @@ def settings(values_text, data_text, whole=()):
 
 
 def compare(base, head):
-    """-> (added, removed, changed): names, in order."""
+    """-> (added, removed, changed, moved): names, in order. `changed` have another default, `moved` another level (a level
+    is the number and the feature); a name can be in both. A level that is gone is a setting without a level, not a move,
+    and a side without any level (before there were marks) has none to compare."""
+    both = sorted(set(base) & set(head))
     return (sorted(set(head) - set(base)), sorted(set(base) - set(head)),
-            sorted(n for n in set(base) & set(head) if not s.same(base[n][0], head[n][0])))
+            [n for n in both if not s.same(base[n][0], head[n][0])],
+            [n for n in both if base[n][1] and head[n][1] and base[n][1] != head[n][1]])
 
 
 def top(name):
@@ -99,9 +103,9 @@ def level(mark):
 def report(base, head, text_of_the_request):
     """-> (the summary in Markdown, or "" when there is nothing to say; the failures, one line of plain text each).
     text_of_the_request() is asked only when there is a new top-level name."""
-    added, removed, changed = compare(base, head)
+    added, removed, changed, moved = compare(base, head)
     unlevelled = sorted(n for n, (_, mark) in head.items() if not mark)
-    if not (added or removed or changed or unlevelled):
+    if not (added or removed or changed or moved or unlevelled):
         return "", []
     failures = []
     if unlevelled:
@@ -117,8 +121,8 @@ def report(base, head, text_of_the_request):
                              "name it in the title or the description and say why it does not belong under another name, "
                              "then re-run the failed jobs: the step reads the text again."))
     out = ["## Settings of charts/clearance", "",
-           "%d added, %d removed, %d with another default. **Settings now: %d** (before: %d)." % (
-               len(added), len(removed), len(changed), len(head), len(base)), ""]
+           "%d added, %d removed, %d with another default, %d with another level. **Settings now: %d** (before: %d)." % (
+               len(added), len(removed), len(changed), len(moved), len(head), len(base)), ""]
     for title, names, side in (("Added", added, head), ("Removed", removed, base)):
         if names:
             out += ["### " + title, "", "| Setting | Default | Level |", "|---|---|---|"]
@@ -127,6 +131,9 @@ def report(base, head, text_of_the_request):
         out += ["### Another default", "", "| Setting | Before | Now | Level |", "|---|---|---|---|"]
         out += ["| %s | %s | %s | %s |" % (code(n), default(base[n][0]), default(head[n][0]), level(head[n][1])) for n in changed]
         out.append("")
+    if moved:
+        out += ["### Another level", "", "| Setting | Before | Now |", "|---|---|---|"]
+        out += ["| %s | %s | %s |" % (code(n), level(base[n][1]), level(head[n][1])) for n in moved] + [""]
     lines = []
     for title, names, what in failures:
         out += ["### Failed: " + title, "", ", ".join(code(n) for n in names), "", "To fix: " + what, ""]

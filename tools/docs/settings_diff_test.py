@@ -43,10 +43,22 @@ class Report(unittest.TestCase):
     def test_added_removed_and_changed(self):
         summary, failures, _ = run(BASE.replace("seconds: 60", "seconds: 90").replace("  old: x\n", "  new: true\n"))
         self.assertEqual(failures, [])
-        self.assertIn("1 added, 1 removed, 1 with another default. **Settings now: 2** (before: 2).", summary)
+        self.assertIn("1 added, 1 removed, 1 with another default, 0 with another level. **Settings now: 2** (before: 2).", summary)
         self.assertIn("### Added\n\n| Setting | Default | Level |\n|---|---|---|\n| <code>gate.new</code> | <code>true</code> | 1 |", summary)
         self.assertIn("### Removed\n\n| Setting | Default | Level |\n|---|---|---|\n| <code>gate.old</code> | <code>x</code> | 1 |", summary)
         self.assertIn("| <code>gate.seconds</code> | <code>60</code> | <code>90</code> | 1 |", summary)
+
+    def test_another_level_alone_is_shown_and_does_not_fail(self):
+        for mark, now in (("level=4 feature=base", "4"), ("level=1 feature=slack", "1, slack")):
+            summary, failures, asked = run(BASE.replace("level=1 feature=base", mark))
+            self.assertEqual((failures, asked), ([], 0))
+            self.assertIn("0 added, 0 removed, 0 with another default, 2 with another level. **Settings now: 2**", summary)
+            self.assertIn("### Another level\n\n| Setting | Before | Now |\n|---|---|---|\n| <code>gate.old</code> | 1 | %s |\n" % now, summary)
+            self.assertNotIn("### Another default", summary)
+        # with another default too, it is in both tables
+        both = run(BASE.replace("level=1", "level=2").replace("60", "90"))[0]
+        self.assertIn("| <code>gate.seconds</code> | <code>60</code> | <code>90</code> | 2 |", both)
+        self.assertIn("| <code>gate.seconds</code> | 1 | 2 |", both)
 
     def test_false_is_not_zero(self):
         self.assertIn("1 with another default", run(BASE.replace("60", "0"), BASE.replace("60", "false"))[0])
