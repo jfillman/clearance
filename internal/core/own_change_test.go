@@ -23,7 +23,7 @@ import (
 )
 
 // The check docs/gate/people.md asks of every operator, through the core's API with a signed ID token: Dana proposes a
-// change (CI names her by her Git login, user:dana) and tries to clear it. By default she signs in with her email address,
+// change (CI names the proposer by Git login, user:dana) and tries to clear it. By default the sign-in name is the email address,
 // so the names do not match, the clear goes through and is counted not-comparable. With an approver alias, or with the
 // login as the sign-in name, it is refused.
 func TestTheAuthorSignsInAndTriesToClear(t *testing.T) {
