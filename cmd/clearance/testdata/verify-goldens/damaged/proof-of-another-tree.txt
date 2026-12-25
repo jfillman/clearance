@@ -1,0 +1,28 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [FAIL] ledger: inclusion proofs: 2 problem(s)
+      trust: keys you supplied
+      - seq 4: its proof is for a tree of 2 records, the checkpoint has 20
+      - seq 4 is under the checkpoint and has no valid inclusion proof
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1

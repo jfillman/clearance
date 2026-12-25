@@ -1,0 +1,32 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [FAIL] records: hashes and chain links: 2 problem(s) in 40 records
+      - line 1 (seq 0): ALTERED. It states hash 7ea32ba8e063... and its content hashes to ff63c1f38a69...
+      - seq 1 (line 2): its prev_hash is not the hash of seq 0 (line 1): seq 0 or seq 1 was altered or replaced
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [FAIL] ledger: inclusion proofs: 2 problem(s)
+      trust: keys you supplied
+      - seq 0: the log committed to hash 7ea32ba8e063... and the record now hashes to ff63c1f38a69...: the record was changed after it was logged
+      - seq 0 is under the checkpoint and has no valid inclusion proof
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [FAIL] packet.json: each scope's coverage statement recomputes from the records: 2 statement figure(s) no longer recompute
+      - scope acct-one, feed state: the packet says healthy, the records give blind
+      - scope acct-one, seconds that could not be seen: the packet says 0, the records give 129600
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1

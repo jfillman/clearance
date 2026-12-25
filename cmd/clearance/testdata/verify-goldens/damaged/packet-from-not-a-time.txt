@@ -1,0 +1,57 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [PASS] ledger: inclusion proofs: 19 records under the checkpoint (20 records) each prove into its root
+      trust: keys you supplied
+      - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained but not seen by a witness
+  [FAIL] packet.json: counted figures recompute from the records: 30 figure(s) no longer recompute
+      - coverage x assurance: attempted-refused recorded-not-checkpointed: the packet says 1, the records give 0
+      - coverage x assurance: attempted-refused total: the packet says 1, the records give 0
+      - coverage x assurance: authorized-and-verified checkpointed: the packet says 13, the records give 0
+      - coverage x assurance: authorized-and-verified recorded-not-checkpointed: the packet says 6, the records give 0
+      - coverage x assurance: authorized-and-verified total: the packet says 19, the records give 0
+      - coverage x assurance: break-glass recorded-not-checkpointed: the packet says 1, the records give 0
+      - coverage x assurance: break-glass total: the packet says 1, the records give 0
+      - coverage x assurance: coverage-unavailable checkpointed: the packet says 1, the records give 0
+      - coverage x assurance: coverage-unavailable recorded-not-checkpointed: the packet says 1, the records give 0
+      - coverage x assurance: coverage-unavailable total: the packet says 2, the records give 0
+      - coverage x assurance: observed-not-attributed checkpointed: the packet says 2, the records give 0
+      - coverage x assurance: observed-not-attributed recorded-not-checkpointed: the packet says 7, the records give 0
+      - coverage x assurance: observed-not-attributed total: the packet says 9, the records give 0
+      - coverage x assurance: out-of-band-detected recorded-not-checkpointed: the packet says 4, the records give 0
+      - coverage x assurance: out-of-band-detected total: the packet says 4, the records give 0
+      - coverage x assurance: recorded-not-gated recorded-not-checkpointed: the packet says 1, the records give 0
+      - coverage x assurance: recorded-not-gated total: the packet says 1, the records give 0
+      - coverage: records attempted-refused: the packet says 1, the records give 0
+      - coverage: records authorized-and-verified: the packet says 19, the records give 0
+      - coverage: records break-glass: the packet says 1, the records give 0
+      - coverage: records checkpointed: the packet says 16, the records give 0
+      - coverage: records coverage-unavailable: the packet says 2, the records give 0
+      - coverage: records observed-not-attributed: the packet says 9, the records give 0
+      - coverage: records out-of-band-detected: the packet says 4, the records give 0
+      - coverage: records recorded-not-checkpointed: the packet says 21, the records give 0
+      - coverage: records recorded-not-gated: the packet says 1, the records give 0
+      - coverage: total records: the packet says 37, the records give 0
+      - header: first seq in the window: the packet says 4, the records give -1
+      - header: last seq in the window: the packet says 40, the records give -1
+      - header: records in the window: the packet says 37, the records give 0
+  [FAIL] packet.json: each scope's coverage statement recomputes from the records: the header's from, to and generated_at are not RFC 3339 times: the statements cannot be rebuilt
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1
