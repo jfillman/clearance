@@ -415,8 +415,7 @@ note "PASS the production prompt's folder installs with no edit at $version: ${p
 
 # RUNBOOK.md, step 8a: the CI job's service account registers a change that alice wrote. It must be held for people. This
 # needs the way to the API server that the folder opens (Q8), which says who the caller is: a wrong address is a 401 here.
-kubectl create namespace ci
-kubectl -n ci create serviceaccount deploy-gate
+# Part 2 made that account: the example's values name the same one.
 mkdir -p "$work/change/before" "$work/change/after"
 for d in before:1 after:2; do
   cat > "$work/change/${d%:*}/app.yaml" <<Y
