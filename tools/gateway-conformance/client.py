@@ -199,18 +199,21 @@ def recovered():
 
 def adapter_back():
     """After the adapter returns, the gateway may still deny a call (an old connection or endpoint). Wait, for at most
-    30 s, until 10 calls in a row are allowed; from then on every call must be."""
-    session, denied, row, status, body = session_id(), 0, 0, None, None
+    30 s, until 10 calls in a row are allowed; from then on every call must be. Only an allowed call with its record and
+    the gateway's own denial are expected here: any other answer fails at once."""
+    session, denied, row = session_id(), 0, 0
     end = time.monotonic() + 30
     while row < 10 and time.monotonic() < end:
-        status, _, body = call("catalog.read", session)
-        if status == 200:
+        status, h, body = call("catalog.read", session)
+        if status == 200 and "clearance-record" in h:
             row += 1
-        else:
+        elif status == 403 and body == "authorization failed" and "clearance-record" not in h:
             denied, row = denied + 1, 0
             time.sleep(0.2)
-    check("adapter back: 10 calls in a row are allowed within 30 s", row == 10,
-          f"{denied} calls denied before" if row == 10 else (denied, status, body))
+        else:
+            check("adapter back: a call is allowed with its record, or denied by the gateway", False, (status, h, body))
+            return
+    check("adapter back: 10 calls in a row are allowed within 30 s", row == 10, f"{denied} calls denied before")
 
 
 def verify():
