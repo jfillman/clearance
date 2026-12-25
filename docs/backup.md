@@ -201,7 +201,8 @@ starts from a database that matches what the witness holds.
    scratch database. Drop the scratch database. The live database and the witness are unchanged.
 
 **Drill 1b, the same restore without the check (negative).** It shows what the core does by itself. It breaks the live
-database, so do it last, on a cluster you throw away.
+database, so do it last, on a cluster you throw away. `tools/chart-install-test/restore-drill.sh` runs
+this drill on kind.
 
 1. Take a database backup, write more records and wait for the next witnessed checkpoint, as in drill 1.
 2. Stop the core and `clearance-api`. Delete the database and the ledger volume's claim, and restore the backup into
