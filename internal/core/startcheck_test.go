@@ -131,6 +131,7 @@ type startOpt struct {
 	logs    io.Writer
 	off     bool
 	sync    *syncsend.Config
+	stall   time.Duration // the ledger's StallAfter (0: longer than any test, so a slow machine writes no ledger.state record)
 }
 
 func (r *startRig) config(dsn string, o startOpt) Config {
@@ -180,6 +181,9 @@ func (r *startRig) config(dsn string, o startOpt) Config {
 		r.t.Fatal(err)
 	}
 	lcfg.Log.CheckpointInterval, lcfg.Log.WitnessTimeout, lcfg.Log.BatchAge, lcfg.PollEvery = 200*time.Millisecond, 2*time.Second, 20*time.Millisecond, 50*time.Millisecond
+	if lcfg.StallAfter = o.stall; o.stall == 0 {
+		lcfg.StallAfter = time.Hour
+	}
 	cfg.Ledger = lcfg
 	return cfg
 }
@@ -497,26 +501,52 @@ func TestACoreStartedOnAnotherTreeOfTheSameSize(t *testing.T) {
 }
 
 // A core killed after the witness's answer and before it stored the checkpoint: the witness is ahead of the stored
-// checkpoint and the chain holds that many records. It starts, and the ledger goes on.
+// checkpoint and the chain holds that many records. It starts, and the ledger goes on. The wait counts from the stored
+// checkpoint, so a start later than StallAfter also writes one ledger.state record; nothing else but the posted records is
+// written, and nothing twice.
 func TestACoreKilledBeforeItStoredTheCheckpointContinues(t *testing.T) {
-	r := newStartRig(t, "wa")
-	stored := r.grow(r.dsn, 2, startOpt{})
-	n := r.grow(r.dsn, 3, startOpt{})
-	sqlRun(t, r.dsn, `DELETE FROM clearance_ledger_checkpoints WHERE size > $1`, stored)
-	if s := sqlText(t, r.dsn, `SELECT max(size)::text FROM clearance_ledger_checkpoints`); s != fmt.Sprint(stored) || r.ws[0].size() != uint64(n) {
-		t.Fatalf("stored size %s, the witness holds %d", s, r.ws[0].size())
-	}
-	for _, require := range []bool{true, false} {
-		c := r.run(r.dsn, startOpt{require: require})
-		if code, rd := c.readyz(); code != 200 || rd.Ledger.Comparison.State != ledger.ComparisonConfirmed {
-			t.Fatalf("%d %+v", code, rd)
-		}
-		if code := c.post(); code != 200 {
-			t.Fatalf("a write: %d", code)
-		}
-		n++
-		c.until("the next checkpoint", witnessedTo(n))
-		c.stop()
+	const posted = `SELECT count(*)::text FROM clearance_evidence WHERE record->>'tool' = 'run.launch'`
+	const others = `SELECT coalesce(string_agg(concat_ws(' ', record->>'tool', record#>>'{audit,action}', record#>>'{audit,detail,from}',
+		record#>>'{audit,detail,to}'), '|' ORDER BY seq), '') FROM clearance_evidence WHERE record->>'tool' <> 'run.launch'`
+	for _, tc := range []struct {
+		name  string
+		stall time.Duration
+		first string // the records of the first start that nobody posted
+	}{
+		{name: "soon", first: ""},
+		{name: "after the time a record may wait", stall: time.Millisecond, first: "audit.event ledger.state unknown stalled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newStartRig(t, "wa")
+			stored := r.grow(r.dsn, 2, startOpt{})
+			n := r.grow(r.dsn, 3, startOpt{})
+			sqlRun(t, r.dsn, `DELETE FROM clearance_ledger_checkpoints WHERE size > $1`, stored)
+			if s := sqlText(t, r.dsn, `SELECT max(size)::text FROM clearance_ledger_checkpoints`); s != fmt.Sprint(stored) || r.ws[0].size() != uint64(n) {
+				t.Fatalf("stored size %s, the witness holds %d", s, r.ws[0].size())
+			}
+			for i, o := range []startOpt{{require: true, stall: tc.stall}, {}} {
+				c := r.run(r.dsn, o)
+				if code, rd := c.readyz(); code != 200 || rd.Ledger.Comparison.State != ledger.ComparisonConfirmed {
+					t.Fatalf("%d %+v", code, rd)
+				}
+				if code := c.post(); code != 200 {
+					t.Fatalf("a write: %d", code)
+				}
+				n++
+				want := n
+				if tc.first != "" {
+					want++
+				}
+				c.until("the next checkpoint", witnessedTo(want))
+				c.stop()
+				if got := sqlText(t, r.dsn, others); got != tc.first {
+					t.Fatalf("start %d: records nobody posted: %q, want %q", i+1, got, tc.first)
+				}
+				if got := sqlText(t, r.dsn, posted); got != fmt.Sprint(n) {
+					t.Fatalf("start %d: %s posted records, want %d", i+1, got, n)
+				}
+			}
+		})
 	}
 }
 
