@@ -464,3 +464,58 @@ func TestTheDocsExampleKindLoads(t *testing.T) {
 		}
 	}
 }
+
+// SDK-11: itemTypes[].values declares the fields a readback compares; Bind takes valueDigests for those only, a
+// sensitive one as "present" and never a digest.
+func TestValueFieldsAreDeclaredAndBound(t *testing.T) {
+	m := with(func(m map[string]any) {
+		at(m, "itemTypes", 0)["values"] = []any{map[string]any{"pointer": "/checksum"}, map[string]any{"pointer": "/owner/password", "sensitive": true}}
+	})
+	raw, _ := json.Marshal(m)
+	if err := kindSchema(t).Validate(mustInstance(t, raw)); err != nil {
+		t.Fatalf("the schema refuses values: %v", err)
+	}
+	k, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("ab", 32)
+	ok := desc(describe.Item{Type: "table", ID: "t", Op: describe.OpCreate,
+		ValueDigests: map[string]string{"/checksum": digest, "/owner/password": describe.ValuePresent}})
+	if err := k.Bind(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, vd := range map[string]map[string]string{
+		"an undeclared field":         {"/other": digest},
+		"a digest of a sensitive one": {"/owner/password": digest},
+		"presence for a value field":  {"/checksum": describe.ValuePresent},
+	} {
+		d := desc(describe.Item{Type: "table", ID: "t", Op: describe.OpCreate, ValueDigests: vd})
+		var ke *Error
+		if err := k.Bind(d); !errors.As(err, &ke) || ke.Code != "DG-UNBOUND" {
+			t.Errorf("%s: %v, want DG-UNBOUND", name, err)
+		}
+	}
+	// A type with no values takes none.
+	if err := k.Bind(desc(describe.Item{Type: "index", ID: "i", Op: describe.OpCreate, ValueDigests: map[string]string{"/checksum": digest}})); err == nil {
+		t.Error("an index declares no values")
+	}
+	for name, vs := range map[string][]any{
+		"not a pointer": {map[string]any{"pointer": "checksum"}},
+		"twice":         {map[string]any{"pointer": "/a"}, map[string]any{"pointer": "/a"}},
+	} {
+		raw, _ := json.Marshal(with(func(m map[string]any) { at(m, "itemTypes", 0)["values"] = vs }))
+		if _, err := Parse(raw); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+func mustInstance(t *testing.T, raw []byte) any {
+	t.Helper()
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}

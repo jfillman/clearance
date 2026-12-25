@@ -55,6 +55,8 @@ func seedEverything(t *testing.T, s *Store) {
 			{ID: "c2", App: "app", Env: "prod", State: "holding", Repo: "o/r", PR: 7, Head: "h2", ExpiresAt: readT0, Record: json.RawMessage(`{"id":"c2"}`)},
 			{ID: "c3", App: "app", Env: "prod", State: "cleared", Repo: "o/r", PR: 8, Head: "h3", ExpiresAt: readT0,
 				Record: json.RawMessage(`{"id":"c3","deployments":[{"answer":true,"delivered":false}]}`)},
+			{ID: "c4", App: "app", Env: "prod", State: "cleared", Repo: "o/r", PR: 9, Head: "h4", ExpiresAt: readT0,
+				Record: json.RawMessage(`{"id":"c4","cluster":"k1","outcome":{"seq":4,"applied":true,"at":"2026-11-03T12:00:00Z"}}`)},
 		} {
 			if err := tx.PutChange(bg, c); err != nil {
 				return err
@@ -156,6 +158,9 @@ func snapshot(t *testing.T, r store.Reader) map[string]string {
 	call("ChangesForHead", func() (any, error) { return r.ChangesForHead(bg, "o/r", "h2") })
 	call("ChangesCleared", func() (any, error) { return r.ChangesCleared(bg, "app", "prod") })
 	call("ChangesHolding", func() (any, error) { return r.ChangesHolding(bg) })
+	call("ChangesApplied", func() (any, error) {
+		return r.ChangesApplied(bg, "k1", "prod", readT0.Add(-time.Hour), readT0.Add(time.Hour), 10)
+	})
 	call("ChangesUndelivered", func() (any, error) { return r.ChangesUndelivered(bg) })
 	call("TreePeople", func() (any, error) { return r.TreePeople(bg, "t|1") })
 	call("TreePeopleNone", func() (any, error) { return r.TreePeople(bg, "nope") })
@@ -231,7 +236,7 @@ func TestEveryReadAgreesAcrossStoreTransactionAndReader(t *testing.T) {
 	}
 	// Not vacuous: what was seeded is found (no error, a non-empty answer), what was not is ErrNotFound.
 	for _, name := range []string{"Receipts", "EventRecord", "LatestHealth", "LatestConfig", "HasCoreStatement", "Change", "ChangesForPR", "ChangesForHead",
-		"ChangesCleared", "ChangesHolding", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "Definitions", "Targets", "Protections", "Token",
+		"ChangesCleared", "ChangesHolding", "ChangesApplied", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "Definitions", "Targets", "Protections", "Token",
 		"TokensDue", "SigningKeys", "LiveTokens", "Feed", "FeedClusters", "Attestation", "Packet", "Breakglass", "BreakglassOpen", "LedgerKeys",
 		"SyncStream", "SyncHashes", "SyncRecords", "SyncCheckpoints", "LatestSyncCheckpoint", "SyncNotesCheckpoint", "SyncNotesAttestation", "SyncAttestations"} {
 		got := viaStore[name]

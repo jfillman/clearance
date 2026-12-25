@@ -104,6 +104,18 @@ func copyDir(t *testing.T, name string) string {
 	return dst
 }
 
+// dropReadback cuts a gate.yaml's readback block, which the examples keep last.
+func dropReadback(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if i := bytes.Index(raw, []byte("\nreadback:")); i >= 0 {
+		raw = raw[:i+1]
+	}
+	return os.WriteFile(path, raw, 0o644)
+}
+
 // fixedOutput answers every describe command with out.
 func fixedOutput(out string) generic.Runner {
 	return func(context.Context, string, []string, io.Writer) ([]byte, error) { return []byte(out), nil }
@@ -132,6 +144,12 @@ func gateAdapter(t *testing.T, ex gateExample, version string) *fakes.Adapter {
 				return
 			}
 			dir := copyDir(t, ex.name)
+			// The deployment role's assertions are not about readback (SDK-11, TestGateFlywayReadback): the harness's
+			// core grants its provider no scope to read applied changes, so the copy drops the readback block.
+			if err := dropReadback(filepath.Join(dir, "gate.yaml")); err != nil {
+				p.Failed(err.Error())
+				return
+			}
 			if err := os.WriteFile(filepath.Join(dir, ex.boundFile), []byte(a.Manifest), 0o644); err != nil {
 				p.Failed(err.Error())
 				return

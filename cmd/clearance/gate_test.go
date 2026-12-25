@@ -46,7 +46,7 @@ func startGateCoreWithKey(t *testing.T, keyFile string) string {
 	sj, _ := json.Marshal(signers)
 	t.Setenv("CLEARANCE_KIND_PACKS", strings.Join(entries, ","))
 	t.Setenv("CLEARANCE_KIND_SIGNERS", string(sj))
-	t.Setenv("CLEARANCE_PROVIDERS", `[{"name": "flyway-ci", "version": "1.0.0", "principals": ["`+tfRunner+`"]},
+	t.Setenv("CLEARANCE_PROVIDERS", `[{"name": "flyway-ci", "version": "1.0.0", "principals": ["`+tfRunner+`"], "protection": ["`+tfRunner+`=db-main"]},
 		{"name": "helm-ci", "version": "1.0.0", "principals": ["`+tfRunner+`"]}]`)
 	return startCore(t)
 }
