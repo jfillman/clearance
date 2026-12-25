@@ -61,8 +61,8 @@ LABEL org.opencontainers.image.title="clearance" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/clearance /clearance
 COPY --from=build /out/licenses /licenses
-# The web UI's own libraries: their texts come with the first clearance-ui release that carries them (web-ui.lock).
-COPY tools/licenses/WEB-UI.txt /licenses/WEB-UI.txt
+# The texts of the web UI's own libraries, from the pinned clearance-ui release (web-ui.lock).
+COPY --from=build /src/internal/web/static/THIRD-PARTY-LICENSES.txt /licenses/web-ui/THIRD-PARTY-LICENSES.txt
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/clearance"]

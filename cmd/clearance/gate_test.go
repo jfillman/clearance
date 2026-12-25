@@ -96,7 +96,7 @@ func TestGateReleaseRefusesABoundFileEditedAfterTheHold(t *testing.T) {
 		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
 	}
 	id := strings.Fields(out)[0]
-	if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared || strings.Contains(stderr, "no clearance token") {
+	if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared || strings.Contains(stderr, "no live clearance token") {
 		t.Fatalf("release of the cleared change (its token verified): exit %d\n%s\n%s", code, out, stderr)
 	}
 

@@ -27,7 +27,7 @@ it was given, over TLS:
 - The Terraform gate and `clearance register` proceed on the change's state (`cleared`) and its digest (the plan file's
   or the rendered tree's), as the core reports them. They do not check the clearance token.
 - The CLI gate and the Go gate SDK check the clearance token, but against the keys the same core serves at
-  `GET /v1/keys`. The CLI gate proceeds on the change's state and root when the core issues no token.
+  `GET /v1/keys`. The CLI gate proceeds on the change's state and root, and on `release` its target, when the core issues no token.
 
 Either way, a substituted core, or anything in the path that can answer for the core (a misissued certificate, a
 proxy that is not what it claims), can clear a change: it reports `cleared` and, if asked, serves its own key and a

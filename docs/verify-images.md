@@ -132,7 +132,7 @@ Every image has a directory `/licenses` with the licence texts of what is in it.
 | `modules/<path>@<version>/` | The licence, notice and patent files of each Go module that is linked into the image's programs. |
 | `go/<version>/` | The Go standard library's. |
 | `clearance/<directory>/` | Other people's code that is kept in Clearance's repository. |
-| `WEB-UI.txt` | Only in the `clearance` image, see below. |
+| `web-ui/THIRD-PARTY-LICENSES.txt` | Only in the `clearance` image: the licences of the JavaScript libraries in its web UI, React among them. |
 
 The texts are taken at build time from the module versions the build uses, and the build fails when a module has none. The
 `clearance-cmp` image also carries Helm and kustomize: their modules are listed the same way. What an image's base brings
@@ -145,9 +145,6 @@ id=$(docker create ghcr.io/jfillman/clearance:vX.Y.Z)
 docker cp "$id":/licenses ./clearance-licenses
 docker rm "$id"
 ```
-
-**One gap.** The web UI in the `clearance` image is built with open-source JavaScript libraries, React among them. Their
-licence texts are not in the image yet, and `WEB-UI.txt` says so. That file goes when the texts are there.
 
 The label `org.opencontainers.image.licenses` is `Apache-2.0`: the licence of Clearance's own program, not of everything
 in the image. In `clearance-cmp`, `com.redhat.license_terms` names the terms of its base.

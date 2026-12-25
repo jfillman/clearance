@@ -139,18 +139,18 @@ func TestGateRequireTokenWithNoSigningKey(t *testing.T) {
 	_, pub, tp := keyPair(t)
 	gt := newGateTrust(t, "")
 	code, out, stderr := gt.hold(t)
-	if code != 0 || !strings.Contains(stderr, "the core issued no clearance token") || strings.Count(stderr, notPinned) != 1 {
+	if code != 0 || !strings.Contains(stderr, "the core issued no live clearance token") || strings.Count(stderr, notPinned) != 1 {
 		t.Fatalf("hold, no option: exit %d\n%s\n%s", code, out, stderr)
 	}
 	id := strings.Fields(out)[0]
-	if code, out, stderr := gt.release(t, id); code != 0 || !strings.Contains(out, " released") || !strings.Contains(stderr, "the core issued no clearance token") {
+	if code, out, stderr := gt.release(t, id); code != 0 || !strings.Contains(out, " released") || !strings.Contains(stderr, "the core issued no live clearance token") {
 		t.Fatalf("release, no option: exit %d\n%s\n%s", code, out, stderr)
 	}
 	for _, args := range [][]string{{"--require-token"}, {"--require-token", "--trusted-key-file", pub}, {"--require-token", "--trusted-key-thumbprint", tp},
 		{"--trusted-key-file", pub}, {"--trusted-key-thumbprint", tp}, {"--trusted-key-file", pub, "--require-token=false"}} {
 		refused := func(what string, code int, out, stderr string) {
 			t.Helper()
-			if code != 1 || strings.Contains(out, " released") || strings.Contains(out, "root ") || !strings.Contains(stderr, id+" has no clearance token") {
+			if code != 1 || strings.Contains(out, " released") || strings.Contains(out, "root ") || !strings.Contains(stderr, id+" has no live clearance token") {
 				t.Fatalf("%s %v: exit %d\n%s\n%s", what, args, code, out, stderr)
 			}
 		}
@@ -167,7 +167,7 @@ func TestGateRequireTokenWithNoSigningKey(t *testing.T) {
 		t.Fatalf("run started the apply %d times with no token", gt.ran)
 	}
 	gt.deps.env = map[string]string{"CLEARANCE_TRUSTED_KEY_THUMBPRINTS": tp, "CLEARANCE_REQUIRE_TOKEN": "false"}
-	if code, out, stderr := gt.release(t, id); code != 1 || strings.Contains(out, " released") || !strings.Contains(stderr, id+" has no clearance token") {
+	if code, out, stderr := gt.release(t, id); code != 1 || strings.Contains(out, " released") || !strings.Contains(stderr, id+" has no live clearance token") {
 		t.Fatalf("release, pinned in the environment: exit %d\n%s\n%s", code, out, stderr)
 	}
 }
