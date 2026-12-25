@@ -122,8 +122,10 @@ STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversati
    until a person has run it: write that.
 5. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
    is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
-6. If later/ has the gate: how to move from warn to enforce. Three changes, each merged alone, after people have read
-   the warnings: grantExpiry.enforce true, then gate.enforce true, then remove CLEARANCE_CMP_MODE. Back: the reverse.
+6. If later/ has the gate: how to move from warn to enforce. Write first that the move waits until
+   https://github.com/jfillman/clearance/issues/691 is fixed in the release that runs. Then three changes, each merged
+   alone, after people have read the warnings: grantExpiry.enforce true, then gate.enforce true, then remove
+   CLEARANCE_CMP_MODE. Back: the reverse.
 Commit on the branch. Then tell me: the branch, the files, the open points, and the first step for a person. If a point is
 open, start with "Not ready". If none is, say "The files are complete. Nothing is installed yet."
 ```
@@ -152,6 +154,10 @@ These are instructions, and an assistant can fail to follow them. What holds in 
 without a kubeconfig for the cluster, and protect the branch that Argo CD follows so that a merge needs a person's review.
 
 ## Moving to enforce
+
+**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after its
+last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write
+the policy covers, until its next change is cleared.
 
 In warn mode the gate for your applications blocks nothing. Read what it reports, then move in this order, one merged
 change at a time:
