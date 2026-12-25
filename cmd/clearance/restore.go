@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -12,8 +10,6 @@ import (
 	"net/http"
 	"os"
 	"time"
-
-	f_log "github.com/transparency-dev/formats/log"
 
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -130,7 +126,7 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return fail("the database holds no witnessed checkpoint, so the restore cannot be checked against the witnesses (a deployment that never ran the ledger uses --no-witness)")
 	}
 	fmt.Fprintf(stdout, "witnessed checkpoint: %d records root %s (origin %s, stored %s)\n", held.Size, held.Root, held.Origin, held.At.Format(time.RFC3339))
-	if msg := checkHeldNote(held); msg != "" {
+	if msg := ledger.HeldNoteProblem(held); msg != "" {
 		return fail("the stored witnessed checkpoint is inconsistent: %s", msg)
 	}
 
@@ -220,28 +216,6 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 	}
 	fmt.Fprintf(stdout, "PASS: the restored chain verifies and continues from the head every witness cosigned (%d records)\n", held.Size)
 	return 0
-}
-
-// checkHeldNote compares the stored checkpoint's note with its row: the size, root and origin the row says are the ones the
-// note (which is what the witnesses are sent) carries. "" when they agree.
-func checkHeldNote(held store.LedgerCheckpoint) string {
-	text, _, ok := bytes.Cut(held.Note, []byte("\n\n"))
-	if !ok {
-		return "its note is not a signed note"
-	}
-	var c f_log.Checkpoint
-	if _, err := c.Unmarshal(append(bytes.Clone(text), '\n')); err != nil {
-		return "its note: " + err.Error()
-	}
-	switch {
-	case held.Size < 0 || c.Size != uint64(held.Size):
-		return fmt.Sprintf("the note is of %d records, the row says %d", c.Size, held.Size)
-	case hex.EncodeToString(c.Hash) != held.Root:
-		return fmt.Sprintf("the note's root is %s, the row says %s", base64.StdEncoding.EncodeToString(c.Hash), held.Root)
-	case held.Origin != "" && c.Origin != held.Origin:
-		return fmt.Sprintf("the note is of log %q, the row says %q", c.Origin, held.Origin)
-	}
-	return ""
 }
 
 // noteUnclearedMarkers says how many chain-suspect markers the restored database already holds uncleared: a core started on it

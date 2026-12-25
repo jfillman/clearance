@@ -1413,6 +1413,16 @@ type LedgerStatus struct {
 	Tier3Wait bool            `json:"tier3_wait"`
 	Holding   bool            `json:"holding"`
 	Witnesses []LedgerWitness `json:"witnesses,omitempty"`
+	// Comparison is how the question to the witnesses at the core's start stands (SC-16); absent from a core that predates it.
+	Comparison *LedgerComparison `json:"comparison,omitempty"`
+}
+
+// LedgerComparison is the comparison of the chain with the witnesses at the core's start. State is confirmed (every witness
+// answered, and none cosigned more than the chain holds), unconfirmed (Unconfirmed names the witnesses that have not answered)
+// or not-possible (there is no witnessed checkpoint to ask about).
+type LedgerComparison struct {
+	State       string   `json:"state"`
+	Unconfirmed []string `json:"unconfirmed,omitempty"`
 }
 
 // LedgerWitness is the last thing a witness did.

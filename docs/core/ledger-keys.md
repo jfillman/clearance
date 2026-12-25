@@ -183,11 +183,12 @@ why it stopped (if it did) are in `GET /readyz` under `sync`, which never makes 
   "last_success": "2026-11-29T10:00:00Z"}
 ```
 
-`state` is `current`, `sending`, `waiting-for-checkpoint`, `backoff` or `stopped` (with `stopped_code`). The counters and
-the lag are the sender's metrics; the core has no `/metrics` listener, so they are read here. A binding of `checkpoint`
-needs the [evidence ledger](ledger.md#the-evidence-ledger-c-3): the core refuses to start with the sender on and the ledger off
-unless the binding is `none`. The ledger's part is `Log.ConsistencyTo(n)`: the RFC 6962 consistency proof from size `n` to
-the latest signed checkpoint, with that checkpoint.
+`state` is `current`, `sending`, `waiting-for-checkpoint`, `backoff` or `stopped` (with `stopped_code`;
+`chain-suspect` there means a witness found that records are missing, so the sender sends no more of this chain). The
+counters and the lag are the sender's metrics; the core has no `/metrics` listener, so they are read here. A binding
+of `checkpoint` needs the [evidence ledger](ledger.md#the-evidence-ledger-c-3): the core refuses to start with the
+sender on and the ledger off unless the binding is `none`. The ledger's part is `Log.ConsistencyTo(n)`: the RFC 6962
+consistency proof from size `n` to the latest signed checkpoint, with that checkpoint.
 
 ## The sync receiver (C-24)
 

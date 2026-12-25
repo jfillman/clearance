@@ -295,7 +295,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	if opt.DevRecords {
 		s.mux.HandleFunc("GET "+DevRecordsPath, s.devRecords)
 	}
-	s.handler = s.recoverer(s.accessLog(s.providerVersion(s.bodyCap(authn.Middleware(opt.Auth, unauthenticated)(notePrincipal(s.modeGate(s.mux)))))))
+	s.handler = s.recoverer(s.accessLog(s.writesHeld(s.providerVersion(s.bodyCap(authn.Middleware(opt.Auth, unauthenticated)(notePrincipal(s.modeGate(s.mux))))))))
 	return s, nil
 }
 
@@ -575,6 +575,16 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The core waits for its witnesses (CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START): it refuses every write until they have answered.
+	if h, ok := s.opt.Store.(store.WriteHolder); ok {
+		body := Ready{Mode: s.mode(), Policy: s.opt.Engine.Policy(), Error: "waiting for the ledger's witnesses to answer: " + strings.Join(h.WritesHeld(), ", ")}
+		if s.opt.Ledger != nil {
+			st := s.opt.Ledger.Status(ctx)
+			body.Ledger = &st
+		}
+		writeJSON(w, http.StatusServiceUnavailable, body)
+		return
+	}
 	seq, _, err := s.opt.Store.Head(ctx)
 	pol := s.opt.Engine.Policy()
 	if err != nil {
@@ -656,6 +666,23 @@ func (s *Server) modeGate(next *http.ServeMux) http.Handler {
 	})
 }
 
+// writesHeld refuses every request but a GET or a HEAD while the core waits for its witnesses (store.WriteHolder). The store
+// refuses the writes themselves, those behind a GET included; this gives them all one answer that a client retries, and lets
+// no webhook be taken in and then forgotten.
+func (s *Server) writesHeld(next http.Handler) http.Handler {
+	if _, ok := s.opt.Store.(store.WriteHolder); !ok {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Retry-After", "10")
+		writeError(w, http.StatusServiceUnavailable, "the core waits for the ledger's witnesses to answer after its start and refuses writes until then; GET /readyz names them")
+	})
+}
+
 // notInThisMode is the answer of a route the mode does not serve.
 func (s *Server) notInThisMode(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "this route is not served in " + s.opt.Mode + " mode: the core records and makes no decisions", Code: CodeNotInThisMode})
@@ -708,7 +735,8 @@ type Ready struct {
 	TokenSigning *TokenSigning `json:"tokenSigning,omitempty"`
 	// Ledger is the evidence ledger's status (C-3): its state, how many records are under a witnessed checkpoint, and
 	// whether a tier 3 change would wait. Absent when the ledger is off. Never unready: an outage of the ledger holds
-	// tier 3 changes, it does not take the core out of service.
+	// tier 3 changes, it does not take the core out of service. The one exception is a core told to wait for its witnesses
+	// after a start (CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START): 503 until all have answered, with their names in comparison.
 	Ledger *ledger.Status `json:"ledger,omitempty"`
 	// Sync is the sync sender's progress and errors (C-26): the receiver's head against this chain's, the lag, the
 	// counters, and why it stopped if it did. Absent when the sender is off. Never unready: a receiver that is down leaves

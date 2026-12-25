@@ -485,3 +485,15 @@ wrong type is refused the same way, for example a word where the chart wants tru
 - **A chart that has this one as a dependency** passes its values under the dependency's key (`clearance:`, or its
   alias). `enabled` is accepted there, for the `condition`. Any other name the chart does not have is refused.
 
+## 0.78.0: a core with the ledger on asks its witnesses at every start {#witnesses-at-start}
+
+Before its first write the core asks each witness whether the chain lacks records that it cosigned. If it does, the core
+refuses every write ([what it asks](../core/ledger.md#the-witnesses-are-asked-at-every-start)).
+
+- **If `ledger.state` in `/readyz` says `witness-rejected` or `stalled` now**, this can be you: for example, records
+  were lost in a restore, and the marker was cleared. Before you upgrade, run [`clearance restore
+  verify`](../cli.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
+  marker, so the next restart refuses writes on the old version too. Restore the records, or follow [When the records
+  are gone for good](../backup.md#when-the-records-are-gone-for-good) before the upgrade.
+- **For everybody else with the ledger on**, a start takes one more round trip to the witnesses, and up to 20 seconds if
+  one hangs. With the ledger off nothing changes.
