@@ -278,13 +278,15 @@ One release version covers the images, the charts and the clients: `vX.Y.Z` name
 Python client are built at that version.
 
 Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
-revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
-in that release's copy of the document, which is also a release asset.
+revision is additive (a new route, a new optional field); a major revision is breaking. The one exception, a security fix in
+a patch release, is below. The revision a release shipped is in that release's copy of the document, which is also a
+release asset.
 
 | Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
+| `clearance-core.json` | 1.3.0 | v0.76.1 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 
@@ -302,7 +304,9 @@ While the core is 0.x:
 
 - A breaking change to a stable item needs a **minor** release bump, a CHANGELOG entry under a **Breaking** heading, and
   an upgrade note in [upgrade.md](upgrade.md).
-- Patch releases never break a stable item.
+- Patch releases never break a stable item, with one exception: a security fix may narrow what a stable item accepts in a
+  patch release. Its entry stands under **Security** and says what is refused now, an upgrade note says what to do, and
+  the contract's revision moves by a minor step.
 
 From 1.0 the release version follows [semantic versioning](https://semver.org/spec/v2.0.0.html): a breaking change to a
 stable item is a major release.
@@ -352,6 +356,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core matches a member name in any case, the schema in one.
 - The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
   behind a good `action.properties.args` is ignored, while the schema checks both.
+- The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
+  description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
 The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
 clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,

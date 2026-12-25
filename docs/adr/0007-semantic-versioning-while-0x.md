@@ -5,7 +5,8 @@ brief: >-
   patch releases are what operators apply without reading. While the core is 0.x, a release is a minor when
   anything was added or a stable item changed, meaning any added or changed changelog entry. It is a patch only
   for fixes and security entries with no new surface. A breaking change to a stable item is a minor, with a
-  breaking entry and a note in the upgrade page; patch releases never break a stable item. Beta items may change
+  breaking entry and a note in the upgrade page. A patch release does not break a stable item, except that a
+  security fix may narrow what one accepts. Beta items may change
   in any minor, and internal items carry no promise. From 1.0 a breaking change to a stable item is a major.
 audience: [author, operate]
 depth: 3
@@ -35,7 +36,9 @@ While the core is 0.x:
   `changes/changed/` makes the next release a minor.
 - A release is a **patch** only for fixes with no new surface (`changes/fixed/`, `changes/security/`).
 - A breaking change to a stable item is a minor, with an entry under `changes/breaking/` and a note in
-  `docs/upgrade.md`. Patch releases never break a stable item (`docs/consumers.md`, "While the core is 0.x").
+  `docs/upgrade.md`. Patch releases do not break a stable item, with one exception: a security fix may narrow what a
+  stable item accepts. Its entry is under `changes/security/` and says what is refused now, and it has a note in
+  `docs/upgrade.md` (`docs/consumers.md`, "While the core is 0.x").
 - Beta items may change in any minor release with a changelog entry; internal items carry no promise.
 
 From 1.0 the version follows semantic versioning and a breaking change to a stable item is a major

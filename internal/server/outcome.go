@@ -56,7 +56,7 @@ type Refusal struct {
 
 // Effect is a write's receipt; provenance reads it (store.Reader.Receipts on effect.repo and effect.pr).
 type Effect struct {
-	Repo   string   `json:"repo,omitempty"`
+	Repo   string   `json:"repo,omitempty" maxbytes:"512"`
 	PR     int64    `json:"pr,omitempty"`
 	Commit string   `json:"commit,omitempty"`
 	Branch string   `json:"branch,omitempty"`
@@ -264,6 +264,9 @@ func (b *OutcomeRequest) validate() (map[string]any, error) {
 	}
 	out := map[string]any{}
 	if e.Repo != "" {
+		if err := evidence.CheckIdentifier("effect.repo", e.Repo, provenance.MaxRepo); err != nil {
+			return nil, err
+		}
 		if !repoRx.MatchString(e.Repo) {
 			return nil, errors.New("effect.repo is owner/name")
 		}
