@@ -13,8 +13,8 @@ docs/visuals/diagram-style.md) and committed as its source, beside the SVG it re
 post_process: each light-palette colour becomes `var(--clr-NAME)`; one style block (`<style id="clr-palette">`)
 embeds the fonts and defines those variables for light and, under `prefers-color-scheme: dark`, for dark, from
 docs/stylesheets/clearance.css; the root gets an id and a size from its viewBox. So one file follows the reader's
-theme whether it is loaded with <img> or inlined (the site
-build also makes a light-only and a dark-only copy of each, fixed_look below, for the header switch). A colour outside the palette in the drawing fails the render.
+theme whether it is loaded with <img> or inlined (the site build also makes a light-only and a dark-only copy of each,
+fixed_look below, for the header switch). A colour outside the palette in the drawing fails the render.
 
 Each SVG's first line is a stamp:
 

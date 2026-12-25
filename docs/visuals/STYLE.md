@@ -108,8 +108,13 @@ when the reader needs the condition ("TIER 2 OR 3") or the record kind.
 
 One SVG serves both themes. A source is drawn with the light colours; the render replaces every colour with its
 `var(--clr-*)` and writes one style block at the top of the SVG that sets those variables for light and, under
-`prefers-color-scheme: dark`, for dark, from `clearance.css`. The site follows the system theme, and so does an SVG
-loaded with `<img>`, so the two always agree. A colour that is not in the palette fails the render.
+`prefers-color-scheme: dark`, for dark, from `clearance.css`. A colour that is not in the palette fails the render.
+
+A page follows the computer's setting until the reader chooses Light or Dark with the switch in the header. An SVG
+loaded with `<img>` reads the computer's setting itself: Chrome passes the page's choice on to it, WebKit (Safari)
+does not. So the site build makes `NAME.light.svg` and `NAME.dark.svg` from each `NAME.svg`
+(`tools/docs/hooks_looks.py`), and a page shows the one the reader chose. There is nothing to draw or commit for this,
+and a page links `NAME.svg` as before.
 
 ## Words
 
@@ -155,14 +160,6 @@ The full text description: everything the picture says, in sentences.
 The path is relative to the page (`visuals/...` from a page in `docs/`). `tools/docs/check_pages.py` checks every
 `clr-diagram` figure for the one SVG from `docs/visuals/`, its alt text, the caption and a description of ten words
 or more, and fails a `depth: 2` page with no such figure before its first `##` heading.
-
-## Light and dark
-
-A reader's page follows the computer's setting until they choose Light or Dark with the switch in the header. A
-diagram file reads the computer's setting itself. Chrome passes the page's choice on to an image; WebKit (Safari)
-does not. So the site build makes `NAME.light.svg` and `NAME.dark.svg` from each `NAME.svg`
-(`tools/docs/hooks_looks.py`), and a page shows the one the reader chose. There is nothing to draw or commit for this,
-and a page links `NAME.svg` as before.
 
 ## The map on every page
 
