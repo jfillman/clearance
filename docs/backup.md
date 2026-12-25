@@ -139,16 +139,44 @@ core and `clearance-api`.
       With no finding, a core does not start at all while the database's own witnessed checkpoint holds more records
       than its chain (the backup was not one consistent snapshot) or the ledger volume does (delete its claim). Look
       for a newer backup or a later recovery point that holds the missing records and restore that instead. If the
-      records are gone for good, the loss is the exception: record what happened where your incident process keeps it,
-      then clear the marker with `clearance chain clear-suspect --reason "<what was lost and why>"`; the next start
-      that finds nothing records the clear in the chain. But the witnesses still hold the larger log, so a core with
-      the ledger on finds the same loss at its next start and writes a new marker. Clearance has no tested way yet to
-      continue such a log under a new origin.
+      records are gone for good, the loss is the exception: see
+      [When the records are gone for good](#when-the-records-are-gone-for-good).
     - **A failure without a finding** (a witness unreachable, refusing or inconclusive, a witness behind the database, or
       a witness ahead of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause
       and run the check again. A witness that is behind lost its state: restore the witness's state first.
     - **`finding (NOT recorded: ...)`**: the marker could not be written. The finding is not durable: do not start a core
       on the database.
+
+### When the records are gone for good
+
+Clearing the marker is not enough. The witnesses still hold the larger log, so a core with the ledger on finds the
+same loss at its next start and refuses writes again. Turn the ledger off, then clear the marker. The core then works
+again, **without the ledger's protection**: no witness confirms its records, and a tier 3 change no longer waits for
+one.
+
+1. Record what was lost where your incident process keeps it.
+2. In your values, turn the ledger off. The chart refuses some settings when the ledger is off, so change these too:
+
+    | Setting | Change |
+    |---|---|
+    | `ledger.enabled` | `false` |
+    | `ledger.requireWitnessAtStart` | `false`, or remove it |
+    | `ledger.key.source`, `.store`, `.origin`, `.generations`, `.denyTokenSecrets`, `.rotationLead`, `.maxAge` | Remove each one you set |
+    | `sync.send` | Remove the whole block if the sender is on. With `binding: checkpoint` it needs the ledger. Do not change it to `none`: the sender would send the second history |
+
+    All other `ledger.*` settings can stay. Mode `hosted-recorder` needs the ledger, so this way is not open to it.
+    Without the chart, unset every `CLEARANCE_LEDGER_*` and `CLEARANCE_SYNC_SEND*` variable.
+3. Apply the values, with `helm upgrade` without `--wait`, or through Git. The core starts and still refuses writes.
+4. Clear the marker: `clearance chain clear-suspect --reason "<what was lost and why>"`.
+5. Restart the core: `kubectl -n clearance rollout restart deploy/clearance-core`. It accepts writes, and it records
+   the clear in the chain.
+
+A change that was already waiting for the ledger does not clear then, and takes no further approval. It stays held until it
+expires. A new push registers a new change, which needs its approvals again.
+
+**Keep the ledger off** until a release can continue the log under a new name. When you turn it on again, a witness
+finds the loss again and the core refuses writes. If the chain has by then grown past what the witness holds, the core
+starts, but the witness refuses every checkpoint: `/readyz` says `witness-rejected`, and tier 3 changes wait.
 
 ## Restore drill
 

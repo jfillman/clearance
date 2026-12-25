@@ -176,7 +176,10 @@ to read them.
 | It does not answer, or refuses the question | Starts, and asks again about every 10 s. Until it answers, it is asked before each checkpoint it is sent. A later answer is still compared with the length the chain had at the start, and a finding then puts the running core in chain-suspect. |
 
 One finding from one witness is enough, whatever the quorum says. After a finding the core does not open the log: it
-adds nothing to it, makes no log key and sends no checkpoint. The core logs one line for each witness, and
+adds nothing to it, makes no log key and sends no checkpoint. A finding that comes later, in a core that already
+serves, stops the log's signer and the [sync sender](ledger-keys.md#the-sync-sender-c-26) too, before the next
+request; what they sent before it cannot be taken back. If the records are lost for good, see [When the records are
+gone for good](../backup.md#when-the-records-are-gone-for-good). The core logs one line for each witness, and
 `ledger.comparison` in `/readyz` says how it stands. With no witnessed checkpoint in the database, as in a new
 install, there is nothing to ask about: the state is `not-possible` and the core starts.
 
@@ -193,8 +196,9 @@ still trusts the key that signed the last checkpoint.
   refuse writes. They cannot make it accept anything a real witness would not: records, keys and cosignatures are
   checked as before. Use `https` for a witness outside the cluster.
 - A witness that lost its state, or that is silent, says nothing about missing records.
-- `more than the stored checkpoint, and the chain holds that many` compares sizes only. The next checkpoint carries
-  the proof, and the witness refuses it if the records differ.
+- `more than the stored checkpoint, and the chain holds that many` compares sizes only. So a core that lost records
+  and has since written more than it lost starts, as before. The next checkpoint carries the proof, and the witness
+  refuses it if the records differ.
 
 ### The volume, and rebuilding it
 

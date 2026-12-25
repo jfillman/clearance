@@ -280,7 +280,8 @@ What it checks, in order:
    checkpoint. A finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq
    <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; running the
    check again does not add a second marker for the same finding. A core with the ledger on asks its witnesses again
-   at every start, so clearing the marker without the missing records brings a new one. It does not start at all while
+   at every start, so clearing the marker without the missing records brings a new one ([what to do
+   then](backup.md#when-the-records-are-gone-for-good)). It does not start at all while
    the ledger volume holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
 
 It fails closed. A witness that cannot be reached, refuses, answers with a cosignature that does not verify, is behind the

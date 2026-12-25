@@ -62,5 +62,10 @@ database.
   old restored database is migrated even when the core then finds that records are missing.
 - The size in a witness's answer is not signed. Whoever can answer in its place can make a starting core refuse
   writes, and can make it accept nothing.
-- A log whose records are lost for good gets a new marker at every start. A way to continue it under a new origin is
-  not built.
+- A log whose records are lost for good gets a new marker at every start with the ledger on. The way out is to turn the
+  ledger off and clear the marker: the core then works without the ledger's protection (docs/backup.md). A way to
+  continue the log under a new origin is not built.
+- The comparison is by size, so a chain that lost records and has since grown past what the witness holds starts. The
+  witness then refuses its next checkpoint, as before this decision.
+- A finding in a core that already serves stops the log's signer, its requests and the sync sender before their next
+  use.

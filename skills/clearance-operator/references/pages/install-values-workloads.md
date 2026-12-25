@@ -69,7 +69,7 @@ for the steps and [The evidence ledger](https://docs.clearancehq.dev/core/ledger
 
 | Value | Default | Meaning |
 |---|---|---|
-| `ledger.enabled` | `false` | Turns the ledger on. Every other `ledger.*` setting with it off is refused. |
+| `ledger.enabled` | `false` | Turns the ledger on. With it off, `ledger.requireWitnessAtStart` and the `ledger.key.*` settings for `minted` are refused; the others do nothing. |
 | `ledger.key.source` | `file` | `file`: an existing Secret holds the log's signing key. `minted`: the core makes the key, keeps the private half as a Secret in its own namespace and the chart renders a namespaced Role for it (needs etcd encryption at rest). |
 | `ledger.key.existingSecret`, `ledger.key.item` | empty, `ledger-key` | With `source: file`: the Secret and the file name in it. The chart never creates the Secret. The deprecated `ledger.existingSecret` and string `ledger.key` still work until the next MAJOR chart version. |
 | `ledger.key.{store,origin,generations,denyTokenSecrets,rotationLead,maxAge}` | | `source: minted` only (refused with `file`): where the private half lives, the log's name, how many key generations the core reads back (16), a ValidatingAdmissionPolicy that denies the core creating service-account-token Secrets (off), the rotation lead (10m) and a rotation schedule (never). |

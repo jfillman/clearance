@@ -358,3 +358,22 @@ func TestRequireWitnessAtStart(t *testing.T) {
 		t.Errorf("with the ledger off: %v\n%s", err, out)
 	}
 }
+
+// docs/backup.md, When the records are gone for good: the settings that must go when the ledger is turned off, and the ones
+// that can stay.
+func TestTurningTheLedgerOff(t *testing.T) {
+	stay := []string{"-f", valuesFile("full-values.yaml"), "--set", "ledger.enabled=false"} // the witness policy, retired keys, intervals and the key's Secret stay
+	for name := range env(container(t, find(render(t, stay...), "Deployment", "t-clearance-core"))) {
+		if strings.HasPrefix(name, "CLEARANCE_LEDGER_") {
+			t.Errorf("the ledger is off and the chart sets %s", name)
+		}
+	}
+	off := []string{"-f", valuesFile("minimal-values.yaml"), "--set", "ledger.enabled=false"}
+	for _, set := range []string{"ledger.requireWitnessAtStart=true", "ledger.key.source=minted", "ledger.key.store=secret", "ledger.key.origin=x", "ledger.key.generations=3",
+		"ledger.key.denyTokenSecrets=true", "ledger.key.rotationLead=1h", "ledger.key.maxAge=720h", "sync.send.url=https://receiver.example.test",
+		"sync.send.enabled=true,sync.send.url=https://receiver.example.test,sync.send.stream=a,sync.send.audience=b"} {
+		if out, err := helm(t, append(slices.Clone(off), "--set", set)...); err == nil || !strings.Contains(out, "ledger.enabled") && !strings.Contains(out, "sync.send.enabled") {
+			t.Errorf("%s with the ledger off: %v\n%.300s", set, err, out)
+		}
+	}
+}
