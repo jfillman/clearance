@@ -45,6 +45,7 @@ OLD_REFS = {
     "clearance-api": "f7071b6e",
     "evidence": "f7071b6e",
     "provider-protocol": "f7071b6e",
+    "sync": "f7071b6e",
 }
 # Pages that stay pages and had whole sections moved to new ones (DOC-15): page: (the commit before the move, the new
 # pages). `anchors` maps the old anchors that left the page, and `words` compares the old page with the pages it became.
@@ -178,9 +179,17 @@ PROVIDER_PROTOCOL = [
     ("protocol", "The provider protocol", ["# The provider protocol and the conformance harness"]),
     ("conformance", "The conformance harness", ["## The conformance control interface (test only)"]),
 ]
+SYNC = [
+    # routes.md holds every `<!-- schema:NAME -->` example and the table of codes: contract/sync_test.go reads it
+    ("routes", "The sync protocol: the routes, limits and errors", [
+        "# The sync protocol", "## `POST /v1/sync/records`", "### Registering a stream", "## Limits"]),
+    ("receivers", "The sync protocol: the receivers", [
+        "## The entries receiver", "## The mirrored-stream receiver", "### What the receiver stores"]),
+    ("sender-and-verifier", "The sync protocol: the sender and the verifier", ["## The sender"]),
+]
 PLANS = {"gate": GATE, "core": CORE, "install-argocd-plugin": ARGOCD_PLUGIN, "install": INSTALL, "upgrade": UPGRADE,
          "observe-k8s": OBSERVE_K8S, "cli": CLI, "clearance-api": CLEARANCE_API, "evidence": EVIDENCE,
-         "provider-protocol": PROVIDER_PROTOCOL}
+         "provider-protocol": PROVIDER_PROTOCOL, "sync": SYNC}
 # The few edits to the moved text that the split makes (the rest is moved as it was): (page, old text, new text).
 # Both are checked against the code at VERSION: the status line (admission, the grant-expiry webhook, exceptions and
 # outcome records are built) and the tier 1 line limit (internal/gate/classify.go: tier 1 holds while the lines are
@@ -192,6 +201,12 @@ EDITS = [
     ("gate", "design", "provenance confirmed, under 400 changed lines", "provenance confirmed, at most 400 changed lines"),
     ("clearance-api", "reference", "This page's first section is the Go API; the sections after it\nare the design as built in Python",
      "This page and [observations and coverage](observations-and-coverage.md) are the Go API; [the design page](design.md)\nis the design as built in Python"),
+    ("sync", "routes", "This page is the wire contract of that, and the library that\nchecks it.",
+     "This page is the wire contract of that; [the receivers](receivers.md), and [the sender and the library that checks\nit](sender-and-verifier.md), have pages of their own."),
+    # it was under the stream's GET route, and its parent heading is now on another page
+    ("sync", "routes", "\n### Registering a stream\n", "\n## Registering a stream\n"),
+    ("sync", "sender-and-verifier", "applies stays the one above:",
+     "applies stays the one of [the records route](routes.md#post-v1syncrecords):"),
     # DOC-15 asks the harness part to say how to run it; checked against cmd/clearance/conformance.go and
     # internal/conformance (Report.Print, the Pass rule in harness.go)
     ("provider-protocol", "conformance", "## What the harness drives and asserts\n\n",

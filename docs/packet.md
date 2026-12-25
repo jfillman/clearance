@@ -128,7 +128,7 @@ files:
 clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 --from 2026-10-10 --to 2026-11-09
 ```
 
-- **It verifies the stream first**, as [`verify --stream`](sync.md#verifying-a-mirrored-stream) does, up to the head
+- **It verifies the stream first**, as [`verify --stream`](sync/receivers.md#verifying-a-mirrored-stream) does, up to the head
   read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
   problem, exits 1 with the reason and writes no directory.
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the

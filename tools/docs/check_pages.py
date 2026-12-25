@@ -13,8 +13,7 @@ Every Markdown page under docs/ opens with YAML front matter holding:
 The navigation titles in mkdocs.yml carry no card id (OS-6, N-11, C-23 and the like).
 
 Size (DOC-14): no page is over 6,000 words, counted as `split_reference.py words --sizes` counts them (the whole file,
-front matter included), and a page over 5,500 gets a warning. The pages in OVERSIZE may be longer, each up to the
-limit written there, and get no warning below it.
+front matter included), and a page over 5,500 gets a warning. There are no exceptions.
 
 Versions: an install or upgrade command takes the Clearance version from the build ({{ clearance_version }},
 {{ clearance_tag }}, tools/docs/hooks.py), and so does an Argo CD Application's targetRevision for a Clearance chart (an
@@ -51,12 +50,6 @@ from pathlib import Path
 SUMMARY_MAX_WORDS = 25
 PAGE_MAX_WORDS = 6000
 PAGE_WARN_WORDS = 5500
-# The pages over the limit, as paths under docs/, each with its own limit in words: a listed page over it fails.
-# The limits are written as numbers so that further growth shows in a diff. The list may only shrink.
-OVERSIZE = {
-    # DOC-15 did not split sync.md: contract/sync_test.go reads its examples and its code table from this file.
-    "sync.md": 9954,
-}
 BRIEF_MAX_WORDS = 150
 # A fixed Clearance version in a command: the chart with --version (in either order), or `clearance upgrade check --to`.
 # The number may be in quotes (--version "0.75.0", --to='v0.75.0').
@@ -465,16 +458,9 @@ def check_page(path, text, docs=None, components=None):
     return findings + check_figures(path, text, fm, docs)
 
 
-def check_size(path, name, text):
-    """(findings, warnings) for the length of the page `name` (its path under docs/)."""
+def check_size(path, text):
+    """(findings, warnings) for the length of one page."""
     n = words(text)
-    limit = OVERSIZE.get(name)
-    if limit is not None:
-        if n > limit:
-            return ["%s: %d words, over the %d allowed for it in OVERSIZE (tools/docs/check_pages.py): split the page, "
-                    "or ask the docs owner"
-                    % (path, n, limit)], []
-        return [], []
     if n > PAGE_MAX_WORDS:
         return ["%s: %d words, the limit is %d: split the page, or ask the docs owner" % (path, n, PAGE_MAX_WORDS)], []
     if n > PAGE_WARN_WORDS:
@@ -623,7 +609,7 @@ def main(argv=None):
     for p in pages:
         text = p.read_text(encoding="utf-8")
         findings += check_page(p.as_posix(), text, docs, component_ids(comps))
-        too_long, near = check_size(p.as_posix(), p.relative_to(docs).as_posix(), text)
+        too_long, near = check_size(p.as_posix(), text)
         findings += too_long
         findings += check_versions(p.as_posix(), p.relative_to(docs).as_posix(), text)
         warnings += near

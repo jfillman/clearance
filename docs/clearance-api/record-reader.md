@@ -21,7 +21,7 @@ an auditor also reads every change with its clearance token. `CLEARANCE_API_RECO
 - **nothing else.** Any other `types`, or none, is a 403, as is every other route, `whoami` included. The routes that
   ask no token (the contract and the public keys) answer it as they answer anyone. It may not name a person in the
   on-behalf-of header. It reads a mirrored stream only if that stream's registration names it, as any caller would
-  ([sync.md](../sync.md#reading-a-stream)).
+  ([sync.md](../sync/receivers.md#reading-a-stream)).
 
 Start with `after=-1` to copy the whole chain, or with no cursor to follow from the head, which the stream names first.
 

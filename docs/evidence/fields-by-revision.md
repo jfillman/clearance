@@ -170,7 +170,7 @@ instance that a registered provider recorded: `audit` is `{action, actor {type, 
 after_sha256, result (ok, refused, failed), detail, occurred_at}`, all claimed, with the provider's name and its idempotency
 key in `source` `{name, event_id}`. The fields sit in one object because `action`, `actor` and `target` are other kinds'
 top-level fields with other types. It carries no coverage, tier or decision: it says a provider said something, never that
-Clearance decided. It is written through the sync entries route ([sync.md](../sync.md#the-entries-receiver)), which also holds the
+Clearance decided. It is written through the sync entries route ([sync.md](../sync/receivers.md#the-entries-receiver)), which also holds the
 sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the fixture chain with audit.event records and
 verifies it whole against this schema.
 
@@ -179,7 +179,7 @@ The core writes the kind itself for two events, with itself as `provider` and no
 
 ## The sync.stream.register and sync.accepted records (C-25)
 
-The core's own records of a mirrored stream ([sync.md](../sync.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
+The core's own records of a mirrored stream ([sync.md](../sync/receivers.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
 `sync.accepted`, each with `principal` (verified: the admin who registered the stream, the caller who sent the batch) and `sync`
 (the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier, plus `readers` when the stream has or had any, `[]` when the change cleared them; for a batch its first and last
 `seq`, its count, the stream's head hash after it and the RFC 6962 root over the batch's record hashes). The mirrored records
@@ -187,7 +187,7 @@ themselves are not in this chain. `sync.accepted` is written in the transaction 
 
 ## The sync.refused record (C-24)
 
-The core's own record of an authenticated appender's refused request on the entries route ([sync.md](../sync.md#the-entries-receiver)):
+The core's own record of an authenticated appender's refused request on the entries route ([sync.md](../sync/receivers.md#the-entries-receiver)):
 `tool` `sync.refused`, `principal` (verified: the authenticated caller) and `sync` `{route, provider, code, index, reason,
 suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, suppressed}`), with the receive `ts` and the writer all verified. At most one per (provider, code) per refusal interval;
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's

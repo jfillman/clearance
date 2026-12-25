@@ -94,7 +94,10 @@ nav:
           - The record, the chain rule and versioning: evidence/record.md
           - Fields by revision and observations: evidence/fields-by-revision.md
       - The sync protocol:
-          - The sync protocol and its verifier: sync.md
+          - The sync protocol, overview: sync.md
+          - Routes, limits and errors: sync/routes.md
+          - The receivers: sync/receivers.md
+          - The sender and the verifier: sync/sender-and-verifier.md
           - Search and coverage over a mirrored stream: sync/search.md
       - The evidence packet: packet.md
       - Verifying a packet offline: verify.md

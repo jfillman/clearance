@@ -1205,7 +1205,7 @@ pages:
           - set: ledger.persistence.accessMode
             text: "The volume's access mode. The log has one writer."
       - title: Sync, sending
-        see: "[The sender](../../sync.md#the-sender)"
+        see: "[The sender](../../sync/sender-and-verifier.md#the-sender)"
         settings:
           - set: sync.send.enabled
             text: "Sends a copy of the evidence chain to another core."
@@ -1240,7 +1240,7 @@ pages:
             text: "Network rules that let the core reach the receiver."
             empty: unused
       - title: Sync, receiving
-        see: "[The entries receiver](../../sync.md#the-entries-receiver)"
+        see: "[The entries receiver](../../sync/receivers.md#the-entries-receiver)"
         settings:
           - set: sync.receive.enabled
             text: "Accepts records from other cores and registered senders."

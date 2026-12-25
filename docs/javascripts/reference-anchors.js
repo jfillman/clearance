@@ -363,6 +363,33 @@
   "what-you-get": "provider-protocol/protocol/#what-you-get",
   "who-implements-which-role": "provider-protocol/protocol/#who-implements-which-role"
  },
+ "sync": {
+  "a-batch-never-skips": "sync/routes/#a-batch-never-skips",
+  "back-pressure": "sync/routes/#back-pressure",
+  "binding-a-continuation-to-its-sender": "sync/routes/#binding-a-continuation-to-its-sender",
+  "errors": "sync/routes/#errors",
+  "get-v1syncstreamsid": "sync/routes/#get-v1syncstreamsid",
+  "how-a-batch-is-checked": "sync/receivers/#how-a-batch-is-checked",
+  "limits": "sync/routes/#limits",
+  "post-v1synccheckpoints": "sync/routes/#post-v1synccheckpoints",
+  "post-v1syncentries": "sync/routes/#post-v1syncentries",
+  "post-v1syncrecords": "sync/routes/#post-v1syncrecords",
+  "reading-a-stream": "sync/receivers/#reading-a-stream",
+  "registering-a-stream": "sync/routes/#registering-a-stream",
+  "the-anchor-and-its-frontier": "sync/routes/#the-anchor-and-its-frontier",
+  "the-auditevent-kind": "sync/routes/#the-auditevent-kind",
+  "the-entries-receiver": "sync/receivers/#the-entries-receiver",
+  "the-mirrored-stream-receiver": "sync/receivers/#the-mirrored-stream-receiver",
+  "the-sender": "sync/sender-and-verifier/#the-sender",
+  "the-sync-protocol": "sync/routes/#the-sync-protocol-the-routes-limits-and-errors",
+  "the-verifier-pkgsyncverify": "sync/sender-and-verifier/#the-verifier-pkgsyncverify",
+  "two-routes-one-layer": "sync/routes/#two-routes-one-layer",
+  "verifying-a-mirrored-stream": "sync/receivers/#verifying-a-mirrored-stream",
+  "what-acked-means": "sync/routes/#what-acked-means",
+  "what-is-not-in-this-release": "sync/receivers/#what-is-not-in-this-release",
+  "what-the-receiver-stores": "sync/receivers/#what-the-receiver-stores",
+  "witness-cosignatures": "sync/receivers/#witness-cosignatures"
+ },
  "upgrade": {
   "0691-the-change-id-covers-the-app-environment-and-cluster": "upgrade/notes-by-release/#0691-the-change-id-covers-the-app-environment-and-cluster",
   "0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job": "upgrade/notes-by-release/#0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job",
@@ -394,7 +421,7 @@
   "upgrading-rolling-back-and-version-skew": "upgrade/how-upgrades-work/#upgrading-clearance-how-upgrades-work"
  }
 };
-  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|core\/binary-api|gate\/argo-agent|install-openshift)(\/(index\.html)?)?$/.exec(location.pathname);
+  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|sync|core\/binary-api|gate\/argo-agent|install-openshift)(\/(index\.html)?)?$/.exec(location.pathname);
   if (!m || !location.hash) return;
   var dest = (MAP[m[1]] || {})[decodeURIComponent(location.hash.slice(1))];
   if (!dest) return;

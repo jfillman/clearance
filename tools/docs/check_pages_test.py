@@ -321,22 +321,6 @@ class Size(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("warning:", out)
 
-    def test_an_exception_at_its_limit_passes(self):
-        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
-            code, out = self.run_tree("big.md", 7000)
-        self.assertEqual(code, 0, out)
-        self.assertNotIn("warning:", out)
-
-    def test_an_exception_that_grew_past_its_limit_fails(self):
-        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
-            code, out = self.run_tree("big.md", 7001)
-        self.assertEqual(code, 1, out)
-        self.assertIn("over the 7000 allowed", out)
-
-    def test_an_exception_is_for_its_own_path(self):
-        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
-            self.assertEqual(self.run_tree("other.md", 6001)[0], 1)
-
 
 COMPONENTS_YAML = """# a comment
 version: 1

@@ -31,7 +31,7 @@ compares them byte for byte. Migration 2 (`clearance_ledger_keys`) is an expand 
 runs on it, and nothing reads it unless `ledger.key.source` is `minted`.
 
 Migration 3 (`sync-streams`, release 0.63.0) is an expand migration too: four tables for the mirrored streams of the sync receiver
-(`clearance_sync_streams`, `_records`, `_checkpoints`, `_attestations`, [sync.md](../sync.md#what-the-receiver-stores)). A core of the release
+(`clearance_sync_streams`, `_records`, `_checkpoints`, `_attestations`, [sync.md](../sync/receivers.md#what-the-receiver-stores)). A core of the release
 before runs on it, and nothing writes or reads them unless `sync.receive.enabled` is on and an admin registers a stream. The tables hold
 copies of other chains' records. A rollback keeps them (the tables and their rows stay); restoring the pre-upgrade backup does not: that
 backup holds neither migration 3's tables nor any mirrored record received after it was taken.
@@ -73,7 +73,7 @@ schema (it never reads the table), so rolling back works, and `internal/store/pg
 chain-suspect.
 
 Migration 7 (`sync-stream-readers`, release 0.77.0) is an expand migration: one nullable column, `clearance_sync_streams.readers`,
-the read-only callers of a mirrored stream ([sync.md](../sync.md#registering-a-stream)). A core of the release before runs on the new
+the read-only callers of a mirrored stream ([sync.md](../sync/routes.md#registering-a-stream)). A core of the release before runs on the new
 schema, so rolling back works, but it ignores the list: a reader gets `403`, and a `PUT` that has `readers` is `400`. **A `PUT`
 without it, on the older core, leaves the stored list alone, so after the upgrade the old readers have access again.** Send each
 registration again after upgrading if a reader was meant to be removed. The migration takes a brief exclusive lock on

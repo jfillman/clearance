@@ -226,7 +226,7 @@ needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationR
 ### Mirrored streams
 
 `GET /v1/sync/streams/{id}` and its `/records`, `/evidence` and `/coverage` take no role from this table: the caller must be an admin, or be
-named in that stream's `principals` or read-only `readers` ([sync.md](../sync.md#reading-a-stream)). A `readers` entry reads that
+named in that stream's `principals` or read-only `readers` ([sync.md](../sync/receivers.md#reading-a-stream)). A `readers` entry reads that
 one stream and nothing else here, and a delegate acting for a listed person is `403`.
 
 `/evidence` (search) and `/coverage` are **beta** ([sync/search.md](../sync/search.md)). Every other route
