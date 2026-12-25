@@ -280,8 +280,8 @@ What it checks, in order:
 4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records
    a witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed
    checkpoint. A finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq
-   <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; running the
-   check again does not add a second marker for the same finding. A core with the ledger on asks its witnesses again
+   <n>: <reason>`), so a core started on the database is in chain-suspect until `chain clear-suspect`; a second run
+   adds no second marker for it. A core with the ledger on asks its witnesses again
    at every start, so clearing the marker without the missing records brings a new one ([what to do
    then](backup.md#when-the-records-are-gone-for-good)). It does not start at all while
    the ledger volume holds more records than the chain (`ErrChainBehind`) ([Restoring](backup.md#restoring)).
@@ -290,8 +290,7 @@ It fails closed. A witness that cannot be reached, refuses, answers with a cosig
 database, or is ahead of the database's checkpoint but within the chain (the root it signed at that size cannot be checked
 without the log's checkpoint of that size), fails the check without a marker: nothing about the chain was found, and
 nothing was confirmed either. So does any other answer, a plain 409 or a 422 included: another witness implementation may
-answer a different tree of the same size that way, but so may a proxy, so it is reported as inconclusive and never
-recorded as a fork. A database with no witnessed checkpoint fails unless `--no-witness` is given. An uncleared marker
+answer a different tree of that size that way, but so may a proxy, so it is inconclusive and never a fork. A database with no witnessed checkpoint fails unless `--no-witness` is given. An uncleared marker
 already in the database is reported as a `note:` line; markers that cannot be read fail the check.
 
 A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file or a database that cannot be read prints

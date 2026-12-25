@@ -13,6 +13,8 @@
 #   8. the core must be in chain-suspect: nothing changed but one marker, the witness did not move, a write is refused
 #   9. the control, so that step 8 can fail: the second dump restored, on which the core starts and writes, and the witness
 #      cosigns
+#  10. a dump taken after the last records and before their checkpoint was stored: `clearance restore verify` cannot confirm
+#      it, confirms it with `--checkpoint` (the newer checkpoint, from an evidence packet), and the core starts on it
 #
 # Keys, and their order. The witness is told the log's public key (chart value logs) and the core the witness's (in
 # ledger.witnessPolicy), so each side needs the other's before it is installed. Both pairs are therefore made first, with
@@ -51,6 +53,8 @@ fail=0
 started=$SECONDS
 pf_core=""
 pf_api=""
+pf_db=""
+pf_witness=""
 
 say() { echo "$*"; echo "- $*" >> "$summary"; }
 pass() { say "PASS $*"; }
@@ -75,7 +79,7 @@ pf_stop() { # PID
   if [ -n "$1" ]; then kill "$1" 2>/dev/null || true; wait "$1" 2>/dev/null || true; fi
 }
 # shellcheck disable=SC2154 # rc is set in the trap itself
-trap 'rc=$?; if [ $rc -ne 0 ]; then dump; fi; pf_stop "$pf_core"; pf_stop "$pf_api"; rm -f "$work"/*; rmdir "$work"' EXIT
+trap 'rc=$?; if [ $rc -ne 0 ]; then dump; fi; pf_stop "$pf_core"; pf_stop "$pf_api"; pf_stop "$pf_db"; pf_stop "$pf_witness"; find "$work" -depth -delete' EXIT
 
 # until_ok SECONDS WHAT CMD...: retry CMD until it succeeds; ends the test when it does not.
 until_ok() {
@@ -333,10 +337,13 @@ else
 fi
 if grep -F 'ledger: checkpoint witnessed' "$work/core.log" >/dev/null; then bad "the restored core had a checkpoint witnessed"; fi
 
-# POST /v1/records answers a plain 503; the reason it was refused is in the core's log.
 code=$(write_one refused-1)
 cat "$work/body"; echo
 check "a write through POST /v1/records: status" "$code" 503
+case $(jq -r '.error // ""' "$work/body") in
+  *chain-suspect*) pass "the answer names chain-suspect" ;;
+  *) bad "the answer does not name chain-suspect" ;;
+esac
 kubectl -n "$ns" logs deploy/clearance-core > "$work/core.log"
 if grep -F 'records: recording failed' "$work/core.log" | grep -F 'the evidence chain failed a full verification' >/dev/null; then
   pass "the core's log says the write was refused for chain-suspect"
@@ -373,6 +380,78 @@ case $files in
   *) pass "control: the ledger volume of a core that opens its log has $files files" ;;
 esac
 
+step "10. a dump from before the last checkpoint was stored, and restore verify --checkpoint"
+# The witness is away while the records are written, so their checkpoint cannot be stored before the dump.
+witness_scale() { kubectl -n "$ns" scale deploy clearance-witness --replicas="$1" >/dev/null; }
+witness_gone() { local o; o=$(kubectl -n "$ns" get pods -l app.kubernetes.io/instance=witness -o name) && [ -z "$o" ]; }
+[ -n "$(kubectl -n "$ns" get pods -l app.kubernetes.io/instance=witness -o name)" ] || die "no pod has the witness's label"
+witness_scale 0
+until_ok 120 "the witness's pod is gone" witness_gone
+write late 3
+late_count=$(chain_count)
+late_head=$(chain_head)
+stored=$(sql 'SELECT max(size) FROM clearance_ledger_checkpoints')
+[ "$late_count" -gt "$stored" ] || die "the newest checkpoint ($stored) covers every record ($late_count): nothing to show"
+pg pg_dump -U clearance -d clearance --format=custom --file=/tmp/late.dump
+witness_scale 1
+kubectl -n "$ns" rollout status deploy/clearance-witness --timeout=120s >/dev/null
+until_ok 180 "the witness cosigns the late records" cosigned "$control_witnessed"
+check "the witness holds the late records" "$(witness_size)" "$late_count"
+
+# The CLI runs from the image on this machine: the database and the witness are port-forwarded. The DSN goes to it in a
+# file, so that it is in no argument list and no output.
+cli_forward() {
+  if [ -z "$pf_db" ] || ! kill -0 "$pf_db" 2>/dev/null; then
+    kubectl -n "$ns" port-forward svc/postgres 15432:5432 >"$work/pf-db.log" 2>&1 &
+    pf_db=$!
+  fi
+  if [ -z "$pf_witness" ] || ! kill -0 "$pf_witness" 2>/dev/null; then
+    kubectl -n "$ns" port-forward svc/clearance-witness 18082:8080 >"$work/pf-witness.log" 2>&1 &
+    pf_witness=$!
+  fi
+  sleep 1
+  (exec 3<>/dev/tcp/127.0.0.1/15432) && (exec 3<>/dev/tcp/127.0.0.1/18082)
+}
+(
+  umask 077
+  printf 'CLEARANCE_DSN=postgres://clearance:%s@127.0.0.1:15432/clearance?sslmode=disable\n' \
+    "$(kubectl -n "$ns" get secret clearance-db-password -o jsonpath='{.data.password}' | base64 -d)" > "$work/cli.env"
+)
+cli() {
+  docker run --rm --network host --user "$(id -u):$(id -g)" --env-file "$work/cli.env" -v "$work:/work" "$IMAGE_REPO:$IMAGE_TAG" "$@"
+}
+printf 'witness %s %s http://127.0.0.1:18082\nquorum %s\n' "$witness" "$witness_vkey" "$witness" > "$work/policy"
+printf '%s\n' "$log_vkey" > "$work/log-keys"
+until_ok 60 "the database and the witness answer on this machine" cli_forward
+cli packet --out /work/packet >"$work/packet.log" 2>&1 || { cat "$work/packet.log"; die "clearance packet failed"; }
+[ -s "$work/packet/ledger/checkpoint.txt" ] || die "the packet has no ledger/checkpoint.txt"
+
+stop_clearance
+delete_ledger_claim
+restore /tmp/late.dump
+check "the late dump's chain length" "$(chain_count)" "$late_count"
+check "the late dump's head" "$(chain_head)" "$late_head"
+check "the late dump's newest checkpoint" "$(sql 'SELECT max(size) FROM clearance_ledger_checkpoints')" "$stored"
+until_ok 60 "the database and the witness answer on this machine" cli_forward
+# verify WANT_EXIT WHAT TEXT [flags]: one run of restore verify, its exit code and a text of its output.
+verify() {
+  local want=$1 what=$2 text=$3 rc=0; shift 3
+  cli restore verify --witness-policy /work/policy "$@" >"$work/verify.log" 2>&1 || rc=$?
+  cat "$work/verify.log"
+  check "$what: exit code" "$rc" "$want"
+  if grep -F -- "$text" "$work/verify.log" >/dev/null; then pass "$what: says '$text'"; else bad "$what: does not say '$text'"; fi
+}
+verify 1 "restore verify without the newer checkpoint" "it needs the log's checkpoint of that size"
+verify 2 "restore verify with it and no log key (key source file)" "REFUSED: " --checkpoint /work/packet/ledger/checkpoint.txt
+verify 0 "restore verify with it and the log's key" "PASS: " --checkpoint /work/packet/ledger/checkpoint.txt --log-keys /work/log-keys
+check "chain-suspect markers after the three runs" "$(sql 'SELECT count(*) FROM clearance_chain_suspect WHERE cleared_at IS NULL')" 0
+upgrade
+until_ok 300 "the core starts on the late dump" ready
+check "the late dump: ledger.comparison" "$(jq -r '.ledger.comparison.state // "none"' "$work/body")" confirmed
+write after-late 1
+until_ok 120 "the witness cosigns the record after the late dump" cosigned "$late_count"
+pass "the core on the late dump writes, and the witness cosigns (it holds $(witness_size))"
+
 {
   echo "RESULT"
   echo "  old dump:                 $dumped_count records"
@@ -383,6 +462,7 @@ esac
     echo "  restored core, $t: $(rows_of "$t" "$work/restored") rows before the start, $(rows_of "$t" "$work/after") after"
   done
   echo "  control:                  witness at $control_witnessed"
+  echo "  late dump:                $late_count records, its newest checkpoint $stored; the witness then at $(witness_size)"
   echo "  time: $((SECONDS - started))s, fail=$fail"
 } | tee "$work/result"
 { echo; echo '```'; cat "$work/result"; echo '```'; } >> "$summary"

@@ -584,6 +584,10 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, evidence.ErrInvalid), errors.Is(err, evidence.ErrNotStorable), errors.Is(err, evidence.ErrEnvelopeField):
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	case errors.Is(err, store.ErrChainSuspect): // a retry does not help: the caller must see why
+		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "the evidence chain failed a verification (chain-suspect): the core records nothing; a restart does not clear this, clearance chain clear-suspect does")
+		return
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())
 		writeError(w, http.StatusServiceUnavailable, "the record could not be recorded")
