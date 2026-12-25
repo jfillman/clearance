@@ -26,11 +26,17 @@ First, before the first sync: the namespace, a Postgres database, and the databa
 
 **What you do.** Copy the folder `docs/examples/argocd/` of the Clearance repository into your Git repository as `clearance/`. Replace its
 placeholders: your repository, your database's address range, your callers, and `CLEARANCE_VERSION` with `{{ clearance_version }}`. Push it. Then
-run this, and paste `postgres://<user>:<password>@<host>:5432/<database>` when it waits; it is not shown.
+run these one block at a time. The second waits: paste `postgres://<user>:<password>@<host>:5432/<database>`; it is not shown.
 
 ```shell
 kubectl create namespace clearance
+```
+
+```shell
 read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+```shell
 kubectl apply -f clearance/bootstrap.yaml
 until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m

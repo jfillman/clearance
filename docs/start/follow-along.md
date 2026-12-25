@@ -55,7 +55,7 @@ from where it stopped.
 ## 2. Get a cluster and a Git repository ready {#step-2}
 
 **What you do.** Remove the first cluster and make a new, empty one. Put the example files in an empty Git repository of
-yours, which Argo CD must be able to read. Then install Argo CD with the Clearance plugin.
+yours. Argo CD must be able to read it, and you must be able to push to it without typing a password. Then install Argo CD with the Clearance plugin.
 
 ```shell
 clearance/hack/quickstart-kind.sh cleanup
