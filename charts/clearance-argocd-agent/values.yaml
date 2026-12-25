@@ -329,7 +329,7 @@ alerts:
 
 # A cluster that reaches the core over plain HTTP through a host alias to another cluster's ingress.
 hostAliases: []
-#  - ip: 192.168.1.72
+#  - ip: 192.0.2.10
 #    hostnames: [clearance.example.com, clearance-api.example.com]
 
 # Egress for the agent: DNS, the kube-apiserver and the core/api. Off by default; turn it on with the CIDRs.

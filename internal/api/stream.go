@@ -22,6 +22,9 @@ import (
 // the reads (so a stream never shows what the list would not). clearance-api is read-only and runs as replicas,
 // so it cannot be told of a write the way the core's own waiters are; the head poll is its whole cost when idle.
 //
+// A stream of records alone that an auditor or a record reader opens with no Last-Event-ID (or after) begins with the line
+// id: <seq>, the chain's head it starts from (-1 when the chain is empty).
+//
 // Bounds (section 12): at most MaxStreams per replica and MaxStreamsPerCaller per caller (503 past either), a
 // write deadline of StreamWriteTimeout on every event (a reader that stops reading is dropped, never buffered for),
 // a comment every StreamHeartbeat, and the stream ends after StreamMaxDuration (the client reconnects with
@@ -169,6 +172,10 @@ func event(id *int64, name string, data any) ([]byte, error) {
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, v *Viewer) {
 	q := query(r)
+	if v.Role == RoleRecordReader && strings.TrimSpace(q["types"]) != "records" {
+		writeError(w, 403, v.Person+" reads evidence records only (types=records)")
+		return
+	}
 	types := map[string]bool{"records": true, "clearances": true}
 	if raw := q["types"]; raw != "" {
 		types = map[string]bool{}
@@ -234,7 +241,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, v *Viewer) {
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	out := &sseWriter{w: w, rc: rc}
-	if out.send([]byte("retry: 3000\n: clearance stream\n\n")) != nil {
+	preamble := "retry: 3000\n: clearance stream\n\n"
+	if !haveCursor && types["records"] && !types["clearances"] && v.AllStreamRecords() {
+		// Where this stream starts, so that a new client can resume from it before its first event. It is the cursor itself,
+		// not a second read: a record written since is above it and is sent. An id with no data is no event.
+		preamble = fmt.Sprintf("id: %d\n", cursor) + preamble
+	}
+	if out.send([]byte(preamble)) != nil {
 		return
 	}
 	end := time.NewTimer(StreamMaxDuration)

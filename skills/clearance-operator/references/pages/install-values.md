@@ -21,7 +21,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `image.tag` | `v` + the chart's appVersion | The release that packaged the chart. |
 | `image.digest` | | `sha256:...` of the image index; used instead of the tag. Pin by digest in production. |
 | `image.pullPolicy`, `imagePullSecrets` | `IfNotPresent`, `[]` | |
-| `global.imageRegistry`, `global.imagePullSecrets` | empty | One registry for every image the chart renders (a mirror): it replaces the registry part (`ghcr.io`); an image's own `repository`, when set, wins. [Verifying images, offline and from a mirror](https://docs.clearancehq.dev/verify-images.md). Every Clearance chart has them. |
+| `global.imageRegistry`, `global.imagePullSecrets` | empty | One registry for every image the chart renders (a mirror): it replaces the registry part (`ghcr.io`); an image's own `repository`, when set, wins. [Verifying images, offline and from a mirror](https://docs.clearancehq.dev/verify-images.md). Every Clearance chart has them, and ignores other keys under `global`, which are a parent chart's own. |
 | `nameOverride`, `fullnameOverride`, `commonLabels` | | |
 
 ### Callers and policy

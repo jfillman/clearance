@@ -1,0 +1,12 @@
+# The checks a pull request to main must pass, one job name a line. GitHub matches a required check by the job's name alone.
+# The ruleset on GitHub decides; no test can read it, so a change there needs the same change here.
+# internal/tools/requiredchecks requires that exactly one job in all workflows has each name.
+actions-pinned
+agentgateway-conformance
+changelog-frozen
+dco
+docs
+go
+install
+render
+web-ui

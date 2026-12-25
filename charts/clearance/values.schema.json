@@ -5,7 +5,7 @@
   "properties": {
     "global": {
       "type": "object",
-      "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written.",
+      "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written. Other keys are a parent chart's own, and are ignored.",
       "properties": {
         "imageRegistry": {
           "type": "string",
@@ -26,8 +26,7 @@
             }
           }
         }
-      },
-      "additionalProperties": false
+      }
     },
     "podSecurity": {
       "type": "object",
@@ -741,6 +740,15 @@
             "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
           },
           "description": "CLEARANCE_API_SESSION_READERS: the principals that read the evidence of the tasks they opened (GW-6)."
+        },
+        "recordReaders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[*?]|\\[(?:!(?:\\][^\\]]*|[^\\]][^\\]]*)|\\][^\\]]*|[^!\\]][^\\]]*)\\])*(?:[^*?\\[]|\\[!?\\]?[^\\]]*$)",
+            "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
+          },
+          "description": "CLEARANCE_API_RECORD_READERS (beta): the service accounts that read every evidence record on the stream, and nothing else."
         }
       }
     }

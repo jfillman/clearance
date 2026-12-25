@@ -105,6 +105,7 @@ nav:
           - The ext_authz adapter: core/extauthz.md
           - The store, building and testing: core/store.md
       - The read API and the write path: clearance-api.md
+      - The record-reader role: clearance-api/record-reader.md
       - The person CLI: cli.md
       - Error and refusal codes: e/index.md
       - Deprecations: deprecations.md

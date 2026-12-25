@@ -394,6 +394,7 @@ func TestAPinHoldsEveryTierInAnOutage(t *testing.T) {
 					t.Errorf("tier %d: %s", tier, a)
 				}
 			}
+			flushed(t, r) // Run's last flush sends nothing when the client's breaker opened just before ctx ended
 		})
 	}
 	recs := devRecords(t, core.URL, "deploy.degraded")

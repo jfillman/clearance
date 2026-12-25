@@ -2,7 +2,7 @@
 productDomain: clearancehq.dev
 domainMigration: {step: 3}   # only the new names (SEP-18): observe-k8s's own annotations under the domain
 cluster: hangar-prod
-coreURL: http://clearance.hangar-dev.local
+coreURL: http://clearance.example.com
 protectedNamespaces: [app-gate-api-prod]
 argocd:
   applicationControllerServiceAccount: argocd-apps/argocd-application-controller
@@ -13,10 +13,10 @@ webhook:
     clusterIP: 10.96.200.50
 auditPolicyMirror: kube-system/audit-policy
 hostAliases:
-  - ip: 192.168.1.72
-    hostnames: [clearance.hangar-dev.local]
+  - ip: 192.0.2.10
+    hostnames: [clearance.example.com]
 networkPolicy:
   enabled: true
   controlPlaneCIDRs: [10.0.0.0/24]
   apiServerCIDRs: [10.96.0.1/32]
-  clearanceCIDRs: [192.168.1.72/32]
+  clearanceCIDRs: [192.0.2.10/32]
