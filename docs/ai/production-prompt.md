@@ -76,7 +76,9 @@ Q1. Argo CD or Helm? Default: Argo CD, because Git then shows who changed what. 
     branch it reads, its namespace, and whether a parent Application exists. For Helm: where the values are kept.
 Q2. Which Postgres? Default: one of your own that somebody backs up. It holds all the evidence. I need its address
     range and port, and who backs it up. Do not offer the chart's own database (cnpg.enabled): before
-    0.78.0 it can be deleted together with the release, and later it still needs a backup that somebody sets up.
+    0.78.0 it can be deleted together with the release, and later it still needs a backup that somebody sets up. If I use
+    it already: the upgrade to 0.78.0 must leave cnpg.enabled unchanged, or the database is still deleted. See
+    https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database.
 Q3. Who signs in, and how? Your identity provider's issuer URL and address range, which users, and the public client for
     the command line, with the device flow turned on (default id and audience: clearance). Without it nobody can clear a
     held change. And which name does CI send for the author of a change: a Git login, or an email address? Which claim holds
