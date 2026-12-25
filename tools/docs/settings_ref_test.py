@@ -55,6 +55,12 @@ class Check(unittest.TestCase):
             self.entry(data, "gate.agentLogins")["empty"] = klass
             self.assertIn("gate.agentLogins: its default is empty. Say which kind", self.problems(data=data)[0])
 
+    def test_a_condition_that_brings_its_own_with_or_backticks_fails(self):
+        for text, ok in (("with web.enabled", False), ("`web.enabled`", False), ("web.enabled, or the route's own `enabled`", True)):
+            bad = []
+            sr.empty_words("x", {"required": text}, bad)
+            self.assertEqual(not bad, ok, text)
+
     def test_a_default_that_becomes_empty_needs_a_class(self):
         for empty in ('""', "[]", "{}", "0", "null"):
             bad = self.problems(self.changed("  expireSeconds: 60\n", "  expireSeconds: %s\n" % empty))
