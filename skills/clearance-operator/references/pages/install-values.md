@@ -8,6 +8,9 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Chart values: image, callers, identities and database
 
+This page explains the values at length. Start with [which settings matter, and when](https://docs.clearancehq.dev/install/settings.md); it also links to a short
+list of every setting.
+
 ## Every value
 
 Each value becomes one of the variables in [core.md](https://docs.clearancehq.dev/core/configuration.md#configuration); an empty value leaves the variable
@@ -19,7 +22,7 @@ unset, so the core's default applies. Lists are joined with commas.
 |---|---|---|
 | `image.repository` | empty: `<global.imageRegistry, default ghcr.io>/jfillman/clearance` | A value here is used as written. |
 | `image.tag` | `v` + the chart's appVersion | The release that packaged the chart. |
-| `image.digest` | | `sha256:...` of the image index; used instead of the tag. Pin by digest in production. |
+| `image.digest` | | `sha256:...` of the image index; used instead of the tag. Pin by digest in production. It also wins over the chart's version, so change it in the same commit as every upgrade: otherwise the new chart runs the old image. |
 | `image.pullPolicy`, `imagePullSecrets` | `IfNotPresent`, `[]` | |
 | `global.imageRegistry`, `global.imagePullSecrets` | empty | One registry for every image the chart renders (a mirror): it replaces the registry part (`ghcr.io`); an image's own `repository`, when set, wins. [Verifying images, offline and from a mirror](https://docs.clearancehq.dev/verify-images.md). Every Clearance chart has them, and ignores other keys under `global`, which are a parent chart's own. |
 | `nameOverride`, `fullnameOverride`, `commonLabels` | | |
@@ -100,11 +103,11 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Meaning |
 |---|---|
-| `database.existingSecret`, `database.key` | The core's DSN (`CLEARANCE_DSN`), key `uri`. Default with `cnpg.enabled`: `<release>-pg-app`. With `externalSecrets.database.dsn`: `<release>-db`. With `database.auth: password`, one of the three is required; with `iam` the chart refuses all three. |
+| `database.existingSecret`, `database.key` | The core's DSN (`CLEARANCE_DSN`), key `uri`. Default with `cnpg.enabled`: `<fullname>-pg-app`. With `externalSecrets.database.dsn`: `<fullname>-db`. `<fullname>` is the release's name, with `-clearance` added when the name does not contain it. With `database.auth: password`, one of the three is required; with `iam` the chart refuses all three. |
 | `database.auth`, `database.iam.provider`, `database.iam.region` | `password` (default) or `iam`: a token minted per connection and no stored password ([core.md](https://docs.clearancehq.dev/core/decisions-and-auth.md#database-authentication)). With `iam`, the Secret-based values below are refused. |
 | `database.connection.{host,port,name,user,readerUser}`, `database.tls.caConfigMap` | `iam` only: the DSNs (`postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full`, the api's with `readerUser`) and the ConfigMap (key `ca.pem`) that holds the pinned CA. `host`, `name`, `user` and `caConfigMap` are required; `readerUser` only while `api.enabled` (a core-only install needs no reader role). |
-| `database.reader.existingSecret`, `database.reader.key` | The api's read-only DSN (`CLEARANCE_API_DSN`). Default with the CNPG reader: `<release>-pg-reader`; otherwise the core's Secret, opened read-only (prefer a reader role). |
-| `cnpg.enabled`, `cnpg.instances`, `cnpg.imageName`, `cnpg.database`, `cnpg.owner`, `cnpg.storage.*`, `cnpg.resources` | A CloudNativePG `Cluster` named `<release>-pg` (needs the CNPG operator). |
+| `database.reader.existingSecret`, `database.reader.key` | The api's read-only DSN (`CLEARANCE_API_DSN`). Default with the CNPG reader: `<fullname>-pg-reader`; otherwise the core's Secret, opened read-only (prefer a reader role). |
+| `cnpg.enabled`, `cnpg.instances`, `cnpg.imageName`, `cnpg.database`, `cnpg.owner`, `cnpg.storage.*`, `cnpg.resources` | A CloudNativePG `Cluster` named `<fullname>-pg` (needs the CNPG operator). Not for an install you keep: removing the release, or turning it off, [deletes the evidence](https://github.com/jfillman/clearance/issues/682). |
 | `cnpg.reader.enabled`, `cnpg.reader.name`, `cnpg.reader.passwordSecret` | The read-only role (`clearance_reader`): created at initdb with `SELECT` on the owner's tables by default privileges; CNPG manages its login from a basic-auth Secret that also carries `uri` (the api's DSN). |
 | `cnpg.operatorNamespace` | Allowed to reach the instances' status port (`cnpg-system`). |
 
@@ -115,6 +118,6 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Creates |
 |---|---|
-| `externalSecrets.githubApp.privateKey`, `.webhookSecret` | `<release>-github-app`, used by `githubApp` when `existingSecret` is empty. |
-| `externalSecrets.database.dsn` | `<release>-db` (key `uri`): a Postgres outside the chart. |
-| `externalSecrets.reader.password` | `<release>-pg-reader`: basic-auth for the CNPG reader role plus the api's `uri`, built from the one password. |
+| `externalSecrets.githubApp.privateKey`, `.webhookSecret` | `<fullname>-github-app`, used by `githubApp` when `existingSecret` is empty. |
+| `externalSecrets.database.dsn` | `<fullname>-db` (key `uri`): a Postgres outside the chart. |
+| `externalSecrets.reader.password` | `<fullname>-pg-reader`: basic-auth for the CNPG reader role plus the api's `uri`, built from the one password. |

@@ -23,7 +23,8 @@ Git repository as `clearance/`:
 |---|---|
 | `clearance/bootstrap.yaml` | An Application that keeps `clearance/apps/` applied. You apply it once |
 | `clearance/apps/clearance-app.yaml` | The Application for the core and the read API |
-| `clearance/values/clearance-values.yaml` | The chart's values |
+| `clearance/values/clearance-values.yaml` | The chart's values: [the base](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone) |
+| `clearance/values/clearance-production-values.yaml` | Optional: [what to add before production](https://docs.clearancehq.dev/install/settings.md#level-2-before-production), as a second line in `valueFiles` |
 | `clearance/secrets/clearance-db.yaml` | Optional: an ExternalSecret for the database Secret |
 
 Replace four things: `git.example.com/platform/gitops.git` with your repository (in `bootstrap.yaml` and
@@ -200,7 +201,8 @@ An upgrade is a changed version in Git. The sync is automatic, so the check come
 
 2. Read [the release's notes](https://docs.clearancehq.dev/upgrade/notes-by-release.md). If the check names a no-rollback release,
    [take a backup](https://docs.clearancehq.dev/backup.md).
-3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and merge it. Argo CD polls Git about every
+3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and `image.digest` too if your values set it (a digest
+   wins over the version). Merge it. Argo CD polls Git about every
    three minutes unless you have a webhook.
 4. [Check it](#3-check-it) again.
 

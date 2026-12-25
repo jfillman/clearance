@@ -76,6 +76,7 @@ Install it, run it, upgrade it.
 - [Upgrading Clearance in five minutes](start/upgrading.md): Upgrade Clearance by checking the target release, then changing the version in Git, or helm upgrade; some releases cannot be rolled back.
 - [Deprecations](deprecations.md): The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
 - [The deployment gate](gate.md): The deployment gate in pages: the life of a change, then the design, the Argo CD agent and plugin, people, exceptions and subjects.
+- [Which settings matter, and when](install/settings.md): Which chart settings to set, and when: six to install, a few before production, the rest only when you need a feature.
 - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md): A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
 - [TLS between Clearance and its callers](tls.md): How to serve the core and the API over https from cert-manager certificates, and how callers verify them. Off by default.
 - [Verifying Clearance's images, offline and from a mirror](verify-images.md): How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.

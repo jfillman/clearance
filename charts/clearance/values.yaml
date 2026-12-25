@@ -1,17 +1,24 @@
 # Clearance chart values. docs/install.md explains each group; docs/core.md is the source of truth for the
 # environment variables these become. No secret value belongs in this file: secrets are referenced by the name of
 # an existing Secret (or created by an ExternalSecret) and mounted as files where the core reads a *_FILE.
+#
+# A "@docs" line sits directly above a key: its level (1 the base, 2 before production, 3 when you need it, 4 for looking up)
+# and its feature. A key without one takes its parent's; every top-level key must have one. The docs' list of settings is
+# generated from it (docs/install/settings.md, tools/docs/settings_ref.py), with a line of text per setting from
+# tools/docs/settings.yaml. A new setting needs both, or the docs check fails.
 
 # The deployment mode (C-21, CLEARANCE_MODE): standard (default; the core as it has always been, nothing rendered) or
 # hosted-recorder, a validated preset for a core that keeps a verifiable record and does not decide. hosted-recorder needs
 # ledger.enabled with ledger.key.source minted and sync.receive.enabled, and no clearance token signing key (signing.*); the chart
 # refuses a render without them, as the core refuses to start. Its clearance token routes answer 501 not-in-this-mode.
 # database.auth may be anything. docs/core.md, The hosted-recorder mode.
+# @docs level=3 feature=recorder
 mode: standard
 
 # podSecurity.ids: fixed (the default) runs every pod as uid and gid 65532. platform omits runAsUser, runAsGroup and fsGroup so
 # the platform assigns them (OpenShift's restricted-v2 SCC, from the namespace's range). runAsNonRoot, the read-only root
 # filesystem, dropped capabilities, no privilege escalation and the RuntimeDefault seccomp profile stay in both modes.
+# @docs level=3 feature=openshift
 podSecurity:
   ids: fixed
 
@@ -19,10 +26,12 @@ podSecurity:
 # of each image is replaced, so global.imageRegistry: mirror.example:5000 pulls mirror.example:5000/jfillman/clearance and so on.
 # An image's own repository, when set, is used as written. imagePullSecrets here ([{name: x}]) are added to the chart's own.
 # The charts' other images (CloudNativePG's imageName) are not rendered by Clearance and stay as set. docs/verify-images.md.
+# @docs level=3 feature=mirror
 global:
   imageRegistry: ""
   imagePullSecrets: []
 
+# @docs level=4 feature=base
 image:
   # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance. A value here is used as written (it wins over global.imageRegistry).
   repository: ""
@@ -31,14 +40,18 @@ image:
   # sha256:... of the image index. When set it is used instead of the tag (pin by digest in production).
   digest: ""
   pullPolicy: IfNotPresent
+# @docs level=3 feature=mirror
 imagePullSecrets: []
 
+# @docs level=4 feature=base
 nameOverride: ""
+# @docs level=4 feature=base
 fullnameOverride: ""
+# @docs level=4 feature=base
 commonLabels: {}
 
 # -- GOMEMLIMIT ---------------------------------------------------------------------------------------------------
-# Every Go container (core, api, web, slack, grc) gets GOMEMLIMIT set to `percent` of its own resources.limits.memory,
+# Every Go container (core, api, web, slack, extauthz, grc) gets GOMEMLIMIT set to `percent` of its own resources.limits.memory,
 # computed here (a whole number with a Ki/Mi/Gi/Ti or K/M/G/T suffix, or bytes), so the garbage collector works
 # harder as the heap nears the limit instead of letting it grow to twice the live heap and meeting the OOM-killer.
 # Nothing is set for a component with no memory limit. Override one component with its own `goMemLimit` ("200MiB",
@@ -46,6 +59,7 @@ commonLabels: {}
 # container names GOMEMLIMIT once; prefer the component's `goMemLimit`). No env name may appear twice in a container: the
 # chart refuses a render where an extraEnv entry repeats a name it already sets. Leave headroom: the limit also covers stacks,
 # cgo and the runtime's own overhead, which GOMEMLIMIT does not count toward the heap goal.
+# @docs level=4 feature=base
 goMemLimit:
   enabled: true
   percent: 85
@@ -55,18 +69,23 @@ goMemLimit:
 # CLEARANCE_PROVIDERS: the registered providers. Without one, nobody may evaluate or record. Each entry is
 # {name, version, principals: [<namespace>/<serviceaccount> globs], kinds?: [...], intent_capture?: redacted|full,
 # definitions?: true (at most one provider: it publishes its cluster-pinned agent definitions, PUT /v1/definitions)}.
+# @docs level=1 feature=base
 providers: []
 #  - name: example-gateway
 #    version: "1.0.0"
 #    principals: ["gateway-system/gateway"]
 #    definitions: true
 # CLEARANCE_VERIFIERS: principal globs that may register changes and ask for provenance (gate providers, CI).
+# @docs level=1 feature=base
 verifiers: []
 # CLEARANCE_DELEGATES: principal globs that may act for a person they name (vocabulary.onBehalfOfHeader), e.g. a portal.
+# @docs level=3 feature=portal
 delegates: []
 # CLEARANCE_ADMINS: principal globs (user:<login>) that may deny any held change and break glass (POST /v1/breakglass).
+# @docs level=2 feature=signin
 admins: []
 # -- Policy bundles (docs/core.md, Policy bundles) ---------------------------------------------------------------
+# @docs level=3 feature=policy
 policy:
   # CLEARANCE_BUNDLES: clearance.policy/v1 files, each from a ConfigMap you manage (the deployment ships its own,
   # Clearance ships none), mounted for the core and the api at /etc/clearance/bundles/<name>/<key>. Empty: the
@@ -99,6 +118,7 @@ policy:
 
 # The deployment's vocabulary (internal/vocab): names that are the platform's, not Clearance's. Empty: the core's
 # defaults.
+# @docs level=4 feature=base
 vocabulary:
   # CLEARANCE_ON_BEHALF_OF_HEADER (default X-Clearance-On-Behalf-Of)
   onBehalfOfHeader: ""
@@ -110,6 +130,7 @@ vocabulary:
   baselineDenyPaths: []
   baselineDenyFields: []
   # CLEARANCE_GATE_OUTSIDE_GROUPS (default none) and CLEARANCE_GATE_OWNER_FALLBACK (default none)
+  # @docs level=2 feature=signin
   gateOutsideGroups: []
   # CLEARANCE_GATE_RELEASE_STAMPS: JSON pointers of what a release stamps on its objects, not counted as changes
   # (default the app.kubernetes.io/version label, on the object and its pod template)
@@ -136,6 +157,7 @@ vocabulary:
   aiCoauthors: null
 # CLEARANCE_AUDIENCE: the audience callers' projected service-account tokens carry (TokenReview), and the audience
 # of a foreign cluster's tokens.
+# @docs level=4 feature=base
 audience: clearance
 
 # The product domain (N-7, docs/product-domain.md). REQUIRED: the chart refuses to render while it is empty, and takes no
@@ -144,9 +166,11 @@ audience: clearance
 # with https://<productDomain>/change-attestation/v1 (the legacy type with the legacy domain), and the api's verifier
 # accepts it beside the legacy type, which every verifier always accepts. Set the same value on the agent and observe-k8s
 # charts.
+# @docs level=1 feature=base
 productDomain: ""
 
 # -- The deployment gate and definitions --------------------------------------------------------------------------
+# @docs level=4 feature=base
 gate:
   # CLEARANCE_EXPIRE_SECONDS: how often holding changes past their TTL are expired.
   expireSeconds: 60
@@ -166,6 +190,7 @@ gate:
   # CLEARANCE_PROTECTED_ENVIRONMENTS: "<cluster glob>/<env glob>" entries, the environments the gate protects (C-6).
   # A change to any other environment is cleared at tier 0 (reason unprotected) and recorded. Empty: EVERY
   # environment is protected (fail closed): list them to let the rest through.
+  # @docs level=3 feature=scope
   protectedEnvironments: []
   # Reserved (SDK-10, experimental): the targets that will require a verified apply path at tier 2 and above. The core
   # records no apply path as verified yet, so the chart refuses to render with a value here. Leave it empty.
@@ -176,29 +201,36 @@ gate:
   # the bundle is read from the same source location with .sigstore.json appended). Empty: only the kinds built into the core.
   # A pack that is unsigned, signed by a signer not listed in kindSigners, claims a reserved name (dev.clearancehq., dev.clearance.)
   # or collides with another kind stops the start.
+  # @docs level=3 feature=kindpacks
   kindPacks: []
   # CLEARANCE_KIND_SIGNERS: who may sign a kind pack, rendered as a JSON list; empty renders nothing. Each entry is
   # {publicKeyFile: <path to a PEM ECDSA public key>} or, keyless, {identity: <exact certificate identity, such as a workflow URL>,
   # issuer: <exact OIDC issuer URL>}; no other field. kindPacks needs at least one signer (the render is refused without).
+  # @docs level=3 feature=kindpacks
   kindSigners: []
   # CLEARANCE_KIND_TRUSTED_ROOT: path to a Sigstore trusted-root.json (as `clearance attest verify` takes), for keyless signers.
   # Empty: not set.
+  # @docs level=3 feature=kindpacks
   kindTrustedRoot: ""
   # CLEARANCE_BREAKGLASS_MAX_TTL: the longest break-glass window an admin may open, a Go duration (1m to 4h; empty:
   # 4h, the product's ceiling).
   breakglassMaxTTL: ""
   # CLEARANCE_FRESH_AUTH_TIER2 / CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS: the longest sign-in age (the ID token's
   # auth_time, else iat) that may clear a tier 2 change / clear a tier 3 change and open or close break-glass; Go
-  # durations from 1m to 24h. Empty: no requirement (the product default); 15m is the recommendation for tier 3.
+  # durations from 1m to 24h. Empty tier 2: no requirement (the product default). Empty tier 3: a tier 3 change takes the tier 2
+  # limit, and break-glass has no requirement; 15m is the recommendation.
   freshAuthTier2: ""
   freshAuthTier3Breakglass: ""
   # CLEARANCE_FRESH_AUTH_DELEGATES: exempt (default) | require. require makes a delegate-named person's write carry the
   # person's sign-in time (X-Clearance-Auth-Time) and checks it against the same limits.
+  # @docs level=3 feature=portal
   freshAuthDelegates: ""
   # CLEARANCE_DELEGATE_PERSON_ALLOWED: globs (user:<login>) a person named by a delegate must match. Empty: any.
+  # @docs level=3 feature=portal
   delegatePersonAllowed: []
   # CLEARANCE_VIAS_EXTRA: surface names a person's write may claim (X-Clearance-Via) beside cli, web, slack and api:
   # the deployment's portal. Empty: none.
+  # @docs level=3 feature=portal
   viasExtra: []
   # CLEARANCE_GATE_UNBOUND_TREE: flag | refuse. A manifest-tree registration whose treeDigest is a placeholder (64
   # copies of one digit, or sha256 of nothing) is flagged tree:unbound and binds to its commit only, or refused
@@ -213,18 +245,22 @@ gate:
 # file and the chart never creates its Secret: name an existing one (in the lab, made from Infisical by an
 # ExternalSecret you manage). Empty existingSecret and kms: no tokens are issued, and a gate provider that admits on
 # a token (the Argo CD grant sync) admits nothing.
+# @docs level=2 feature=signing
 signing:
   # An existing Secret holding the PEM private key (SEC 1 "EC PRIVATE KEY" or PKCS #8), mounted read-only for the
   # core only at /etc/clearance/signing/<key> (CLEARANCE_SIGNING_KEY_FILE). The api never sees it.
   existingSecret: ""
+  # @docs level=4 feature=signing
   key: signing-key.pem
   # CLEARANCE_SIGNING_KMS: a KMS key reference (awskms:///<key arn>, gcpkms://projects/.../cryptoKeyVersions/1,
   # hashivault://<key>). Reserved for the KMS signer, which is not built yet: the core refuses to start with it set.
+  # @docs level=4 feature=signing
   kms: ""
 # Change attestations (C-2): after a deploy reports an applied outcome, the core signs an in-toto statement about the
 # change (DSSE, logged in Rekor) and keeps it. Off unless one backend below is set; /readyz says which (attestation).
 # Either keyless (the deployment's: Fulcio issues a short-lived certificate for the core's OIDC identity) or a static
 # key (a lab's), never both. The signer runs in the core only.
+# @docs level=3 feature=attestation
 attestation:
   # Static key (labs, tests): an existing Secret holding a PEM ECDSA P-256 private key, mounted read-only for the core
   # at /etc/clearance/attest/<key> (CLEARANCE_ATTEST_KEY_FILE). The chart never creates it.
@@ -245,6 +281,7 @@ attestation:
 # environment and no extra policy, and a release does not change a running deployment. The log's tiles live on a
 # volume (Tessera has no PostgreSQL driver) that the core rebuilds from the chain if it is lost (docs/core.md, The
 # evidence ledger); the core is one replica on a ReadWriteOnce volume, so its Deployment is Recreate (it always is).
+# @docs level=2 feature=ledger
 ledger:
   enabled: false
   # The log's signing key (C-19). Where it comes from is key.source:
@@ -286,20 +323,26 @@ ledger:
   key: null
   # DEPRECATED, accepted until the next MAJOR chart version (NOTES says so when used): ledger.existingSecret is
   # ledger.key.existingSecret, and a string ledger.key is ledger.key.item.
+  # @docs level=4 feature=ledger
   existingSecret: ""
   # The witness policy (CLEARANCE_LEDGER_WITNESS_POLICY_FILE), public text in a ConfigMap the chart makes: a
   # `witness <name> <vkey> <url>` line per witness, a `group` line per quorum and a `quorum` line. At least one witness.
   witnessPolicy: ""
   # The vkeys of retired signing keys, one per line (CLEARANCE_LEDGER_RETIRED_KEYS_FILE): after a rotation they keep
   # the checkpoints the old key signed verifiable.
+  # @docs level=4 feature=ledger
   retiredKeys: ""
   # CLEARANCE_LEDGER_CHECKPOINT_INTERVAL: a Go duration, 1s to 1h (empty: 1m).
+  # @docs level=4 feature=ledger
   checkpointInterval: ""
   # CLEARANCE_LEDGER_TIER3_WAIT: a tier 3 change waits while evidence cannot be checkpointed (the outage knob).
+  # @docs level=4 feature=ledger
   tier3Wait: true
   # CLEARANCE_LEDGER_STALL_AFTER: how long records may wait for a witnessed checkpoint before the ledger counts as
   # stalled (empty: three intervals and the witness timeout).
+  # @docs level=4 feature=ledger
   stallAfter: ""
+  # @docs level=4 feature=ledger
   persistence:
     size: 1Gi
     storageClass: ""
@@ -311,6 +354,7 @@ ledger:
 # every sync.send.* setting with it off is refused. It only reads the chain, so a receiver that is down changes no decision.
 # It authenticates with a projected ServiceAccount token bound to sync.send.audience, which the kubelet rotates and the core
 # reads on every request; the chart creates no Secret and no cluster-scoped object.
+# @docs level=3 feature=sync
 sync:
   send:
     enabled: false
@@ -374,6 +418,7 @@ sync:
       keys: ""
       # CLEARANCE_SYNC_WITNESS_MIN: how many distinct witnesses must have cosigned (0: 1; at most the witnesses listed).
       min: 0
+# @docs level=4 feature=signing
 token:
   # CLEARANCE_TOKEN_TTL: each token's life, a Go duration (empty: 15m; 1m to 24h, at least 4 x gate.expireSeconds).
   ttl: ""
@@ -382,12 +427,14 @@ token:
 
 # Bundled agent definitions (*.yaml) from a ConfigMap you manage, mounted at /etc/clearance/agents and named in
 # CLEARANCE_AGENTS_DIR for the core and the api. Empty: none.
+# @docs level=3 feature=agents
 agents:
   configMap: ""
 
 # The group directory: who is in which group, and which group owns each app (docs/directory.md). Without one, nobody is in
 # any group, so no person can clear a tier-2/3 change. Two kinds: backstage (a Backstage catalog) or file (groups and apps
 # below). Setting both is an error.
+# @docs level=2 feature=signin
 directory:
   # CLEARANCE_DIRECTORY_KIND: backstage, file, or empty: the kind is taken from the settings that are set (none: no directory).
   kind: ""
@@ -416,24 +463,30 @@ directory:
   pollSeconds: ""
 
 # -- People and other identities ---------------------------------------------------------------------------------
+# @docs level=2 feature=signin
 oidc:
   # CLEARANCE_OIDC_ISSUER and CLEARANCE_OIDC_AUDIENCE: people's OIDC issuer and their ID tokens' audience, together.
   issuer: ""
   audience: ""
   # CLEARANCE_OIDC_JWKS_URL (default <issuer>/keys) and CLEARANCE_OIDC_USER_CLAIM (default email).
+  # @docs level=2 feature=signin
   jwksURL: ""
+  # @docs level=4 feature=signin
   userClaim: ""
   # CLEARANCE_OIDC_KEY_REFRESH and _KEY_MAX_STALE: how the issuer's signing keys are kept. Fetched again every keyRefresh (1m to
   # 1h, default 5m) by a timer; if the issuer cannot be reached the last good keys stay in use, with a warning, for keyMaxStale
   # after their last successful fetch (keyRefresh to 24h, default 1h), then this issuer's tokens are refused until a fetch
   # succeeds. Only people's tokens are affected: workload and other issuers' tokens are not. Hours, minutes and seconds
   # ("5m", "1h30m"); empty: the default. Needs issuer.
+  # @docs level=4 feature=signin
   keyRefresh: ""
+  # @docs level=4 feature=signin
   keyMaxStale: ""
   # CLEARANCE_OIDC_ALLOWED_USERS: globs on the claim. Required with an issuer.
   allowedUsers: []
 
 # Another cluster's workloads (CLEARANCE_FOREIGN_*), e.g. a portal's: its service-account issuer, its name, the <namespace>/<sa> globs it may use.
+# @docs level=3 feature=clusters
 foreignCluster:
   issuer: ""
   cluster: ""
@@ -452,9 +505,11 @@ foreignCluster:
 #   - cluster: eks-prod
 #     issuer: https://oidc.example.com/eks-prod
 #     serviceAccounts: ["clearance-system/clearance-argocd-agent", "argocd-apps/argocd-apps-repo-server"]
+# @docs level=3 feature=clusters
 foreignClusters: []
 
 # GitHub Actions callers (clearance register in a customer's CI): off while audience is empty.
+# @docs level=3 feature=ci
 githubActions:
   # CLEARANCE_GITHUB_OIDC_AUDIENCE
   audience: ""
@@ -475,12 +530,14 @@ githubActions:
 #     issuer: https://gitlab.example.com
 #     audience: clearance
 #     allowed: ["repo:gitlab.example.com/acme/*"]
+# @docs level=3 feature=ci
 ciIssuers: []
 
 # The HCP Terraform run task (CLEARANCE_HCP_RUN_TASK_CONFIG_FILE, docs/terraform-gate.md). Off unless enabled: the
 # route answers 404. Each installation is one HCP Terraform organization; its HMAC key is key `secretKey` of the
 # Secret existingSecret, mounted as a file (mode 0400). The core needs egress to the HCP Terraform host
 # (networkPolicy.extraEgress) and `hcp-run-task:*` in verifiers. Expose only POST /v1/terraform/run-task publicly.
+# @docs level=3 feature=terraform
 hcpRunTask:
   enabled: false
   existingSecret: ""
@@ -489,6 +546,7 @@ hcpRunTask:
 
 # The Clearance GitHub App (CLEARANCE_GITHUB_APP_*). The private key and webhook secret come from a Secret, mounted
 # as files; set existingSecret, or externalSecrets.githubApp to have one created.
+# @docs level=3 feature=githubapp
 githubApp:
   enabled: false
   appId: ""
@@ -503,6 +561,7 @@ githubApp:
 # Deprecated (D-backstage-values, docs/deprecations.md): url, tokenAudience and tokenExpirationSeconds are aliases of
 # directory.backstage.url, .tokenAudience and .tokenExpirationSeconds, which win when set. With only these set, the render
 # is as before (BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE, the projected token's life).
+# @docs level=4 feature=signin
 backstage:
   url: ""
   tokenAudience: backstage
@@ -510,29 +569,36 @@ backstage:
 
 # -- Postgres ------------------------------------------------------------------------------------------------------
 # The core is the only writer of the database (an advisory writer lock); the api reads with a read-only role.
+# @docs level=1 feature=base
 database:
   # How the pools authenticate: password (the DSN's password, from the Secrets below) or iam (a token minted per connection,
   # no stored password: docs/core.md, Database authentication). iam builds the DSNs from connection below, pins the CA from
   # tls.caConfigMap and refuses existingSecret, cnpg and externalSecrets.database.dsn.
+  # @docs level=3 feature=dbiam
   auth: password
+  # @docs level=3 feature=dbiam
   iam:
     # CLEARANCE_DB_IAM_PROVIDER: the token mechanism (aws-rds). It reads the ambient credentials (a pod-level role binding).
     provider: aws-rds
     # CLEARANCE_DB_IAM_REGION: "" reads the region from the database host name.
     region: ""
   # iam only: the endpoint and roles. The DSN is postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full.
+  # @docs level=3 feature=dbiam
   connection:
     host: ""
     port: 5432
     name: ""
     user: ""        # the core's role (the one writer)
     readerUser: ""  # the api's read-only role (its connections stay default_transaction_read_only)
+  # @docs level=3 feature=dbiam
   tls:
     # iam only: a ConfigMap holding the database's CA bundle (PEM) under the key ca.pem. It is the only trust root.
     caConfigMap: ""
   # A Secret holding the core's DSN (CLEARANCE_DSN). Default with cnpg.enabled: <fullname>-pg-app, key uri.
   existingSecret: ""
+  # @docs level=4 feature=base
   key: uri
+  # @docs level=4 feature=base
   reader:
     # A Secret holding the api's read-only DSN (CLEARANCE_API_DSN). Default with cnpg.reader.enabled:
     # <fullname>-pg-reader, key uri. Otherwise the core's Secret (opened read-only; prefer a reader role).
@@ -540,6 +606,7 @@ database:
     key: uri
 
 # An optional CloudNativePG Cluster (needs the CNPG operator). CNPG writes the owner's DSN to <fullname>-pg-app.
+# @docs level=3 feature=cnpg
 cnpg:
   enabled: false
   instances: 1
@@ -563,6 +630,7 @@ cnpg:
   operatorNamespace: cnpg-system
 
 # -- External Secrets Operator (optional) ------------------------------------------------------------------------
+# @docs level=3 feature=externalsecrets
 externalSecrets:
   enabled: false
   apiVersion: external-secrets.io/v1
@@ -583,6 +651,7 @@ externalSecrets:
     password: {key: "", property: ""}
 
 # The AuthZEN 1.0 metadata (GET /.well-known/authzen-configuration) a foreign gateway finds the policy decision point by.
+# @docs level=3 feature=authzen
 authzen:
   # CLEARANCE_AUTHZEN_PUBLIC_URL: the https base URL (no path) gateways reach the core at; the document names it and
   # <it>/access/v1/evaluation. "": the route answers 404. The core never takes it from a request.
@@ -591,10 +660,12 @@ authzen:
 # -- Workloads -----------------------------------------------------------------------------------------------------
 # The core: always one replica, Recreate. Two cores would fork the evidence chain; the second fails to take the
 # writer lock and does not start.
+# @docs level=4 feature=base
 core:
   # CLEARANCE_MAX_CLOCK_SKEW: how far an evaluation's context.now may be from the core's clock, a Go duration ("": the
   # core's default, 5m; at most 24h). The core refuses 0 (off) here: off is for `clearance core --memory` test cores.
   maxClockSkew: ""
+  # @docs level=3 feature=correlation
   correlation:
     # CLEARANCE_CORRELATION_BUSINESS_KEY (OC-1): the one W3C baggage key whose value a decision's record keeps as the claimed
     # business_ref (its HMAC-SHA-256, or the value itself for a caller whose provider has intent_capture full). "": no
@@ -636,21 +707,25 @@ core:
   # Unauthenticated numbers: set it to ":PORT" (all interfaces) only together with networkPolicy.core.metricsFrom naming who
   # may scrape. Set, the container declares that port; with networkPolicy.enabled and no metricsFrom the default-deny
   # blocks it, so nothing can reach it.
+  # @docs level=2 feature=alerts
   metricsListen: ""
   # Opt-in alerts on the chain's health (FS-8): a PodMonitor for the core pods and a PrometheusRule with ClearanceChainSuspect
   # (critical: writes are refused) and ClearanceChainVerificationStale (warning), and a clearance-ledger group with
   # ClearanceLedgerStalled (critical while tier 3 changes wait, else warning) and ClearanceLedgerCheckpointFailing (warning).
   # Needs the Prometheus Operator's CRDs and core.metricsListen (the chart refuses to render otherwise).
+  # @docs level=2 feature=alerts
   alerts:
     enabled: false
     # Labels on the PodMonitor and the PrometheusRule (the operator's podMonitorSelector / ruleSelector).
     labels: {}
     # ClearanceChainVerificationStale: no clean background pass for this long. One unit (50h, 3000m), longer than
     # core.verifyInterval (24h when unset); the chart refuses otherwise.
+    # @docs level=4 feature=alerts
     verifiedStaleAfter: 50h
     # ClearanceExceptionSurge (warning), off by default: the deploy.exception records of the last hour (every sender together,
     # clearance_records_written_total) are above factor times the hourly average of the last 7 days and above minPerHour, for
     # 30m. It needs 7 days of Prometheus retention to mean anything (docs/core.md, Exception surge).
+    # @docs level=4 feature=alerts
     exceptionSurge:
       enabled: false
       # Above 0 and at most 100 (the surge is part of its own average, so a much larger factor could never be reached).
@@ -685,6 +760,7 @@ core:
   extraVolumeMounts: []
 
 # clearance-api: the read API (`clearance api`), stateless, two replicas behind a PodDisruptionBudget.
+# @docs level=4 feature=base
 api:
   enabled: true
   replicas: 2
@@ -692,23 +768,29 @@ api:
     enabled: true
     minAvailable: 1
   # CLEARANCE_API_AUDITORS and CLEARANCE_API_NOTIFIERS: principal globs.
+  # @docs level=3 feature=readers
   auditors: []
+  # @docs level=3 feature=readers
   notifiers: []
   # CLEARANCE_API_OBSERVATION_READERS: principal globs of machine pollers that read coverage, observations, observation
   # health and exceptions (whole scope, redacted like a person) and nothing else.
+  # @docs level=3 feature=readers
   observationReaders: []
   # CLEARANCE_API_SESSION_READERS: principal globs of machine callers (a gateway) that read the evidence of the tasks
   # they opened, by `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts`, and nothing else. A task is
   # theirs when its first session.open record has their principal as its verified caller. `*` and any glob with no
   # literal character are refused (by this chart's schema and by the api at start-up).
+  # @docs level=3 feature=readers
   sessionReaders: []
   # CLEARANCE_API_RECORD_READERS (beta): principal globs of service accounts (an exporter) that read every evidence
   # record by `GET /v1/stream?types=records`, and nothing else. `*` and any glob with no literal character are refused
   # (by this chart's schema and by the api at start-up). otelExport.enabled adds clearance-otel's account beside these.
+  # @docs level=3 feature=readers
   recordReaders: []
   # CLEARANCE_API_FEED_READERS: who reads a cluster's grant feed (GET /v1/clearances?cluster=<c>&state=cleared, the
   # cleared changes with their tokens), each {principal: <glob>, cluster: <name or "*">}: a protected cluster's
   # grant-sync agent. A feed reader reads nothing else.
+  # @docs level=3 feature=readers
   feedReaders: []
   #  - principal: prod-1/clearance-system/clearance-agent
   #    cluster: prod-1
@@ -737,6 +819,7 @@ api:
   # What GET /v1/clearances/{id}/attestation/verify trusts, and what GET /v1/attestation-config shows. Public material
   # only: an existing ConfigMap you manage, mounted read-only at /etc/clearance/attest-trust, holding the files named
   # below. Empty: the api verifies nothing and no portal may call an attestation verified.
+  # @docs level=3 feature=attestation
   attest:
     configMap: ""
     # CLEARANCE_API_ATTEST_KEY: the static signing key's public half (PEM) or the core's JWKS; a file in the ConfigMap.
@@ -776,6 +859,7 @@ api:
 
 # The standalone web UI (`clearance web`, docs/web.md): a backend-for-frontend that signs people in at the people IdP
 # and forwards the page's calls to clearance-api and the core with the person's own ID token. Off by default.
+# @docs level=3 feature=web
 web:
   enabled: false
   # ONE replica, deliberately: sessions are in memory (nothing is written to disk or a database). More replicas
@@ -844,6 +928,7 @@ web:
 # observation reader of this release's core and api: the chart adds its service account to delegates,
 # api.notifiers and api.observationReaders. It holds no signing key and no evidence; its own tables are in the database
 # its own DSN names. Off by default.
+# @docs level=3 feature=slack
 slack:
   enabled: false
   image:
@@ -927,6 +1012,7 @@ slack:
 # PERMISSION_DENIED. Every error, timeout or unreachable core is PERMISSION_DENIED. A separate Deployment and image
 # (built from its own Go module, so the core takes no Envoy dependency); it keeps no state and holds no key. The chart
 # registers it at the core as a provider with the foreign profile, limited to `subjects`. Off by default.
+# @docs level=3 feature=extauthz
 extauthz:
   enabled: false
   image:
@@ -997,6 +1083,7 @@ extauthz:
 # can read every record. It can read no clearance token, change or anything else. What it sends to the collector is an
 # allowlist of attributes (never reason, intent, business_ref, principal, or arguments or their digest), but the
 # collector still learns tool and agent names and every verdict.
+# @docs level=3 feature=otel
 otelExport:
   enabled: false
   # The OTLP/HTTP receiver's base URL (OTEL_EXPORTER_OTLP_ENDPOINT): spans go to <endpoint>/v1/traces. Required with
@@ -1032,6 +1119,7 @@ otelExport:
 # its core for the two record kinds grc.push and grc.report only; the chart adds its service account to api.notifiers
 # and to the core's providers. Never on the decision path: the core does not call it and waits for nothing from it.
 # Off by default; nothing is sent until this is enabled and configured.
+# @docs level=3 feature=grc
 grc:
   enabled: false
   image:
@@ -1104,6 +1192,7 @@ grc:
 # with enabled false nothing renders for it: no container port, no Service, no HTTPRoute, no NetworkPolicy rule, and the
 # core has no listener for it. DO NOT ENABLE IT until the security review pass of docs/statement.md has signed it off.
 # Enabling is this one value (plus the hostname and the route's parents, which have no default: nothing here is a lab value).
+# @docs level=3 feature=verifypage
 verifyPage:
   enabled: false
   # CLEARANCE_VERIFY_LISTEN's port: its own listener, separate from the API's 8080.
@@ -1164,6 +1253,7 @@ verifyPage:
     maxChecks: 2
     resultCacheSize: 128
 
+# @docs level=4 feature=base
 service:
   type: ClusterIP
   port: 8080
@@ -1175,6 +1265,7 @@ service:
 # a time. Off by default: nothing below renders. Callers verify the server: give each one the CA (CLEARANCE_CA_FILE on the
 # plugin, the wait Job, the agent; see charts/clearance-argocd-agent and docs/tls.md). This chart needs cert-manager only
 # when tls.enabled and tls.certManager.enabled.
+# @docs level=2 feature=tls
 tls:
   enabled: false
   port: 8443
@@ -1206,9 +1297,11 @@ tls:
   # bundle needs a restart of the core. Needs tls.enabled; the core stops at
   # start-up when the file is unreadable or holds no certificate. Empty (default): no client certificate is requested. The chart's
   # own cert-manager CA is not the right bundle here: it signs the servers, not your gateways.
+  # @docs level=3 feature=clientcerts
   clientCAConfigMap: ""
 
 # How the core and the api authenticate in-cluster callers (their projected service-account tokens, audience `audience`).
+# @docs level=3 feature=jwks
 auth:
   workload:
     # tokenreview (default): the API server reviews each token. It needs create on tokenreviews, which only a ClusterRole
@@ -1243,26 +1336,32 @@ auth:
 # The core and the api authenticate in-cluster callers by TokenReview, which needs the system:auth-delegator
 # ClusterRole. Unset (null): bound with auth.workload.mode=tokenreview, not bound with jwks (which needs no cluster-scoped
 # object; an explicit true with jwks is refused). false: you bind it yourself.
+# @docs level=3 feature=jwks
 rbac:
   authDelegator: null
 
 # -- NetworkPolicy -----------------------------------------------------------------------------------------------
 # Default-deny ingress and egress for every pod of the release, then only what each needs.
+# @docs level=4 feature=base
 networkPolicy:
   enabled: true
   core:
     # NetworkPolicyPeers allowed to call the core on its port: providers, verifiers, the Gateway's namespace for
     # the GitHub App webhook. Empty: no pod may (the core is unreachable).
+    # @docs level=1 feature=base
     from: []
     # NetworkPolicyPeers allowed to scrape /metrics on the port of core.metricsListen (your Prometheus's pods or namespace).
     # Empty: no rule is added, so with core.metricsListen set nothing may reach that port.
+    # @docs level=2 feature=alerts
     metricsFrom: []
   api:
     # NetworkPolicyPeers allowed to call clearance-api (a portal, auditors, the Gateway's namespace).
+    # @docs level=3 feature=readers
     from: []
     # NetworkPolicyPeers allowed to scrape /metrics on the port of api.metricsListen (your Prometheus's pods or namespace).
     # Empty: no rule is added, so with api.metricsListen set nothing may reach that port.
     metricsFrom: []
+  # @docs level=3 feature=web
   web:
     # NetworkPolicyPeers allowed to call the web UI on 8080: your Gateway's pods or namespace. Empty: unreachable.
     from: []
@@ -1278,6 +1377,7 @@ networkPolicy:
       ports: [8080]
     # Further egress rules (NetworkPolicyEgressRule) for the web pod, e.g. a web.apiURL outside this release.
     extraEgress: []
+  # @docs level=3 feature=openshift
   dns:
     namespace: kube-system
     podSelector: {k8s-app: kube-dns}
@@ -1294,14 +1394,18 @@ networkPolicy:
     # CIDR, unless the agent runs with policy-cidr-match-mode: nodes), so TokenReview times out and every caller
     # answers 401. true also renders a CiliumNetworkPolicy that lets the core and the api reach the
     # kube-apiserver entity, and nothing else (needs the cilium.io/v2 CRDs). Other CNIs: leave it false.
+    # @docs level=1 feature=base
     ciliumEntity: false
   # Postgres: NetworkPolicyPeers and the port. With cnpg.enabled the chart's own instances are added.
   postgres:
+    # @docs level=1 feature=base
     to: []
     port: 5432
   # Further egress rules (NetworkPolicyEgressRule) for the core and the api: the OIDC JWKS, Backstage, the GitHub
   # API, a foreign cluster's JWKS.
+  # @docs level=2 feature=signin
   extraEgress: []
+  # @docs level=3 feature=grc
   grc:
     # The hub's API: by default 443 to any public address (outside the private ranges), because a NetworkPolicy has no
     # host names. Pin it to the hub's published addresses with cidrs (it then replaces that rule), or, with an egress proxy
@@ -1309,23 +1413,26 @@ networkPolicy:
     internet: true
     cidrs: []
     extraEgress: []
+  # @docs level=3 feature=extauthz
   extauthz:
     # NetworkPolicyPeers allowed to reach the adapter's gRPC port: the gateway's pods or namespace. Empty: no ingress at
     # all, so the gateway cannot ask (the policy is deny by default).
     from: []
     # Further egress for the adapter (NetworkPolicyEgressRule). It needs the core and DNS only, which the chart opens.
     extraEgress: []
+  # @docs level=3 feature=slack
   slack:
     # NetworkPolicyPeers allowed to reach the link pages (and /slack/* on the events transport): the Gateway's namespace.
     from: []
     # Slack's API and the websocket are on the internet: 443 to anywhere outside the private ranges. Narrow it where
-    # the cluster has an egress proxy or FQDN policy (Cilium), by setting this to [] and using slackEgress.
+    # the cluster has an egress proxy or FQDN policy (Cilium), by setting this to false and using extraEgress.
     internet: true
     # Further egress for the service (NetworkPolicyEgressRule): an egress gateway for Slack, the IdP (an in-cluster
     # Dex: a podSelector; an external one: its CIDR), the portal.
     extraEgress: []
 
 # -- Gateway API routes (optional) -------------------------------------------------------------------------------
+# @docs level=3 feature=routes
 httpRoutes:
   core:
     enabled: false
@@ -1359,6 +1466,7 @@ httpRoutes:
 # (so tls.plainHttp stays true); reencrypt sends https to the pod's tls.port (core and api, with tls.enabled).
 # With networkPolicy.enabled, allow the router in networkPolicy.<component>.from, e.g. a namespaceSelector on
 # network.openshift.io/policy-group: ingress.
+# @docs level=3 feature=routes
 route:
   core: &routeDefaults
     enabled: false
@@ -1377,6 +1485,7 @@ route:
   api: *routeDefaults
   web: *routeDefaults
   slack: *routeDefaults
+# @docs level=3 feature=routes
 ingress:
   core: &ingressDefaults
     enabled: false
@@ -1392,5 +1501,6 @@ ingress:
   slack: *ingressDefaults
 
 # `helm test`: a pod that runs `clearance chain verify` against the database (read-only).
+# @docs level=4 feature=base
 tests:
   chainVerify: true

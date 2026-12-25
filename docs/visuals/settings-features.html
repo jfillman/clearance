@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>What is on after a base install, and what is off until you turn it on</title>
+  <!--
+  What is on after a base install, and what is off until you turn it on. Source of docs/visuals/settings-features.svg.
+  Drawn with diagram-design (profile clearance-docs); type: layer stack. Checked against charts/clearance/values.yaml (the
+  defaults) and templates/networkpolicy.yaml. The features and their names are in tools/docs/settings.yaml;
+  tools/docs/settings_ref.py check fails when one is missing here, or is on by default.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Layer stack · Install</p>
+    <h1>What is on after a base install, and what is off until you turn it on</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 744" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="settings-features-title settings-features-desc">
+<title id="settings-features-title">What is on after a base install, and what is off until you turn it on</title>
+<desc id="settings-features-desc">On after a base install: the core, which decides and records each decision in the evidence chain; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, OpenTelemetry, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.</desc>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<rect x="24" y="40" width="912" height="128" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="32" width="194" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="44" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">ON AFTER A BASE INSTALL</text>
+<rect x="40" y="64" width="280" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="180" y="96" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core</text>
+<text x="180" y="116" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">decides, and records each decision</text>
+<text x="180" y="132" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">in the evidence chain</text>
+<rect x="340" y="64" width="280" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="96" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Read API</text>
+<text x="480" y="116" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">two copies, reads only;</text>
+<text x="480" y="132" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">nobody outside until you name them</text>
+<rect x="640" y="64" width="280" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="780" y="96" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Network policy</text>
+<text x="780" y="116" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">blocks all traffic to and from the pods</text>
+<text x="780" y="132" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">that you do not list</text>
+<rect x="24" y="200" width="912" height="88" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="192" width="218" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="204" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">OFF: SET BEFORE PRODUCTION</text>
+<rect x="40" y="216" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="250" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Before production</text>
+<text x="260" y="248" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Sign-in for people, the signing key, the ledger with a witness, TLS, alerts</text>
+<rect x="24" y="320" width="912" height="344" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="312" width="242" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="324" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">OFF: TURN ON WHEN YOU NEED IT</text>
+<rect x="40" y="336" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="370" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">People</text>
+<text x="260" y="368" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Slack, Web UI, Your own portal</text>
+<rect x="40" y="400" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="434" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">CI and Terraform</text>
+<text x="260" y="432" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">GitHub App, CI sign-in, Terraform, Kind packs</text>
+<rect x="40" y="464" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="498" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Agent gateways</text>
+<text x="260" y="496" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">ext_authz adapter, AuthZEN, Policy bundles, Agent definitions, Business reference</text>
+<rect x="40" y="528" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="562" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Evidence</text>
+<text x="260" y="560" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">GRC push, OpenTelemetry, Sync, Collectors, Attestations, API readers, Verify page, Recorder mode</text>
+<rect x="40" y="592" width="880" height="56" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="60" y="626" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Your platform</text>
+<text x="260" y="616" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">OpenShift, Routes, Image mirror, CloudNativePG, IAM database sign-in, External Secrets,</text>
+<text x="260" y="632" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Other clusters, Protected environments, No ClusterRole, Client certificates</text>
+<!-- Key -->
+<line x1="40" y1="696" x2="920" y2="696" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="724" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="712" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="724" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">On</text>
+<rect x="164" y="712" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,2"/>
+<text x="200" y="724" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Off until you turn it on</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

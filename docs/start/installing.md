@@ -108,6 +108,7 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
+- [Which settings matter, and when](../install/settings.md): six to install, and the rest when you need them
 - [Installing with Argo CD](../install/argocd.md): the files, the order, checking, upgrading and rolling back
 - [Installing: the chart and its values](../install.md): every value, sizing, the witness chart, the one-writer rule
 - [Installing on OpenShift](../install-openshift.md) and [the Argo CD plugin](../install-argocd-plugin.md)

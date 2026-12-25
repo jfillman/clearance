@@ -41,6 +41,7 @@ it names; prefer it and say so.
 | Task | Read |
 | --- | --- |
 | Install on kind (the quickstart by hand) or the core on a test cluster | `references/install-prompt.md`, then the pages its step 1 names: `references/pages/install.md` (with its values in `references/pages/install-values.md` and `references/pages/install-values-workloads.md`), `references/pages/verify-images.md`, `references/pages/quickstart-kind.md`, and the live page <https://docs.clearancehq.dev/product-domain/> (`references/pages/README.md` lists every page not copied); for the Argo CD plugin fetch <https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md> (the other pages are listed at <https://docs.clearancehq.dev/install-argocd-plugin.md>) |
+| Choose the chart settings: which to set for an install, before production, or for one feature ("do I need X yet?") | `references/pages/install-settings.md` |
 | Install on a cluster you keep, with Argo CD (the main way), or its upgrade by a changed version in Git | `references/pages/install-argocd.md`, then `references/pages/install.md` for the chart and for Helm, the second way |
 | An error or refusal code | `references/errors.md` (every code: where you see it, meaning, cause, fix, its page `/e/<CODE>/`) |
 | A symptom without a code (a stuck sync, a core that will not start, `/readyz` 503) | `references/pages/troubleshooting.md`, then the page its table points to |
