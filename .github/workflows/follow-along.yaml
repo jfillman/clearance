@@ -82,3 +82,25 @@ jobs:
         env:
           STEPS: ${{ matrix.steps }}
         run: tools/chart-install-test/follow-along.sh
+
+  # A failed weekly run has no pull request to show it on, so it opens an issue, or adds to the one that is open. This job checks
+  # out nothing and runs nothing of the repository, and only it may write issues.
+  report:
+    name: follow-along (report a failed weekly run)
+    if: failure() && github.event_name == 'schedule'
+    needs: follow-along
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: The follow-along page no longer works as written
+        run: |
+          set -euo pipefail
+          body="The weekly run of docs/start/follow-along.md failed: $RUN. Its log shows the step, the command and the output that the page does not show."
+          open="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
