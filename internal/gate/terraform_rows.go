@@ -8,11 +8,12 @@ import (
 	"github.com/jfillman/clearance/internal/kinds"
 )
 
-// TerraformRows is the Terraform tier table (resourceTier and planTier, docs/gate/subjects.md "The Terraform
-// baseline") written as SDK-13 rule rows, from the policy's TFTier3Types, TFTagFields and TFTier2Types. Run by the
-// kind evaluator, the rows give the tiers the Go gives a plan that reaches classification (always a protected
-// workspace: an unprotected environment is tier 0 before the plan is read); the core's no-items rule gives an empty
-// plan its tier 1. TestTheTerraformRowsAreTheGo checks that over every fixture. SDK-6 moves the embedded kind onto them.
+// TerraformRows is the Terraform tier table (docs/gate/subjects.md "The Terraform baseline") written as SDK-13 rule
+// rows, from the policy's TFTier3Types, TFTagFields and TFTier2Types: the table as a person reads it. A plan is tiered
+// by the CEL rules of the embedded kind terraform-plan (planTier, SDK-6), which also read the fact protected; the rows
+// give the same tiers to a plan that reaches classification (always a protected workspace: an unprotected environment
+// is tier 0 before the plan is read), and the core's no-items rule gives an empty plan its tier 1.
+// TestTheTerraformRowsAreTheCELAndTheGo checks that over every fixture.
 func TerraformRows(p Policy) []kinds.Row {
 	tier := func(n int) *int { return &n }
 	rows := []kinds.Row{
@@ -41,15 +42,16 @@ func TerraformRows(p Policy) []kinds.Row {
 	return rows
 }
 
-// TerraformRowsKind is the embedded terraform-plan kind with its tiers as TerraformRows(p) instead of the core's Go
-// ("builtin" dropped): what `clearance kinds explain terraform-plan --table` prints, and what SDK-6 embeds.
+// TerraformRowsKind is the embedded terraform-plan kind with TerraformRows(p) in place of its own rules: what
+// `clearance kinds explain terraform-plan --table` prints. The embedded rules have the rows' names, so they are
+// cleared, and with them the fixtures, which name the rules they expect (tf:no-change has no row).
 func TerraformRowsKind(p Policy) (*kinds.Compiled, error) {
 	b, err := kinds.Builtin(kinds.TerraformPlan)
 	if err != nil {
 		return nil, err
 	}
 	k := b.Kind
-	k.Builtin = false
+	k.ItemRules, k.ChangeRules, k.Tests = nil, nil, nil
 	k.Rows = TerraformRows(p)
 	raw, err := json.Marshal(k)
 	if err != nil {

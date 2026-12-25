@@ -17,6 +17,7 @@ it is a CoreUnavailable with status 503 and retry_after, and the caller keeps th
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import email.utils
 import functools
@@ -295,6 +296,11 @@ class CoreClient:
 
     def register_change(self, change: Mapping[str, Any]) -> m.GateChange:
         """Register (or re-evaluate) a change to a protected environment; the caller is a verifier."""
+        full = self.register_change_with_token(change)
+        return m.GateChange(**{f.name: getattr(full, f.name) for f in dataclasses.fields(m.GateChange)})
+
+    def register_change_with_token(self, change: Mapping[str, Any]) -> m.GateRegisteredChange:
+        """register_change, with the change's live clearance token (None unless it is cleared): check it with verify_token."""
         return self._call("registerChange", change, retry=_RETRY_ANY)
 
     def clear_change(self, change_id: str, *, on_behalf_of: str | None = None) -> m.GateChangeWithAuditSeq:
@@ -357,7 +363,8 @@ class CoreClient:
             if not served:
                 try:
                     served.append(v.keys_from_jwks(self.keys().to_dict()))
-                except (ValueError, TypeError, AttributeError) as exc:
+                except (ValueError, TypeError, AttributeError, CoreUnavailable, CoreRequestError, BadResponse,
+                        TokenUnavailable) as exc:
                     raise TokenVerificationError("keys", str(exc)) from exc
             return served[0].get(kid)
 

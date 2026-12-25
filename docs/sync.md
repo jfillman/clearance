@@ -531,7 +531,7 @@ deletes a stream.
 Four additive tables (migration 3, expand-only, [upgrade.md](upgrade.md)): `clearance_sync_streams`, `clearance_sync_records`,
 `clearance_sync_checkpoints` and `clearance_sync_attestations`. Migration 7 adds one nullable column, `clearance_sync_streams.readers` (NULL: no readers); a
 table-level grant covers it. Migration 9 adds two tables that are **derived** from the records, for
-[search and coverage](#searching-a-stream-and-its-coverage): `clearance_sync_index` (one narrow row per record) and
+[search and coverage](sync-search.md): `clearance_sync_index` (one narrow row per record) and
 `clearance_sync_index_state` (per stream, how far the index has got). The core's role needs `INSERT` and `SELECT` on the index and
 `INSERT`, `SELECT` and `UPDATE` on its state; the read role of clearance-api needs `SELECT` on both.
 
@@ -660,48 +660,6 @@ is also named for that write.
 stored list alone, and its record does not mention readers, so **after the upgrade the old readers have access again**. After
 upgrading, send each registration again if a reader was meant to be removed.
 
-### Searching a stream and its coverage
-
-**Beta.** clearance-api has two more reads of a stream, with the same check as `/records`: the stream's principals, its readers
-and admins, who see the whole stream, unredacted. They read that stream only. `/v1/evidence`, `/v1/coverage` and the other
-routes read the core's own chain only.
-
-**`GET /v1/sync/streams/{id}/evidence`** searches the records.
-
-- **Filters**: `task`, `session`, `agent`, `tool`, `principal`, `decision`, `rule`, `app`, `coverage`, `trace`, `since` and
-  `until`, as on `GET /v1/evidence`; `scope`, and `source` (which needs `scope`); `change` (a change's id); `exceptions=only`,
-  with `kind`, for what `GET /v1/exceptions` lists.
-- **Order**: newest first by the record's own `ts`, then `seq`. `ts` is the sender's text: `since` and `until` compare it, and
-  when a batch arrived does not matter. A record with no usable `ts` comes last and matches no `since` or `until`.
-- **Answer**: `{stream, items, next}`. `stream` names the chain: `{id, origin, anchor_count, head, attested_count, diverged}`.
-  Each item is the record as `/records` serves it, with its `assurance`. Pass `next` back as `after` (`limit` as on
-  `GET /v1/evidence`).
-- **Read on until `next` is null.** A page reads at most 20,000 rows of one index and applies the other filters to them, so it
-  can be short, or empty, with `next` set.
-- **What a filter cannot find**: a member that is missing, is not a string or is longer than 512 bytes is not indexed. The
-  record is stored as it was sent and the other filters find it. A filter value over 512 bytes is `400`.
-
-**`GET /v1/sync/streams/{id}/coverage`** takes `scope`, `names`, `from` and `to`, with the window rules of `GET /v1/coverage`.
-
-- With `scope` it answers `{stream, statement, attested}`: the statement is built by the code that builds
-  `GET /v1/coverage`'s, from the stream's records. `attested` is true only when the statement read a record and a verified
-  checkpoint of the sender's covers every record it read.
-- With `names=only` and no scope it answers `{stream, names}`, at most 1000 scope names. One of the two is required: there is
-  no statement for every scope at once.
-- A statement reads at most 10,000 records of a kind, the health look-back before the window included; past that it says
-  `truncated` and is not `clean`.
-- It takes the slots of `GET /v1/coverage`, and its cache when one is set.
-
-**A diverged stream** is still answered, with `diverged: true`, and no statement of it is `clean`: the chain links hold, but
-nobody can say which held record differs from the sender's. Neither route verifies: that is
-[`clearance verify --stream`](#verifying-a-mirrored-stream).
-
-**Indexing.** A batch writes its index rows in the transaction that stores its records. Records that have none yet (held before
-the upgrade, or taken by an older core after a rollback) are indexed by the core in the background after it starts, at most
-1000 in a transaction, and a restart goes on where it stopped. **Until a stream's index is complete, both routes answer `503`
-with `Retry-After`** and say how many of its records are done; they never answer from part of a stream. `/records` needs no
-index. To rebuild an index, stop the core, empty both tables and start it.
-
 ### Verifying a mirrored stream
 
 `clearance chain verify --stream <id> --dsn <dsn>` replays the stored records from the anchor and prints what `clearance chain verify`
@@ -710,7 +668,10 @@ prints of the source chain (`ok <count> head <hash>`), so a copy and its source 
 every stored attestation (its proof from `n` to the signed size), rebuilds the attested count from those rows alone and compares it
 with the cached one. Both open the database read-only. `verify` exits `0` when everything verifies and every record is attested, `1`
 when a check fails, and `2` when nothing failed but some records are `received` only: an unattested stream is never reported as
-verified.
+verified. Both check up to the head the stream has when they start, and read the checkpoints and attestations a page at a time.
+
+`clearance packet --stream <id> --dsn <dsn>` makes an [evidence packet](packet.md#a-packet-of-a-mirrored-stream) from a
+stream, after the same checks.
 
 ### What is not in this release
 

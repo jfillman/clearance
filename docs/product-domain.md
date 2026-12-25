@@ -56,7 +56,7 @@ needs it, and stops without it, giving both answers:
 | | the clearance, agent and observe-k8s charts | the agent and observe-k8s charts, also | the Argo CD plugin sidecar |
 | --- | --- | --- | --- |
 | a new install (only the new names) | `productDomain: clearancehq.dev` | `domainMigration: {step: 3}` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev`, `CLEARANCE_DOMAIN_STEP=3` |
-| an existing install (keeps its names) | the legacy domain by name ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install) gives the line) | nothing more | the same domain |
+| an existing install (keeps its names) | the legacy domain by name ([upgrade.md](upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install) gives the line) | nothing more | the same domain |
 
 - **The charts** fail to render with `productDomain` empty, so Helm and Argo CD stop before they touch an object. The core,
   the agent (without `ha.enabled`) and observe-k8s are `Recreate`, so the stop belongs before anything changes, not in a

@@ -2,6 +2,8 @@ package syncverify
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -139,4 +141,28 @@ func ParseRecord(index int, raw []byte, lim Limits) (map[string]any, *Failure) {
 		return nil, fail(index, -1, CodeInvalidRecord, false, "a record is a JSON object")
 	}
 	return m, nil
+}
+
+// RecordBytes returns the record's canonical JSON, its "hash" included: the line a packet's evidence/records.jsonl has for
+// it. A dump made by PostgreSQL (record::text) holds the same values in another form. It is an error when the record has no
+// hash, or when the hash does not match the rest of the record, as with a field that a sealed record does not have, such as
+// "assurance" from the records route.
+//
+// record is what ParseRecord returns; a map decoded with float64 numbers can lose digits and is then refused. The map is
+// not changed.
+func RecordBytes(record map[string]any) ([]byte, error) {
+	hash, ok := record["hash"].(string)
+	if !ok || !IsHash(hash) {
+		return nil, errors.New("syncverify: the record has no hash")
+	}
+	body := maps.Clone(record)
+	delete(body, "hash")
+	b, err := canon.Canonical(body)
+	if err != nil {
+		return nil, fmt.Errorf("syncverify: the record has no canonical form: %w", err)
+	}
+	if canon.SHA256Hex(b) != hash {
+		return nil, errors.New("syncverify: the record's hash does not match the record")
+	}
+	return canon.Canonical(record)
 }

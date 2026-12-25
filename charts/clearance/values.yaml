@@ -167,6 +167,9 @@ gate:
   # A change to any other environment is cleared at tier 0 (reason unprotected) and recorded. Empty: EVERY
   # environment is protected (fail closed): list them to let the rest through.
   protectedEnvironments: []
+  # Reserved (SDK-10, experimental): the targets that will require a verified apply path at tier 2 and above. The core
+  # records no apply path as verified yet, so the chart refuses to render with a value here. Leave it empty.
+  requireVerifiedApplyPath: []
   # CLEARANCE_KIND_PACKS: signed kind packs (clearance.kind/v1) the core loads on top of its built-in kinds, comma-separated.
   # Each entry is a path to a pack file mounted in the core pod (core.extraVolumes / core.extraVolumeMounts) with its Sigstore
   # bundle beside it at <file>.sigstore.json, or source:<name>, a source configured in policy.sources (CLEARANCE_BUNDLE_SOURCES;
@@ -594,9 +597,15 @@ core:
   maxClockSkew: ""
   correlation:
     # CLEARANCE_CORRELATION_BUSINESS_KEY (OC-1): the one W3C baggage key whose value a decision's record keeps as the claimed
-    # business_ref (its SHA-256, or the value itself for a caller whose provider has intent_capture full). "": no baggage is
-    # read. The W3C traceparent header is always read into the claimed trace_id and span_id.
+    # business_ref (its HMAC-SHA-256, or the value itself for a caller whose provider has intent_capture full). "": no
+    # baggage is read. The W3C traceparent header is always read into the claimed trace_id and span_id.
     businessKey: ""
+    # CLEARANCE_CORRELATION_HMAC_KEY_FILE (OC-3): an existing Secret holding at least 32 random bytes, the key of that
+    # HMAC, mounted read-only for the core and the api at /etc/clearance/correlation/<key>. The chart never creates it.
+    # Required with businessKey.
+    hmacKey:
+      existingSecret: ""
+      key: hmac-key
   # CLEARANCE_VERIFY_INTERVAL: the wait between two background passes that re-verify the whole evidence chain (it starts when
   # a pass ends), a Go duration of at least 1h ("": 24h). The core starts from a signed verified checkpoint and verifies only the records after it, so this pass
   # is what finds a record edited in place: after it the core refuses every write (503) and /readyz names the bad record. A
@@ -693,6 +702,10 @@ api:
   # theirs when its first session.open record has their principal as its verified caller. `*` and any glob with no
   # literal character are refused (by this chart's schema and by the api at start-up).
   sessionReaders: []
+  # CLEARANCE_API_RECORD_READERS (beta): principal globs of service accounts (an exporter) that read every evidence
+  # record by `GET /v1/stream?types=records`, and nothing else. `*` and any glob with no literal character are refused
+  # (by this chart's schema and by the api at start-up). otelExport.enabled adds clearance-otel's account beside these.
+  recordReaders: []
   # CLEARANCE_API_FEED_READERS: who reads a cluster's grant feed (GET /v1/clearances?cluster=<c>&state=cleared, the
   # cleared changes with their tokens), each {principal: <glob>, cluster: <name or "*">}: a protected cluster's
   # grant-sync agent. A feed reader reads nothing else.
@@ -933,6 +946,11 @@ extauthz:
   # How long one decision may take, as a Go duration. The adapter denies when the core has not answered by then; set the
   # gateway filter's own timeout a little above it, and its failure_mode_allow false.
   timeout: 2s
+  # How many Check calls one pod holds at once, over all connections. A call over it is refused before its message is
+  # read (gRPC RESOURCE_EXHAUSTED: the gateway denies it; nothing is recorded) and logged. The default comes from the
+  # memory limit below: a worst-case call is counted as 4 MiB, and half of 128Mi is 64 MiB, so 16. To raise it, raise
+  # resources.limits.memory too, by about 8Mi for each call more.
+  maxCallsInFlight: 16
   # Where the adapter reads the agent's identity, in order: the ext_authz context extension of that name (set by the
   # gateway's own route configuration, so a client cannot), the downstream certificate's principal (attributes.source.principal),
   # and, only when agentHeader is set, that request header (set it only where the gateway sets the header from a token it verified).
@@ -968,6 +986,44 @@ extauthz:
   tolerations: []
   affinity: {}
   extraEnv: []
+
+# -- clearance-otel (optional; docs/core/otel.md) ---------------------------------------------------------------
+# Beta. An OpenTelemetry span for each runtime decision, sent over OTLP/HTTP. A separate Deployment and image (built
+# from its own Go module, so the core takes no OpenTelemetry SDK dependency), one replica, that reads clearance-api's
+# record stream. It never writes to Clearance and no decision waits for it. Off by default.
+#
+# IT CAN READ EVERY EVIDENCE RECORD, which names people and what they did. Turning it on adds its service account to
+# CLEARANCE_API_RECORD_READERS, beside api.recordReaders: whoever can use that account's token, or change its image,
+# can read every record. It can read no clearance token, change or anything else. What it sends to the collector is an
+# allowlist of attributes (never reason, intent, business_ref, principal, or arguments or their digest), but the
+# collector still learns tool and agent names and every verdict.
+otelExport:
+  enabled: false
+  # The OTLP/HTTP receiver's base URL (OTEL_EXPORTER_OTLP_ENDPOINT): spans go to <endpoint>/v1/traces. Required with
+  # enabled. Example: http://otel-collector.observability.svc:4318. With networkPolicy.enabled the exporter may open
+  # connections to this URL's port, so it must be the port the collector's pods listen on.
+  endpoint: ""
+  # The name of a Secret in this namespace whose key `headers` holds OTEL_EXPORTER_OTLP_HEADERS (name=value pairs,
+  # comma-separated), for a receiver that wants a credential. Empty: no extra header.
+  headersSecret: ""
+  # The OTLP receiver's CA, not Clearance's own (which is what a caConfigMap under `tls` names): a ConfigMap in this
+  # namespace whose key `ca.crt` holds the CA that signed the receiver's certificate. Empty: the system's roots.
+  caConfigMap: ""
+  image:
+    # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-otel. A value here is used as written.
+    repository: ""
+    # Default: "v" + the chart's appVersion.
+    tag: ""
+    digest: ""
+  # The volume that keeps the position: the seq of the last record the receiver accepted.
+  persistence:
+    size: 1Gi
+    storageClass: ""
+    # One replica: ReadWriteOnce.
+    accessMode: ReadWriteOnce
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}
+    limits: {memory: 128Mi}
 
 # -- clearance-grc (optional; docs/grc-push.md) -----------------------------------------------------------------
 # The GRC push (P-4): a summary of each cleared change of grc.envs, and a daily coverage report, pushed to a GRC hub (Vanta)

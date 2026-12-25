@@ -1,0 +1,12 @@
+# The group directory of the example's core (CLEARANCE_DIRECTORY_FILE): the people the end-to-end test clears changes
+# as. billing-team owns the app; platform-team is the outside group a tier 3 change needs one person from
+# (CLEARANCE_GATE_OUTSIDE_GROUPS=group:default/platform-team).
+apiVersion: clearance.directory/v1
+groups:
+  billing-team:
+    members: [user:alice]
+  platform-team:
+    members: [user:bob]
+apps:
+  billing:
+    owner: billing-team

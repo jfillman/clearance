@@ -77,12 +77,23 @@ func (s *Store) SyncRecords(ctx context.Context, id string, from int64, limit in
 	return m.records(from, limit), nil
 }
 
-func (s *Store) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+func (s *Store) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	m, err := s.syncGet(id)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(m.cps), nil
+	return m.checkpoints(after, limit), nil
+}
+
+// checkpoints and attestations are one page by key: cps and atts are sorted by size and n.
+func (m *memStream) checkpoints(after int64, limit int) []store.SyncCheckpoint {
+	i := sort.Search(len(m.cps), func(i int) bool { return m.cps[i].Size > after })
+	return slices.Clone(m.cps[i:min(len(m.cps), i+max(limit, 0))])
+}
+
+func (m *memStream) attestations(after int64, limit int) []store.SyncAttestation {
+	i := sort.Search(len(m.atts), func(i int) bool { return m.atts[i].N > after })
+	return cloneAtts(m.atts[i:min(len(m.atts), i+max(limit, 0))])
 }
 
 func (s *Store) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
@@ -174,12 +185,12 @@ func cloneAtts(in []store.SyncAttestation) []store.SyncAttestation {
 	return out
 }
 
-func (s *Store) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+func (s *Store) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	m, err := s.syncGet(id)
 	if err != nil {
 		return nil, err
 	}
-	return cloneAtts(m.atts), nil
+	return m.attestations(after, limit), nil
 }
 
 // The records of a stream start at the anchor: recs[i] is seq AnchorCount+i.
@@ -265,7 +276,7 @@ func (t *tx) SyncRecords(ctx context.Context, id string, from int64, limit int) 
 	return m.records(from, limit), nil
 }
 
-func (t *tx) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+func (t *tx) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	if err := t.lock(); err != nil {
 		return nil, err
 	}
@@ -274,7 +285,7 @@ func (t *tx) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckp
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(m.cps), nil
+	return m.checkpoints(after, limit), nil
 }
 
 func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
@@ -292,7 +303,7 @@ func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncChe
 	return m.cps[len(m.cps)-1], nil
 }
 
-func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+func (t *tx) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	if err := t.lock(); err != nil {
 		return nil, err
 	}
@@ -301,7 +312,7 @@ func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttes
 	if err != nil {
 		return nil, err
 	}
-	return cloneAtts(m.atts), nil
+	return m.attestations(after, limit), nil
 }
 
 func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {

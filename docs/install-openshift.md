@@ -57,7 +57,7 @@ advisory phase.
 | You need | Detail |
 |---|---|
 | **OpenShift 4.19 or later** | Single-node OpenShift is fine. OpenShift AI 3.x needs 4.19. `ValidatingAdmissionPolicy` is generally available in these releases' Kubernetes. |
-| **OpenShift GitOps 1.21 or later** | Argo CD 3.4. OpenShift GitOps 1.20 ships Argo CD 3.3, which the plugin does not support: `clearance-cmp doctor` fails its `argocd-version` check ([install-argocd-plugin.md](install-argocd-plugin.md#on-openshift-gitops)). |
+| **OpenShift GitOps 1.21 or later** | Argo CD 3.4. OpenShift GitOps 1.20 ships Argo CD 3.3, which the plugin does not support: `clearance-cmp doctor` fails its `argocd-version` check ([install-argocd-plugin.md](install-argocd-plugin/sidecar.md#on-openshift-gitops)). |
 | **A release with OpenShift support** | The OpenShift work (platform IDs, the Route, the packaged admission policy, record-only mode, the platform kinds, the plugin changes, mirror-ready charts) is in the changelog under **Unreleased** at the time of writing. Use the first release whose notes list it, and put its version where this guide says `<release>`. |
 | **Postgres** | Your own, or CloudNativePG from OperatorHub ([step 1](#1-namespace-and-postgres)). |
 | **An OIDC issuer for people** | Your identity provider, for example Okta ([step 2](#2-people-sign-in-oidc)). |
@@ -70,14 +70,14 @@ Network and image access: the cluster must reach `ghcr.io/jfillman` for the imag
 
 ## 1. Namespace and Postgres
 
-**Read** (the commands are the ones in [install.md](install.md#install)).
+**Read** (the commands are the ones in [install.md](install/chart.md#install)).
 
 ```shell
 oc new-project clearance
 ```
 
 The core is the only writer of the evidence chain and takes Postgres's advisory writer lock; the api reads with a read-only
-role ([install.md](install.md#the-one-writer-rule)). Choose one database:
+role ([install.md](install/chart.md#the-one-writer-rule)). Choose one database:
 
 **Your own Postgres.** Create a database and a login for the core, and ideally a read-only role for the api, then give the core
 its DSN as a Secret (key `uri`; never in a values file). Put the database's address range in
@@ -95,7 +95,7 @@ operator (`cnpg.operatorNamespace` names the operator's namespace). Whether the 
 
 ## 2. People sign-in (OIDC)
 
-**Read** ([web.md](web.md), [install.md](install.md#people-and-other-identities)).
+**Read** ([web.md](web.md), [install.md](install/values.md#people-and-other-identities)).
 
 People clear held changes and open break-glass through the web UI and the `clearance` CLI, signed in with your identity
 provider. In the provider (Okta, for example), create one confidential web application for the Clearance web UI:
@@ -118,7 +118,7 @@ your provider, and whether the CLI's device-flow sign-in produces a token the co
 
 ## 3. The core and the API
 
-The core's signing key (a Secret you create, outside the chart) is [install.md](install.md#the-clearance-token-signing-key):
+The core's signing key (a Secret you create, outside the chart) is [install.md](install/chart.md#the-clearance-token-signing-key):
 
 ```shell
 openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
@@ -197,7 +197,7 @@ With a policy on in the agent, observe-k8s or observe-aws chart and the core in 
 ClusterIP in `networkPolicy.clearanceCIDRs`: OVN-Kubernetes checks a NetworkPolicy after the Service address is translated to a
 pod address, so the /32 never matches and every connection to the core and the api times out. Select the core's pods with
 `networkPolicy.clearancePeers`, or list the pod CIDR, and set `networkPolicy.clearancePorts` to the container ports (8080).
-See [install.md](install.md#the-other-charts-egress-to-the-core).
+See [install.md](install/values-workloads.md#the-other-charts-egress-to-the-core).
 
 ## 4. The agent and the admission policy
 
@@ -246,12 +246,29 @@ webhook is in **audit**: it only allows, and warns on a write enforce would refu
 objects in namespaces labelled protected, written by the Argo CD application controller; it does not cover cluster-scoped
 objects ([Protecting cluster configuration](#protecting-cluster-configuration)).
 
+**List every other Argo CD instance on the cluster.** OpenShift GitOps can run user-defined instances beside the default one, and
+the policies match only the controllers the values name. From 0.77.0, add the others to the agent values; an instance's
+controller runs as `<namespace>/<instance>-argocd-application-controller`:
+
+```yaml
+argocd:
+  additionalApplicationControllers:
+    - serviceAccount: team-gitops/team-argocd-application-controller   # instance "team" in the namespace team-gitops
+      requireGrant: false
+```
+
+Every entry is kept from deleting a protected Namespace, taking its label off, and writing a subresource, Endpoints or
+EndpointSlices in one. With `requireGrant: true` its creates and updates there also need a grant, as the gated controller's do.
+A listed controller is limited, not gated: its Applications are not registered or cleared. No controller's delete of an ordinary
+object is refused. `rules.platformGitops.subjects` in the observer chart is attribution only and is set separately
+([install-argocd-plugin.md](install-argocd-plugin/sidecar.md), "More than one Argo CD on the cluster", has what each setting refuses).
+
 Record on the core that the agent may report the cluster's pairs: `providers[].protection` and `api.feedReaders` of the example
 values name `clearance/clearance-argocd-agent` and the cluster `ocp-example`; the agent chart's `cluster` must be the same name.
 
 ## 5. The plugin on OpenShift GitOps
 
-**Read**, from [install-argocd-plugin.md](install-argocd-plugin.md#on-openshift-gitops), which owns the detail.
+**Read**, from [install-argocd-plugin.md](install-argocd-plugin/sidecar.md#on-openshift-gitops), which owns the detail.
 
 The plugin is a sidecar of the Argo CD repo-server. OpenShift GitOps owns the repo-server and reverts a patch of its
 Deployment, so the sidecar goes in through the `ArgoCD` resource:
@@ -357,7 +374,7 @@ when you move to enforce: a Deny binding with no active grant in a namespace ref
 OpenShift lets you set no kube-apiserver flags, so the audit webhook of the collector cannot be configured. The route to the
 same events is OpenShift Logging: a `ClusterLogForwarder` with an `audit` input sends the API servers' audit logs to
 observe-k8s. The install, the `APIServer` audit profile (`WriteRequestBodies`), the forwarder resource and the research
-record are in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8); the values are
+record are in [observe-k8s.md](observe-k8s/openshift.md#openshift-audit-through-the-cluster-log-forwarder-os-8); the values are
 [`observe-k8s-values.yaml`](examples/openshift/observe-k8s-values.yaml) (**Rendered**, exit 0, no fixed ID). That section is
 **unverified**: it was written from Red Hat's documentation and is listed in its own owed checks. Two cautions:
 
@@ -481,7 +498,7 @@ clearance breakglass close <id>
 writes `breakglass.close` listing what providers reported in it, with the limit that a change made directly appears only if a
 detector watching this environment reported it. The environment must be one Clearance protects (otherwise
 `DG-BREAKGLASS-SCOPE`: there is no glass to break). Break-glass needs the core to be up. When the core is unreachable, the plugin's outage policy and its
-last-known-good setting decide what syncs ([install-argocd-plugin.md](install-argocd-plugin.md#last-known-good-optional-off-by-default)).
+last-known-good setting decide what syncs ([install-argocd-plugin.md](install-argocd-plugin/settings.md#last-known-good-optional-off-by-default)).
 
 ## The support bundle
 
@@ -512,7 +529,7 @@ GPU node without competing for the device or being CPU-throttled:
 
 The requests sum to about 0.67 CPU and 0.52 GiB without the optional collector, and 0.72 CPU and 0.58 GiB with it. The
 limits are larger: the sidecar's 2560Mi covers four renders at once at 512Mi per step plus 512Mi for the plugin, and is the one
-to lower on a small node (`CLEARANCE_CMP_MAX_RENDERS`, `CLEARANCE_CMP_RENDER_MAX_MEMORY`; [Render limits](install-argocd-plugin.md#render-limits-and-the-filesystem-sandbox)).
+to lower on a small node (`CLEARANCE_CMP_MAX_RENDERS`, `CLEARANCE_CMP_RENDER_MAX_MEMORY`; [Render limits](install-argocd-plugin/settings.md#render-limits-and-the-filesystem-sandbox)).
 Postgres is separate: your own, or CloudNativePG's default of 50m / 128Mi requests and a 512Mi limit, with 2Gi of storage.
 These are the defaults and the chart's, not measurements: a measured run on a single-node cluster is an owed live check.
 
@@ -523,7 +540,7 @@ order that keeps the cluster safe, and was not run:
 
 1. If the admission policy is in Deny, remove each Application's protection first (delete `<prefix>protect`, which the agent
    reverses: report the removal, take the label off, put the original sources back), or objects without a stamp are refused
-   ([install-argocd-plugin.md](install-argocd-plugin.md#turning-it-off-again)). Set `gate.enforce: false` first if you can.
+   ([install-argocd-plugin.md](install-argocd-plugin/operating.md#turning-it-off-again)). Set `gate.enforce: false` first if you can.
 2. Remove the `clearance-cmp` container and its two volumes from the `ArgoCD` resource's `spec.repo`. An Application that still
    names the plugin shows a `ComparisonError`, never an ungated sync.
 3. `helm uninstall clearance-argocd-agent -n clearance`. The chart installs the `ClearanceGrant` CRD with `helm.sh/resource-policy: keep`, so
@@ -561,7 +578,7 @@ None of these has been run. Each is to be struck through, with the command and i
 9. Moving to enforce in the stated order, and the wait Job with `podSecurity.ids: platform` and `CLEARANCE_POD_IDS=platform` under `restricted-v2`, with no SCC change (the Job is admitted, runs and exits on the decision).
 10. The group directory file on OpenShift ([directory.md](directory.md)): in enforce, a tier-2 change is cleared by a member of the app's owner group named in the file, and a person in no group is refused (records quoted).
 11. Break-glass open, close and the record, from the CLI.
-12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
+12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s/openshift.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
 13. The mirror and offline checks of [verify-images.md](verify-images.md#owed-live-checks).
 14. The sizing table, measured on a single-node cluster.
 15. A reader who has not seen Clearance follows this guide on a fresh cluster and reports every step they could not follow.

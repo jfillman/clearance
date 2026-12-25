@@ -25,8 +25,9 @@ const (
 	ClassModelChange = "model-change"
 
 	// OpClassNone is the defined result for a change with no operational effect: only release stamps or metadata, no
-	// object changed, only non-runtime paths, a plan that changes nothing or only tags, or an agent definition whose
-	// authority did not change. It stands alone, never beside another class, so no record is ever left without a class.
+	// object changed, only non-runtime paths, a plan that changes nothing or only tags, a described change with no items
+	// whose fired rules name no class, or an agent definition whose authority did not change. It stands alone, never
+	// beside another class, so no record is ever left without a class.
 	OpClassNone = "none"
 )
 
@@ -73,8 +74,14 @@ func OperationalClasses(c *Change, pol Policy) []string {
 	}
 	switch {
 	case c.Kind != nil && c.Kind.PackDigest != "":
-		// A kind loaded from a pack: the classes its fired rules name (kinds.Parse checked them against this list).
-		add(firedClasses(c.Firing))
+		// A kind loaded from a pack: the classes its fired rules name (kinds.Parse checked them against this list). When
+		// none names one (class is optional, and an item no rule fires on has only the defaultTier) the items still
+		// changed, so the change has the fallback, as an unmapped Kubernetes kind has. No items: nothing changed.
+		cs := firedClasses(c.Firing)
+		if len(cs) == 0 && c.Description != nil && len(c.Description.Items) > 0 {
+			cs = opMap.Fallback
+		}
+		add(cs)
 	case c.Subject != nil && c.Subject.Kind == KindDefinition:
 		// An agent definition's release: any change in what the agent may do is a change of privilege. The reasons
 		// carry review.Classify's changes, whose subject is "agent <name>: <field>". Provenance and tree notes, a
@@ -182,5 +189,17 @@ func stampClass(ev map[string]any, c *Change, pol Policy) {
 	ev["operational_class"], ev["class_mapping"] = classes, mapping
 	if c.Kind != nil {
 		ev["kind"] = map[string]any{"name": c.Kind.Name, "pack_version": c.Kind.PackVersion, "pack_digest": c.Kind.PackDigest}
+	}
+	if a := c.ApplyPath; a != nil {
+		// SDK-10, evidence revision 16: the declared apply path and what the core found of it, claimed (never verified
+		// for now: assessApplyPath records a rule it saw as claimed).
+		m := map[string]any{"declared": a.Declared, "status": a.Status}
+		if a.Environment != "" {
+			m["environment"] = a.Environment
+		}
+		if a.Detail != "" {
+			m["detail"] = a.Detail
+		}
+		ev["apply_path"] = m
 	}
 }

@@ -134,7 +134,8 @@ func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 
 func (m *memStore) matches(r Record, f EvidenceFilter) bool {
 	for field, want := range map[string]string{"task_id": f.Task, "session": f.Session, "agent": f.Agent,
-		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace} {
+		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace,
+		"business_ref": f.BusinessRef, "business_ref_key": f.BusinessRefKey} {
 		if want == "" {
 			continue
 		}
@@ -742,14 +743,14 @@ func (m *memStore) SyncHashes(ctx context.Context, id string, from, to int64) ([
 func (m *memStore) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return m.syn.SyncRecords(ctx, id, from, limit)
 }
-func (m *memStore) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return m.syn.SyncCheckpoints(ctx, id)
+func (m *memStore) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return m.syn.SyncCheckpoints(ctx, id, after, limit)
 }
 func (m *memStore) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return m.syn.LatestSyncCheckpoint(ctx, id)
 }
-func (m *memStore) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return m.syn.SyncAttestations(ctx, id)
+func (m *memStore) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return m.syn.SyncAttestations(ctx, id, after, limit)
 }
 func (m *memStore) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
 	return m.syn.SyncNoteCounts(ctx, id)
@@ -791,7 +792,7 @@ func (m *memStore) EvidenceAfter(_ context.Context, f EvidenceFilter, v *Viewer,
 	owners := m.owners()
 	out := []Record{}
 	for _, r := range m.recs {
-		if seq, _ := seqOf(r); seq > after && len(out) < limit && m.sees(r, v, owners) && m.matches(r, f) {
+		if seq, _ := seqOf(r); seq > after && len(out) < limit && (v.AllStreamRecords() || m.sees(r, v, owners)) && m.matches(r, f) {
 			out = append(out, r)
 		}
 	}

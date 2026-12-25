@@ -171,7 +171,8 @@ func TestSyncStreamReadersBadInput(t *testing.T) {
 		}
 		for name, v := range map[string]any{
 			"33 globs": many, "an empty glob": []string{""}, "257 characters": []string{strings.Repeat("x", 257)},
-			"a line break": []string{"a\nb"}, "a string": readerA, "null": json.RawMessage("null"),
+			"257 characters of two bytes": []string{strings.Repeat("é", 257)},
+			"a line break":                []string{"a\nb"}, "a string": readerA, "null": json.RawMessage("null"),
 			"a number in the list": []any{1}, "null in the list": []any{nil},
 		} {
 			body := readerReg(a, v, writerA)
@@ -187,6 +188,7 @@ func TestSyncStreamReadersBadInput(t *testing.T) {
 		if _, err := l.rd().SyncStream(t.Context(), "new"); err != store.ErrNotFound {
 			t.Fatalf("new: %v", err)
 		}
-		l.put("new", readerReg(a, many[:32], writerA)).is(t, 201, "")
+		// The limit is in characters, as the published schema's maxLength is.
+		l.put("new", readerReg(a, append(many[:31:31], strings.Repeat("é", 256)), writerA)).is(t, 201, "")
 	})
 }

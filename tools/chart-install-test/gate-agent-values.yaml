@@ -21,6 +21,7 @@ grantExpiry:
   # depend on expiry: its grant is minutes old.
   acceptResidualRisk: true
 grantInterval: 10s
+metricsListen: ":9103"
 image:
   repository: clearance-argocd-agent
   tag: ci

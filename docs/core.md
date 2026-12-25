@@ -24,6 +24,7 @@ reference is split into the pages below.
 - [The Go core: rotating the log key, the witness and sync](core/ledger-keys.md): Rotating the ledger's log key, the witness, the local anchored checkpoint, what is not built, and the sync sender, sync receiver and hosted-recorder mode.
 - [The Go core: the decision engine, policy bundles and authentication](core/decisions-and-auth.md): The decision engine, policy bundles, database authentication, workload authentication and the signing key sets of other issuers.
 - [The Go core: the ext\_authz adapter](core/extauthz.md): The Envoy ext_authz adapter, clearance-extauthz, its mapping, its failures and its chart values.
+- [The OpenTelemetry exporter](core/otel.md): clearance-otel, the optional image that sends a span for each runtime decision, and what it can read.
 - [The Go core: the store, building and testing](core/store.md): The Postgres store with its one writer, coverage reads and background indexes, chain-suspect state, and building and testing the core.
 
 ## Links to the old page

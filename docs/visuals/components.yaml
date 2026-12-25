@@ -42,14 +42,14 @@ parts:
     summary: the hash-chained records, the ledger and what is built on them
     paths: [internal/evidence, internal/ledger, internal/receipt, internal/statement, internal/attest, internal/attestor,
             internal/grc, internal/syncsend, internal/syncrecv, internal/syncstream, pkg/syncverify, internal/canon,
-            internal/recordretry, cmd/clearance-grc]
+            internal/recordretry, cmd/clearance-grc, internal/correlation]
   - id: gate
     label: Deployment gate
     short: Gate
     page: start/the-deployment-gate.md
     about: "the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent"
     summary: the deployment gate and the Argo CD plugin
-    paths: [internal/gate, internal/argosrc, internal/targets, charts/clearance-argocd-agent, providers/argocd,
+    paths: [internal/gate, internal/applypath, internal/argosrc, internal/targets, charts/clearance-argocd-agent, providers/argocd,
             internal/providers/argocd, internal/statusurl]
   - id: terraform
     label: Terraform and CI gates
@@ -81,6 +81,8 @@ parts:
     summary: the read API, the CLI, the web UI and Slack
     paths: [internal/api, internal/cli, internal/personcli, internal/web, internal/slack, client, clients,
             cmd/clearance-slack,
+            # The OpenTelemetry exporter reads the api's record stream (docs/core/otel.md).
+            otelexport,
             # The one clearance binary also serves the core (clearance serve); it is placed here, with the CLI.
             cmd/clearance]
   - id: install

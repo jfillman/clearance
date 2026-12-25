@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/cli"
@@ -150,8 +151,11 @@ func verifyFile(path string, each func(int64, string)) (evidence.Checkpoint, err
 // read-only command reaches an iam database the way the services do (its own ambient credentials, no password).
 func dbOptions() (pg.Options, error) {
 	a, err := dbauth.FromEnv(os.Getenv)
-	return pg.Options{Auth: a}, err
+	return pg.Options{Auth: a, StatementTimeout: testStatementTimeout}, err
 }
+
+// testStatementTimeout lets a test run these commands under a short statement_timeout; zero is the store's default.
+var testStatementTimeout time.Duration
 
 func verifyDSN(ctx context.Context, dsn string, each func(int64, string)) (evidence.Checkpoint, error) {
 	opt, err := dbOptions()

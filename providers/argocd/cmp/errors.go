@@ -79,6 +79,8 @@ const (
 	CodeRefusedState      = "CMP-REFUSED-STATE"       // the change is in another state that does not sync
 	CodeRefusedOutageHold = "CMP-REFUSED-OUTAGE-HOLD" // the core is unreachable and no cleared, allow-and-record render of the tree is remembered
 	CodeRefusedByCore     = "CMP-REFUSED-BY-CORE"     // the core refused the registration (4xx: the token, not a verifier, a bad request)
+	CodeRefusedToken      = "CMP-REFUSED-TOKEN"       // a cleared change without a clearance token from a trusted key, issued for this tree and target
+	CodeRefusedAnswer     = "CMP-REFUSED-ANSWER"      // the core answered about another app, environment, cluster, repository or tree
 )
 
 // Codes is every code with its class, for the docs test and the table in the install guide.
@@ -93,6 +95,7 @@ var Codes = map[string]ErrClass{
 	CodeRefusedDenied: ClassRefusal, CodeRefusedExpired: ClassRefusal, CodeRefusedSuperseded: ClassRefusal,
 	CodeRefusedException: ClassRefusal, CodeRefusedDegraded: ClassRefusal, CodeRefusedState: ClassRefusal,
 	CodeRefusedOutageHold: ClassRefusal, CodeRefusedByCore: ClassRefusal,
+	CodeRefusedToken: ClassRefusal, CodeRefusedAnswer: ClassRefusal,
 }
 
 // CmpError is what `generate` fails with. Its message (hardening U1) is one short first line, "<code>: <summary>", then
@@ -324,6 +327,9 @@ func classifyConfig(err error) *CmpError {
 
 // classifyCore is the code of a RegisterChange error that is not an outage.
 func classifyCore(err error) *CmpError {
+	if ce, ok := asCmp(err); ok { // ask did not believe the answer
+		return ce
+	}
 	var ae *client.APIError
 	switch {
 	case errors.Is(err, client.ErrToken):

@@ -159,7 +159,8 @@ func (s *PG) perTaskFor(ctx context.Context, v *Viewer, f EvidenceFilter) bool {
 
 func (b *q) evidenceFilter(f EvidenceFilter) {
 	for _, c := range []struct{ field, v string }{{"task_id", f.Task}, {"session", f.Session}, {"agent", f.Agent},
-		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace}} {
+		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace},
+		{"business_ref", f.BusinessRef}, {"business_ref_key", f.BusinessRefKey}} {
 		b.eq("e.record->>'"+c.field+"'", c.v)
 	}
 	if f.Installation != "" {
@@ -285,7 +286,9 @@ func parseStored(text, assurance string) (Record, error) {
 // from the collector's, so no caller's clock matters, only the difference between the core's clock and the database's.
 // written_at is the database's now(), the start of the transaction: it can be a little earlier than ts, or later by the
 // time the write waited for its turn, and a step of the database's clock can put it out of order with seq. An hour is far
-// past all of them, and costs a read at most the records of one more hour at each end.
+// past all of them, and costs a read at most the records of one more hour at each end. A write that waited longer than that
+// is the exception: a read of a window in the past (Coverage, HealthBefore) then leaves out that record, a health record
+// included, though it is in the chain and every read by seq returns it.
 const seqMargin = time.Hour
 
 // SeqBounds is the seq of the last record written more than seqMargin before since (0, the chain's first, when there is
@@ -841,14 +844,14 @@ func (s *PG) SyncHashes(ctx context.Context, id string, from, to int64) ([]strin
 func (s *PG) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return s.R.SyncRecords(ctx, id, from, limit)
 }
-func (s *PG) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return s.R.SyncCheckpoints(ctx, id)
+func (s *PG) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return s.R.SyncCheckpoints(ctx, id, after, limit)
 }
 func (s *PG) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return s.R.LatestSyncCheckpoint(ctx, id)
 }
-func (s *PG) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return s.R.SyncAttestations(ctx, id)
+func (s *PG) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return s.R.SyncAttestations(ctx, id, after, limit)
 }
 
 func (s *PG) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
@@ -873,8 +876,11 @@ func (s *PG) Head(ctx context.Context) (int64, error) {
 }
 
 func (s *PG) EvidenceAfter(ctx context.Context, f EvidenceFilter, v *Viewer, after int64, limit int) ([]Record, error) {
-	b := &q{perTask: s.perTask(ctx, v)}
-	with := b.evidenceScope(v)
+	b, with := &q{}, ""
+	if !v.AllStreamRecords() {
+		b.perTask = s.perTask(ctx, v)
+		with = b.evidenceScope(v)
+	}
 	b.evidenceFilter(f)
 	b.add("e.seq > " + b.arg(after))
 	return s.records(ctx, with+"SELECT e.record::text, e.assurance FROM clearance_evidence e WHERE "+b.sql()+

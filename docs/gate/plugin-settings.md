@@ -22,7 +22,7 @@ environment: `CLEARANCE_URL`, `CLEARANCE_TOKEN_FILE` (default `/var/run/secrets/
 `CLEARANCE_WAIT_IMAGE`, `CLEARANCE_WAIT_HOST_ALIAS` (`ip=host`, for the Job's pod when the core is on another cluster),
 `CLEARANCE_WAIT_TIMEOUT`, `CLEARANCE_CMP_CALL_TIMEOUT` (how long one call to the core may take, default 20 s),
 `CLEARANCE_CMP_NETNS`, `CLEARANCE_CMP_CACHE_DIR`, `CLEARANCE_CMP_CACHE_TTL`, `CLEARANCE_CHART_REPOS` and the cache
-settings [below](#caches). The install guide has every setting in one table: [install-argocd-plugin.md](../install-argocd-plugin.md#every-setting).
+settings [below](#caches). The install guide has every setting in one table: [install-argocd-plugin.md](../install-argocd-plugin/settings.md#every-setting).
 
 ### Caches
 
@@ -91,7 +91,7 @@ checked by rehashing), so a tag moved during the outage is seen when the host is
 separate from the pre-render cache's 256 entries and 15 minutes, and a pre-render hit marks the entry used. Every
 serve is logged (`LAST-KNOWN-GOOD served`, with the fault's code) and counted (`lkg/served`, reported by `doctor`). On
 the default `/tmp` emptyDir the store is lost when the pod restarts. Full rules:
-[install-argocd-plugin.md](../install-argocd-plugin.md#last-known-good-optional-off-by-default).
+[install-argocd-plugin.md](../install-argocd-plugin/settings.md#last-known-good-optional-off-by-default).
 
 **What a warm render still costs.** Every render asks the remote what the tag is (`git ls-remote`), because that is how a
 moved tag is seen. Measured from a laptop against GitHub (a typical chart): an uncached render 1.4 s, a warm one 0.8 to
@@ -207,7 +207,7 @@ first instruction:
   the scratch directory; `doctor` warns on an older ABI.
 
 The defaults, how they were sized and what is real or best-effort are in the install guide's
-[render limits](../install-argocd-plugin.md#render-limits-and-the-filesystem-sandbox).
+[render limits](../install-argocd-plugin/settings.md#render-limits-and-the-filesystem-sandbox).
 
 Paths and the chart tag are validated (relative, no `..` segment, no leading `-`).
 

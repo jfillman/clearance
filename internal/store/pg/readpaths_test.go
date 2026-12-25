@@ -188,13 +188,13 @@ func snapshot(t *testing.T, r store.Reader) map[string]string {
 	call("SyncStreamNone", func() (any, error) { return sr.SyncStream(bg, "nope") })
 	call("SyncHashes", func() (any, error) { return sr.SyncHashes(bg, "s1", 0, 5) })
 	call("SyncRecords", func() (any, error) { return sr.SyncRecords(bg, "s1", 1, 5) })
-	call("SyncCheckpoints", func() (any, error) { return sr.SyncCheckpoints(bg, "s1") })
+	call("SyncCheckpoints", func() (any, error) { return sr.SyncCheckpoints(bg, "s1", -1, 1000) })
 	call("LatestSyncCheckpoint", func() (any, error) { return sr.LatestSyncCheckpoint(bg, "s1") })
 	call("LatestSyncCheckpointNone", func() (any, error) { return sr.LatestSyncCheckpoint(bg, "nope") })
 	call("SyncNoteCounts", func() (any, error) { c, a, e := sr.SyncNoteCounts(bg, "s1"); return []int64{c, a}, e })
 	call("SyncNotesCheckpoint", func() (any, error) { return sr.SyncNotes(bg, "s1", store.SyncNoteCheckpoint, 0, 10, 5) })
 	call("SyncNotesAttestation", func() (any, error) { return sr.SyncNotes(bg, "s1", store.SyncNoteAttestation, 0, 10, 5) })
-	call("SyncAttestations", func() (any, error) { return sr.SyncAttestations(bg, "s1") })
+	call("SyncAttestations", func() (any, error) { return sr.SyncAttestations(bg, "s1", -1, 1000) })
 	return out
 }
 
@@ -428,7 +428,7 @@ func TestSyncStreamWritesAndTheirRefusals(t *testing.T) {
 	if _, err := added(store.SyncCheckpoint{Stream: "nope", Size: 1, Root: syncHash('f'), Note: "x"}, 0); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a checkpoint of an unknown stream: %v", err)
 	}
-	if cps, err := s.SyncCheckpoints(bg, "s1"); err != nil || len(cps) != 2 || cps[0].Size != 2 || cps[1].Size != 3 || cps[0].Note != "cp2" {
+	if cps, err := s.SyncCheckpoints(bg, "s1", -1, 1000); err != nil || len(cps) != 2 || cps[0].Size != 2 || cps[1].Size != 3 || cps[0].Note != "cp2" {
 		t.Fatalf("checkpoints = %+v, %v", cps, err)
 	}
 	if last, err := s.LatestSyncCheckpoint(bg, "s1"); err != nil || last.Size != 3 || last.Note != "cp3" {

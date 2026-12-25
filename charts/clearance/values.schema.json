@@ -3,6 +3,28 @@
   "title": "clearance chart values (the OpenShift and platform keys; other values are documented in values.yaml)",
   "type": "object",
   "properties": {
+    "otelExport": {
+      "type": "object",
+      "description": "clearance-otel (docs/core/otel.md): an OpenTelemetry span for each runtime decision. With enabled, its service account is a record reader at the api: it can read every evidence record, which names people and what they did.",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string", "pattern": "^$|^https?://[^/?#@]+(/[^?#]*)?$", "description": "The OTLP/HTTP receiver's base URL, with no user, query or fragment."},
+        "headersSecret": {"type": "string"},
+        "caConfigMap": {"type": "string"},
+        "image": {
+          "type": "object",
+          "properties": {"repository": {"type": "string"}, "tag": {"type": "string"}, "digest": {"type": "string"}},
+          "additionalProperties": false
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {"size": {"type": "string"}, "storageClass": {"type": "string"}, "accessMode": {"type": "string"}},
+          "additionalProperties": false
+        },
+        "resources": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
     "global": {
       "type": "object",
       "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written.",
@@ -617,6 +639,21 @@
               "type": "string",
               "description": "CLEARANCE_CORRELATION_BUSINESS_KEY: the one W3C baggage key kept as business_ref. \"\": none.",
               "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{0,64}$"
+            },
+            "hmacKey": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string",
+                  "description": "An existing Secret holding at least 32 random bytes, the business_ref HMAC key. Required with businessKey."
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[-._a-zA-Z0-9]+$"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -726,6 +763,15 @@
             "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
           },
           "description": "CLEARANCE_API_SESSION_READERS: the principals that read the evidence of the tasks they opened (GW-6)."
+        },
+        "recordReaders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[*?]|\\[(?:!(?:\\][^\\]]*|[^\\]][^\\]]*)|\\][^\\]]*|[^!\\]][^\\]]*)\\])*(?:[^*?\\[]|\\[!?\\]?[^\\]]*$)",
+            "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
+          },
+          "description": "CLEARANCE_API_RECORD_READERS (beta): the service accounts that read every evidence record on the stream, and nothing else."
         }
       }
     }

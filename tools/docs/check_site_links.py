@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Link-check a built docs site, and prove every old anchor of the split pages still lands (work package DOC-6).
+"""Link-check a built docs site, and prove every old anchor of the split pages still lands (work packages DOC-6 and
+DOC-14).
 
-  check_site_links.py --site SITE [--old-site OLDSITE]
+  check_site_links.py --site SITE [--old-site OLDSITE ...]
 
 1. Every internal link in every page of SITE (a path, with or without #fragment) must point at a file in SITE, and
    at an id on that page when it has a fragment.
-2. With --old-site (a build of the docs before the split, `mkdocs build` of the commit in split_reference.OLD_REF),
-   every heading id of OLDSITE's gate/ and core/ pages is opened on the stub page of SITE: the stub's own
+2. With --old-site (a build of the docs before a split, `mkdocs build` of a commit in split_reference.OLD_REFS;
+   repeat it for each commit), every heading id of each split page that OLDSITE still has whole (not yet a stub) is
+   opened on the stub page of SITE: the stub's own
    JavaScript (docs/javascripts/reference-anchors.js) is run under node with that page path and fragment, and the
    place it moves to must exist in SITE, on a page whose heading has that id.
 
@@ -20,6 +22,9 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urldefrag, urlparse
+
+sys.path.insert(0, str(Path(__file__).parent))
+import split_reference  # noqa: E402
 
 
 class Page(HTMLParser):
@@ -86,7 +91,7 @@ console.log(JSON.stringify(out));
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", required=True)
-    ap.add_argument("--old-site")
+    ap.add_argument("--old-site", action="append", default=[])
     ap.add_argument("--js", default="docs/javascripts/reference-anchors.js")
     args = ap.parse_args()
     site = Path(args.site)
@@ -107,18 +112,30 @@ def main():
                 bad.append("%s: %s: no such anchor %r on %s" % (rel, href, frag, target))
     print("%d pages, %d internal links checked, %d findings" % (len(pages), n, len(bad)))
     if args.old_site:
-        old = load(Path(args.old_site))
-        cases, names = [], []
-        for name in ("gate", "core"):
-            heads = sorted(i for i in old["%s/index.html" % name].ids
-                           if i and not i.startswith(("__", "toc", "md-")) and i != name)
-            for i in heads:
-                cases.append(["/%s/" % name, "#" + i])
-                names.append((name, i))
+        cases, names, seen = [], [], []
+        for old_site in args.old_site:
+            old = load(Path(old_site))
+            for name in split_reference.PLANS:
+                page = old.get("%s/index.html" % name)
+                if page is None or "links-to-the-old-page" in page.ids or name in seen:  # absent, or already a stub
+                    continue
+                seen.append(name)
+                for i in sorted(page.ids):
+                    if i and not i.startswith(("__", "toc", "md-")) and i != name:
+                        cases.append(["/%s/" % name, "#" + i])
+                        names.append((name, i))
+        for name in split_reference.PLANS:
+            if name not in seen:
+                print("old anchors: %s not checked (no --old-site has it whole)" % name)
+        if not names:
+            bad.append("--old-site: no split page is whole in %s" % ", ".join(args.old_site))
         out = json.loads(subprocess.run(["node", "-e", NODE, args.js], input=json.dumps(cases), text=True,
                                         capture_output=True, check=True).stdout)
-        ok = 0
+        ok = stay = 0
         for (name, i), dest in zip(names, out):
+            if not dest and "%s/index.html" % name in pages and i in pages["%s/index.html" % name].ids:
+                stay += 1  # the page's own furniture (the map, the copy button), which the stub has too
+                continue
             if not dest:
                 bad.append("old anchor /%s/#%s: the stub does not move it" % (name, i))
                 continue
@@ -128,7 +145,8 @@ def main():
                 bad.append("old anchor /%s/#%s: moves to %s, which does not exist" % (name, i, dest))
             else:
                 ok += 1
-        print("old anchors: %d of %d land on their new place" % (ok, len(names)))
+        print("old anchors: %d of %d land on their new place, %d are still on the stub (%s)" % (ok, len(names), stay, ", ".join(
+            "%s %d" % (n, sum(1 for x, _ in names if x == n)) for n in seen)))
     for b in bad:
         print("  " + b)
     return 1 if bad else 0

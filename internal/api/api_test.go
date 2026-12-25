@@ -66,6 +66,7 @@ var principals = map[string]authn.Principal{
 	"tower": {ID: tower, Kind: authn.KindForeignWorkload}, "svc": {ID: "ns/svc", Kind: authn.KindServiceAccount},
 	"sync": {ID: "hangar-prod/clearance-system/grant-sync", Kind: authn.KindForeignWorkload},
 	"gw1":  {ID: "gateways/one", Kind: authn.KindForeignWorkload}, "gw2": {ID: "gateways/two", Kind: authn.KindForeignWorkload},
+	"exporter": {ID: "exporters/one", Kind: authn.KindServiceAccount},
 }
 
 var fakeAuth = authn.AuthenticatorFunc(func(_ context.Context, token string) (authn.Principal, error) {

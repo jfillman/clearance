@@ -202,101 +202,88 @@ type hrec struct {
 	core bool
 }
 
-func hrecs(rs []Record) map[string][]hrec {
+// bySource groups health records by source, each in seq order and with the state the record states.
+func bySource(rs []Record) map[string][]hrec {
 	out := map[string][]hrec{}
 	for _, r := range rs {
-		h := sub(r, "health")
-		src := s(sub(r, "source"), "name")
-		if h == nil || src == "" {
-			continue
+		if src, x, ok := healthOf(r); ok {
+			out[src] = append(out[src], x)
 		}
-		iv := DefaultCadence
-		if n, ok := intOf(h["interval_seconds"]); ok && n > 0 {
-			iv = time.Duration(n) * time.Second
-		}
-		x := hrec{seq: seqOf(r), ts: tsOf(r), state: s(h, "state"), interval: iv, core: s(sub(r, "provider"), "name") == evidence.CoreProviderName}
-		if cs, ok := h["checks"].([]any); ok {
-			for _, c := range cs {
-				if m, ok := c.(map[string]any); ok && m["ok"] == false {
-					x.failed = append(x.failed, s(m, "name"))
-				}
-			}
-		}
-		out[src] = append(out[src], x)
 	}
-	for src, l := range out {
+	for _, l := range out {
 		sort.Slice(l, func(i, j int) bool { return l[i].seq < l[j].seq })
-		out[src] = holdCoreFlip(l)
 	}
 	return out
 }
 
-// holdCoreFlip applies the rule that a flip the core wrote (an operation on monitoring: blind when it succeeded,
-// degraded when it did not) is ended only by a record from the collector itself with state healthy. A degraded or
-// blind collector record in between does not end it: while the flip holds, each record's state is the worse of its own
-// and the flip's. recs are in seq order.
-func holdCoreFlip(recs []hrec) []hrec {
-	held := ""
-	for i := range recs {
-		r := &recs[i]
-		switch {
-		case r.core:
-			if held == "" {
-				held = r.state
-			} else {
-				held = worse(held, r.state)
+// healthOf reads one health record: its source, and what a timeline needs of it with the state the record states. ok is
+// false for a record that has no health object or names no source.
+func healthOf(r Record) (src string, x hrec, ok bool) {
+	h := sub(r, "health")
+	src = s(sub(r, "source"), "name")
+	if h == nil || src == "" {
+		return "", hrec{}, false
+	}
+	iv := DefaultCadence
+	if n, ok := intOf(h["interval_seconds"]); ok && n > 0 {
+		iv = time.Duration(n) * time.Second
+	}
+	x = hrec{seq: seqOf(r), ts: tsOf(r), state: s(h, "state"), interval: iv, core: s(sub(r, "provider"), "name") == evidence.CoreProviderName}
+	if cs, ok := h["checks"].([]any); ok {
+		for _, c := range cs {
+			if m, ok := c.(map[string]any); ok && m["ok"] == false {
+				x.failed = append(x.failed, s(m, "name"))
 			}
-		case held != "" && r.state == Healthy:
-			held = "" // the collector's own checks say healthy: the flip is over
-		case held != "":
-			r.state = worse(r.state, held)
 		}
 	}
-	return recs
+	return src, x, true
+}
+
+// flipHold is the rule that a flip the core wrote (an operation on monitoring: blind when it succeeded, degraded when
+// it did not) is ended only by a record from the collector itself with state healthy. A degraded or blind collector
+// record in between does not end it: while the flip holds, each record's state is the worse of its own and the flip's.
+// It takes one source's records in seq order.
+type flipHold struct {
+	state string  // the worst state of the flips in force; "" when none is
+	flips []int64 // the seqs of the core records in force
+}
+
+// next applies the rule to r and gives the state r is read as.
+func (h *flipHold) next(r hrec) string {
+	switch {
+	case r.core:
+		if h.state == "" {
+			h.state = r.state
+		} else {
+			h.state = worse(h.state, r.state)
+		}
+		h.flips = append(h.flips, r.seq)
+	case h.state != "" && r.state == Healthy:
+		h.state, h.flips = "", nil // the collector's own checks say healthy: the flip is over
+	case h.state != "":
+		return worse(r.state, h.state)
+	}
+	return r.state
 }
 
 // Timeline is one source's states over w: each health record holds from its time until the next record or until
 // twice its reporting interval passes with no new one, and the time between is blind (stale). Before the first record
 // the source is blind (never seen). A source the window knows of but with no health record is blind throughout.
 func Timeline(source string, recs []hrec, w Window, now time.Time) []Segment {
-	var out []Segment
-	add := func(state, reason string, from, to time.Time, seq *int64) {
-		if from.Before(w.From) {
-			from = w.From
-		}
-		if to.After(w.To) {
-			to = w.To
-		}
-		if !to.After(from) {
-			return
-		}
-		if n := len(out); n > 0 && out[n-1].State == state && out[n-1].Reason == reason && out[n-1].To == iso(from) {
-			out[n-1].To, out[n-1].Seconds = iso(to), out[n-1].Seconds+int64(to.Sub(from).Seconds())
-			return
-		}
-		out = append(out, Segment{Source: source, State: state, Reason: reason, From: iso(from), To: iso(to),
-			Seconds: int64(to.Sub(from).Seconds()), Seq: seq})
-	}
+	t := timeline{source: source, w: w}
 	if len(recs) == 0 {
-		add(Blind, "never-seen", w.From, w.To, nil)
-		return out
+		t.add(Blind, "never-seen", w.From, w.To, nil)
+		return t.out
 	}
-	add(Blind, "never-seen", w.From, recs[0].ts, nil)
+	t.add(Blind, "never-seen", w.From, recs[0].ts, nil)
 	for i, r := range recs {
-		r := r
 		end := w.To
 		if i+1 < len(recs) {
 			end = recs[i+1].ts
 		}
-		hold := r.ts.Add(2 * r.interval)
-		if hold.After(end) {
-			hold = end
-		}
-		seq := r.seq
-		add(r.state, "reported", r.ts, hold, &seq)
-		add(Blind, "stale", hold, end, &seq)
+		t.hold(r, end)
 	}
-	return out
+	return t.out
 }
 
 func rank(state string) int {
@@ -316,177 +303,33 @@ func worse(a, b string) string {
 	return a
 }
 
-// Build assembles the statement for in.Scope over in.Window at now.
+// Build assembles the statement for in.Scope over in.Window at now. It is the accumulator's fold (accumulate.go) over
+// records already in hand: it takes them in any order and puts the observations and the health records in seq order
+// itself (in.Observations is sorted in place).
 func Build(in Input, now time.Time) Statement {
-	w := in.Window
-	if w.To.After(now) { // a window cannot speak for the future
-		w.To = now
+	f := newScopeFold(in.Scope, in.Window, now, interned{})
+	for _, r := range in.Assessments {
+		f.assessment(r)
 	}
-	st := Statement{Scope: in.Scope, From: iso(w.From), To: iso(w.To), Truncated: in.Truncated}
-	empty := func() Part { return Part{ByCoverage: map[string]int{}, Items: []Item{}} }
-	st.Cleared, st.Seen = empty(), empty()
-
-	latest := func(rs []Record) map[int64]Record { // about.seq -> its latest record
-		m := map[int64]Record{}
-		for _, r := range rs {
-			a, ok := About(r)
-			if !ok {
-				continue
-			}
-			if p, have := m[a]; !have || seqOf(p) < seqOf(r) {
-				m[a] = r
-			}
-		}
-		return m
+	for _, r := range in.Resolutions {
+		f.resolution(r)
 	}
-	assessed, resolved := latest(in.Assessments), latest(in.Resolutions)
-	verified := map[int64]int64{} // observation seq -> its earliest verification's seq
-	for _, v := range in.Verifications {
-		if a, ok := About(v); ok {
-			if p, have := verified[a]; !have || seqOf(v) < p {
-				verified[a] = seqOf(v)
-			}
-		}
+	for _, r := range in.Verifications {
+		f.verification(r)
 	}
-
-	sources := map[string]bool{}
 	sort.Slice(in.Observations, func(i, j int) bool { return seqOf(in.Observations[i]) < seqOf(in.Observations[j]) })
-	for _, o := range in.Observations {
-		seq := seqOf(o)
-		it := Item{Seq: seq, TS: s(o, "ts"), Source: s(sub(o, "source"), "name"), Coverage: "unassessed"}
-		sources[it.Source] = true
-		ac, rs := sub(o, "action"), sub(o, "resource")
-		it.API = s(ac, "api")
-		if b, ok := ac["succeeded"].(bool); ok {
-			it.Succeeded = &b
-		}
-		if rs != nil {
-			it.Resource = s(rs, "kind")
-			if n := s(rs, "name"); n != "" {
-				it.Resource += "/" + n
-			} else if id := s(rs, "id"); id != "" {
-				it.Resource += "/" + id
-			}
-		}
-		if t, ok := intOf(o["tier"]); ok {
-			it.Tier = &t
-		}
-		it.Monitoring = it.Tier != nil && *it.Tier == 3 && o["tier"] != nil && isMonitoring(o)
-		if b, ok := o["completeness_supported"].(bool); ok {
-			it.CompletenessSupported = &b
-		}
-		if a, ok := assessed[seq]; ok {
-			it.Coverage = s(a, "coverage")
-			aseq := seqOf(a)
-			it.Assessment = &aseq
-			if t, ok := intOf(a["tier"]); ok && !it.Monitoring {
-				it.Tier = &t
-			}
-		}
-		if r, ok := resolved[seq]; ok {
-			rr := sub(r, "resolution")
-			state := s(rr, "state")
-			it.Resolution = &state
-			if c := s(rr, "cause"); c != "" {
-				it.Cause = &c
-			}
-			rseq, rts := seqOf(r), s(r, "ts")
-			it.ResolutionSeq, it.ResolvedAt = &rseq, &rts
-			by := s(rr, "by")
-			if by == "" {
-				by = s(sub(r, "provider"), "name")
-			}
-			if by != "" {
-				it.ResolvedBy = &by
-			}
-		}
-		st.Integrity.Observations++
-		switch vs, later := verified[seq]; {
-		case sub(o, "integrity")["sourceVerified"] == true:
-			it.SourceVerified, it.VerifiedBy = true, "self"
-			st.Integrity.Own++
-		case later:
-			it.SourceVerified, it.VerifiedBy, it.VerifiedSeq = true, "later", &vs
-			st.Integrity.Later++
-		default:
-			st.Integrity.Unverified++
-		}
-		part := &st.Seen
-		if it.Coverage == evidence.CoverageAuthorizedAndVerified && !it.Monitoring {
-			part = &st.Cleared
-		}
-		part.Count++
-		part.ByCoverage[it.Coverage]++
-		if len(part.Items) < MaxItems {
-			part.Items = append(part.Items, it)
-		} else {
-			part.Truncated = true
+	for _, r := range in.Observations {
+		f.observation(r)
+	}
+	for src, l := range bySource(in.Health) {
+		for _, x := range l {
+			f.health(src, x)
 		}
 	}
-
-	hr := hrecs(in.Health)
-	for src := range hr {
-		sources[src] = true
+	for _, r := range in.Gaps {
+		f.gap(r)
 	}
-	srcNames := make([]string, 0, len(sources))
-	for k := range sources {
-		srcNames = append(srcNames, k)
-	}
-	sort.Strings(srcNames)
-	st.Blind.Segments, st.Blind.Gaps, st.Health.Sources = []Segment{}, []Gap{}, []SourceHealth{}
-	st.State = Healthy
-	if len(srcNames) == 0 {
-		// Nothing is known of this scope's feeds: a window with no health record is blind, never clean.
-		st.Blind.Segments = append(st.Blind.Segments, Segment{Source: "", State: Blind, Reason: "never-seen",
-			From: st.From, To: st.To, Seconds: int64(w.To.Sub(w.From).Seconds())})
-		st.State = Blind
-	}
-	for _, src := range srcNames {
-		segs := Timeline(src, hr[src], w, now)
-		sh := SourceHealth{Source: src, State: Healthy, Now: Blind, Failed: []string{}}
-		for _, g := range segs {
-			sh.State = worse(sh.State, g.State)
-			switch g.State {
-			case Blind:
-				sh.Blind += g.Seconds
-			case Degraded:
-				sh.Degraded += g.Seconds
-			}
-			if g.State != Healthy {
-				st.Blind.Segments = append(st.Blind.Segments, g)
-			}
-		}
-		if sh.State == Healthy && len(segs) == 0 {
-			sh.State = Blind // a window of no length says nothing
-		}
-		if l := hr[src]; len(l) > 0 {
-			last := l[len(l)-1]
-			seq, ts := last.seq, iso(last.ts)
-			sh.LastSeq, sh.LastTS = &seq, &ts
-			sh.Stale = !w.To.Before(last.ts.Add(2 * last.interval))
-			sh.Now = last.state
-			if sh.Stale {
-				sh.Now = Blind
-			}
-			if sh.Now != Healthy && len(last.failed) > 0 {
-				sh.Failed = last.failed
-			}
-		}
-		st.State = worse(st.State, sh.State)
-		st.Health.Sources = append(st.Health.Sources, sh)
-	}
-	for _, g := range st.Blind.Segments {
-		st.Blind.Seconds += g.Seconds
-	}
-	for _, g := range in.Gaps {
-		gp := sub(g, "gap")
-		st.Blind.Gaps = append(st.Blind.Gaps, Gap{Seq: seqOf(g), TS: s(g, "ts"), Source: s(sub(g, "source"), "name"),
-			State: s(gp, "state"), Reason: s(gp, "reason")})
-	}
-	st.Integrity.Verified = st.Integrity.Own + st.Integrity.Later
-	st.Clean = st.State == Healthy && st.Seen.Count == 0 && !st.Truncated
-	st.Text = words(st)
-	return st
+	return f.statement(in.Truncated)
 }
 
 func isMonitoring(o Record) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"io"
 	"log/slog"
@@ -39,6 +40,9 @@ import (
 //	CLEARANCE_API_SESSION_READERS       principal globs: machine callers (a gateway) that read the evidence of the tasks they
 //	                                    opened (list, by seq, counts) and nothing else; `*` or a glob with no literal
 //	                                    character is refused at start-up (GW-6)
+//	CLEARANCE_API_RECORD_READERS        principal globs (beta): machine callers that read every evidence record on the stream
+//	                                    (types=records) and nothing else; `*` or a glob with no literal character is
+//	                                    refused at start-up
 //	CLEARANCE_API_NOTIFIERS             principal globs: the notifier role (every change of the gate: the list, the counts and
 //	                                    the stream's clearance events; no token, no evidence)
 //	CLEARANCE_API_OBSERVATION_READERS   principal globs: machine pollers that read coverage, observations, observation
@@ -75,6 +79,9 @@ import (
 //	CLEARANCE_DIRECTORY_POLL_SECONDS    how often it is re-read (default 10)
 //	CLEARANCE_LISTEN                    the listen address (the core's name; default :$PORT, PORT default 8080)
 //
+//	CLEARANCE_CORRELATION_HMAC_KEY_FILE
+//	                                    the core's business_ref key, for GET /v1/evidence?business= (default unset)
+//
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
 // CLEARANCE_GITHUB_OIDC_*) and the deployment's vocabulary (vocab.EnvVars).
 // An empty variable is an unset one.
@@ -85,6 +92,7 @@ type Config struct {
 	Auditors, Notifiers, Delegates []string
 	ObservationReaders             []string
 	SessionReaders                 []string
+	RecordReaders                  []string
 	Admins                         []string // CLEARANCE_ADMINS, for whoami
 	FeedReaders                    []FeedReader
 	AgentsDir                      string
@@ -97,6 +105,9 @@ type Config struct {
 	Policy                         bundles.Config
 	Vocabulary                     *vocab.Vocabulary // nil: the vocabulary already in force (vocab.Get; tests)
 	GatewayURL, CoreURL            string
+	// CorrelationHMACKey is the core's business_ref key (CLEARANCE_CORRELATION_HMAC_KEY_FILE, OC-3), read so that
+	// GET /v1/evidence?business= can hash the raw value. Nil: that filter is refused.
+	CorrelationHMACKey []byte
 	// TLS is the optional https listener beside Listen (CLEARANCE_TLS_LISTEN, _CERT_FILE, _KEY_FILE); Listen "off" drops plain http.
 	TLS                tlsutil.Listener
 	BackstageURL       string
@@ -135,6 +146,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		Auditors: list(get("CLEARANCE_API_AUDITORS", "")), Notifiers: list(get("CLEARANCE_API_NOTIFIERS", "")),
 		Delegates: list(get("CLEARANCE_DELEGATES", "")), Admins: list(get("CLEARANCE_ADMINS", "")), ObservationReaders: list(get("CLEARANCE_API_OBSERVATION_READERS", "")),
 		SessionReaders: list(get("CLEARANCE_API_SESSION_READERS", "")),
+		RecordReaders:  list(get("CLEARANCE_API_RECORD_READERS", "")),
 		GatewayURL:     get("CLEARANCE_GATEWAY_URL", ""), CoreURL: get("CLEARANCE_CORE_URL", "")}
 	if cfg.DSN == "" {
 		return cfg, errors.New("CLEARANCE_API_DSN is required (the read-only role's DSN)")
@@ -143,11 +155,19 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if err = ValidateSessionReaders(cfg.SessionReaders); err != nil {
 		return cfg, err
 	}
+	if err = ValidateRecordReaders(cfg.RecordReaders); err != nil {
+		return cfg, err
+	}
 	if cfg.DBAuth, err = dbauth.FromEnv(getenv); err != nil {
 		return cfg, err
 	}
 	if cfg.FeedReaders, err = ParseFeedReaders(get("CLEARANCE_API_FEED_READERS", "")); err != nil {
 		return cfg, err
+	}
+	if path := get(correlation.EnvHMACKeyFile, ""); path != "" {
+		if cfg.CorrelationHMACKey, err = correlation.ReadKey(path); err != nil {
+			return cfg, fmt.Errorf("%s: %w", correlation.EnvHMACKeyFile, err)
+		}
 	}
 	cfg.Listen = get("CLEARANCE_LISTEN", "")
 	if cfg.Listen == "" {
@@ -367,7 +387,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		log.Warn("api: the stored definitions are not readable yet; retrying", "error", err.Error())
 	}
 	access := &Access{Delegates: cfg.Delegates, Notifiers: cfg.Notifiers, Auditors: cfg.Auditors,
-		ObservationReaders: cfg.ObservationReaders, SessionReaders: cfg.SessionReaders, Admins: cfg.Admins, FeedReaders: cfg.FeedReaders, Owners: defs.Owners}
+		ObservationReaders: cfg.ObservationReaders, SessionReaders: cfg.SessionReaders, RecordReaders: cfg.RecordReaders, Admins: cfg.Admins, FeedReaders: cfg.FeedReaders, Owners: defs.Owners}
 	if len(cfg.Deprecated) > 0 {
 		deprecation.Default.SetLogger(log)
 		for _, id := range cfg.Deprecated {
@@ -394,7 +414,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	gp := gate.DefaultPolicy().View()
 	srv, err := New(Options{Store: st, Auth: cfg.Auth, Access: access, Engine: eng, GatePolicy: &gp,
-		Definitions: defs, GatewayURL: cfg.GatewayURL, CoreURL: cfg.CoreURL, Log: log, Attest: cfg.Attest,
+		Definitions: defs, CorrelationHMACKey: cfg.CorrelationHMACKey, GatewayURL: cfg.GatewayURL, CoreURL: cfg.CoreURL, Log: log, Attest: cfg.Attest,
 		CoverageConcurrency: cfg.CoverageConcurrency, CoverageCacheTTL: cfg.CoverageCacheTTL, CoverageWait: cfg.CoverageWait})
 	if err != nil {
 		return err
@@ -469,7 +489,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		log.Info("clearance api serving https", "addr", tlsLn.Addr().String())
 	}
 	log.Info("clearance api serving", "addr", first.Addr().String(), "agents", len(defs.Names()),
-		"auditors", cfg.Auditors, "notifiers", cfg.Notifiers, "observation_readers", cfg.ObservationReaders, "session_readers", cfg.SessionReaders, "delegates", cfg.Delegates, "feed_readers", len(cfg.FeedReaders),
+		"auditors", cfg.Auditors, "notifiers", cfg.Notifiers, "observation_readers", cfg.ObservationReaders, "session_readers", cfg.SessionReaders, "record_readers", cfg.RecordReaders, "delegates", cfg.Delegates, "feed_readers", len(cfg.FeedReaders),
 		"catalog", cfg.BackstageURL != "", "policy", eng.Policy().Bundle)
 	if ready != nil {
 		ready(first.Addr().String())

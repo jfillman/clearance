@@ -53,22 +53,52 @@ clearance packet --dsn "$CLEARANCE_DSN" --out ./packet-2026-10 \
 
 It opens the database read-only, reads the chain from genesis (**verifying it as it goes**: a chain that does not
 verify makes no packet), and writes the directory, which must not exist or be empty. `--file chain.jsonl` reads a dump
-instead of a database (the lab, the tests). Flags:
+instead of a database (the lab, the tests); it is read once, so it may be a pipe. `--stream <id>` makes [the packet of a mirrored
+stream](#a-packet-of-a-mirrored-stream). Flags:
 
 | Flag | Meaning |
 | --- | --- |
+| `--stream` | A mirrored stream's id: the packet is made from that stream's records, not the store's own chain. Needs a database; with `--file` it is a usage error (exit 2) |
 | `--from`, `--to`, `--days` | The window, RFC 3339 or a date; `to` is exclusive, defaults to now and is never in the future; `from` defaults to `--days` (30) before `to`; at most 366 days; records stamped in the current second fall in the next packet; to include them, build after that second ends. |
 | `--scope` | An observed scope (account, cluster or workspace), repeatable. None: every scope the chain holds an observation or health record for. A scope you name that has no collector is printed blind |
 | `--view` | `packet` (default), `freeze` or `incident`: [the scoped views](#freeze-and-incident-reports) |
 | `--title` | The freeze's or incident's name |
 | `--app`, `--env`, `--cluster` | Narrow the gate's records (changes, exceptions, break-glass) to one place |
 | `--mapping` | A control mapping, `framework/version` (repeatable; default all) |
-| `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written |
+| `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written, and `packet.json` always for a `--stream` packet |
 | `--ledger-log-keys`, `--ledger-witness-policy` | The ledger's **public** material: the log's vkeys (one per line, key in use first) and the witness policy file. With them the job checks the checkpoint's signatures and copies them into the packet. Without them the packet says the signatures were not checked here |
 | `--signing-key` | An ECDSA P-256 PEM key: signs the OSCAL component definition |
 
 `clearance packet oscal --out <dir> [--signing-key <pem>]` writes the control mappings alone, as the published
 component definition.
+
+### Memory and disk
+
+The job reads the chain once and does not hold it. Give it disk instead, in two places:
+
+- **Temporary files** in `$TMPDIR` (`/tmp` when unset): about the size of the records from the window's first one to
+  the end of the chain, those written after the window included. They hold evidence: their mode is 0600, and they
+  lose their names as soon as they are open, so `ls` does not show them and nothing is left however the job ends. In a
+  pod, mount an `emptyDir` there, one not backed by memory. The chart renders no such job.
+- **The output's file system** gets the packet once. The job writes it in a hidden directory beside `--out`, named
+  `.clearance-packet-*`, and renames that at the end, so the directory you named is a whole packet or is not there. When
+  the directory exists and is empty, a volume mounted there for example, the hidden one is made inside it and the files
+  are moved up, `MANIFEST.json` last.
+
+A job that fails, or is told to end by an interrupt, `SIGTERM` or a hangup, removes what it made. One that is killed
+(`SIGKILL`, out of memory) cannot: it leaves the hidden directory. Delete it. While it is inside `--out`, that directory is
+not empty and the next run refuses it, with the hidden directory's name in the error. No run deletes it: another job may
+be writing there.
+
+What memory still grows with:
+
+- **The chain**: 32 bytes a record, and about 64 more for each record a checkpoint covers.
+- **The window**: about 9 bytes for each record from its first on, a few small entries for each observation and each
+  exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
+  CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
+
+Measured on 2026-12-24, Linux on amd64, 100,000 records of about 1 KB, all in the window: the process had 173 MiB at most from
+a file, and 169 MiB from PostgreSQL with a checkpoint.
 
 ## The directory
 
@@ -77,7 +107,7 @@ component definition.
 | `packet.json` | The canonical packet |
 | `packet.pdf` | The PDF presentation |
 | `csv/*.csv` | `coverage`, `coverage-scopes`, `observed-changes` (freeze and incident views), `degraded-windows`, `assertions`, `changes`, `human-cleared`, `ai-identities`, `exceptions`, `policy-changes`, `acceptances`. A cell a spreadsheet would read as a formula is prefixed so it stays text |
-| `evidence/records.jsonl` | The originals: every record from the first to the last in the window, plus the context records the statements read (a feed's last health record before the window; the assessments and resolutions of the window's observations), one canonical record per line **with its `hash`**. Drop `hash`, canonicalize, SHA-256: that is the hash |
+| `evidence/records.jsonl` | The originals: every record from the first to the last in the window, plus the context records the statements read (a feed's last health record before the window; the record directly before one of the window's, by `seq`, when it is dated before the window and is not that last one, as records written close together can be dated out of order; the [flips the core wrote](evidence.md) still in force, which those records alone do not show; the assessments, resolutions and verifications of the window's observations), one canonical record per line **with its `hash`**. Drop `hash`, canonicalize, SHA-256: that is the hash |
 | `evidence/proofs.json` | An inclusion proof (RFC 6962 audit path) for each carried record the checkpoint covers |
 | `ledger/checkpoint.txt` | The latest witnessed checkpoint as published: a C2SP signed note with the log's signature and the witnesses' countersignatures |
 | `ledger/log-keys.txt`, `ledger/witness-policy.txt` | The public keys and policy it is checked with, when the job was given them |
@@ -87,6 +117,46 @@ component definition.
 
 The packet is deterministic: the same chain, window and parameters give the same bytes (no clock in the PDF, none in the
 OSCAL document), so a re-run is a check.
+
+## A packet of a mirrored stream
+
+A receiver holds another install's chain as a [mirrored stream](sync.md). Its records are not in the receiver's own
+packet. `clearance packet --stream <id> --dsn <receiver's dsn>` makes a packet of them, with the same flags, views and
+files:
+
+```sh
+clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 --from 2026-10-10 --to 2026-11-09
+```
+
+- **It verifies the stream first**, as [`verify --stream`](sync.md#verifying-a-mirrored-stream) does, up to the head
+  read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
+  problem, exits 1 with the reason and writes no directory.
+- **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
+  inclusion proofs are built from every record hash from the first.
+- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count}`, and the PDF and
+  `clearance verify` say the packet is of a mirrored stream whose records are registered here as `origin`'s. The
+  label is not signed. `packet.json` is always written for a stream, whatever `--format` says.
+- **It says where it stops.** The coverage statement gives the seq and time of the last record held, and says that
+  anything the sender recorded after it is unknown here.
+- **The checkpoint** is the sender's newest one held in full. Its keys are the stream's registered keys unless
+  `--ledger-log-keys` is given. Records below its size are `checkpointed`, with proofs; the rest are
+  `recorded-not-checkpointed`. The words are "signed by the sender's log". "Witnessed" appears only when you give
+  `--ledger-witness-policy` and the checkpoint satisfies it; without that, the control assertion about checkpointed
+  records is worded the same way. (The OSCAL file is the mapping's definition and keeps its own wording.)
+- **After the last checkpoint** no signature from the sender in the packet covers a record, and the packet says so.
+  `clearance verify` of such a packet [exits 2](verify.md).
+- **Partial attestations.** When `attested_count` is above the checkpoint's size, the packet says those records rest on
+  a partial attestation that it does not carry.
+- **No attestation bundles.** A bundle is kept by the install that made the change. They are listed as missing; this
+  install's own attestation under the same change id is another install's.
+- A stream's packet cannot be [published](assurance.md) to a core (`409`): it was not read from that core's chain.
+
+### Streams a packet does not include
+
+When the chain holds `sync.accepted` records the core wrote, `header.mirrored_streams_not_read` lists each stream as
+`{stream, records, head_hash}`, the coverage statement and the PDF say those records are not in the packet, and the
+command prints the same line on stderr and still exits 0. The list is read from the chain, so a `--file` dump gives it
+too. With no such record the packet is unchanged.
 
 ## Sections
 
@@ -133,7 +203,9 @@ subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's vari
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
 `revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
-as failed after a rollback.
+as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
+from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
+`<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
 
 **Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by

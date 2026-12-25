@@ -28,3 +28,4 @@ internal/web/static/assets/
 !/tools/clearance-docs/internal/docsmcp/corpus/PLACEHOLDER.txt
 /tools/clearance-docs/clearance-docs
 /extauthz/extauthz
+/otelexport/otelexport

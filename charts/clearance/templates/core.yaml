@@ -1,6 +1,7 @@
 {{- if .Values.core.replicas }}{{ fail "core.replicas is not a setting: the core is always one replica (the one writer of the evidence chain)" }}{{ end -}}
 {{- range .Values.gate.trustedRegistries }}{{ if not (hasSuffix "/" .) }}{{ fail (printf "gate.trustedRegistries: %q must end in \"/\"" .) }}{{ end }}{{ end -}}
 {{- range .Values.gate.protectedEnvironments }}{{ if ne (len (splitList "/" .)) 2 }}{{ fail (printf "gate.protectedEnvironments: %q is not <cluster>/<env>" .) }}{{ end }}{{ end -}}
+{{- if .Values.gate.requireVerifiedApplyPath }}{{ fail "gate.requireVerifiedApplyPath cannot be met by this version: the core records every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would be refused, and the core does not start with it. Leave it empty (docs/cli-gate.md, The apply path)" }}{{ end -}}
 {{- /* SDK-2: kind packs need signers, and each signer is a key file or a keyless identity with its issuer, nothing else. */ -}}
 {{- if and .Values.gate.kindPacks (not .Values.gate.kindSigners) }}{{ fail "gate.kindPacks needs gate.kindSigners: an unsigned or unlisted pack never loads" }}{{ end -}}
 {{- range $i, $s := .Values.gate.kindSigners }}{{ $k := join "," (keys $s | sortAlpha) }}{{ if not (or (eq $k "publicKeyFile") (eq $k "identity,issuer")) }}{{ fail (printf "gate.kindSigners[%d]: want exactly publicKeyFile, or both identity and issuer and nothing else (got %q)" $i $k) }}{{ end }}{{ range $k, $v := $s }}{{ if not (and (kindIs "string" $v) $v) }}{{ fail (printf "gate.kindSigners[%d].%s must be a non-empty string" $i $k) }}{{ end }}{{ end }}{{ end -}}
@@ -10,6 +11,8 @@
 {{- include "clearance.syncSendGuards" . -}}
 {{- include "clearance.syncReceiveGuards" . -}}
 {{- include "clearance.modeGuards" . -}}
+{{- /* OC-3: a hashed business_ref is keyed. The message is the core's (internal/correlation.ErrNoKey). */ -}}
+{{- with .Values.core.correlation }}{{ if and .businessKey (not (.hmacKey | default dict).existingSecret) }}{{ fail "core.correlation.businessKey (CLEARANCE_CORRELATION_BUSINESS_KEY) is set without core.correlation.hmacKey.existingSecret (CLEARANCE_CORRELATION_HMAC_KEY_FILE): business_ref is an HMAC-SHA-256 under that key" }}{{ end }}{{ end -}}
 {{- include "clearance.tlsGuards" . -}}
 {{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
@@ -110,6 +113,9 @@ spec:
               mountPath: /etc/clearance/hcp-run-task-config
               readOnly: true
             {{- end }}
+            {{- with include "clearance.correlationKeyMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.signing.existingSecret }}
             - name: signing-key
               mountPath: /etc/clearance/signing
@@ -187,6 +193,9 @@ spec:
         - name: hcp-run-task-config
           configMap:
             name: {{ include "clearance.fullname" . }}-hcp-run-task
+        {{- end }}
+        {{- with include "clearance.correlationKeyVolume" . }}
+        {{- . | nindent 8 }}
         {{- end }}
         {{- if .Values.signing.existingSecret }}
         - name: signing-key
@@ -340,6 +349,9 @@ spec:
             - name: CLEARANCE_CORRELATION_BUSINESS_KEY
               value: {{ . | quote }}
             {{- end }}{{- end }}
+            {{- with include "clearance.correlationKeyEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.core.packetReadsPerHour }}
             - name: CLEARANCE_PACKET_READS_PER_HOUR
               value: {{ . | quote }}

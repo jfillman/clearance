@@ -27,6 +27,7 @@ const (
 	RuleHoldEscalation   = "hold.escalation"
 	RuleHoldPressed      = "hold.refusal-pressed"
 	RuleHoldWindowOpen   = "hold.window-open"
+	RuleHoldClaimed      = "hold.claimed-figures"
 	RuleWidenCleanRecord = "widen.clean-record"
 )
 
@@ -126,6 +127,15 @@ func recommend(a Agent) Recommendation {
 		return is(ActionHold, RuleHoldWindowOpen, window)
 	}
 	figures := append([]Figure{verifiedDecisions, pressedF, window, tripwires, exceptions, breakerF}, unanswered...)
+	var claimed []Figure // what a widen would rest on that nobody verified
+	for _, f := range figures {
+		if f.Basis == BasisClaimed || f.Basis == BasisMixed {
+			claimed = append(claimed, f)
+		}
+	}
+	if len(claimed) > 0 {
+		return is(ActionHold, RuleHoldClaimed, claimed...)
+	}
 	return is(ActionWiden, RuleWidenCleanRecord, figures...)
 }
 

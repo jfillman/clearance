@@ -202,6 +202,8 @@ jobs:
           - {name: clearance-grc, dockerfile: cmd/clearance-grc/Dockerfile}
           # The Envoy ext_authz adapter (docs/core.md): its own Go module and image, so the core takes no Envoy dependency.
           - {name: clearance-extauthz, dockerfile: extauthz/Dockerfile}
+          # The OpenTelemetry exporter (docs/core/otel.md): its own Go module and image, so the core takes no OpenTelemetry SDK.
+          - {name: clearance-otel, dockerfile: otelexport/Dockerfile}
           # The Vanta TEST DOUBLE (docs/grc-push.md, "Testing against the mock"): proves the push where there is no Vanta account.
           - {name: clearance-vanta-mock, dockerfile: cmd/clearance-vanta-mock/Dockerfile}
           # The docs as an MCP server (docs/ai/docs-mcp.md, ADR 0014): its own module and image, so the MCP SDK is not in the core's.
@@ -638,6 +640,7 @@ jobs:
           slack_digest=$(cat digests/clearance-slack)
           grc_digest=$(cat digests/clearance-grc)
           extauthz_digest=$(cat digests/clearance-extauthz)
+          otel_digest=$(cat digests/clearance-otel)
           vanta_mock_digest=$(cat digests/clearance-vanta-mock)
           docs_digest=$(cat digests/clearance-docs)
           cat >> notes.md <<EOF
@@ -655,6 +658,7 @@ jobs:
           - Slack surface image: \`ghcr.io/${owner}/clearance-slack:${GITHUB_REF_NAME}\`, index digest \`${slack_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's slack.enabled)
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
           - ext_authz adapter image: \`ghcr.io/${owner}/clearance-extauthz:${GITHUB_REF_NAME}\`, index digest \`${extauthz_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's extauthz.enabled)
+          - OpenTelemetry exporter image (beta): \`ghcr.io/${owner}/clearance-otel:${GITHUB_REF_NAME}\`, index digest \`${otel_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's otelExport.enabled)
           - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - Docs MCP server image (experimental; docs/ai/docs-mcp.md): \`ghcr.io/${owner}/clearance-docs:${GITHUB_REF_NAME}\`, index digest \`${docs_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; the docs of this release built in)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`

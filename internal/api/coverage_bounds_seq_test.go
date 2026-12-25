@@ -66,7 +66,7 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 		add("busy", k, 10*m, 59*m)      // written late
 		add("busy", k, 20*m, 5*m)       // out of order with the one before
 		add("busy", k, 5*m, 20*m)       // ts out of order with seq
-		add("busy", k, time.Hour, 61*m) // at the window's end
+		add("busy", k, time.Hour, 59*m) // at the window's end, within an hour of the ones after it
 		add("busy", k, 30*m, 30*m)
 	}
 	add("quiet", evidence.KindHealth, 2*m, 2*m)

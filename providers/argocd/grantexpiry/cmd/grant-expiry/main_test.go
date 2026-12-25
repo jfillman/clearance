@@ -59,3 +59,30 @@ func TestStopsWhenNoProductDomainIsNamed(t *testing.T) {
 		t.Errorf("CLEARANCE_PRODUCT_DOMAIN named: stopped with %v\n%s", err, out)
 	}
 }
+
+// CF-46: --argocd-user (CLEARANCE_ARGOCD_USER) takes a comma-separated list; an empty element stops the program at start,
+// before it reaches the cluster, so no controller is left out in silence.
+func TestTheArgoCDUserList(t *testing.T) {
+	t.Setenv("CLEARANCE_ARGOCD_USER", "")
+	const one, two = "system:serviceaccount:a:ctl", "system:serviceaccount:b:ctl"
+	dom := "--product-domain=clearance.hangar.io"
+	started := func(err error) bool { return err != nil && strings.Contains(err.Error(), "not in a cluster") }
+	for _, extra := range [][]string{nil, {"--argocd-user=" + one}, {"--argocd-user=" + one + "," + two}} {
+		if err, out := runErr(t, append([]string{dom}, extra...)...); !started(err) {
+			t.Errorf("%v: stopped with %v\n%s", extra, err, out)
+		}
+	}
+	for _, v := range []string{"", ",", one + ",", "," + one, one + ",," + two} {
+		if err, _ := runErr(t, dom, "--argocd-user="+v); err == nil || !strings.Contains(err.Error(), "empty username") {
+			t.Errorf("--argocd-user=%q: %v, want a start error", v, err)
+		}
+	}
+	t.Setenv("CLEARANCE_ARGOCD_USER", one+","+two)
+	if err, out := runErr(t, dom); !started(err) {
+		t.Errorf("CLEARANCE_ARGOCD_USER as a list: stopped with %v\n%s", err, out)
+	}
+	t.Setenv("CLEARANCE_ARGOCD_USER", one+",")
+	if err, _ := runErr(t, dom); err == nil || !strings.Contains(err.Error(), "empty username") {
+		t.Errorf("CLEARANCE_ARGOCD_USER with an empty element: %v, want a start error", err)
+	}
+}
