@@ -82,6 +82,12 @@ python3 tools/docs/diagrams.py render      # only when you changed the picture
 make docs-check
 ```
 
+On a pull request the chart check writes the settings you add, remove or give another default to the job's summary, with
+the new total. It fails for a setting without a level, and for a new top-level name that the pull request's title or
+description does not mention: name it there and say why it does not belong under another name. After an edit of the text,
+re-run the failed jobs. `python3 tools/docs/settings_diff.py --base origin/main` shows the same before you push (without
+`--text-file` it takes the text to be empty).
+
 ## GitHub Actions are pinned by commit SHA
 
 A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by
