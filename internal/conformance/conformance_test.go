@@ -3,7 +3,9 @@ package conformance_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
+	"github.com/jfillman/clearance/schemas"
 )
 
 type provider interface {
@@ -307,6 +310,144 @@ func runGate(t *testing.T, p provider, kind string, level conformance.Level) *co
 	rep.Print(&out)
 	t.Log("\n" + out.String())
 	return rep
+}
+
+// gateControl is a provider whose control interface is edited on the way out: info rewritten, the root route gone.
+type gateControl struct {
+	*fakes.Deployment
+	info    func(*conformance.Info)
+	noRoute bool
+}
+
+func (g gateControl) Handler() http.Handler {
+	h := g.Deployment.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case g.noRoute && r.URL.Path == conformance.PathRoot:
+			http.NotFound(w, r)
+		case g.info != nil && r.URL.Path == conformance.PathInfo:
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			var info conformance.Info
+			_ = json.Unmarshal(rec.Body.Bytes(), &info)
+			g.info(&info)
+			_ = json.NewEncoder(w).Encode(info)
+		default:
+			h.ServeHTTP(w, r)
+		}
+	})
+}
+
+// onlyRootVectorsFails: the gate fails gate.root-vectors and nothing else, and so reaches no level.
+func onlyRootVectorsFails(t *testing.T, rep *conformance.Report) *conformance.Assertion {
+	t.Helper()
+	a := rep.Get("gate.root-vectors")
+	if a == nil || a.Pass || rep.Pass || rep.Level != "" {
+		t.Fatalf("level %q, pass %v, assertion %+v", rep.Level, rep.Pass, a)
+	}
+	for _, f := range rep.Failed() {
+		if f.ID != "gate.root-vectors" {
+			t.Errorf("also failed: %s: %s", f.ID, f.Detail)
+		}
+	}
+	return a
+}
+
+// TestRootVectorsAssertion: the reference fake gives every tree/1 vector's root; the variant that does not sort fails
+// and reaches no level; a gate that declares no rootFns (or not the kind's) keeps its level, unchecked; one that
+// declares tree/1 and serves no route fails.
+func TestRootVectorsAssertion(t *testing.T) {
+	var vectors struct{ Cases []struct{ Name string } }
+	if err := json.Unmarshal(schemas.TreeVectorsV1, &vectors); err != nil || len(vectors.Cases) < 7 {
+		t.Fatalf("%d tree/1 vectors: %v", len(vectors.Cases), err)
+	}
+	n := len(vectors.Cases)
+	t.Run("every vector", func(t *testing.T) {
+		t.Parallel()
+		rep := runGate(t, fakes.NewDeployment("fake-gate", "1.0.0"), "manifest-tree", conformance.L2)
+		a := rep.Get("gate.root-vectors")
+		if a == nil || !a.Pass || a.Level != conformance.L1 || rep.Level != conformance.L2 ||
+			!strings.HasPrefix(a.Detail, fmt.Sprintf("%d of %d tree/1 vectors", n, n)) {
+			t.Fatalf("level %q, %+v", rep.Level, a)
+		}
+		for _, v := range vectors.Cases {
+			if !strings.Contains(a.Detail, v.Name) {
+				t.Errorf("the report does not show %q", v.Name)
+			}
+		}
+	})
+	t.Run("unsorted", func(t *testing.T) {
+		t.Parallel()
+		p := fakes.NewDeployment("fake-gate-unsorted", "1.0.0")
+		p.UnsortedTree = true
+		a := onlyRootVectorsFails(t, runGate(t, p, "manifest-tree", conformance.L1))
+		if !strings.Contains(a.Detail, "failed: ") {
+			t.Fatal(a.Detail)
+		}
+	})
+	for _, c := range []struct {
+		name, detail string
+		fns          []string
+	}{{"no rootFns", "not checked: the gate declares no rootFns", nil},
+		{"another function", "not checked: the gate declares rootFns [plan/1], not the kind's tree/1", []string{"plan/1"}}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := fakes.NewDeployment("fake-gate-quiet", "1.0.0")
+			p.UnsortedTree = true // it would fail if it were asked
+			rep := runGate(t, gateControl{Deployment: p, info: func(i *conformance.Info) { i.RootFns = c.fns }},
+				"manifest-tree", conformance.L2)
+			a := rep.Get("gate.root-vectors")
+			if a == nil || !a.Pass || rep.Level != conformance.L2 || !strings.HasPrefix(a.Detail, c.detail) {
+				t.Fatalf("level %q, %+v", rep.Level, a)
+			}
+		})
+	}
+	t.Run("no route", func(t *testing.T) {
+		t.Parallel()
+		p := fakes.NewDeployment("fake-gate-routeless", "1.0.0")
+		a := onlyRootVectorsFails(t, runGate(t, gateControl{Deployment: p, noRoute: true}, "manifest-tree", conformance.L1))
+		if !strings.HasPrefix(a.Detail, fmt.Sprintf("0 of %d tree/1 vectors", n)) || !strings.Contains(a.Detail, "status 404") {
+			t.Fatal(a.Detail)
+		}
+	})
+}
+
+// TestRootRoute: the root route decodes strictly, keeps the 1 MiB cap, and answers 400 for a function the gate does
+// not offer.
+func TestRootRoute(t *testing.T) {
+	p := fakes.NewDeployment("fake-gate", "1.0.0")
+	defer p.Close()
+	// base64 of "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n"
+	obj := base64.StdEncoding.EncodeToString([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n"))
+	for _, c := range []struct {
+		name, body string
+		want       int
+	}{
+		{"tree/1", `{"rootFn":"tree/1","artifact":"` + obj + `"}`, 200},
+		{"a function the gate does not offer", `{"rootFn":"plan/1","artifact":"` + obj + `"}`, 400},
+		{"merkle/1", `{"rootFn":"merkle/1","artifact":"` + obj + `"}`, 400},
+		{"no artifact", `{"rootFn":"tree/1"}`, 400},
+		{"not base64", `{"rootFn":"tree/1","artifact":"***"}`, 400},
+		{"an array of bytes", `{"rootFn":"tree/1","artifact":[1,2]}`, 400},
+		{"an unknown field", `{"rootFn":"tree/1","artifact":"` + obj + `","x":1}`, 400},
+		{"trailing data", `{"rootFn":"tree/1","artifact":"` + obj + `"} {}`, 400},
+		{"over the cap", `{"rootFn":"tree/1","artifact":"` + strings.Repeat("A", conformance.MaxControlBody) + `"}`, 413},
+	} {
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, conformance.PathRoot, strings.NewReader(c.body)))
+		if w.Code != c.want {
+			t.Errorf("%s: %d, want %d: %s", c.name, w.Code, c.want, w.Body)
+			continue
+		}
+		var ans conformance.RootResponse
+		if c.want == 200 && (json.Unmarshal(w.Body.Bytes(), &ans) != nil || len(ans.Root) != 64) {
+			t.Errorf("%s: %s", c.name, w.Body)
+		}
+	}
+	// The decoder refuses a function that is not tree/1 or plan/1 itself, for an adapter that dispatches on it.
+	if _, _, err := conformance.DecodeRoot(strings.NewReader(`{"rootFn":"merkle/1","artifact":""}`)); err == nil {
+		t.Error("DecodeRoot accepted merkle/1")
+	}
 }
 
 // TestGateRole (SDK-4): the reference deployment fake passes the gate role for manifest-tree at L2 (it holds at every

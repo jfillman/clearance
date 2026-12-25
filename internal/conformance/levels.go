@@ -7,7 +7,7 @@ import "fmt"
 // nothing).
 //
 //   - L1: the deployment role's assertions, refusal (deny, expiry, supersession, a replayed clearance, a changed
-//     artifact, a wait that ends with no decision), describe determinism, outcome mismatch, redaction and the kind's
+//     artifact, a wait that ends with no decision), describe determinism, the root vectors, outcome mismatch, redaction and the kind's
 //     fixture tests;
 //   - L2: L1, plus the outage rule at every tier (known tier: the gate's declared action; unknown: hold) and the
 //     deploy.degraded report after recovery (the outbox);
@@ -58,6 +58,7 @@ var GateLevels = map[string]Level{
 	"deployment.deny-never-applied":    L1,
 	"deployment.expiry-never-applied":  L1,
 	"gate.describe-deterministic":      L1,
+	"gate.root-vectors":                L1,
 	"gate.supersede-never-applied":     L1,
 	"gate.replayed-clearance-refused":  L1,
 	"gate.changed-digest-refused":      L1,

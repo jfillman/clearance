@@ -1,0 +1,45 @@
+{
+  "cases": [
+    {
+      "name": "one object",
+      "artifact": "YXBpVmVyc2lvbjogYXBwcy92MQpraW5kOiBEZXBsb3ltZW50Cm1ldGFkYXRhOgogIG5hbWU6IHdlYgogIG5hbWVzcGFjZTogc2hvcApzcGVjOgogIHJlcGxpY2FzOiAzCiAgdGVtcGxhdGU6CiAgICBzcGVjOgogICAgICBjb250YWluZXJzOgogICAgICAtIG5hbWU6IHdlYgogICAgICAgIGltYWdlOiByZWdpc3RyeS5leGFtcGxlL3dlYjoxLjQuMgo=",
+      "root": "2647474507988aaf92a03d0631909903ecf2e11d9f7ad90356e1232455213a24"
+    },
+    {
+      "name": "two objects",
+      "artifact": "YXBpVmVyc2lvbjogYXBwcy92MQpraW5kOiBEZXBsb3ltZW50Cm1ldGFkYXRhOgogIG5hbWU6IHdlYgogIG5hbWVzcGFjZTogc2hvcApzcGVjOgogIHJlcGxpY2FzOiAzCiAgdGVtcGxhdGU6CiAgICBzcGVjOgogICAgICBjb250YWluZXJzOgogICAgICAtIG5hbWU6IHdlYgogICAgICAgIGltYWdlOiByZWdpc3RyeS5leGFtcGxlL3dlYjoxLjQuMgotLS0KYXBpVmVyc2lvbjogdjEKa2luZDogU2VydmljZQptZXRhZGF0YToKICBuYW1lOiB3ZWIKICBuYW1lc3BhY2U6IHNob3AKc3BlYzoKICBwb3J0czoKICAtIHBvcnQ6IDgwCiAgICB0YXJnZXRQb3J0OiA4MDgwCiAgc2VsZWN0b3I6CiAgICBhcHA6IHdlYgo=",
+      "root": "ddc9af04f244be1513f1adb9cdae6ba4afd127baf920c63dd96ac0712a32b1d5"
+    },
+    {
+      "name": "the same two objects in another order",
+      "artifact": "YXBpVmVyc2lvbjogdjEKa2luZDogU2VydmljZQptZXRhZGF0YToKICBuYW1lOiB3ZWIKICBuYW1lc3BhY2U6IHNob3AKc3BlYzoKICBwb3J0czoKICAtIHBvcnQ6IDgwCiAgICB0YXJnZXRQb3J0OiA4MDgwCiAgc2VsZWN0b3I6CiAgICBhcHA6IHdlYgotLS0KYXBpVmVyc2lvbjogYXBwcy92MQpraW5kOiBEZXBsb3ltZW50Cm1ldGFkYXRhOgogIG5hbWU6IHdlYgogIG5hbWVzcGFjZTogc2hvcApzcGVjOgogIHJlcGxpY2FzOiAzCiAgdGVtcGxhdGU6CiAgICBzcGVjOgogICAgICBjb250YWluZXJzOgogICAgICAtIG5hbWU6IHdlYgogICAgICAgIGltYWdlOiByZWdpc3RyeS5leGFtcGxlL3dlYjoxLjQuMgo=",
+      "root": "ddc9af04f244be1513f1adb9cdae6ba4afd127baf920c63dd96ac0712a32b1d5"
+    },
+    {
+      "name": "an object with no namespace",
+      "artifact": "YXBpVmVyc2lvbjogcmJhYy5hdXRob3JpemF0aW9uLms4cy5pby92MQpraW5kOiBDbHVzdGVyUm9sZQptZXRhZGF0YToKICBuYW1lOiByZWFkZXIKcnVsZXM6Ci0gYXBpR3JvdXBzOiBbIiJdCiAgcmVzb3VyY2VzOiBbInBvZHMiXQogIHZlcmJzOiBbImdldCIsICJsaXN0Il0K",
+      "root": "c298598e63f6134791b47b6de995e7df8163f6909386e86d76679745df85adc5"
+    },
+    {
+      "name": "the same name in two namespaces",
+      "artifact": "YXBpVmVyc2lvbjogdjEKa2luZDogQ29uZmlnTWFwCm1ldGFkYXRhOgogIG5hbWU6IHNldHRpbmdzCiAgbmFtZXNwYWNlOiBzdGFnaW5nCmRhdGE6CiAgbGV2ZWw6IGRlYnVnCi0tLQphcGlWZXJzaW9uOiB2MQpraW5kOiBDb25maWdNYXAKbWV0YWRhdGE6CiAgbmFtZTogc2V0dGluZ3MKICBuYW1lc3BhY2U6IHByb2QKZGF0YToKICBsZXZlbDogd2Fybgo=",
+      "root": "5ec170439ce2e9fad530aca9daa85bb315d727d78dc8d7076c3b5665d466021e"
+    },
+    {
+      "name": "two API versions of one kind",
+      "artifact": "YXBpVmVyc2lvbjogYXV0b3NjYWxpbmcvdjIKa2luZDogSG9yaXpvbnRhbFBvZEF1dG9zY2FsZXIKbWV0YWRhdGE6CiAgbmFtZTogd2ViCiAgbmFtZXNwYWNlOiBzaG9wCnNwZWM6CiAgbWF4UmVwbGljYXM6IDkKLS0tCmFwaVZlcnNpb246IGF1dG9zY2FsaW5nL3YxCmtpbmQ6IEhvcml6b250YWxQb2RBdXRvc2NhbGVyCm1ldGFkYXRhOgogIG5hbWU6IHdlYgogIG5hbWVzcGFjZTogc2hvcApzcGVjOgogIG1heFJlcGxpY2FzOiA1Cg==",
+      "root": "1d99c83b322a853421f96b364123de81a9f1d1cde1399a115df3899c0383022f"
+    },
+    {
+      "name": "a non-ASCII value",
+      "artifact": "YXBpVmVyc2lvbjogdjEKa2luZDogQ29uZmlnTWFwCm1ldGFkYXRhOgogIG5hbWU6IGdyZWV0aW5nCiAgbmFtZXNwYWNlOiBzaG9wCmRhdGE6CiAgdGV4dDogImNhZsOpIOKckyDwn5iAIDxhICYgYj4iCg==",
+      "root": "ffa49645535730913ad6c2d157d759b0df66a89a29297b270a6fe792531a556a"
+    },
+    {
+      "name": "keys out of order",
+      "artifact": "bWV0YWRhdGE6CiAgbmFtZXNwYWNlOiBzaG9wCiAgbmFtZTogb3JkZXIKa2luZDogQ29uZmlnTWFwCmRhdGE6CiAgemVicmE6IGxhc3QKICBhcHBsZTogZmlyc3QKICBCYW5hbmE6IGNhcGl0YWxzIHNvcnQgYmVmb3JlIGxvd2VyIGNhc2UKICBhYTogdHdvIGxldHRlcnMKICBhOiBvbmUgbGV0dGVyCmFwaVZlcnNpb246IHYxCmJpbmFyeURhdGE6IHt9Cg==",
+      "root": "9d6c63339e6b561e3bebb3cb2f19e40a224faf6760b21609c1671ad9c2a1abc9"
+    }
+  ],
+  "suite": "tree/1"
+}

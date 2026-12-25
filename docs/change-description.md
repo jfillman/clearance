@@ -122,11 +122,22 @@ Python's `repr`, only `"`, `\` and control characters escaped. It is the referen
 `tree/1` hashes each object's ASCII-escaped canonical JSON ([the manifest-tree digest](gate/subjects.md#the-manifest-tree-digest-built)),
 and `plan/1` hashes the saved plan file's bytes.
 
-`schemas/vectors/canon-v1.json` and `schemas/vectors/merkle-v1.json` are the golden vectors every SDK, in any
-language, must reproduce byte for byte: canonical JSON and its sha256 for inputs given as JSON text (number literals
-are part of a case), and for `merkle/1` the item digests, `M`, `F`, the root and every item's inclusion proof.
-`internal/describe` checks them in Go; `clients/python/tests/test_vectors.py` checks them again in Python from the
-standard library alone, written from this page. A vector is added, never changed: a changed value breaks every SDK.
+Four files in `schemas/vectors/` are the golden vectors every SDK and gate, in any language, must reproduce byte for
+byte:
+
+| File | What a case holds |
+|---|---|
+| `canon-v1.json` | canonical JSON and its sha256, for an input given as JSON text (number literals are part of a case) |
+| `merkle-v1.json` | for `merkle/1`: the item digests, `M`, `F`, the root and every item's inclusion proof |
+| `tree-v1.json` (beta) | for `tree/1`: an artifact (base64 of a YAML stream of objects) and its root |
+| `plan-v1.json` (beta) | for `plan/1`: an artifact (base64 of a saved plan file's bytes) and its root |
+
+No value in a `tree/1` artifact reads differently under YAML 1.1 and 1.2.
+
+`internal/describe` checks the first two in Go, and `clients/python/tests/test_vectors.py` checks them again in Python
+from the standard library alone, written from this page. `internal/gate/render` checks the other two, and the
+conformance suite runs them through a gate ([provider protocol](provider-protocol.md#gate-sdk-4)). A vector is
+added, never changed: a changed value breaks every SDK.
 
 ## `clearance.kind/v1`
 
