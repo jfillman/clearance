@@ -421,7 +421,7 @@ Routes, on the control address:
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /conformance/v1/info` | | `{"name", "version", "roles": ["runtime" \| "deployment" \| "gate"], "flow"?, "stamps"?, "kinds"?, "outage"?}`: the harness registers the provider in its core under this name and version. `flow` and `stamps` are for a deployment provider, [below](#flows-a-deployment-provider-can-declare); `kinds`, `outage` and `rootFns` for a gate, [below](#gate-sdk-4) |
+| `GET /conformance/v1/info` | | `{"name", "version", "roles": ["runtime" \| "deployment" \| "gate"], "flow"?, "stamps"?, "kinds"?, "outage"?, "rootFns"?}`: the harness registers the provider in its core under this name and version. `flow` and `stamps` are for a deployment provider, [below](#flows-a-deployment-provider-can-declare); `kinds`, `outage` and `rootFns` for a gate, [below](#gate-sdk-4) |
 | `POST /conformance/v1/apply` | `conformance.ApplyRequest` (below) | `202 {"id"}`; the flow runs in the background |
 | `GET /conformance/v1/applies/{id}` | | `conformance.Status`: `{id, state, reason, decision_id, spend, change_id, outcome {seq, hash}}` |
 | `POST /conformance/v1/root` (gate, optional, beta) | `{"rootFn": "tree/1" \| "plan/1", "artifact": "<base64>"}`, strict, 1 MiB cap. A `tree/1` artifact is a YAML stream of objects, a `plan/1` one the saved plan file | `200 {"root": "<64 lowercase hex>"}` (no `sha256:`), `400` for a function the gate does not offer. It registers and applies nothing. **It must run the function the gate uses in production** |
@@ -528,7 +528,7 @@ CLEARANCE_KIND_PACKS=pack.json CLEARANCE_KIND_SIGNERS='[{"publicKeyFile": "cosig
 
 To sign a pack with a throwaway key first, see [cli-gate.md](cli-gate.md#conformance). A bad setting, an unsigned
 pack or a pack no listed signer signed is exit 2. A `source:` entry that does not answer leaves its kinds unloaded.
-If `--kind` is then not found, the error names the entry.
+If `--kind` is then not found, the error names the entry; in the deployment role only `--verbose` shows it.
 
 The gate is asked for changes of tiers 1
 to 3 (`change.tier`), and of tier 0 only when the kind has an item rule of tier 0: a change meant to clear by policy at

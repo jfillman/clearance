@@ -7,8 +7,8 @@ import "fmt"
 // nothing).
 //
 //   - L1: the deployment role's assertions, refusal (deny, expiry, supersession, a replayed clearance, a changed
-//     artifact, a wait that ends with no decision), describe determinism, the root vectors, outcome mismatch, redaction and the kind's
-//     fixture tests;
+//     artifact, a wait that ends with no decision), describe determinism, the root vectors, outcome mismatch, redaction
+//     and the kind's fixture tests;
 //   - L2: L1, plus the outage rule at every tier (known tier: the gate's declared action; unknown: hold) and the
 //     deploy.degraded report after recovery (the outbox);
 //   - L3: L2, plus readback (SDK-11). No assertion of L3 is built yet, so no gate reaches it.
