@@ -123,8 +123,8 @@ class Generate(unittest.TestCase):
             self.assertEqual(skill_refs.check(root), [])
             refs = root / skill_refs.SKILL_DIR / skill_refs.REFS
             install = (refs / "pages" / "install.md").read_text()
-            self.assertIn("Source: https://docs.example.test/install.md", install)
-            self.assertIn("(https://docs.example.test/other.md)", install)  # relative link made absolute
+            self.assertIn("Source: https://docs.example.test/install/chart.md", install)
+            self.assertIn("(https://docs.example.test/install/other.md)", install)  # relative link made absolute
             self.assertIn("ghcr.io/jfillman", install)  # the fixed placeholders are filled
             self.assertIn("{{ clearance_tag }}", install)  # the release ones are not
             bundle = (refs / "operate-bundle.md").read_text()
@@ -134,7 +134,7 @@ class Generate(unittest.TestCase):
             self.assertIn("Page: https://docs.example.test/e/DG-X/", errors)
             self.assertIn("/e/DG-X.md", bundle)  # the generated code page is in the bundle
 
-            (root / "docs" / "install.md").write_text(page("Changed", "# T\n\nnew words"))
+            (root / "docs" / "install" / "chart.md").write_text(page("Changed", "# T\n\nnew words"))
             (refs / "stray.md").write_text("x")
             found = skill_refs.check(root)
             self.assertTrue(any("pages/install.md: differs" in f for f in found), found)
@@ -148,17 +148,17 @@ class Omission(unittest.TestCase):
     def test_a_page_naming_a_family_product_is_omitted_and_linked_live(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = tiny_root(tmp)
-            (root / "docs" / "upgrade.md").write_text(page("Up", "# Up\n\nRuns on the %s platform." % FAMILY))
+            (root / "docs" / "upgrade" / "notes-by-release.md").write_text(page("Up", "# Up\n\nRuns on the %s platform." % FAMILY))
             names = skill_refs.write(root)
-            self.assertNotIn("pages/upgrade.md", names)
+            self.assertNotIn("pages/upgrade-notes-by-release.md", names)
             self.assertIn("pages/install.md", names)
             refs = root / skill_refs.SKILL_DIR / skill_refs.REFS
-            self.assertFalse((refs / "pages" / "upgrade.md").exists())
+            self.assertFalse((refs / "pages" / "upgrade-notes-by-release.md").exists())
             index = (refs / "pages" / "README.md").read_text()
-            self.assertIn("<https://docs.example.test/upgrade/>", index)
+            self.assertIn("<https://docs.example.test/upgrade/notes-by-release/>", index)
             self.assertIn("`install.md`", index)
             self.assertNotIn(FAMILY, index)
-            self.assertEqual(skill_refs.omitted_pages(root), [("upgrade.md", "https://docs.example.test/upgrade/")])
+            self.assertEqual(skill_refs.omitted_pages(root), [("upgrade/notes-by-release.md", "https://docs.example.test/upgrade/notes-by-release/")])
             self.assertEqual(skill_refs.check(root), [])
 
     def test_staleness_is_still_detected_when_a_page_becomes_omitted(self):
@@ -166,9 +166,9 @@ class Omission(unittest.TestCase):
             root = tiny_root(tmp)
             skill_refs.write(root)
             self.assertEqual(skill_refs.check(root), [])
-            (root / "docs" / "upgrade.md").write_text(page("Up", "# Up\n\nSee %s.io." % FAMILY.lower()))
+            (root / "docs" / "upgrade" / "notes-by-release.md").write_text(page("Up", "# Up\n\nSee %s.io." % FAMILY.lower()))
             found = skill_refs.check(root)
-            self.assertTrue(any("pages/upgrade.md: not generated" in f for f in found), found)
+            self.assertTrue(any("pages/upgrade-notes-by-release.md: not generated" in f for f in found), found)
             self.assertTrue(any("pages/README.md: differs" in f for f in found), found)
 
     def test_live_url(self):

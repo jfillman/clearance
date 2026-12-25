@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -113,8 +114,9 @@ func kindsFmt(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// kindsExplain is `clearance kinds explain <pack> --table`. A built-in kind's tiers are the core's Go: for
-// terraform-plan it prints the rows that give the same tiers (gate.TerraformRows, checked by a property test).
+// kindsExplain is `clearance kinds explain <pack> --table`. For terraform-plan it prints the baseline as
+// rows (gate.TerraformRows), which give the tiers of the embedded kind's rules (checked by a property test).
+// manifest-tree's tiers are the core's Go, so it has no table.
 func kindsExplain(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kinds explain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -139,8 +141,8 @@ func kindsExplain(_ context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprintf(stderr, "kinds explain: %v\n", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "terraform-plan is built in: its tiers are the core's Go (GatePolicy TFTier3Types, TFTagFields).")
-		fmt.Fprintln(stdout, "These rows give the same tiers (TestTheTerraformRowsAreTheCELAndTheGo); SDK-6 moves the kind onto them.")
+		fmt.Fprintln(stdout, "terraform-plan is built in: its tiers are the embedded kind's CEL rules, for the baseline GatePolicy (TFTier3Types, TFTagFields).")
+		fmt.Fprintln(stdout, "These rows give the same tiers in a protected workspace (TestTheTerraformRowsAreTheCELAndTheGo).")
 		fmt.Fprintln(stdout)
 		ks = []*kinds.Compiled{k}
 	case kinds.ManifestTree:
@@ -184,6 +186,9 @@ func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 var slugRx = regexp.MustCompile(`[^a-z0-9]+`)
+
+// celMember is a member name CEL selects with a dot.
+var celMember = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func slug(s string) string {
 	return strings.Trim(slugRx.ReplaceAllString(strings.ToLower(s), "-"), "-")
@@ -280,10 +285,8 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			return fail("%s: %v", path, err)
 		}
 		base := slug(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
-		for _, s := range read {
-			if s.base == base {
-				base = fmt.Sprintf("%s-%d", base, i+1)
-			}
+		for n, stem := i+1, base; slices.ContainsFunc(read, func(s sample) bool { return s.base == base }); n++ {
+			base = fmt.Sprintf("%s-%d", stem, n)
 		}
 		read = append(read, sample{base, items})
 	}
@@ -308,12 +311,11 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	ruleNames := map[string]bool{}
 	for _, t := range types {
 		k.ItemTypes = append(k.ItemTypes, kinds.ItemType{Type: globEscape(t)})
-		rn := slug(*tool) + ":" + slug(t)
-		if len(rn) > 60 {
-			rn = rn[:60]
-		}
-		for n := 2; ruleNames[rn]; n++ {
-			rn = fmt.Sprintf("%s:%s-%d", slug(*tool), slug(t), n)
+		full := slug(*tool) + ":" + slug(t)
+		rn := full[:min(len(full), 60)]
+		for n := 2; ruleNames[rn]; n++ { // the number is within the 60 too
+			end := fmt.Sprintf("-%d", n)
+			rn = full[:min(len(full), 60-len(end))] + end
 		}
 		ruleNames[rn] = true
 		k.Rows = append(k.Rows, kinds.Row{Name: rn, When: kinds.RowWhen{Type: []string{globEscape(t)}}, Tier: &two,
@@ -466,7 +468,7 @@ func readSample(path string, raw []byte, format string) (any, error) {
 	if err := dec.Decode(&v); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 		return nil, fmt.Errorf("%s is not one JSON document (gate init reads the tool's JSON output, or YAML in a .yaml file)", path)
 	}
-	return v, nil
+	return presets.Normalize(v)
 }
 
 // relativeTo is path as the gate config in dir names it: relative to dir, slash-separated (absolute when the two are
@@ -516,7 +518,7 @@ func gateYAML(tool, provider, kind string, tgt describe.Target, input, format st
 	fmt.Fprintf(&b, "  format: %s\n", format)
 	items := "output"
 	for _, k := range p.Path {
-		if regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(k) {
+		if celMember.MatchString(k) && !slices.Contains([]string{"true", "false", "null", "in"}, k) { // CEL takes these four only in brackets
 			items += "." + k
 		} else {
 			items += "[" + yq(k) + "]"

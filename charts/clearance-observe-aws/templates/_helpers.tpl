@@ -41,3 +41,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
 {{- end -}}
+
+{{- /* A role the collector assumes with its own identity (aws.reader, aws.trailReader): refuses one that could not work, naming the
+       setting and never the external id, and renders "true" when it is set. The binary refuses the same at start. */ -}}
+{{- define "observe-aws.role" -}}
+{{- $n := printf "aws.%s" .key -}}
+{{- $r := index .ctx.Values.aws .key | default dict -}}
+{{- $arn := $r.roleARN | default "" -}}
+{{- $id := $r.externalId | default "" -}}
+{{- if and $id (not $arn) }}{{ fail (printf "%s.externalId is set without %s.roleARN" $n $n) }}{{ end -}}
+{{- if and $arn (not $id) }}{{ fail (printf "%s.externalId is required with %s.roleARN" $n $n) }}{{ end -}}
+{{- if $arn -}}
+{{- if or (lt (len $id) 2) (gt (len $id) 1224) (not (regexMatch "^[A-Za-z0-9_+=,.@:/-]+$" $id)) }}{{ fail (printf "%s.externalId must be 2 to 1224 characters of A-Z a-z 0-9 _+=,.@:/-" $n) }}{{ end -}}
+{{- if not (regexMatch "^arn:aws(-[a-z]+)*:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+$" $arn) }}{{ fail (printf "%s.roleARN is not an IAM role ARN (arn:aws:iam::<account>:role/<name>): %q" $n $arn) }}{{ end -}}
+{{- $partition := index (splitList ":" $arn) 1 -}}
+{{- if ne $partition "aws" }}{{ fail (printf "%s.roleARN is in the AWS partition %s, which the collector does not support: only aws, the commercial Regions, is" $n $partition) }}{{ end -}}
+{{- $in := index (splitList ":" $arn) 4 -}}
+{{- if and (eq .key "reader") (ne $in (toString .ctx.Values.account)) }}{{ fail (printf "aws.reader.roleARN is in account %s, not in account %s, the one observed" $in (toString .ctx.Values.account)) }}{{ end -}}
+{{- if and (eq .key "trailReader") .ctx.Values.aws.trailRoleARN }}{{ fail "aws.trailReader and aws.trailRoleARN are both set: they are two ways to read the logging account, keep one" }}{{ end -}}
+{{- if eq $id $in }}{{ fail (printf "%s.externalId is the account's own id, which anyone can guess: use a random value" $n) }}{{ end -}}
+{{- if and (eq .key "trailReader") (not .ctx.Values.trail.bucket) }}{{ fail "aws.trailReader is set without trail.bucket: there is no S3 trail to read with it" }}{{ end -}}
+true
+{{- end -}}
+{{- end -}}

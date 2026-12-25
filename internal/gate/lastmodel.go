@@ -3,8 +3,9 @@ package gate
 // CF-43: a held model change names the model it replaces. The Argo CD plugin registers its tree as added objects (it
 // has no base render), so its InferenceService values carry the model they are being changed to and no From. The core
 // keeps, on every registration record, the model each serving object of the change runs (the record's serving_models
-// member), and a later plugin registration of the same target reads back, per object, the newest admitted pr 0
-// registration that names it to fill From.
+// member), and a later plugin registration of the same target reads back, per object, the newest pr 0 registration
+// that names it and whose model ran (CF-45: its change was ever cleared, or it was recorded in record-only mode) to
+// fill From.
 
 import (
 	"context"
@@ -78,9 +79,9 @@ func needsLastModel(req ChangeRequest) bool {
 }
 
 // fillLastModel fills From of a plugin registration's added InferenceService model values. For each such object it
-// reads the newest admitted registration of a pushed commit (pr 0) of the same target, another change's, whose
-// serving_models names the object (store.Reader.LatestModel: a pull request's check and a denied registration are
-// skipped), and fills each model field that record names. A verifier's own From is never overwritten. No record, or
+// reads the newest registration of a pushed commit (pr 0) of the same target, another change's, whose serving_models
+// names the object and whose model ran (store.Reader.LatestModel: a pull request's check is skipped, and so is a change
+// that was never cleared, such as one held and then denied or superseded; a record-only one counts), and fills each model field that record names. A verifier's own From is never overwritten. No record, or
 // none naming the field: nothing changes, and the reason says "model is" as before. The request's objects are copied
 // before they are changed.
 func fillLastModel(ctx context.Context, r store.Reader, req *ChangeRequest) error {

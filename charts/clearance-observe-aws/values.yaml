@@ -43,11 +43,25 @@ environment: ""
 # AWS: roles assumed with the pod's projected token (audience sts.amazonaws.com). Both are read-only.
 aws:
   tokenAudience: sts.amazonaws.com
-  # In the observed account: the queue, AWS Config, EventBridge, the state bucket's versions.
+  # In the observed account: the queue, AWS Config, EventBridge, the state bucket's versions. With reader set it is the
+  # collector's own identity instead, in the account the collector runs from, and needs only sts:AssumeRole on the readers.
   roleARN: ""
   # In the logging account: the organization trail's bucket and the CloudTrail describe calls. Empty: the S3 trail is
   # not read (and the digest checks are not made).
   trailRoleARN: ""
+  # Beta. A role in the observed account that aws.roleARN's session assumes (sts:AssumeRole), so the observed account trusts a
+  # role and not this cluster's identity provider. Every read of the account then uses it. externalId is required with it: one
+  # random value for each account, which you generate and the account's owner puts in the role's trust policy (sts:ExternalId).
+  # The account's own id is refused. Only the aws partition is supported: no GovCloud and no China.
+  # It is an identifier, not a secret, and needs no Secret. The image must be this chart's release or newer: an older one
+  # ignores this and reads with its own identity. docs/observe-aws.md, "Onboarding an account".
+  reader:
+    roleARN: ""
+    externalId: ""
+  # Beta. The same for the logging account, instead of trailRoleARN. Needs trail.bucket.
+  trailReader:
+    roleARN: ""
+    externalId: ""
 
 # The S3 trail (the organization trail, delivered to the logging account).
 trail:
@@ -65,6 +79,9 @@ trail:
 # The buckets whose data events are assessed (state, artifact, secrets) and the rules that must be enabled.
 dataBuckets: []
 rules: [observe-aws-cloudtrail, observe-aws-config]
+# Beta. The regions that hold these rules and an AWS Config recorder: every rule must be enabled, and a recorder recording, in
+# each of them. Empty: region alone. One queue is drained, so the rules of the other regions forward to the bus in region.
+ruleRegions: []
 # Evaluate the second wave too (VPC routing, Secrets Manager, Lambda configuration, EKS access, RDS).
 secondWave: false
 # How long an event waits for its Config item and for the apply outcome that clears it. Longer than the longest apply.

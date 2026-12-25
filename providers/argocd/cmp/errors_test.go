@@ -222,13 +222,22 @@ func TestChangeLink(t *testing.T) {
 	}
 }
 
-// Every code is in the install guide's table, with its class, and every code in the guide is one the plugin has.
+// Every code is in the install guide's table, with its class, and every code in the guide (all of its pages) is one the
+// plugin has.
 func TestEveryErrorCodeIsDocumented(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "install-argocd-plugin.md"))
-	if err != nil {
-		t.Fatal(err)
+	pages, err := filepath.Glob(filepath.Join("..", "..", "..", "docs", "install-argocd-plugin", "*.md"))
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("no pages of the install guide: %v", err)
 	}
-	doc := string(b)
+	var all strings.Builder
+	for _, page := range pages {
+		b, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+	}
+	doc := all.String()
 	for code, class := range Codes {
 		if !strings.HasPrefix(code, "CMP-"+map[ErrClass]string{ClassFault: "FAULT", ClassDep: "DEP", ClassRender: "RENDER", ClassRefusal: "REFUSED"}[class]+"-") {
 			t.Errorf("%s: the prefix does not name its class %s", code, class)

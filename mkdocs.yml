@@ -17,10 +17,24 @@ nav:
       - Installing in five minutes: start/installing.md
       - Upgrading in five minutes: start/upgrading.md
       - Troubleshooting by symptom: start/troubleshooting.md
-      - Installing with the image and Helm chart: install.md
+      - Installing with the image and Helm chart:
+          - Installing with the chart, overview: install.md
+          - Chart install, sizing and operation: install/chart.md
+          - Chart values for image, callers, identities and database: install/values.md
+          - Chart values for workloads, ledger, network and routes: install/values-workloads.md
       - Installing on OpenShift: install-openshift.md
-      - Installing the Argo CD plugin: install-argocd-plugin.md
-      - Upgrading, rolling back and version skew: upgrade.md
+      - Installing the Argo CD plugin:
+          - The Argo CD plugin guide, overview: install-argocd-plugin.md
+          - Argo CD plugin prerequisites, sidecar and doctor: install-argocd-plugin/sidecar.md
+          - Argo CD plugin settings and render limits: install-argocd-plugin/settings.md
+          - Argo CD plugin metrics, gating and upgrades: install-argocd-plugin/operating.md
+          - Argo CD plugin troubleshooting and error codes: install-argocd-plugin/troubleshooting.md
+      - Upgrading, rolling back and version skew:
+          - The upgrade guide, overview: upgrade.md
+          - How upgrades work: upgrade/how-upgrades-work.md
+          - Renamed values and vocabulary settings: upgrade/settings-and-names.md
+          - Restore and chain-suspect recovery: upgrade/restore-and-recover.md
+          - Upgrade notes for each release: upgrade/notes-by-release.md
       - TLS to the core and the API: tls.md
       - Backup, restore and the support bundle: backup.md
       - The product domain and its migration: product-domain.md
@@ -28,7 +42,11 @@ nav:
       - Slack: slack.md
       - The web UI server: web.md
       - The observation pipeline: observe-pipeline.md
-      - The Kubernetes audit collector: observe-k8s.md
+      - The Kubernetes audit collector:
+          - The audit collector reference, overview: observe-k8s.md
+          - Running the Kubernetes audit collector: observe-k8s/collector.md
+          - Audit collector design choices: observe-k8s/design.md
+          - The audit collector on OpenShift: observe-k8s/openshift.md
       - Operator runbook, kube-apiserver audit flags: observe-k8s-runbook.md
       - The AWS collector: observe-aws.md
   - Write a gate:
@@ -51,6 +69,7 @@ nav:
           - Opt-in order of operations, crashes and RBAC: gate/annotation-safety.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The generic CLI gate, clearance gate (Beta): cli-gate.md
+      - What a gate trusts, the pinned key and the required token: gate/trust-model.md
       - The change description and subject kinds: change-description.md
       - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
@@ -85,6 +104,7 @@ nav:
           - The ext_authz adapter: core/extauthz.md
           - The store, building and testing: core/store.md
       - The read API and the write path: clearance-api.md
+      - The record-reader role: record-reader.md
       - The person CLI: cli.md
       - Error and refusal codes: e/index.md
       - Deprecations: deprecations.md
@@ -108,7 +128,11 @@ theme:
   favicon: assets/clearance-mark.svg
   custom_dir: overrides
 plugins:
-  - techdocs-core
+  # The theme draws its search box only for a search plugin named here. techdocs-core adds one of its own as well; with
+  # use_material_search it is the same plugin, not MkDocs' own, whose search/main.js fails on every page of this theme.
+  - search
+  - techdocs-core:
+      use_material_search: true
 hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py

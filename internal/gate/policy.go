@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
@@ -30,7 +32,11 @@ const (
 	MaxPaths       = 4000
 	MaxFields      = 400
 	MaxReason      = 500
-	MaxLinesTier1  = 400
+	MaxRepo        = 512 // bytes of repo, which is in the record's target
+	// MaxOwner is bytes of owner. It is a principal (group:<namespace>/<name>, the people who may clear), so it has the cap
+	// of the request's other principal, proposer (principalRx), and not an app or agent name's 63.
+	MaxOwner      = 200
+	MaxLinesTier1 = 400
 	// MaxUnvouchedCommits caps request unvouchedCommits.
 	MaxUnvouchedCommits = 250
 )
@@ -82,7 +88,11 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func gerr(rule, msg, hint string, status int) *Error { return &Error{rule, msg, hint, status} }
+// gerr is a refusal. Its message may quote the request (a key of clearance.yaml), and reaches the answer, the change and
+// its records, so it is cut as a decision's is.
+func gerr(rule, msg, hint string, status int) *Error {
+	return &Error{rule, evidence.CutResult(msg), hint, status}
+}
 
 // BadChange is gate.BadChange: the verifier's description of a change is malformed (400).
 type BadChange struct{ Message string }
@@ -169,7 +179,7 @@ func DefaultPolicy() Policy {
 		Approvers:          map[int]Approvers{2: {1, 0}, 3: {1, 1}},
 		Outage:             DefaultOutage,
 		TFTier3Types:       DefaultTerraformTier3(),
-		TFTagFields:        append([]string(nil), DefaultTagFields...),
+		TFTagFields:        DefaultTagFields(),
 		PlanTTLDays:        DefaultPlanTTLDays,
 	}
 }
@@ -534,6 +544,12 @@ func (p Policy) tightenWorkspaces(v any) (Policy, error) {
 			l, err := strList(spec["types"], "workspaces.tiers."+t+".types")
 			if err != nil {
 				return p, err
+			}
+			for _, g := range l {
+				// The globs become rules of the terraform-plan kind (planKind), whose item types have this bound.
+				if pycompat.Len(g) > describe.MaxTypeLen {
+					return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: workspaces.tiers.%s.types: a glob is at most %d characters", t, describe.MaxTypeLen), "", 400)
+				}
 			}
 			if t == "3" {
 				out.TFTier3Types = append(out.TFTier3Types, TypeRule{"clearance.yaml", l})

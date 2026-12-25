@@ -56,7 +56,7 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
        `upgrade check` and the release's section in [the upgrade page](../upgrade.md) say which.
     3. **No product domain.** From 0.75.0 `helm upgrade` fails, changing nothing, until you add `productDomain`. An
        existing install names its legacy domain and keeps its names until it migrates
-       ([the migration steps](../upgrade.md#0750-name-the-product-domain-on-every-install)).
+       ([the migration steps](../upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
 ## Go deeper
 

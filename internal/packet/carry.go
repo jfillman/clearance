@@ -1,14 +1,13 @@
 package packet
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"sort"
+	"io"
+	"slices"
 
-	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -26,69 +25,167 @@ const (
 
 // carry picks the records the packet carries in full: every record from the first to the last in the window (so the
 // chain's prev_hash links between them can be rechecked), and, beside them, the records outside that range the
-// packet's statements read (the last health record before the window of each feed, and the assessments,
-// resolutions and verifications of the window's observations), so a verifier can rebuild the coverage statement from the file alone.
-func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
-	seqs := map[int64]bool{}
-	if lo >= 0 {
-		for s := lo; s <= hi; s++ {
-			seqs[s] = true
+// packet's statements read (chain says which, and how each is kept), so a verifier can rebuild the coverage statement
+// from the file alone.
+func (b *builder) carry(res *Result) error {
+	c := b.c
+	seqs := make([]int64, 0, len(c.extra))
+	for s := range c.extra {
+		if c.lo < 0 || s < c.lo || s > c.hi {
+			seqs = append(seqs, s)
 		}
 	}
-	lastHealth := map[string]int64{}
-	for _, r := range b.c.records {
-		tool, seq := str(r, "tool"), seqOf(r)
-		if !isObserved(tool) || !b.scopeWanted(str(r, "scope")) {
-			continue
+	slices.Sort(seqs)
+	after := 0
+	if c.lo >= 0 {
+		after, _ = slices.BinarySearch(seqs, c.lo)
+	}
+	one := func(s int64) error {
+		if at, ok := c.kept[s]; ok {
+			res.parts = append(res.parts, part{s, 1, c.aside, at})
+			return nil
 		}
-		if len(b.p.Scopes) == 0 && !contains(b.scopes, str(r, "scope")) {
-			continue
+		if c.lo < 0 || s < c.lo {
+			return fmt.Errorf("packet: record %d was not kept", s)
 		}
-		switch tool {
-		case evidence.KindHealth:
-			if b.ts(r) < b.from {
-				lastHealth[str(r, "scope")+"\x00"+str(obj(r, "source"), "name")] = seq
+		res.parts = append(res.parts, part{s, 1, c.lines, c.span(s)})
+		return nil
+	}
+	for i, s := range seqs {
+		if c.lo >= 0 && i == after {
+			break
+		}
+		if err := one(s); err != nil {
+			return err
+		}
+	}
+	if c.lo >= 0 {
+		last := c.span(c.hi)
+		res.parts = append(res.parts, part{c.lo, c.hi - c.lo + 1, c.lines, span{0, last.off + last.n}})
+		for _, s := range seqs[after:] {
+			if err := one(s); err != nil {
+				return err
 			}
-		case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
-			if a, ok := aboutSeq(r); ok && b.inWin[a] {
-				seqs[seq] = true
-			}
 		}
 	}
-	for _, s := range lastHealth {
-		seqs[s] = true
+	for _, p := range res.parts {
+		res.Packet.Header.Chain.Carried += int(p.count)
 	}
-	for s := range b.extra {
-		seqs[s] = true
-	}
-	order := make([]int64, 0, len(seqs))
-	for s := range seqs {
-		order = append(order, s)
-	}
-	sort.Slice(order, func(i, j int) bool { return order[i] < order[j] })
-	for _, s := range order {
-		res.Records = append(res.Records, b.c.records[s])
-	}
-	res.Packet.Header.Chain.Carried = len(res.Records)
+	return nil
 }
 
-func aboutSeq(r Record) (int64, bool) {
-	return num(obj(r, "about")["seq"])
+// covered is how many records of the part the checkpoint covers: the first ones.
+func (ls *ledgerState) covered(p part) int64 {
+	if ls.cp == nil {
+		return 0
+	}
+	return min(max(ls.cp.Size-p.first, 0), p.count)
+}
+
+// EachRecord gives the stored records the packet carries, in seq order, each in its canonical form: the bytes that were
+// hashed, plus "hash" (no assurance). raw is good until fn returns.
+func (res *Result) EachRecord(fn func(raw []byte) error) error {
+	for _, p := range res.parts {
+		sec, err := p.f.section(p.at)
+		if err != nil {
+			return err
+		}
+		br := bufio.NewReaderSize(sec, 64<<10)
+		for range p.count {
+			raw, err := br.ReadBytes('\n')
+			if err != nil {
+				return fmt.Errorf("packet: reading a temporary file: %w", err)
+			}
+			if err := fn(raw[:len(raw)-1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writeRecords writes records.jsonl: one canonical record a line, hash included.
+func (res *Result) writeRecords(w io.Writer) error {
+	for _, p := range res.parts {
+		sec, err := p.f.section(p.at)
+		if err != nil {
+			return err
+		}
+		if n, err := io.Copy(w, sec); err != nil {
+			return err
+		} else if n != p.at.n {
+			return fmt.Errorf("packet: reading a temporary file: %w", io.ErrUnexpectedEOF)
+		}
+	}
+	return nil
+}
+
+// proof makes the inclusion proof of a record the checkpoint covers, and checks it.
+func (res *Result) proof(seq int64, root []byte) (path [][]byte, err error) {
+	size := res.ls.cp.Size
+	if path, err = res.ls.tree.Prove(seq, size); err == nil {
+		err = ledger.VerifyInclusion(seq, size, res.c.hash(seq), path, root)
+	}
+	if err != nil {
+		// The packet is not issued with a proof that does not verify.
+		return nil, fmt.Errorf("packet: an inclusion proof does not verify: record %d: %w", seq, err)
+	}
+	return path, nil
+}
+
+// EachProof gives one inclusion proof for each carried record under the checkpoint, in seq order. Each is made, and
+// checked, as it is given: together they are larger than the records' hashes and the tree.
+func (res *Result) EachProof(fn func(ProofEntry) error) error {
+	if res.ls.cp == nil {
+		return nil
+	}
+	root := rootBytes(res.ls.cp.Root)
+	for _, p := range res.parts {
+		for seq := p.first; seq < p.first+res.ls.covered(p); seq++ {
+			path, err := res.proof(seq, root)
+			if err != nil {
+				return err
+			}
+			pe := ProofEntry{Seq: seq, Hash: hex.EncodeToString(res.c.hash(seq)), LeafHash: hex.EncodeToString(res.ls.tree.LeafHash(seq)), TreeSize: res.ls.cp.Size}
+			for _, h := range path {
+				pe.Path = append(pe.Path, hex.EncodeToString(h))
+			}
+			if err := fn(pe); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// EachBundle gives the Sigstore bundles of the changes' attestations.
+func (res *Result) EachBundle(fn func(change string, raw []byte) error) error {
+	for _, b := range res.bundles {
+		raw, err := res.c.aside.line(b.at)
+		if err != nil {
+			return err
+		}
+		if err := fn(b.change, raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // verification fills the Verification section and the proofs, bundles and ledger files that back it.
-func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
+func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) error {
 	v := Verification{Records: FileRecords, Ledger: b.ls.Ledger}
 	v.Chain = fmt.Sprintf("The job read and verified the chain from genesis: %d records, head %s. Every stored record is carried in %s as it was hashed, so its hash can be recomputed.",
 		b.c.head.Count, b.c.head.Head, FileRecords)
-	l := &v.Ledger
-	for _, r := range res.Records {
-		if b.ls.assurance(seqOf(r)) == store.AssuranceCheckpointed {
-			l.Checkpointed++
-		} else {
-			l.NotCheckpointed++
-		}
+	if b.stream != nil {
+		v.Chain = b.streamChainWords()
 	}
+	l := &v.Ledger
+	carried := pk.Header.Chain.Carried
+	for _, p := range res.parts {
+		l.Checkpointed += int(b.ls.covered(p))
+	}
+	l.NotCheckpointed = carried - l.Checkpointed
 	if b.ls.cp != nil {
 		res.Checkpoint = b.ls.raw
 		l.CheckpointFile = FileCheckpoint
@@ -98,27 +195,19 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 		if b.ls.policy != "" {
 			res.WitnessPolicy, l.WitnessPolicyFile = []byte(b.ls.policy), FilePolicy
 		}
-		for _, r := range res.Records {
-			seq := seqOf(r)
-			if seq >= b.ls.cp.Size {
-				continue
+		// Every proof is made and checked here, so a bad one makes no packet, and made again when it is written.
+		root := rootBytes(b.ls.cp.Root)
+		for _, p := range res.parts {
+			for seq := p.first; seq < p.first+b.ls.covered(p); seq++ {
+				if seq%pageSize == 0 && ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if _, err := res.proof(seq, root); err != nil {
+					return err
+				}
 			}
-			path, err := b.ls.tree.Prove(seq, b.ls.cp.Size)
-			if err == nil {
-				err = ledger.VerifyInclusion(seq, b.ls.cp.Size, b.c.hashes[seq], path, rootBytes(b.ls.cp.Root))
-			}
-			if err != nil {
-				// The packet is not issued with a proof that does not verify.
-				b.proofErr = errors.Join(b.proofErr, fmt.Errorf("record %d: %w", seq, err))
-				continue
-			}
-			pe := ProofEntry{Seq: seq, Hash: hex.EncodeToString(b.c.hashes[seq]), LeafHash: hex.EncodeToString(b.ls.tree.LeafHash(seq)), TreeSize: b.ls.cp.Size}
-			for _, h := range path {
-				pe.Path = append(pe.Path, hex.EncodeToString(h))
-			}
-			res.Proofs = append(res.Proofs, pe)
 		}
-		l.ProofsCarried = len(res.Proofs)
+		l.ProofsCarried = l.Checkpointed
 		v.Proofs = FileProofs
 	}
 	// Attestation bundles.
@@ -127,21 +216,36 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 		if c.Attestation == nil || !isChangeID(c.ID) {
 			continue
 		}
+		if b.stream != nil { // the same change id in this install's store is another install's change
+			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err // else each read fails, and the packet would say the bundles are missing
+		}
 		at, err := b.r.Attestation(ctx, c.ID)
 		if err != nil || len(at.Bundle) == 0 {
 			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
 			continue
 		}
-		var raw json.RawMessage = at.Bundle
-		res.Bundles[c.ID] = raw
+		held, err := b.c.aside.put(at.Bundle)
+		if err != nil {
+			return err
+		}
+		res.bundles = append(res.bundles, heldBundle{c.ID, held})
 		c.Attestation.Bundle = DirAttestations + "/" + c.ID + ".json"
 		v.Attestations++
 	}
 	if v.Attestations > 0 || len(v.AttestationsMissing) > 0 {
 		v.AttestationDir = DirAttestations
 	}
-	v.Statement = b.verificationWords(v, len(res.Records))
+	if b.stream != nil {
+		v.Statement = b.streamVerificationWords(v, carried)
+	} else {
+		v.Statement = b.verificationWords(v, carried)
+	}
 	pk.Verification = v
+	return ctx.Err()
 }
 
 func rootBytes(h string) []byte { r, _ := hex.DecodeString(h); return r }

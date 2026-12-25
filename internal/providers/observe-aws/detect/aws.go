@@ -66,38 +66,51 @@ func assumeWithToken(ctx context.Context, hc *http.Client, region, role, file st
 	q := url.Values{"Action": {"AssumeRoleWithWebIdentity"}, "Version": {"2011-06-15"}, "RoleArn": {role},
 		"RoleSessionName": {"observe-aws"}, "DurationSeconds": {"900"},
 		"WebIdentityToken": {strings.TrimSpace(string(tok))}}
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://sts."+region+".amazonaws.com/", strings.NewReader(q.Encode()))
+	req, err := stsRequest(ctx, region, q)
 	if err != nil {
 		return Creds{}, err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	body, status, err := doAWS(hc, req)
 	if err != nil {
-		return Creds{}, err
+		return Creds{}, &stsUnreachable{err}
 	}
 	if status != 200 {
-		return Creds{}, fmt.Errorf("sts AssumeRoleWithWebIdentity: %d %s", status, clip(body))
+		return Creds{}, &stsRefusal{Action: "AssumeRoleWithWebIdentity", Status: status, Body: body}
 	}
 	return parseSTS(body)
 }
 
+func stsRequest(ctx context.Context, region string, q url.Values) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://sts."+region+".amazonaws.com/", strings.NewReader(q.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return req, nil
+}
+
 // parseSTS reads STS's default XML answer:
-// AssumeRoleWithWebIdentityResponse > AssumeRoleWithWebIdentityResult > Credentials.
+// AssumeRoleWithWebIdentityResponse > AssumeRoleWithWebIdentityResult > Credentials, and the same for AssumeRole.
 func parseSTS(body []byte) (Creds, error) {
+	type result struct {
+		C struct {
+			AccessKeyId     string
+			SecretAccessKey string
+			SessionToken    string
+			Expiration      string
+		} `xml:"Credentials"`
+	}
 	var out struct {
-		Result struct {
-			C struct {
-				AccessKeyId     string
-				SecretAccessKey string
-				SessionToken    string
-				Expiration      string
-			} `xml:"Credentials"`
-		} `xml:"AssumeRoleWithWebIdentityResult"`
+		Web  result `xml:"AssumeRoleWithWebIdentityResult"`
+		Role result `xml:"AssumeRoleResult"`
 	}
 	if err := xml.Unmarshal(body, &out); err != nil {
 		return Creds{}, fmt.Errorf("sts answer: %w", err)
 	}
-	c := out.Result.C
+	c := out.Web.C
+	if c.AccessKeyId == "" {
+		c = out.Role.C
+	}
 	if c.AccessKeyId == "" || c.SecretAccessKey == "" {
 		return Creds{}, errors.New("sts answered without credentials")
 	}
@@ -226,10 +239,14 @@ type AWS struct {
 // credsRefreshBefore is how long before expiry a cached credential is replaced.
 const credsRefreshBefore = 2 * time.Minute
 
+func (c Creds) fresh(now time.Time) bool {
+	return c.Expires.IsZero() || now.Before(c.Expires.Add(-credsRefreshBefore))
+}
+
 func (a *AWS) credentials(ctx context.Context) (Creds, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if c := a.creds; c != nil && (c.Expires.IsZero() || a.now().Before(c.Expires.Add(-credsRefreshBefore))) {
+	if c := a.creds; c != nil && c.fresh(a.now()) {
 		return *c, nil
 	}
 	c, err := a.Creds(ctx, a.client(), a.Region)
@@ -238,6 +255,12 @@ func (a *AWS) credentials(ctx context.Context) (Creds, error) {
 	}
 	a.creds = &c
 	return c, nil
+}
+
+// Authenticate takes the client's credentials, or says why it cannot, without reading anything.
+func (a *AWS) Authenticate(ctx context.Context) error {
+	_, err := a.credentials(ctx)
+	return err
 }
 
 func (a *AWS) client() *http.Client {

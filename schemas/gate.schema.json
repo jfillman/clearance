@@ -200,7 +200,7 @@
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "description": "Only the entries whose member equals the value."
+                  "description": "Only the entries whose member (a string, a number or a boolean) equals the value: text for text, a number by its value. An entry without the member is an error."
                 },
                 "before": {
                   "type": "string",
@@ -360,7 +360,7 @@
         "admission",
         "none"
       ],
-      "description": "How applies are forced through this gate (D-8; SDK-10 records and checks it). Accepted and printed; not yet recorded."
+      "description": "How applies are forced through this gate (D-8, SDK-10, experimental). The hold sends it; the core records it with what it found (claimed, failed or none; verified is reserved). clearance doctor gate checks it from the operator's side."
     }
   }
 }

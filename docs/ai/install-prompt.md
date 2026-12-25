@@ -83,16 +83,18 @@ R5. Secrets stay out of sight. Never put a password, private key, token or DSN w
     The secret's value is never echoed; say only that it was created.
 R6. On a failure, stop. Show the error. If it carries a code (such as DG-UNBOUND or CMP-RENDER-FETCH), fetch
     https://docs.clearancehq.dev/e/<CODE>/; if that page does not exist (404), use the page the error names
-    or, for a CMP- code, install-argocd-plugin.md#error-codes. Propose a fix; do not improvise around it.
+    or, for a CMP- code, install-argocd-plugin/troubleshooting.md#error-codes. Propose a fix; do not improvise around it.
 R7. Images and charts that are not Clearance's (Postgres, nginx, Argo CD) are not covered by Clearance's
     signatures. Before you apply one, show me its image references and pins and say they are not verified.
 
 STEPS
 1. Read the docs. Read https://docs.clearancehq.dev/llms/operate.txt (the operate bundle). It carries long
    pages as a summary only, so also read the full Markdown copies of
-   https://docs.clearancehq.dev/install.md, https://docs.clearancehq.dev/verify-images.md,
+   https://docs.clearancehq.dev/install/chart.md, https://docs.clearancehq.dev/install/values.md,
+   https://docs.clearancehq.dev/install/values-workloads.md, https://docs.clearancehq.dev/verify-images.md,
    https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
-   for shape A, https://docs.clearancehq.dev/install-argocd-plugin.md. For shape A also read, at the release
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md and
+   https://docs.clearancehq.dev/install-argocd-plugin/settings.md. For shape A also read, at the release
    tag, https://raw.githubusercontent.com/{{ clearance_repo }}/{{ clearance_tag }}/hack/quickstart-kind.sh and
    https://raw.githubusercontent.com/{{ clearance_repo }}/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
    If you cannot fetch something, ask me for the file. Then ask me which shape:
@@ -154,7 +156,7 @@ STEPS
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
        --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
        --create-namespace --wait --timeout 8m.
-       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin.md shows): it must end "0 fail".
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/sidecar.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
    4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
@@ -213,7 +215,7 @@ Each step follows a page of these docs or the quickstart script at the release t
 | Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](../install.md) |
 | The `cosign verify` identity and issuer | [Verifying images](../verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](../quickstart-kind.md) and `hack/quickstart-kind.sh` |
-| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install.md)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against

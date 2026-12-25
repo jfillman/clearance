@@ -235,14 +235,15 @@ def check_claims(payload: bytes, *, change_id: str, expect: Mapping[str, Any], n
         raise TokenVerificationError("mismatch", f"the token is for {sub!r}, not {change_id!r}")
     if not nonce or c["nonce"] != nonce:
         raise TokenVerificationError("replay", "the nonce is not the one the core served")
-    kind = expect["kind"]
+    kind, want_root = expect["kind"], str(expect["root"])
     if kind == KIND_TERRAFORM_PLAN:
         have = subjects.get("plan_digest", "")
     elif kind == KIND_MANIFEST_TREE:
         have = str(subjects.get("tree_root", "")).removeprefix("sha256:")
+        want_root = want_root.removeprefix("sha256:")  # both forms name one digest, as in the Go gate
     else:
         raise TokenVerificationError("malformed", f"{kind!r} is not a subject kind a token covers")
-    if subjects.get("kind") != kind or have != expect["root"]:
+    if subjects.get("kind") != kind or have != want_root:
         raise TokenVerificationError("mismatch", f"the token's subject is not the {kind} {expect['root']!r}")
     for what, want, got in (("commit", expect.get("commit"), subjects.get("commit")),
                             ("cluster", expect.get("scope"), target.get("cluster")),

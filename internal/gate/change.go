@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
 	"strings"
@@ -163,6 +164,9 @@ type Change struct {
 	Description *describe.Description `json:"description,omitempty"`
 	// Firing are the kind's rules that fired on a described change, with the classes they name.
 	Firing []kinds.Firing `json:"firing,omitempty"`
+	// ApplyPath is the apply path the registration declared and what the core found of it (SDK-10): declared,
+	// status (claimed, failed or none; verified is reserved), the GitHub environment read and why. Absent when none was declared.
+	ApplyPath *applypath.Result `json:"apply_path,omitempty"`
 }
 
 // AssuranceWaiting is EvidenceWait.Assurance: the change is waiting for evidence to be checkpointed.
@@ -251,7 +255,8 @@ func Open(req ChangeRequest, cl Classification, now time.Time, registeredBy stri
 		Admission: copyAdmission(req.Admission), Tier: cl.Tier, Reasons: reasons,
 		Requirement: cl.Requirement, State: "holding", CreatedAt: PyTime{now}, UpdatedAt: PyTime{now},
 		ExpiresAt: PyTime{now.AddDate(0, 0, cl.Policy.TTLDays)}, RegisteredBy: registeredBy,
-		Outage: cl.Policy.OutageFor(cl.Tier), Kind: kindRef(req), Description: req.Description, Firing: kindFiring(req, cl.Policy)}
+		Outage: cl.Policy.OutageFor(cl.Tier), Kind: kindRef(req), Description: req.Description, Firing: kindFiring(req, cl.Policy),
+		ApplyPath: req.applyPath}
 	c.OperationalClasses, c.ClassMapping = OperationalClasses(c, cl.Policy), OperationalClassMapping()
 	return c.View()
 }

@@ -9,6 +9,8 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 var version = "dev"
@@ -105,6 +108,7 @@ func run() error {
 		leaseTry      = fs.Duration("leader-retry-period", 2*time.Second, "how often a candidate tries, and the holder renews")
 		podName       = fs.String("identity", env("POD_NAME", ""), "this replica's identity in the lease (the pod's name)")
 		heartbeat     = fs.Duration("status-heartbeat", 0, "refresh status.checkedAt of every valid grant once it is this old, so an alert on its age sees a stalled expiry pass (0: off, status is written only when valid changes)")
+		metricsAddr   = fs.String("metrics-listen", env("CLEARANCE_AGENT_METRICS_LISTEN", ""), "host:port of a plain http listener for /metrics, for example :9103 (empty: off)")
 		showVer       = fs.Bool("version", false, "print the version")
 	)
 	var ignoreMgrs []string
@@ -170,6 +174,15 @@ func run() error {
 		grants = kube.Grants
 		log.Info("product domain", "domain", pm.Names.Domain, "step", int(pm.Step), "primary", kube.Grants.Group)
 	}
+	tr, err := trust.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if tr.Pin == nil {
+		log.Warn("no trusted key is set (" + trust.EnvKeyFile + " or " + trust.EnvThumbprints + "): the grant feed is checked with whatever keys clearance-api serves")
+	} else {
+		log.Info("trusted keys", "thumbprints", tr.Pin.Thumbprints())
+	}
 	tok := client.FileToken(*tokenFile)
 	cc, err := client.New(client.Options{BaseURL: *coreURL, Token: tok, Provider: agent.ProviderName, ProviderVersion: version, Timeout: 10 * time.Second,
 		UserAgent: agent.ProviderName + "/" + version, CAFile: *caFile})
@@ -192,7 +205,7 @@ func run() error {
 			RenewDeadline: *leaseRen, RetryPeriod: *leaseTry, Log: log}
 		writer = agent.Fenced(kube, e)
 	}
-	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, AppLabel: *appLabel, EnvLabel: *envLabel, ReleaseAnnotation: *relAnn, Issuer: *issuer, Version: version,
+	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, AppLabel: *appLabel, EnvLabel: *envLabel, ReleaseAnnotation: *relAnn, Issuer: *issuer, Pin: tr.Pin, Version: version,
 		GrantInterval: *grantEvry, GrantFastInterval: *grantFast, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
 		StateNS: *stateNS, IgnoreManagers: ignoreMgrs, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
@@ -228,6 +241,22 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *metricsAddr != "" {
+		ln, err := net.Listen("tcp", *metricsAddr)
+		if err != nil {
+			return fmt.Errorf("--metrics-listen: %w", err)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /metrics", a.ServeMetrics)
+		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+		defer srv.Close()
+		go func() {
+			// The agent goes on without its metrics: a failed listener must not stop the grants.
+			if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				log.Warn("the metrics are no longer served", "err", err)
+			}
+		}()
+	}
 	runLoops := a.Run
 	if e != nil {
 		runLoops = func(ctx context.Context) error { return e.Run(ctx, a.Run) }

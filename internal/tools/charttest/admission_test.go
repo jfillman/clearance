@@ -39,14 +39,15 @@ func admissionRender(t *testing.T, args ...string) string {
 }
 
 // policyThenBinding puts the documents in the order the file has always had (each policy followed by its binding); Helm
-// emits every policy before every binding.
+// emits every policy before every binding. Each ends with one newline: how many Helm leaves after the last one differs
+// between releases.
 func policyThenBinding(t *testing.T, stream string) string {
 	t.Helper()
 	chunks := strings.Split(stream, "---\n")
 	pick := func(kind, name string) string {
 		for _, c := range chunks {
 			if strings.Contains(c, "\nkind: "+kind+"\n") && strings.Contains(c, "\n  name: "+name+"\n") {
-				return strings.TrimSuffix(c, "\n") + "\n"
+				return strings.TrimRight(c, "\n") + "\n"
 			}
 		}
 		t.Fatalf("no %s %s in the render", kind, name)

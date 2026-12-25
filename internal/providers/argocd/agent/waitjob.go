@@ -110,8 +110,7 @@ func waitContainer(ctr map[string]any, pin WaitPin) bool {
 		"terminationMessagePolicy", "terminationMessagePath", "volumeMounts") ||
 		!absentOr(ctr, "terminationMessagePath", "/dev/termination-log") || !absentOr(ctr, "imagePullPolicy", "IfNotPresent") ||
 		!(ctr["image"] == pin.Image || (pin.PreviousImage != "" && ctr["image"] == pin.PreviousImage)) ||
-		len(args) != 4 || args[0] != "--change" || args[2] != "--timeout" ||
-		!waitChangeID.MatchString(args[1]) || !waitTimeout.MatchString(args[3]) ||
+		!waitArgs(args) ||
 		!(waitEnv(env, 0, "CLEARANCE_URL", pin.URL) || (pin.PreviousURL != "" && waitEnv(env, 0, "CLEARANCE_URL", pin.PreviousURL))) || !waitEnv(env, 1, "CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance") ||
 		!waitStatusEnv(env, pin.StatusURL) ||
 		!only(sc, "allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities") ||
@@ -141,6 +140,35 @@ func waitContainer(ctr map[string]any, pin WaitPin) bool {
 	c, _ := mounts[1].(map[string]any)
 	return only(c, "name", "mountPath", "readOnly") && c["name"] == "clearance-ca" &&
 		c["mountPath"] == "/etc/clearance-ca" && c["readOnly"] == true
+}
+
+// waitTrustArgs are the arguments the plugin adds when it has a pinned key (cmp/job.go), in this order after the first
+// four, each with what its value may be.
+var waitTrustArgs = []struct {
+	name  string
+	value *regexp.Regexp
+}{
+	{"--tree", regexp.MustCompile(`^[0-9a-f]{64}$`)},
+	{"--app", waitName}, {"--env", waitName}, {"--cluster", waitName},
+	{"--repo", regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)},
+	{"--issuer", regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~:/-]{0,199}$`)},
+	{"--trusted-key-thumbprints", regexp.MustCompile(`^[A-Za-z0-9_-]{43}(,[A-Za-z0-9_-]{43}){0,15}$`)},
+}
+
+var waitName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// waitArgs is the argument list: --change and --timeout, then either nothing or all of waitTrustArgs.
+func waitArgs(args []string) bool {
+	if len(args) != 4 && len(args) != 4+2*len(waitTrustArgs) || args[0] != "--change" || args[2] != "--timeout" ||
+		!waitChangeID.MatchString(args[1]) || !waitTimeout.MatchString(args[3]) {
+		return false
+	}
+	for i, a := range waitTrustArgs {
+		if j := 4 + 2*i; j < len(args) && (args[j] != a.name || !a.value.MatchString(args[j+1])) {
+			return false
+		}
+	}
+	return true
 }
 
 func waitEnv(env []any, i int, name, value string) bool {

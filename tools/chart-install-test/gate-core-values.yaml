@@ -1,12 +1,24 @@
 # The gate test (tools/chart-install-test/gate.sh), on top of charts/clearance/ci/install-values.yaml: the agent's
-# service account is a provider and the reader of its cluster's grant feed, and may reach the core and the api.
+# service account is a provider and the reader of its cluster's grant feed, and may reach the core and the api. The Helm
+# example's kind pack (examples/gates/helm/pack.json, signed by gate.sh with a throwaway key) is loaded, and the CLI gate
+# reports as helm-ci.
 providers:
   - {name: installtest, version: "0.1.0", principals: ["clearance-test/fake-provider"]}
+  - {name: helm-ci, version: "0.1.0", principals: ["clearance-test/fake-provider"]}
   - {name: argocd-agent, version: "0.1.0", principals: ["clearance-system/clearance-argocd-agent"],
      kinds: [deploy.outcome, deploy.exception, deploy.degraded]}
 api:
   feedReaders:
     - {principal: clearance-system/clearance-argocd-agent, cluster: gate-kind}
+gate:
+  kindPacks: [/etc/clearance/test-packs/pack.json]
+  kindSigners:
+    - {publicKeyFile: /etc/clearance/test-packs/cosign.pub}
+core:
+  extraVolumes:
+    - {name: test-packs, configMap: {name: clearance-test-packs}}
+  extraVolumeMounts:
+    - {name: test-packs, mountPath: /etc/clearance/test-packs, readOnly: true}
 networkPolicy:
   core:
     from:

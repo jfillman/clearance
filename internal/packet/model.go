@@ -46,7 +46,7 @@ type Params struct {
 	Version string
 	// Filtered are the per-rule counts of events the observation pipeline's noise rules dropped in the window
 	// (internal/observe/pipeline). A collector reports them in the noise-filtered check of its health records, which
-	// are in the chain: when Filtered is nil the packet sums those over its window (chainFiltered); counts the caller
+	// are in the chain: when Filtered is nil the packet sums those over its window (builder.filtered); counts the caller
 	// supplies are used as they are. Empty: the packet says nothing was reported, not that nothing was filtered.
 	Filtered []FilteredRule
 	// LogKeys and WitnessPolicy are the ledger's public verification material, when the job was given it: the
@@ -142,6 +142,9 @@ type Header struct {
 	// Sections lists the sections this view carries; a view omits sections that do not answer its question, never
 	// the coverage statement.
 	Sections []string `json:"sections"`
+	// MirroredNotRead are the mirrored streams the chain records as accepted: their records are not in the packet.
+	// Absent when the chain records none.
+	MirroredNotRead []MirroredStream `json:"mirrored_streams_not_read,omitempty"`
 }
 
 // Filter is the gate scoping of a view.
@@ -162,6 +165,8 @@ type ChainRef struct {
 	LastSeq  int64 `json:"last_seq"`
 	Window   int   `json:"records_in_window"`
 	Carried  int   `json:"records_carried"`
+	// Stream is set when that chain is a mirrored stream's: another install's, held here.
+	Stream *StreamRef `json:"stream,omitempty"`
 }
 
 // Coverage is the coverage statement.
@@ -299,6 +304,25 @@ type Change struct {
 	ClearVerified bool `json:"clear_verified"`
 	// Agent is the agent that proposed the change, when one did (claimed by the registration).
 	Agent string `json:"agent,omitempty"`
+	// ApplyPath is the apply path the change's gate declared and what the core found of it (SDK-10), from its
+	// records' apply_path; absent when none was declared.
+	ApplyPath *ApplyPath `json:"apply_path,omitempty"`
+}
+
+// ApplyPathLine is how the packet prints an apply path: "no apply path" for none, else "apply path <declared>
+// (<status>)".
+func ApplyPathLine(ap *ApplyPath) string {
+	if ap.Declared == "none" || ap.Status == "none" {
+		return "no apply path"
+	}
+	return "apply path " + ap.Declared + " (" + ap.Status + ")"
+}
+
+// ApplyPath is a change's declared apply path and its status: claimed, failed or none (no apply
+// path); verified is reserved.
+type ApplyPath struct {
+	Declared string `json:"declared"`
+	Status   string `json:"status"`
 }
 
 // Outcome is what a deployment reported and what was compared.

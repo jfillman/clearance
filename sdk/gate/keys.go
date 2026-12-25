@@ -2,6 +2,7 @@ package gate
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,11 @@ var (
 	ErrFeedReplay     = token.ErrFeedReplay
 	ErrFeedCluster    = token.ErrFeedCluster
 	ErrFeedIncomplete = token.ErrFeedIncomplete
+	// ErrUnpinnedKey: signed by no pinned key (Config.TrustedKeys, TrustedThumbprints), even if the core serves the
+	// key. It also matches ErrUnknownKey.
+	ErrUnpinnedKey = token.ErrUnpinnedKey
+	// ErrNoToken: the change has no token (a core with no signing key issues none).
+	ErrNoToken = errors.New("gate: the change has no token")
 )
 
 type keyCache struct {
@@ -89,13 +95,20 @@ func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, error) {
 	return token.ParseJWKS(raw)
 }
 
-// VerifyToken checks a clearance token, as the core served it for changeID, against the core's keys and against
+// VerifyToken checks a clearance token, as the core served it for changeID, against the trusted keys and against
 // what the gate described: the signature, the issuer, expiry, the nonce (the one the core served beside it), the
-// change id, the commit, the target (scope, environment, app) and the subject's root (tree_root for manifest-tree
-// and for a kind loaded from a pack, plan_digest for terraform-plan) and kind.
+// change id, the commit, the target (scope, environment, app), the subject's kind and its root (tree_root for
+// manifest-tree and for a kind loaded from a pack, plan_digest for terraform-plan) and the repository (the
+// description's, compared without case, as the core keeps it in lower case). The trusted keys are the pinned ones when
+// Config pins any (a token from another key is ErrUnpinnedKey), else the core's (GET /v1/keys). No token is
+// ErrNoToken. Any error means: do not act on this change.
 func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Description, tv *TokenView) (*Claims, error) {
 	if tv == nil {
-		return nil, errors.New("gate: the change has no token")
+		return nil, ErrNoToken
+	}
+	// An empty expectation is not checked by token.Verify, so what binds the token must be there to bind it.
+	if changeID == "" || d.Subject.Kind == "" || d.Subject.Root == "" {
+		return nil, errors.New("gate: verifying a token needs the change id and the description's subject kind and root")
 	}
 	raw, err := json.Marshal(tv.DSSE)
 	if err != nil {
@@ -110,7 +123,7 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 	}
 	opts := token.Options{Issuer: r.issuer, Now: r.now, Expect: exp, Nonces: liveNonce(tv.Nonce)}
 	var c *Claims
-	err = r.keys.withKeys(ctx, func(ks token.KeySet) error {
+	err = r.withTrustedKeys(ctx, func(ks token.KeySet) error {
 		var verr error
 		c, verr = token.Verify(ctx, raw, ks, opts)
 		return verr
@@ -129,7 +142,44 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 		return nil, fmt.Errorf("%w: the token is for %s on %s/%s, not %s on %s/%s", ErrDigestMismatch, c.Target.App,
 			c.Target.Cluster, c.Target.Env, d.Target.App, d.Target.Scope, d.Target.Environment)
 	}
+	if !strings.EqualFold(c.Subjects.Repo, d.Source.Repo) {
+		return nil, fmt.Errorf("%w: the token is for repository %q, not %q", ErrDigestMismatch, c.Subjects.Repo, d.Source.Repo)
+	}
 	return c, nil
+}
+
+// withTrustedKeys runs verify with the keys this gate trusts. Unpinned: the core's keys, cached (withKeys). Pinned:
+// the held keys first, then, when a pinned thumbprint has no held key, the core's keys whose recomputed thumbprint is
+// pinned; a signature by no pinned key is ErrUnpinnedKey.
+func (r *Runner) withTrustedKeys(ctx context.Context, verify func(token.KeySet) error) error {
+	if r.pin == nil {
+		return r.keys.withKeys(ctx, verify)
+	}
+	if held := r.pin.Held(); len(held) > 0 {
+		err := verify(held)
+		if !errors.Is(err, token.ErrUnknownKey) || !r.pin.NeedsFetch() {
+			return token.Unpinned(err)
+		}
+	}
+	return token.Unpinned(r.keys.withKeys(ctx, func(ks token.KeySet) error { return verify(r.pin.Filter(ks)) }))
+}
+
+// Pinned says whether the gate pins the core's key (Config.TrustedKeys or TrustedThumbprints).
+func (r *Runner) Pinned() bool { return r.pin != nil }
+
+// RequireToken says a cleared change may land only with a token that verifies: Config.RequireToken is set, or the gate
+// pins the core's key.
+func (r *Runner) RequireToken() bool { return r.require }
+
+// LoadTrustedKeys reads Config.TrustedKeys from a file: PEM "PUBLIC KEY" blocks (as `clearance keys thumbprint --out`
+// writes one) or a JWKS (as GET /v1/keys serves one, taken out of band). Every key must be ECDSA P-256; a private
+// key, an empty file or one over 64 KiB is an error.
+func LoadTrustedKeys(path string) ([]*ecdsa.PublicKey, error) {
+	keys, err := token.ReadPublicKeys(path)
+	if err != nil {
+		return nil, fmt.Errorf("gate: trusted keys: %w", err)
+	}
+	return keys, nil
 }
 
 // liveNonce accepts only the nonce the core served with the token: the clearance's live issuance.
@@ -143,7 +193,7 @@ func (n liveNonce) CheckNonce(_ context.Context, c *token.Claims) error {
 }
 
 // VerifyFeed checks a signed grant feed (the DSSE envelope's JSON, as GET /v1/grant-feeds/{cluster} serves it)
-// against the core's keys: the signature, the issuer (opts.Issuer, or Config.Issuer when empty), the cluster, the
+// against the trusted keys (the pinned ones when Config pins any, as for VerifyToken, else the core's): the signature, the issuer (opts.Issuer, or Config.Issuer when empty), the cluster, the
 // sequence within its epoch (opts.MinSeq, opts.Epoch: what the reader accepted last) and freshness. Matching the
 // tokens served beside it is Feed.Match.
 func (r *Runner) VerifyFeed(ctx context.Context, raw []byte, opts FeedOptions) (*Feed, error) {
@@ -154,7 +204,7 @@ func (r *Runner) VerifyFeed(ctx context.Context, raw []byte, opts FeedOptions) (
 		opts.Now = r.now
 	}
 	var f *Feed
-	err := r.keys.withKeys(ctx, func(ks token.KeySet) error {
+	err := r.withTrustedKeys(ctx, func(ks token.KeySet) error {
 		var verr error
 		f, verr = token.VerifyFeed(raw, ks, opts)
 		return verr
