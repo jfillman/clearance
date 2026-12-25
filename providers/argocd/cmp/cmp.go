@@ -22,7 +22,8 @@ import (
 
 // Core is the part of the Clearance client the plugin uses.
 type Core interface {
-	RegisterChange(ctx context.Context, req *client.ChangeRequest) (*client.Change, error)
+	RegisterChangeWithToken(ctx context.Context, req *client.ChangeRequest) (*client.RegisteredChange, error)
+	Keys(ctx context.Context) (*client.JWKS, error)
 }
 
 // Deps are the plugin's collaborators; tests replace them.
@@ -162,21 +163,20 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 		}
 		return Cleared, nil
 	}
-	if e, ok := d.Cache.Get(cfg.App, cfg.Env, cfg.Cluster, tree.Root, now); ok && now.Sub(e.CachedAt) < cfg.CacheTTL {
+	if e, ok := recall(ctx, d, cfg, tree.Root, now); ok && now.Sub(e.CachedAt) < cfg.CacheTTL {
 		return cleared(e)
 	}
 	req, err := registration(cfg, tree)
 	if err != nil {
 		return "", newErr(CodeRenderRevision, "the change cannot be registered for this revision", err)
 	}
-	ch, err := registerInTime(ctx, d.Core, req)
-	d.Stats.coreCall(err)
+	ch, err := ask(ctx, d, cfg, tree.Root, req)
 	if err != nil {
 		if errors.Is(err, client.ErrCoreUnavailable) {
 			// The outage policy (docs/gate.md, C-6): a tree already cleared whose tier lets through while the core is
 			// down is served from what was remembered; anything else holds, because an unknown tier is never allowed.
 			// A fresh clock: the call can have taken most of the run, and an entry is never served past its ExpiresAt.
-			if e, ok := d.Cache.Get(cfg.App, cfg.Env, cfg.Cluster, tree.Root, d.Now()); ok && e.Outage == "allow-and-record" {
+			if e, ok := recall(ctx, d, cfg, tree.Root, d.Now()); ok && e.servesInOutage() {
 				fmt.Fprintf(d.Stderr, "clearance: the core is unreachable (%v); serving %s from the cache (tier %d, allow-and-record)\n", err, e.ID, e.Tier)
 				return emitted(emit(tree, out, Cleared, e.ID, cfg))
 			}
@@ -186,13 +186,8 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	}
 	switch ch.State {
 	case "cleared":
-		exp, _ := time.Parse(time.RFC3339Nano, ch.ExpiresAt)
-		if exp.IsZero() {
-			exp = now.Add(cfg.CacheTTL)
-		}
-		ce := CacheEntry{ID: ch.ID, Tier: ch.Tier, Outage: ch.Outage, Tree: tree.Root, CachedAt: now, ExpiresAt: exp}
-		d.Cache.PutUndecided(cfg.App, cfg.Env, cfg.Cluster, ce, started)
-		return cleared(ce)
+		d.Cache.PutUndecided(cfg.App, cfg.Env, cfg.Cluster, ch.Entry, started)
+		return cleared(ch.Entry)
 	case "holding":
 		d.Cache.DropRenders(cfg.App, cfg.Env, cfg.Cluster, tree.Root) // a hold is never served from the cache
 		d.Cache.Drop(cfg.App, cfg.Env, cfg.Cluster, tree.Root)
@@ -225,7 +220,7 @@ func recordOnly(ctx context.Context, d Deps, cfg Config, tree *Tree, out io.Writ
 	req, err := registration(cfg, tree)
 	if err == nil {
 		req.Enforcement = client.EnforcementRecordOnly
-		var ch *client.Change
+		var ch *client.RegisteredChange
 		if ch, err = registerInTime(ctx, d.Core, req); err == nil {
 			fmt.Fprintf(d.Stderr, "clearance: record-only: %s/%s would be %s at tier %d (not enforced; recorded as %s)\n", cfg.App, cfg.Env, wouldBe(ch.State), ch.Tier, ch.ID)
 		}
@@ -329,7 +324,7 @@ func emit(tree *Tree, out io.Writer, o Outcome, id string, cfg Config) (Outcome,
 		tree.Stamp(id)
 	} else {
 		tree.Stamp("")
-		job, err := WaitJob(cfg, id)
+		job, err := waitJobFor(cfg, id, tree.Root)
 		if err != nil {
 			return "", err
 		}
@@ -429,6 +424,9 @@ func main() {
 	}
 	if err := EnableReaping(); err != nil { // a descendant of a render step never outlives it, setsid or not (proc_linux.go)
 		fail(newErr(CodeFaultSandbox, "the render steps' processes cannot be contained", err), 2)
+	}
+	if cfg.Trust.Pin == nil && cfg.Mode != ModeRecordOnly {
+		fmt.Fprintln(ps, unpinned)
 	}
 	d := Deps{Exec: OSExec, Run: OSRun, Core: core, Cache: Cache{Dir: cfg.CacheDir}, Now: time.Now, Stderr: ps, Stats: stats}
 	ctx, cancel := context.WithTimeout(context.Background(), PluginDeadline) // Argo CD kills a plugin at 90 s (ARGOCD_EXEC_TIMEOUT)

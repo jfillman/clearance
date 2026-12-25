@@ -232,6 +232,8 @@ def test_a_plan_outcome(core):
     ci = cc.CoreClient(core.url, strict_responses=True, token=CI)
     ch = ci.register_change(change)
     assert ch.state == "cleared" and ci.register_change(change).id == ch.id
+    full = ci.register_change_with_token(change)  # a core with no signing key: the same change, and no token
+    assert isinstance(full, cc.GateRegisteredChange) and full.id == ch.id and full.token is None
     outcome = {"applied": True, "planDigest": "sha256:" + digest,
                "changes": [{"address": "aws_vpc.lab", "action": "update", "status": "complete"}],
                "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:00:09Z"}

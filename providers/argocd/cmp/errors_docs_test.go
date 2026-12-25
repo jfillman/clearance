@@ -147,6 +147,14 @@ var codeDocs = map[string]codeDoc{
 		`The core refused the registration (4xx): the token's audience, not a verifier, a bad request.`,
 		"See the messages below; `doctor` `core-auth`.",
 	},
+	CodeRefusedToken: {
+		`The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository.`,
+		"Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token.",
+	},
+	CodeRefusedAnswer: {
+		`The core answered about another app, environment, cluster, repository or tree than the plugin asked about.`,
+		"Check that `CLEARANCE_URL` is your core.",
+	},
 }
 
 const (

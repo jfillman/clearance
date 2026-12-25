@@ -893,6 +893,16 @@ type Change struct {
 	Firing []KindFiring `json:"firing,omitempty"`
 }
 
+// RegisteredChange is a registration's answer (gate.RegisteredChange): the change and, while it is cleared, its live
+// clearance token. Token is nil when the change is not cleared, the core has no signing key, or the core predates it.
+type RegisteredChange struct {
+	Change
+	Token *TokenView `json:"token,omitempty"`
+	// Render is a signed render statement (internal/token.Render) for a cleared manifest tree that has no live token: it may
+	// be rendered. It is not a clearance token; never apply or grant anything on it.
+	Render *Envelope `json:"render,omitempty"`
+}
+
 // KindRef names a subject kind and, for one loaded from a signed pack, its version and the pack's digest.
 type KindRef struct {
 	Name        string `json:"name"`

@@ -186,6 +186,10 @@ CORE_URL = "http://clearance-core.invalid:8080"
 PREV_IMAGE = "registry.invalid/clearance-wait@sha256:" + "1" * 64
 PREV_URL = "http://clearance-core-previous.invalid:8080"
 CA_CONFIGMAP = "ca-bundle.invalid"
+# What a plugin with a trusted key adds to the wait Job's arguments (cmp/job.go, waitJobFor).
+FOUR = ["--change", "ch-1", "--timeout", "1h0m0s"]
+TRUST = ["--tree", "c" * 64, "--app", "web", "--env", "prod", "--cluster", "prod-1", "--repo", "example/gitops.web",
+         "--issuer", "https://clearance.example.test/core", "--trusted-key-thumbprints", "A" * 43 + "," + "-" * 43]
 
 
 def wait_job(name, image=WAIT_IMAGE, label="wait", hook="PreSync", ns="prot", extra_volume=False, token="clearance",
@@ -688,9 +692,17 @@ def run(deny):
         print(f"-- the injected PreSync wait Job, exactly as the CMP builds it ({mode})")
         check("admit: the Job exactly as the CMP builds it, no stamp, no grant entry", True,
               sh(["create", "-f", "-"], wait_job("wait-ok"), ARGO))
+        check("admit: the Job of a plugin with trusted keys", True,
+              sh(["create", "-f", "-"], wait_job("wait-trust", args=FOUR + TRUST), ARGO))
         cases = [
             ("another image", dict(image="busybox")),
             ("an extra --url style flag in args", dict(args=["--change", "ch-1", "--timeout", "1h", "--url", "http://evil"])),
+            ("some of the trust arguments", dict(args=FOUR + TRUST[:12])),
+            ("the trust arguments in another order", dict(args=FOUR + TRUST[2:4] + TRUST[:2] + TRUST[4:])),
+            ("another flag among the trust arguments", dict(args=FOUR + TRUST[:8] + ["--url", "http://evil"] + TRUST[10:])),
+            ("a variable in a trust argument", dict(args=FOUR + TRUST[:11] + ["$(CLEARANCE_URL)"] + TRUST[12:])),
+            ("no thumbprint", dict(args=FOUR + TRUST[:13] + [""])),
+            ("more after the trust arguments", dict(args=FOUR + TRUST + ["--x"])),
             ("a different args shape", dict(args=["--url", "http://evil", "--timeout", "1h", "--change", "ch-1"])),
             ("CLEARANCE_URL pointed elsewhere (the token would leak)",
              dict(env=[{"name": "CLEARANCE_URL", "value": "http://evil.example"},

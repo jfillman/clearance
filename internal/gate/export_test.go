@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"context"
+
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
 )
@@ -22,3 +24,8 @@ func KindTierForTest(k *kinds.Compiled, d *describe.Description, pol Policy) (in
 
 // PlanItemsForTest are the items of a plan's resource changes (planItems).
 var PlanItemsForTest = planItems
+
+// AnswerForTest is the registration's answer for a change as recorded (withToken).
+func AnswerForTest(ctx context.Context, s *Service, c *Change) RegisteredChange {
+	return s.withToken(ctx, c)
+}

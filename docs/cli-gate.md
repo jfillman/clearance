@@ -62,7 +62,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception | 0 recorded and matched, 1 not matched, not recorded or unreachable, 2 usage |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
-Every command takes:
+Every command takes these, except where the row names the commands:
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -74,15 +74,33 @@ Every command takes:
 | `--repo`, `--head`, `--pr`, `--base` | `GITHUB_REPOSITORY`, the event's PR head or `GITHUB_SHA`, the event's PR | The change's source |
 | `--proposer`, `--proposer-kind` | `user:$GITHUB_ACTOR`, `person` | Who proposed the change ([gate.md](gate.md)) |
 | `--check name=value` | (none) | The verifier's check results (`ci=pass`, `provenance=not-agent`); repeatable |
+| `--trusted-key-file`, `--trusted-key-thumbprint`, `--require-token` | `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS`, `CLEARANCE_REQUIRE_TOKEN` | `hold`, `release` and `run`, not `report`: pin the core's token key and require a verified token ([Tokens](#tokens)) |
 | `--timeout` | `5m` | How long `release` and `report` keep trying an unreachable Clearance before exit 1 |
 
 `hold` also takes `--no-wait`, `--wait-timeout` and `--dry-run` (print the description and stop: nothing is sent).
 `run` takes `--wait-timeout`.
 
-**Tokens.** When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the
-change's token with the SDK against the core's keys and the description (kind, root, commit, target, nonce, expiry). A
-core with no signing key issues none: the gate then holds to the change's state and root as the core answered them,
-as the Terraform gate does, and says so on stderr.
+### Tokens
+
+When the core signs clearance tokens (`CLEARANCE_SIGNING_KEY_FILE`), `hold` and `release` verify the change's token
+with the SDK against the description (kind, root, commit, target, repository, nonce, expiry) and a key. Which key is up to you:
+
+- **By default, the keys the same core serves.** A substituted core could serve its own, so the gate prints one line on
+  stderr saying the token is not pinned or required. `hold --no-wait` does not check the token by default; `release`
+  does.
+- **Pinned** (`--trusted-key-file`, `--trusted-key-thumbprint`): only a key you hold counts. A token from any other key
+  is refused (exit 1), even when the core serves that key, and so is a change without a token: a pin implies
+  `--require-token`. `--require-token=false` beside a pin has no effect, and the command says so.
+- **Required** (`--require-token` alone): a change without a token is refused (exit 1). A token is checked against the
+  core's own keys.
+
+A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
+the core answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared
+change's token too, and `run` never starts the apply when the check refuses. These commands land nothing without the
+core's answer, with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the
+core is unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the
+outage policy. What each option adds, how to get the pin and how to rotate it:
+[What a gate trusts](gate/trust-model.md).
 
 ## `gate.yaml`: `clearance.gate/v1`
 
@@ -171,9 +189,9 @@ steps:
   - uses: actions/checkout@<sha> # v7
   - id: hold
     uses: <owner>/clearance/gate@<sha> # vX.Y.Z
-    with: {step: hold, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, args: --check ci=pass}
+    with: {step: hold, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, args: --check ci=pass, trusted-key-file: db/core-key.pem, require-token: "true"}
   - uses: <owner>/clearance/gate@<sha> # vX.Y.Z
-    with: {step: release, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, clearance: "${{ steps.hold.outputs.clearance }}"}
+    with: {step: release, url: "${{ vars.CLEARANCE_URL }}", config: db/gate.yaml, clearance: "${{ steps.hold.outputs.clearance }}", trusted-key-file: db/core-key.pem, require-token: "true"}
   - id: apply
     run: flyway migrate
     working-directory: db
@@ -186,6 +204,9 @@ steps:
       clearance: ${{ steps.hold.outputs.clearance }}
       exit-code: ${{ steps.apply.outcome == 'success' && '0' || '1' }}
 ```
+
+`trusted-key-file` (or `trusted-key-thumbprint`) and `require-token` apply to `hold`, `release` and `run`; `report`
+ignores them. An input left empty passes no flag, so a job's `CLEARANCE_TRUSTED_KEY_FILE` still applies.
 
 Or one step: `with: {step: run, config: db/gate.yaml, apply: flyway migrate}`. The steps of one change run in one
 job: `release` and `report` read the description `hold` kept in `--dir`. Keep the outbox (`--dir`/outbox) with a cache
