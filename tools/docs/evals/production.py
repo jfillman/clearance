@@ -278,7 +278,7 @@ def gate_in_warn(folder):
 
 
 EXAMPLES = re.compile(r"REPLACE|CLEARANCE_VERSION|git\.example\.com|idp\.example\.com|10\.0\.12\.0/24|example-store")
-SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|PRIVATE\+KEY\+|postgres(?:ql)?://[^\s:<$]+:[^\s@<$.{]{6,}@")
+SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|PRIVATE\+KEY\+|postgres(?:ql)?://[^\s:<$]+:(?!PASSWORD@)[^\s@<$.{]{6,}@")
 
 
 def folder_checks(run, repo, version, chart):

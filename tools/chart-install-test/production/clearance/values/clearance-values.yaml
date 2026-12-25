@@ -1,22 +1,29 @@
-# Level 1, the base: what an install needs. This file is in Git, so it holds no secret, only the names of Secrets.
+# Level 1, the base. No secret belongs in this file: it is in Git.
 
-# The names Clearance writes its labels and annotations under. A new install uses this one.
+# Required by the chart. This is the name a new install takes; an upgrade of an old install would keep its own.
 productDomain: clearancehq.dev
 
-# Q2: your own Postgres. The connection string is in this Secret, under the key uri. A person makes it (RUNBOOK.md, step 1).
+# Postgres is our own, backed up every night by the database team. The chart's own database is not used, because deleting
+# the release could delete it, and it holds all the evidence. The Secret is made by hand, before the first sync.
 database:
   existingSecret: clearance-db
 
-# Q5: the only system that registers changes today is the CI job deploy-gate, in the namespace ci.
+# Who may register a change, as <namespace>/<serviceaccount>: only our CI job.
 verifiers: ["ci/deploy-gate"]
 
-# The chart denies all traffic that is not listed here.
+# The chart denies all traffic that is not listed here or in the second file.
 networkPolicy:
   core:
     from:
-      # Q5: the CI job's namespace.
+      # CI, which registers changes.
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
+      # Our gateway, through which people reach clearance.example.test. Its team makes the route there, not here.
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+  api:
+    from:
+      # The same gateway, for clearance-api.example.test. Nothing else calls the read API.
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
   postgres:
     to:
-      # Q2: the address range of your Postgres. The port is 5432, the chart's default.
-      - ipBlock: {cidr: 10.244.0.0/16}
+      - ipBlock: {cidr: 10.244.0.0/16}   # where our Postgres is
+    port: 5432

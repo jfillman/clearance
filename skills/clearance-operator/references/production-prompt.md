@@ -87,12 +87,13 @@ log's name yourself, one that no other install has, and tell me: the witness mus
 - bootstrap.yaml and apps/clearance-app.yaml. Leave bootstrap.yaml out if a parent exists.
 - values/clearance-values.yaml (level 1 of the settings page) and values/clearance-production-values.yaml (level 2),
   both listed in valueFiles, in that order. Set oidc.jwksURL to the jwks_uri in the issuer's public
-  /.well-known/openid-configuration; if you cannot read that, it is an open point.
+  /.well-known/openid-configuration. If you cannot read that but I gave you the value, use mine, and let a person check it
+  before the merge. If neither, it is an open point.
 - secrets/: one ExternalSecret for each Secret, if Q6 says so. If not, the list goes in the runbook.
 - later/: for each choice in Q7, its Application and values, not yet in apps/, and the callers to add to the core's values.
   In the agent's chart admission.enabled and grantExpiry.enabled are true, gate.enforce and grantExpiry.enforce are
   false, and the plugin has CLEARANCE_CMP_MODE=record-only. Clearance never gates itself.
-  First read https://docs.clearancehq.dev/observe-k8s.md or https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md.
+  If Q7 names any, first read https://docs.clearancehq.dev/observe-k8s.md or https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md.
 
 STEP 4. Check your work. Use no cluster. Show each result; a check that fails or cannot run is an open point.
 - Signatures of the chart (ghcr.io/jfillman/charts/clearance:{{ clearance_version }}) and the image (ghcr.io/jfillman/clearance:{{ clearance_tag }}), and
@@ -170,11 +171,14 @@ To go back, undo them in reverse. [Installing the Argo CD plugin](https://docs.c
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online) |
 | Warn mode and the order to enforce | [The Argo CD agent](https://docs.clearancehq.dev/gate/argo-agent.md) and [the plugin](https://docs.clearancehq.dev/gate/plugin.md) |
 
-The agent that wrote the prompt followed it once, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). The folder it made is
-in the repository, and CI installs that folder, unedited, with Argo CD on a new kind cluster. CI supplies what
-the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
-identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in nor a
-witnessed log. The prompt has not yet been used for a real production cluster.
+An agent that had seen neither this prompt nor Clearance before followed it, with [written answers](https://github.com/jfillman/clearance/tree/main/tools/chart-install-test/production). Its first
+run ended with "Not ready" and seven open points, so the prompt now asks for those too. A second new agent followed the longer prompt
+and left no point open. After a review it corrected one sentence of its runbook. No person has edited the folder it made. CI
+installs that folder with Argo CD on a new kind cluster, and then the CI job of the runbook registers a change, which must be held.
+
+CI supplies what the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
+identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in, nor that an author
+is refused, nor a witnessed log. The prompt has not yet been used for a real production cluster.
 
 The requests in the table above, and a run with an answer missing, are cases of
 [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals). They are written, and have not run yet.
