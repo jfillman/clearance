@@ -13,7 +13,9 @@ metadata:
   annotations:
     # The tiles are a cache of the chain's record hashes (the core rebuilds them), but a rebuild takes time and the
     # witnesses hold the last checkpoint: do not delete the claim with a helm uninstall by accident.
+    # A prune by Argo CD does not look at Helm's annotation, only at its own.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [{{ .Values.ledger.persistence.accessMode }}]
   {{- with .Values.ledger.persistence.storageClass }}

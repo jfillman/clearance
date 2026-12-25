@@ -33,7 +33,7 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 			if len(want) < 1000 {
 				t.Fatal("the previous render is empty: the comparison would be vacuous")
 			}
-			got = withoutBackstageDeprecation(withoutStatusService(t, got))
+			got = withoutDatabaseKeep(t, withoutBackstageDeprecation(withoutStatusService(t, got)))
 			if got != want {
 				t.Fatalf("the render differs from the previous chart's (%d bytes against %d)", len(got), len(want))
 			}

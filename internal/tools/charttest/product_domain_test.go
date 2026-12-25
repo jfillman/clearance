@@ -303,8 +303,15 @@ func canonical(t *testing.T, render string) string {
 // withoutLaterChanges takes out of a rendered document what other changes added to the charts after the previous release,
 // so the comparison below holds only this change to it. Each entry names the change; the list is emptied when the
 // recorded release moves on. SC-7: the collector's --detail-namespaces flag. trusted keys: the
-// wait Job's trusted-key arguments in the admission rule.
+// wait Job's trusted-key arguments in the admission rule. #682: Argo CD's keep annotation on the volume claims.
 func withoutLaterChanges(d obj) obj {
+	if d["kind"] == "PersistentVolumeClaim" {
+		d = deepCopy(d).(obj)
+		if a, _ := get(d, "metadata", "annotations").(obj); a["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false" {
+			delete(a, "argocd.argoproj.io/sync-options")
+		}
+		return d
+	}
 	if d["kind"] == "ValidatingAdmissionPolicy" {
 		d = deepCopy(d).(obj)
 		vars, _ := get(d, "spec", "variables").([]any)
@@ -385,6 +392,12 @@ func TestTheLegacyDomainAndACustomGrantAPIRenderThePreviousRelease(t *testing.T)
 			if err != nil {
 				t.Errorf("%s: %v\n%s", key, err, got)
 				continue
+			}
+			// withoutLaterChanges takes this annotation out, so a claim that lost it would compare equal.
+			for k, d := range decodeDocs(t, got) {
+				if d["kind"] == "PersistentVolumeClaim" && get(d, "metadata", "annotations", "argocd.argoproj.io/sync-options") != "Prune=false,Delete=false" {
+					t.Errorf("%s: %s does not have Argo CD's keep annotation", key, k)
+				}
 			}
 			if prevDir != "" {
 				cmd := exec.Command(bin, append([]string{"template", "t", filepath.Join(prevDir, c.chart), "--namespace", c.ns}, append(c.args[:len(c.args):len(c.args)], f.prev...)...)...)

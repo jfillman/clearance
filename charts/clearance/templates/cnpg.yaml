@@ -9,6 +9,11 @@ metadata:
   labels:
     {{- include "clearance.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
+  annotations:
+    # This database is the evidence chain and cannot be rebuilt. Neither tool deletes it: not on an uninstall, not when
+    # cnpg.enabled goes back to false, not with the Argo CD Application. Delete it by name (docs/install/chart.md).
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: {{ .Values.cnpg.instances }}
   {{- with .Values.cnpg.imageName }}
