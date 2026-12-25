@@ -156,11 +156,20 @@ The path is relative to the page (`visuals/...` from a page in `docs/`). `tools/
 `clr-diagram` figure for the one SVG from `docs/visuals/`, its alt text, the caption and a description of ten words
 or more, and fails a `depth: 2` page with no such figure before its first `##` heading.
 
+## Light and dark
+
+A reader's page follows the computer's setting until they choose Light or Dark with the switch in the header. A
+diagram file reads the computer's setting itself. Chrome passes the page's choice on to an image; WebKit (Safari)
+does not. So the site build makes `NAME.light.svg` and `NAME.dark.svg` from each `NAME.svg`
+(`tools/docs/hooks_looks.py`), and a page shows the one the reader chose. There is nothing to draw or commit for this,
+and a page links `NAME.svg` as before.
+
 ## The map on every page
 
 The overview map (`overview.svg`) is also shown small at the top of every page, as "you are here": the page's
 `component` glows amber, the other parts are dimmed, and a caption reads `You are here: <part> — <summary>`.
-`tools/docs/hooks_map.py` inlines the overview into each page and wraps each part in a link to its page; it relies on
+`tools/docs/hooks_map.py` inlines the overview into each page and wraps each part in a link to its page. Inline, the
+map takes the page's colours, so it follows the header switch. The hook relies on
 one contract only, so the picture can be redrawn freely:
 
 - every part in `components.yaml` is one `<g id="part-<id>" class="clr-part" data-part="<id>">` holding a `<title>`;

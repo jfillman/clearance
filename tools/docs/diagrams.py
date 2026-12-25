@@ -13,7 +13,8 @@ docs/visuals/diagram-style.md) and committed as its source, beside the SVG it re
 post_process: each light-palette colour becomes `var(--clr-NAME)`; one style block (`<style id="clr-palette">`)
 embeds the fonts and defines those variables for light and, under `prefers-color-scheme: dark`, for dark, from
 docs/stylesheets/clearance.css; the root gets an id and a size from its viewBox. So one file follows the reader's
-theme whether it is loaded with <img> or inlined. A colour outside the palette in the drawing fails the render.
+theme whether it is loaded with <img> or inlined (the site
+build also makes a light-only and a dark-only copy of each, fixed_look below, for the header switch). A colour outside the palette in the drawing fails the render.
 
 Each SVG's first line is a stamp:
 
@@ -178,6 +179,20 @@ def palette_style(svg_id, light, dark, fonts_dir):
     sel = "#" + svg_id
     return ('<style id="clr-palette">%s%s{%scolor-scheme:light dark;}'
             "@media (prefers-color-scheme: dark){%s{%s}}</style>" % (faces, sel, block(light), sel, block(dark)))
+
+
+def fixed_look(svg_text, look):
+    """A rendered SVG held to one look, "light" or "dark", whatever the computer is set to: for the site's header
+    switch (tools/docs/hooks_looks.py), because WebKit does not pass the page's colour scheme to an image. The palette
+    block palette_style wrote keeps only that look's colours; the stamp line, which no longer holds, is dropped."""
+    _, body = split_stamp(svg_text)
+    m = re.search(r"(#[\w-]+)\{([^{}]*?)color-scheme:light dark;\}@media \(prefers-color-scheme: dark\)"
+                  r"\{\1\{([^{}]*)\}\}(?=</style>)", body)
+    if not m or look not in ("light", "dark"):
+        raise Fail("no palette block to make a %s file from" % look)
+    sel, light, dark = m.groups()
+    block = "%s{%scolor-scheme:%s;}" % (sel, light if look == "light" else dark, look)
+    return body[:m.start()] + block + body[m.end():]
 
 
 def post_process(svg, svg_id, light, dark, fonts_dir, origin):

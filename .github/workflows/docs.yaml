@@ -42,6 +42,7 @@ jobs:
           python tools/docs/check_pages_test.py
           python tools/docs/hooks_errors_test.py
           python tools/docs/hooks_map_test.py
+          python tools/docs/hooks_looks_test.py
           python tools/docs/check_pages.py
           python tools/docs/check_home_test.py
           python tools/docs/check_home.py

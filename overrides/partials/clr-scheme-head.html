@@ -1,0 +1,51 @@
+{#-
+  The light and dark switch, the part that must run before the page is drawn (DOC-20). The stored choice (localStorage
+  "clr-scheme": "light" or "dark"; absent means as the computer) becomes data-clr-scheme on <html>, which
+  clearance.css reads, and turns on that look's <source> of each diagram (tools/docs/hooks_looks.py) as the parser adds
+  it. Inline on purpose: a separate file would let the other look show first.
+-#}
+<script>
+  (function () {
+    var KEY = "clr-scheme", root = document.documentElement;
+    function read() {
+      try {
+        var v = localStorage.getItem(KEY);
+        return v === "light" || v === "dark" ? v : "";
+      } catch (e) { return ""; }
+    }
+    var choice = read();
+    function source(el) {
+      var media = el.getAttribute("data-clr-look") === choice ? "all" : "not all";
+      if (el.getAttribute("media") !== media) el.setAttribute("media", media);
+    }
+    function apply() {
+      if (choice) root.setAttribute("data-clr-scheme", choice);
+      else root.removeAttribute("data-clr-scheme");
+      document.querySelectorAll("source[data-clr-look]").forEach(source);
+      var input = document.querySelector('.clr-scheme__input[value="' + (choice || "auto") + '"]');
+      if (input) input.checked = true;
+    }
+    var parsing = new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        r.addedNodes.forEach(function (n) { if (n.nodeName === "SOURCE" && n.hasAttribute("data-clr-look")) source(n); });
+      });
+    });
+    parsing.observe(root, { childList: true, subtree: true });
+    document.addEventListener("DOMContentLoaded", function () { parsing.disconnect(); apply(); });
+    apply();
+    /* A choice made in another tab, or before the reader came back to this page with Back. */
+    window.addEventListener("storage", function (e) { if (e.key === KEY || e.key === null) { choice = read(); apply(); } });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) { choice = read(); apply(); } });
+    window.clrScheme = {
+      apply: apply,
+      set: function (value) {
+        choice = value === "light" || value === "dark" ? value : "";
+        try {
+          if (choice) localStorage.setItem(KEY, choice);
+          else localStorage.removeItem(KEY);
+        } catch (e) {} /* no storage: the choice lasts as long as the page */
+        apply();
+      }
+    };
+  })();
+</script>
