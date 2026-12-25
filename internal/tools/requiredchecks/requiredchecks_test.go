@@ -33,6 +33,7 @@ var expression = regexp.MustCompile(`\$\{\{.*?\}\}`)
 
 // checkName matches every check name a job can have. An expression in the name can become any text. A matrix job without an
 // expression in its name gets its values added, as in "test (3.13)". A job that calls a workflow reports "job / inner job".
+// The name without either counts too: a job that its `if` skips is not expanded, so it can report the plain name.
 func checkName(id, name string, matrix, calls bool) *regexp.Regexp {
 	if name == "" {
 		name = id
@@ -45,10 +46,10 @@ func checkName(id, name string, matrix, calls bool) *regexp.Regexp {
 	}
 	p.WriteString(regexp.QuoteMeta(name[last:]))
 	if matrix && last == 0 {
-		p.WriteString(` \(.*\)`)
+		p.WriteString(`(?: \(.*\))?`)
 	}
 	if calls {
-		p.WriteString(" / .*")
+		p.WriteString("(?: / .*)?")
 	}
 	return regexp.MustCompile("^(?:" + p.String() + ")$")
 }
@@ -166,8 +167,8 @@ func TestProblems(t *testing.T) {
 		"the same name":                 {"on: push\njobs: {evals: {name: install}}", "2 jobs"},
 		"a name from a matrix":          {"on: push\njobs: {evals: {name: '${{ matrix.part }}', strategy: {matrix: {part: [install]}}}}", "2 jobs"},
 		"part of a name from a matrix":  {"on: push\njobs: {evals: {name: 'in${{ matrix.part }}'}}", "2 jobs"},
-		"the id with values behind it":  {"on: push\njobs: {install: {strategy: {matrix: {go: [1, 2]}}}}", ""},
-		"a called workflow's job":       {"on: push\njobs: {install: {uses: ./.github/workflows/chart.yaml}}", ""},
+		"the id with values behind it":  {"on: push\njobs: {install: {strategy: {matrix: {go: [1, 2]}}}}", "2 jobs"},
+		"a called workflow's job":       {"on: push\njobs: {install: {uses: ./.github/workflows/chart.yaml}}", "2 jobs"},
 		"a file that cannot be read":    {"jobs: [", "b.yaml"},
 		"an id hidden by another name":  {"on: push\njobs: {install: {name: evals}}", ""},
 		"no job, only a word in a step": {"on: push\njobs: {evals: {steps: [{name: install}]}}", ""},
