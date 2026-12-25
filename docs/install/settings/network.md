@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: the ledger, sync, TLS, network and routes
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 205 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 206 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -199,5 +199,13 @@ More: [The verification statement](../../statement.md#configuration).
 | `verifyPage.limits.trustedProxyHops` | number | `1` | 3, Verify page | How many proxies are in front of the page. |
 | `verifyPage.limits.maxChecks` | number | `2` | 3, Verify page | Checks that run at the same time. |
 | `verifyPage.limits.resultCacheSize` | number | `128` | 3, Verify page | How many results are kept. |
+
+## A probe
+
+More: [TLS](../../core/api.md).
+
+| Setting | Type | Default | Level | What it does |
+|---|---|---|---|---|
+| `probeOnly.enabled` | true or false | `false` | 4 | Nothing reads it. |
 
 </div>

@@ -44,7 +44,7 @@ More: [Image](../values.md#image).
 | `goMemLimit.percent` | number | `85` | 4 | The share of the memory limit the program is told, in percent. |
 | `service.type` | text | `ClusterIP` | 4 | The type of the Services. |
 | `service.port` | number | `8080` | 4 | The Services' port for plain http. |
-| `tests.chainVerify` | true or false | `true` | 4 | Makes the `helm test` pod, which verifies the evidence chain. Argo CD does not run it. |
+| `tests.chainVerify` | true or false | `true` | 2 | Makes the `helm test` pod, which verifies the evidence chain. Argo CD does not run it. |
 
 ## Who may call the core
 

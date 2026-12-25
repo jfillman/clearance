@@ -1468,6 +1468,7 @@ pages:
           - set: verifyPage.limits.resultCacheSize
             text: "How many results are kept."
       - title: A probe
+        see: "[TLS](../../core/api.md)"
         settings:
           - set: probeOnly.enabled
             text: "Nothing reads it."
