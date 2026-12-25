@@ -1,0 +1,68 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [FAIL] records: hashes and chain links: 39 problem(s) in 40 records
+      - line 2 (seq 39) does not come after seq 40: records are out of order or repeated
+      - line 3 (seq 38) does not come after seq 39: records are out of order or repeated
+      - line 4 (seq 37) does not come after seq 38: records are out of order or repeated
+      - line 5 (seq 36) does not come after seq 37: records are out of order or repeated
+      - line 6 (seq 35) does not come after seq 36: records are out of order or repeated
+      - line 7 (seq 34) does not come after seq 35: records are out of order or repeated
+      - line 8 (seq 33) does not come after seq 34: records are out of order or repeated
+      - line 9 (seq 32) does not come after seq 33: records are out of order or repeated
+      - line 10 (seq 31) does not come after seq 32: records are out of order or repeated
+      - line 11 (seq 30) does not come after seq 31: records are out of order or repeated
+      - line 12 (seq 29) does not come after seq 30: records are out of order or repeated
+      - line 13 (seq 28) does not come after seq 29: records are out of order or repeated
+      - line 14 (seq 27) does not come after seq 28: records are out of order or repeated
+      - line 15 (seq 26) does not come after seq 27: records are out of order or repeated
+      - line 16 (seq 25) does not come after seq 26: records are out of order or repeated
+      - line 17 (seq 24) does not come after seq 25: records are out of order or repeated
+      - line 18 (seq 23) does not come after seq 24: records are out of order or repeated
+      - line 19 (seq 22) does not come after seq 23: records are out of order or repeated
+      - line 20 (seq 21) does not come after seq 22: records are out of order or repeated
+      - line 21 (seq 20) does not come after seq 21: records are out of order or repeated
+      - line 22 (seq 19) does not come after seq 20: records are out of order or repeated
+      - line 23 (seq 18) does not come after seq 19: records are out of order or repeated
+      - line 24 (seq 17) does not come after seq 18: records are out of order or repeated
+      - line 25 (seq 16) does not come after seq 17: records are out of order or repeated
+      - line 26 (seq 15) does not come after seq 16: records are out of order or repeated
+      - line 27 (seq 14) does not come after seq 15: records are out of order or repeated
+      - line 28 (seq 13) does not come after seq 14: records are out of order or repeated
+      - line 29 (seq 12) does not come after seq 13: records are out of order or repeated
+      - line 30 (seq 11) does not come after seq 12: records are out of order or repeated
+      - line 31 (seq 10) does not come after seq 11: records are out of order or repeated
+      - line 32 (seq 9) does not come after seq 10: records are out of order or repeated
+      - line 33 (seq 8) does not come after seq 9: records are out of order or repeated
+      - line 34 (seq 7) does not come after seq 8: records are out of order or repeated
+      - line 35 (seq 6) does not come after seq 7: records are out of order or repeated
+      - line 36 (seq 5) does not come after seq 6: records are out of order or repeated
+      - line 37 (seq 4) does not come after seq 5: records are out of order or repeated
+      - line 38 (seq 2) does not come after seq 4: records are out of order or repeated
+      - line 39 (seq 1) does not come after seq 2: records are out of order or repeated
+      - line 40 (seq 0) does not come after seq 1: records are out of order or repeated
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [PASS] ledger: inclusion proofs: 19 records under the checkpoint (20 records) each prove into its root
+      trust: keys you supplied
+      - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained but not seen by a witness
+  [FAIL] packet.json: counted figures recompute from the records: 2 figure(s) no longer recompute
+      - header: first seq in the window: the packet says 4, the records give 40
+      - header: last seq in the window: the packet says 40, the records give 4
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1

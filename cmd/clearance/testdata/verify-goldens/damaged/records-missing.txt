@@ -1,0 +1,45 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 17 files, every SHA-256 matches
+  [FAIL] records: hashes and chain links: evidence/records.jsonl cannot be read: open PACKET/evidence/records.jsonl: no such file or directory
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [FAIL] ledger: inclusion proofs: 19 problem(s)
+      trust: keys you supplied
+      - a proof for seq 0, which the packet does not carry
+      - a proof for seq 1, which the packet does not carry
+      - a proof for seq 2, which the packet does not carry
+      - a proof for seq 4, which the packet does not carry
+      - a proof for seq 5, which the packet does not carry
+      - a proof for seq 6, which the packet does not carry
+      - a proof for seq 7, which the packet does not carry
+      - a proof for seq 8, which the packet does not carry
+      - a proof for seq 9, which the packet does not carry
+      - a proof for seq 10, which the packet does not carry
+      - a proof for seq 11, which the packet does not carry
+      - a proof for seq 12, which the packet does not carry
+      - a proof for seq 13, which the packet does not carry
+      - a proof for seq 14, which the packet does not carry
+      - a proof for seq 15, which the packet does not carry
+      - a proof for seq 16, which the packet does not carry
+      - a proof for seq 17, which the packet does not carry
+      - a proof for seq 18, which the packet does not carry
+      - a proof for seq 19, which the packet does not carry
+  [NOT CHECKED] packet.json: counted figures recompute from the records: no records to recount from
+  [NOT CHECKED] packet.json: each scope's coverage statement recomputes from the records: no records to rebuild the statements from
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1
