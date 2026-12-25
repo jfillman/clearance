@@ -1,6 +1,27 @@
 {
   "components": {
     "schemas": {
+      "ApplypathResult": {
+        "properties": {
+          "declared": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "declared",
+          "status"
+        ],
+        "type": "object"
+      },
       "Attestation": {
         "properties": {
           "backend": {
@@ -1953,6 +1974,16 @@
           "app": {
             "type": "string"
           },
+          "apply_path": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplypathResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "approvals": {
             "items": {
               "$ref": "#/components/schemas/GateApproval"
@@ -2789,6 +2820,16 @@
           },
           "app": {
             "type": "string"
+          },
+          "apply_path": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplypathResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approvals": {
             "items": {

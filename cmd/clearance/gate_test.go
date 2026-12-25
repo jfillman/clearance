@@ -343,3 +343,21 @@ func clearanceOf(t *testing.T, base, id string) *client.ClearanceAnswer {
 	}
 	return a
 }
+
+// SDK-10: the hold sends the gate's applyPath, and the core's finding is printed.
+func TestGateHoldSendsTheApplyPath(t *testing.T) {
+	base := startGateCore(t)
+	rec := &recorder{}
+	g := newGateCLI(t, rec.start(t, base), "flyway")
+	deps := gateDeps{env: map[string]string{}, describe: fixedOutput(gateExamples[0].output(2))}
+	code, out, stderr := g.run(t, gateHold, deps, "--no-wait")
+	if code != exitHolding || !strings.Contains(out, "apply path none: none (") {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	rec.mu.Lock()
+	bodies := strings.Join(rec.bodies, "\n")
+	rec.mu.Unlock()
+	if !strings.Contains(bodies, `"applyPath":"none"`) {
+		t.Fatalf("the registration does not carry applyPath:\n%s", bodies)
+	}
+}

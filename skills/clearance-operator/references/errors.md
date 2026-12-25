@@ -8,6 +8,14 @@ Every code Clearance raises, from docs/errors.yaml (the source of the pages at h
 
 Refusals and decisions of the gate: registering a change, clearing and denying it, break glass, observations, policy and the people behind a change.
 
+### DG-APPLY-PATH
+
+- Where you see it: HTTP 403 on registering a change
+- What it means: The target requires a verified apply path at tier 2 and above, and the change does not show one.
+- The usual cause: The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today.
+- The fix: Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path).
+- Page: https://docs.clearancehq.dev/e/DG-APPLY-PATH/
+
 ### DG-APPROVER-AUTOMATION
 
 - Where you see it: HTTP 403 on clear

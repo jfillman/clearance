@@ -334,6 +334,9 @@ type Provenance struct {
 	TaskID string
 	// Checks are the verifier's check results (ci, provenance, render, admission: docs/gate.md); nil sends none.
 	Checks map[string]string
+	// ApplyPath is the apply path the gate declares (experimental; docs/cli-gate.md, The apply path):
+	// github-environment, role-trust, admission or none; "" declares none.
+	ApplyPath string
 }
     Provenance is what a registration says about where a change came from,
     beside its description.
@@ -604,6 +607,9 @@ type Change struct {
 	Description *ChangeDescription `json:"description,omitempty"`
 	// Firing are the kind's rules that fired on such a change, with the operational classes they name.
 	Firing []KindFiring `json:"firing,omitempty"`
+	// ApplyPath is the apply path the registration declared and what the core found of it (experimental). Absent
+	// when none was declared.
+	ApplyPath *ApplyPath `json:"apply_path,omitempty"`
 }
     Change is a change on record.
 

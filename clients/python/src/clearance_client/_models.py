@@ -18,7 +18,7 @@ CONTRACT_VERSION = "1.4.0"
 
 RECORD_KINDS: tuple[str, ...] = ("session.open", "run.launch", "run.delete", "run.finish", "human.answer", "session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome", "deploy.exception", "deploy.degraded", "federated.decision", "observation", "assessment", "resolution", "observation.health", "observation.verification", "grc.push", "grc.report")
 
-__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "AuthzenConfiguration", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "FileStatus", "ForeignAction", "ForeignArgs", "ForeignEntity", "ForeignRequest", "ForeignSubject", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateExplanation", "GateFieldValue", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRegisteredChange", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "GrantReportRequest", "GrantReportResult", "HcprunAnswer", "Health", "Hold", "IndexStatus", "KindsFiring", "KindsRef", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "Starting", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "Suspect", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncrecvWitnessStatus", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "TokenSigning", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
+__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "ApplypathResult", "Attestation", "AuthnKeySetStatus", "AuthzenConfiguration", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "FileStatus", "ForeignAction", "ForeignArgs", "ForeignEntity", "ForeignRequest", "ForeignSubject", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateExplanation", "GateFieldValue", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRegisteredChange", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "GrantReportRequest", "GrantReportResult", "HcprunAnswer", "Health", "Hold", "IndexStatus", "KindsFiring", "KindsRef", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "Starting", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "Suspect", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncrecvWitnessStatus", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "TokenSigning", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -77,6 +77,24 @@ class AgentDef(Model):
     limits: Limits | None = None
     name: str | None = None
     service_account: str | None = None
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class ApplypathResult(Model):
+    """Contract schema ApplypathResult."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("declared", "declared", ("str",), True),
+        Field("detail", "detail", ("str",), False),
+        Field("environment", "environment", ("str",), False),
+        Field("status", "status", ("str",), True),
+    )
+
+    declared: str
+    detail: str | None = None
+    environment: str | None = None
+    status: str
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -1035,6 +1053,7 @@ class GateChange(Model):
         Field("agent", "agent", ("nullable", ("str",)), True),
         Field("also_behind", "also_behind", ("list", ("ref", "GateBehind")), False),
         Field("app", "app", ("str",), True),
+        Field("apply_path", "apply_path", ("nullable", ("ref", "ApplypathResult")), False),
         Field("approvals", "approvals", ("list", ("ref", "GateApproval")), True),
         Field("base", "base", ("str",), True),
         Field("checks", "checks", ("map", ("str",)), True),
@@ -1093,6 +1112,7 @@ class GateChange(Model):
     agent: str | None
     also_behind: list[GateBehind] | None = None
     app: str
+    apply_path: ApplypathResult | None = None
     approvals: list[GateApproval]
     base: str
     checks: dict[str, str]
@@ -1157,6 +1177,7 @@ class GateChangeWithAuditSeq(Model):
         Field("agent", "agent", ("nullable", ("str",)), True),
         Field("also_behind", "also_behind", ("list", ("ref", "GateBehind")), False),
         Field("app", "app", ("str",), True),
+        Field("apply_path", "apply_path", ("nullable", ("ref", "ApplypathResult")), False),
         Field("approvals", "approvals", ("list", ("ref", "GateApproval")), True),
         Field("audit_seq", "audit_seq", ("int",), True),
         Field("base", "base", ("str",), True),
@@ -1216,6 +1237,7 @@ class GateChangeWithAuditSeq(Model):
     agent: str | None
     also_behind: list[GateBehind] | None = None
     app: str
+    apply_path: ApplypathResult | None = None
     approvals: list[GateApproval]
     audit_seq: int
     base: str
@@ -1593,6 +1615,7 @@ class GateRegisteredChange(Model):
         Field("agent", "agent", ("nullable", ("str",)), True),
         Field("also_behind", "also_behind", ("list", ("ref", "GateBehind")), False),
         Field("app", "app", ("str",), True),
+        Field("apply_path", "apply_path", ("nullable", ("ref", "ApplypathResult")), False),
         Field("approvals", "approvals", ("list", ("ref", "GateApproval")), True),
         Field("base", "base", ("str",), True),
         Field("checks", "checks", ("map", ("str",)), True),
@@ -1653,6 +1676,7 @@ class GateRegisteredChange(Model):
     agent: str | None
     also_behind: list[GateBehind] | None = None
     app: str
+    apply_path: ApplypathResult | None = None
     approvals: list[GateApproval]
     base: str
     checks: dict[str, str]
@@ -4043,6 +4067,7 @@ MODELS: dict[str, type[Model]] = {
     "Action": Action,
     "ActionProperties": ActionProperties,
     "AgentDef": AgentDef,
+    "ApplypathResult": ApplypathResult,
     "Attestation": Attestation,
     "AuthnKeySetStatus": AuthnKeySetStatus,
     "AuthzenConfiguration": AuthzenConfiguration,

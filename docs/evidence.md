@@ -476,6 +476,22 @@ them on every `deploy.outcome` it reports:
 `outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
 status beside it. Both are the gate's word, like every member of `outcome`.
 
+## The apply path of a change (revision 16: SDK-10, experimental)
+
+One optional Assurance-group field, additive (`x-clearance-revision` is 16; the `schema` string is unchanged):
+`apply_path` on every `deploy.*` record about a change whose registration declared an apply path (`applyPath` in the
+request; the generic CLI gate sends its `gate.yaml` value). It is `{declared, status, environment?, detail?}`:
+
+- `declared` is what the gate says forces every apply through it: `github-environment`, `role-trust`, `admission` or
+  `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
+- `status` is `claimed` (declared, and the core either saw it hold or could not look), `failed` (the core looked, and
+  the path does not hold) or `none` (the gate declared none). The core does not record `verified` yet: a path its own
+  GitHub read saw hold is recorded `claimed`, with a `detail` that says so. A later revision records `verified`.
+- `environment` is the GitHub environment the check read, from the caller's verified workflow token; `detail` says why.
+
+The field is claimed: it is not in the record's `verified` list. A registration that declares no apply path has no
+`apply_path`.
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field

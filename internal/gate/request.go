@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/kinds"
@@ -102,8 +103,14 @@ type ChangeRequest struct {
 	// Description is the change of a kind loaded from a pack (SDK-2): a clearance.change-description/v1 whose
 	// target and source are the request's app, env, cluster, repo, pr, head and base. nil for every other change.
 	Description *describe.Description
+	// ApplyPath is the apply path the provider declares (SDK-10, D-8): github-environment, role-trust, admission or
+	// none; "" when it declares none (the Terraform gate, `clearance register`, an older SDK).
+	ApplyPath string
 	// loaded is the description's kind, set by Register from the kinds in force before it classifies.
 	loaded *kinds.Loaded
+	// applyPath is the declared apply path as the core found it, set by Register before it classifies (nil when none
+	// is declared).
+	applyPath *applypath.Result
 	// modelFrom is where Register filled the From of a plugin's added model values from (CF-43, fillLastModel),
 	// keyed by modelKey; the reason names it. nil when nothing was filled.
 	modelFrom map[string]modelSource
@@ -165,7 +172,7 @@ const (
 
 var requestKeys = setOf("enforcement", "app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposerKind", "provenanceReason", "unvouchedCommits", "source", "owner",
 	"protected", "treeDigest", "paths", "linesChanged", "objects", "checks", "policy", "policyCommit", "admission", "agent", "taskId", "definition", "subject",
-	"description")
+	"description", "applyPath")
 var objectKeys = setOf("apiVersion", "kind", "namespace", "name", "op", "fields", "images", "digest", "values")
 var definitionKeys = setOf("name", "path", "old", "new")
 
@@ -295,6 +302,13 @@ func ParseRequest(v any) (ChangeRequest, error) {
 			return r, bad("enforcement is %s or %s", EnforcementEnforce, EnforcementRecordOnly)
 		}
 		r.Enforcement = str
+	}
+	if v, present := d["applyPath"]; present && v != nil {
+		str, isStr := v.(string)
+		if !isStr || !applypath.Valid(str) {
+			return r, bad("applyPath is one of %s", strings.Join(applypath.Declared, ", "))
+		}
+		r.ApplyPath = str
 	}
 	r.TreeDigest = s("treeDigest", nil, plan == nil && desc == nil, "")
 	if err != nil {

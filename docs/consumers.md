@@ -317,6 +317,7 @@ release asset.
 | `clearance-core.json` | 1.4.0 | v0.77.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
+| `clearance-api.json` | 1.5.0 | v0.77.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
 Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
