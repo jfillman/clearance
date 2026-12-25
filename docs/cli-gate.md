@@ -285,6 +285,29 @@ reaches Clearance; the pack's fixture tests pass; the evidence chain verifies. T
 gate holds every tier while Clearance is unreachable), though the test asks for L1. The CI job `gate-action` lints the action, lints both
 packs and dry-runs the hold of both examples (a real `helm template`, a stand-in `flyway info`).
 
+To run the suite on your own gate from a shell, give `clearance conformance` your signed pack. It reads the core's
+variables ([configuration](core/configuration.md)). Your gate also serves the suite's test-only control interface
+([provider-protocol.md](provider-protocol.md#gate-sdk-4)) from an adapter you write; here it listens on port 9090.
+The example gates' adapters are in the repository's tests, not in the `clearance` binary.
+
+This signs a copy of the Flyway example's pack with a throwaway key (stock cosign,
+[signing a pack](change-description.md#kind-packs-sdk-2-beta)). Run it from a checkout of the repository. Never list
+a throwaway key on a real core.
+
+```sh
+mkdir kind-test
+cp examples/gates/flyway/pack.json kind-test/
+cd kind-test
+COSIGN_PASSWORD= cosign generate-key-pair
+digest=$(sha256sum pack.json | cut -d' ' -f1)
+printf '{"_type": "https://in-toto.io/Statement/v1", "subject": [{"name": "pack.json", "digest": {"sha256": "%s"}}], "predicateType": "https://clearancehq.dev/kind-pack/v1", "predicate": {}}' "$digest" > statement.json
+COSIGN_PASSWORD= cosign attest-blob --key cosign.key --statement statement.json --bundle pack.json.sigstore.json \
+  --use-signing-config=false --tlog-upload=false --yes
+CLEARANCE_KIND_PACKS=pack.json CLEARANCE_KIND_SIGNERS='[{"publicKeyFile": "cosign.pub"}]' \
+  clearance conformance --provider http://127.0.0.1:9090 --role gate --kind com.example.flyway-migration \
+  --report conformance.json
+```
+
 ## Readback and drift (SDK-11, experimental)
 
 Status: **Built, Experimental.** Tested against `clearance core --memory` with the Flyway example
@@ -361,8 +384,6 @@ readback:
 
 ## What is not built
 
-- A flag of `clearance conformance` for kind packs: a pack kind's gate role runs from Go (`conformance.Run` with
-  `Options.KindPacks`).
 - The packet's value-checked lines (SDK-11, [above](#readback-and-drift-sdk-11-experimental)).
 - The core's own check of `role-trust` and `admission` (both recorded as claimed).
 - Allow-and-record during an outage: the CLI gate holds every tier.
