@@ -146,6 +146,7 @@ vocabulary:
   automationSubjects: []
   automationIssuers: []
   # CLEARANCE_APPROVER_ALIASES: each entry names one person by all the names they sign in under, "a=b=c" (default none)
+  # @docs level=2 feature=signin
   approverAliases: []
   # CLEARANCE_V0_PROVIDER: name/version for rows written before providers were recorded (default unrecorded/unrecorded)
   v0Provider: ""
@@ -471,7 +472,7 @@ oidc:
   # CLEARANCE_OIDC_JWKS_URL (default <issuer>/keys) and CLEARANCE_OIDC_USER_CLAIM (default email).
   # @docs level=2 feature=signin
   jwksURL: ""
-  # @docs level=4 feature=signin
+  # @docs level=2 feature=signin
   userClaim: ""
   # CLEARANCE_OIDC_KEY_REFRESH and _KEY_MAX_STALE: how the issuer's signing keys are kept. Fetched again every keyRefresh (1m to
   # 1h, default 5m) by a timer; if the issuer cannot be reached the last good keys stay in use, with a warning, for keyMaxStale
@@ -1388,6 +1389,7 @@ networkPolicy:
   # The Kubernetes API server, for TokenReview (or, with auth.workload.mode=jwks, the issuer discovery endpoints). It is not a pod, so it is an ipBlock: narrow cidrs to your API
   # server's endpoint addresses (kubectl get endpoints kubernetes) where you can.
   kubeAPIServer:
+    # @docs level=2 feature=base
     cidrs: ["0.0.0.0/0"]
     ports: [443, 6443]
     # On Cilium a NetworkPolicy ipBlock never matches the API server (it is the kube-apiserver entity, not a

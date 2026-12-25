@@ -57,10 +57,10 @@ files name Argo CD's namespace as `argocd`; change it if yours differs.
 - **The database Secret**, `clearance-db`, with the connection string under the key `uri`. No secret goes into Git. Make it
   in one of two ways:
 
-  By hand:
+  By hand. Run this line by itself, then paste `postgres://<user>:<password>@<host>:5432/<database>`. It is not shown, and not kept
+  in the shell's history:
 
   ```shell
-  # paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown and not kept in the shell's history
   read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
   ```
 

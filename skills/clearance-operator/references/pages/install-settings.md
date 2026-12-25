@@ -45,10 +45,12 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | What | Why | Settings | How |
 |---|---|---|---|
 | People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
+| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `vocabulary.approverAliases` | [Below](#names-that-match) |
 | Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `vocabulary.gateOutsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
 | The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `signing.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
+| The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](https://docs.clearancehq.dev/backup.md) |
 | Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](https://docs.clearancehq.dev/core/ledger.md#ledger-alerts) |
 
@@ -57,6 +59,31 @@ empty, it tries `<issuer>/keys`, which many providers do not have.
 
 If the identity provider is outside the cluster, open the way to it in `networkPolicy.extraEgress`. If
 people are outside the cluster, they also need [a route](#your-platform) to the core.
+
+### Names that match
+
+Nobody may clear a change that they wrote. Clearance knows the author only by the name that CI sent with the change, and compares
+it with the name of the person who signs in. `alice@example.com` and the Git login `alice` are two names, so the rule stops nobody,
+and nothing warns you. Do one of these:
+
+- set `oidc.userClaim` to a claim that holds the Git login; or
+- list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
+
+**Then prove it.** Let someone from the owner group write a harmless tier 2 change and try to clear it. Clearance must refuse with
+[`DG-PROPOSER`](https://docs.clearancehq.dev/gate/exceptions.md). If it does not, authors can approve their own changes.
+[The people behind a change](https://docs.clearancehq.dev/gate/people.md#the-people-behind-a-change-built) has the whole rule.
+
+### The API server's address
+
+The core asks the Kubernetes API server who its callers are. This shows the addresses:
+
+```shell
+kubectl -n default get endpointslices -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[*].endpoints[*].addresses[*]}{"\n"}'
+```
+
+Put each one in `networkPolicy.kubeAPIServer.cidrs`, such as `192.0.2.30/32`. **On a managed cluster the addresses can change**, and
+then every caller gets a 401. Give the range of the subnets they come from. If you do not know it, keep the default, and know that it
+is open.
 
 ## Level 3: when you need it
 
@@ -89,7 +116,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [AuthZEN](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
 | [Policy bundles](https://docs.clearancehq.dev/core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
 | [Agent definitions](https://docs.clearancehq.dev/clearance-api.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
-| [Business reference](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record, as a keyed hash. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
+| [Business reference](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
 
 ### Evidence
 

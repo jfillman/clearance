@@ -10,6 +10,9 @@ oidc:
   jwksURL: https://idp.example.com/oauth2/keys   # jwks_uri in <issuer>/.well-known/openid-configuration
   audience: clearance
   allowedUsers: ["*@example.com"]
+  # THE NAMES MUST MATCH. Otherwise the author of a change can approve it. People sign in here by email address. If CI names
+  # authors by their Git login, set userClaim to a claim that holds the login, or list both names in approverAliases below.
+  # userClaim: preferred_username
 
 # Who may deny any held change and open break-glass.
 admins: ["user:alice@example.com"]
@@ -24,6 +27,8 @@ directory:
 # A tier 3 change also needs a person from one of these groups: group:default/<the name in the directory above>.
 vocabulary:
   gateOutsideGroups: ["group:default/reviewers"]
+  # One entry for each person: the sign-in name and the Git login.
+  approverAliases: ["alice@example.com=alice", "bob@example.com=bob", "carol@example.com=carol"]
 
 # The key that signs the token of each cleared change.
 signing:
@@ -54,6 +59,8 @@ core:
     enabled: true
 
 networkPolicy:
+  # kubeAPIServer:
+  #   cidrs: [192.0.2.30/32]   # your API server. The default is every address; docs/install/settings.md shows how to find it.
   core:
     metricsFrom:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
