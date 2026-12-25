@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+# The Argo CD install test (DOC-16; docs/install/argocd.md), on a kind cluster that kubectl already points at
+# (.github/workflows/chart.yaml, job argocd-install). It installs docs/examples/argocd from a Git repository with a real
+# Argo CD, upgrades it by a changed version in Git, and compares what Argo CD applied with a `helm install` of the same
+# values. Nothing from Airframe, Glidepath or Autopilot is installed, and no External Secrets Operator: the database
+# Secret is made by hand, as the page shows.
+#
+#   PREV_VERSION     a published release (X.Y.Z): its chart and image come from ghcr.io, as a reader's do
+#   CHART            the candidate's chart directory (charts/clearance)
+#   CANDIDATE        the version the candidate is packaged as (X.Y.Z-ci): never published
+#   CANDIDATE_IMAGE  the candidate's image, in the local docker daemon
+#   ARGOCD_CHART_VERSION, ARGOCD_VERSION   the argo-cd chart, and the Argo CD it must turn out to run
+#   KIND_CLUSTER     the kind cluster's name (default clearance)
+#   ARGOCD_CHART_CACHE   a directory that keeps the argo-cd chart tarball between runs
+#
+# What each part proves:
+#   1. Helm, the second way: the page's `helm install` of PREV_VERSION from ghcr.io, the upgrade to the candidate, and
+#      `helm test` on each. `helm get manifest` of both is what Argo CD's objects are compared with.
+#   2. Argo CD, the published chart: the example folder with only its placeholders filled in, chart and image pulled
+#      from ghcr.io. Synced and Healthy, the page's chain check, the objects equal Helm's. The chart in this checkout is
+#      NOT tested by this part.
+#   3. Argo CD, the chart in this checkout: it is not published, so it is served by a registry in the test. One commit
+#      moves the example to that registry at the same version (the published chart's own bytes); the next commit changes
+#      only targetRevision, and that is the upgrade. The chain still holds what was recorded before it.
+# NOT covered: secrets/clearance-db.yaml (it needs the operator and a store), a rollback, and the other charts.
+set -euo pipefail
+
+: "${PREV_VERSION:?}" "${CHART:?}" "${CANDIDATE:?}" "${CANDIDATE_IMAGE:?}" "${ARGOCD_CHART_VERSION:?}" "${ARGOCD_VERSION:?}"
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+# shellcheck source=tools/retry.sh
+. "$root/tools/retry.sh"
+cluster=${KIND_CLUSTER:-clearance}
+ns=clearance
+published=ghcr.io/jfillman/charts
+image=ghcr.io/jfillman/clearance
+# The pods' addresses in a kind cluster (its default podSubnet): where the test's Postgres is.
+pod_cidr=10.244.0.0/16
+registry_image=registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+work=$(mktemp -d)
+chmod 755 "$work" # the git host reads it as another user; nothing secret is written here
+fail=0
+note() { echo "$*"; echo "- $*" >> "$summary"; }
+step() { echo "== [${SECONDS}s] $*"; }
+
+dump() {
+  echo "::group::diagnostics"
+  kubectl -n argocd get applications -o yaml || true
+  kubectl get pods,svc,networkpolicy -A -o wide || true
+  kubectl get events -A --sort-by=.lastTimestamp | tail -n 60 || true
+  kubectl -n "$ns" describe pods || true
+  kubectl -n "$ns" logs deploy/clearance-core --tail=200 || true
+  kubectl -n "$ns" logs deploy/clearance-api --tail=100 || true
+  kubectl -n argocd logs deploy/argocd-repo-server -c repo-server --tail=100 || true
+  kubectl -n argocd logs statefulset/argocd-application-controller --tail=100 || true
+  docker logs --tail 50 clearance-registry || true
+  docker logs --tail 50 clearance-git || true
+  echo "::endgroup::"
+}
+finish() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then dump; fi
+  docker rm -f clearance-registry clearance-git > /dev/null 2>&1 || true
+}
+trap finish EXIT
+
+echo "### Argo CD install test (Argo CD $ARGOCD_VERSION, $PREV_VERSION to the checkout as $CANDIDATE)" >> "$summary"
+node=$(kind get nodes --name "$cluster" | head -1)
+address() { docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' "$1"; } # reachable from the pods and the runner
+
+# ---- the charts: the published one as it is, and the checkout's, in a registry of the test's own ---------------------
+step "the charts and the images"
+retry docker pull -q "$registry_image"
+docker run -d --name clearance-registry --network kind "$registry_image" > /dev/null
+registry="$(address clearance-registry):5000"
+retry curl -fsS -o /dev/null "http://$registry/v2/"
+mkdir -p "$work/charts"
+retry helm pull "oci://$published/clearance" --version "$PREV_VERSION" -d "$work/charts"
+helm package "$CHART" --version "$CANDIDATE" --app-version "$CANDIDATE" -d "$work/charts"
+for v in "$PREV_VERSION" "$CANDIDATE"; do
+  helm push "$work/charts/clearance-$v.tgz" "oci://$registry/charts" --plain-http
+done
+# The candidate's image under the name the chart gives it, so no value of the example is overridden. No registry has that
+# tag: a pod that runs it runs this checkout's image.
+docker tag "$CANDIDATE_IMAGE" "$image:v$CANDIDATE"
+kind load docker-image "$image:v$CANDIDATE" --name "$cluster"
+retry docker exec "$node" crictl pull "$image:v$PREV_VERSION" > /dev/null
+
+# ---- the example folder in a Git repository -------------------------------------------------------------------------
+step "the Git repository"
+mkdir -p "$work/host/repos" "$work/repos"
+(cd "$root" && CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$work/host/cmpsmoke" ./tools/cmpsmoke)
+docker build -q -f "$root/tools/cmpsmoke/Dockerfile" -t clearance-git-host:ci "$work/host" > /dev/null
+git init -q --bare -b main "$work/repos/gitops.git"
+docker run -d --name clearance-git --network kind -v "$work/repos:/srv/git:ro" clearance-git-host:ci \
+  -listen :8080 -log /tmp/register.log -port-file /tmp/port -token "" -git-root /srv/git > /dev/null
+git_url="http://$(address clearance-git):8080/git/gitops.git"
+gitops=$work/gitops
+git init -q -b main "$gitops"
+git -C "$gitops" remote add origin "$work/repos/gitops.git"
+cp -R "$root/docs/examples/argocd" "$gitops/clearance"
+# fill FILE OLD NEW: replace a placeholder that is there exactly once, as a reader does. Nothing else is changed.
+fill() {
+  python3 - "$gitops/clearance/$1" "$2" "$3" <<'PY'
+import sys
+path, old, new = sys.argv[1:]
+text = open(path).read()
+assert text.count(old) == 1, "%s: %r is there %d times, not once" % (path, old, text.count(old))
+open(path, "w").write(text.replace(old, new))
+PY
+}
+fill bootstrap.yaml https://git.example.com/platform/gitops.git "$git_url"
+fill apps/clearance-app.yaml https://git.example.com/platform/gitops.git "$git_url"
+fill apps/clearance-app.yaml "targetRevision: CLEARANCE_VERSION" "targetRevision: $PREV_VERSION"
+fill values/clearance-values.yaml 10.0.12.0/24 "$pod_cidr"
+values=$gitops/clearance/values/clearance-values.yaml
+commit() { # MESSAGE: commit everything and push it, which is all that a change to the install is
+  git -C "$gitops" add -A
+  git -C "$gitops" -c user.name=ci -c user.email=ci@example.test -c commit.gpgsign=false commit -q -m "$1"
+  git -C "$gitops" push -q origin main
+}
+commit "Clearance $PREV_VERSION"
+retry git ls-remote "$git_url" main
+
+# ---- what must exist first ------------------------------------------------------------------------------------------
+prerequisites() { # the namespace, an empty Postgres and the database Secret, as the page has them
+  kubectl create namespace "$ns"
+  local pw
+  pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  printf %s "$pw" | kubectl -n "$ns" create secret generic clearance-db-password --from-file=password=/dev/stdin > /dev/null
+  printf %s "postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" |
+    kubectl -n "$ns" create secret generic clearance-db --from-file=uri=/dev/stdin > /dev/null
+  kubectl -n "$ns" apply -f "$here/postgres.yaml"
+  kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
+}
+
+# ---- 1. Helm, the second way ----------------------------------------------------------------------------------------
+step "Helm: install $PREV_VERSION, upgrade to the checkout"
+prerequisites
+helm_state() { # VERSION: the manifest and the test hook of the release as it is now, and helm test
+  helm get manifest clearance -n "$ns" > "$work/helm-$1.yaml"
+  helm get hooks clearance -n "$ns" > "$work/hooks-$1.yaml"
+  grep -q 'name: clearance-chain-verify' "$work/hooks-$1.yaml" # so that its absence under Argo CD means something
+  if helm test clearance -n "$ns" --logs; then note "PASS Helm: $1 is installed and helm test verifies the chain"
+  else note "FAIL Helm: helm test of $1"; fail=1; fi
+}
+helm install clearance "oci://$published/clearance" --version "$PREV_VERSION" -n "$ns" -f "$values" --wait --timeout 5m
+helm_state "$PREV_VERSION"
+helm upgrade clearance "oci://$registry/charts/clearance" --plain-http --version "$CANDIDATE" -n "$ns" -f "$values" --wait --timeout 5m
+helm_state "$CANDIDATE"
+helm uninstall clearance -n "$ns" --wait
+kubectl delete namespace "$ns" --wait --timeout=180s
+
+# ---- Argo CD ----------------------------------------------------------------------------------------------------------
+step "Argo CD $ARGOCD_VERSION"
+argocd_chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${ARGOCD_CHART_CACHE:-$work/argocd-chart}")
+argocd_args=(argocd "$argocd_chart" -n argocd --set dex.enabled=false --set notifications.enabled=false)
+# Pull its images first, with retries. The chart's redis comes from a mirror that refuses anonymous runners for minutes
+# at a time: take Docker Hub's copy of the same tag then (tools/cmp-conformance.sh does the same).
+helm template "${argocd_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u > "$work/argocd-images"
+test -s "$work/argocd-images"
+while read -r img; do
+  if RETRY_TRIES=3 retry docker exec "$node" crictl pull "$img" > /dev/null < /dev/null; then continue; fi
+  hub="docker.io/library/${img#*/docker/library/}"
+  [ "$hub" != "docker.io/library/$img" ] || { echo "cannot pull $img"; exit 1; }
+  retry docker exec "$node" crictl pull "$hub" > /dev/null < /dev/null
+  docker exec "$node" ctr -n k8s.io images tag --force "$hub" "$img" > /dev/null < /dev/null
+done < "$work/argocd-images"
+helm install "${argocd_args[@]}" --create-namespace --wait --timeout 8m > /dev/null
+running=$(kubectl -n argocd get deploy argocd-repo-server -o jsonpath='{.spec.template.spec.containers[?(@.name=="repo-server")].image}')
+[ "${running##*:}" = "$ARGOCD_VERSION" ] || { echo "the repo-server runs $running, not Argo CD $ARGOCD_VERSION"; exit 1; }
+# Only because the test's registry has no TLS. The published registry needs no entry.
+kubectl apply -f - <<Y
+apiVersion: v1
+kind: Secret
+metadata:
+  name: test-registry
+  namespace: argocd
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData: {type: helm, name: test-registry, url: "$registry/charts", enableOCI: "true", insecureOCIForceHttp: "true"}
+Y
+
+wait_synced() { # REPO VERSION: until Argo CD has synced the Application from that registry at that version, Healthy
+  local state="" i
+  # Argo CD polls Git every three minutes; ask it to look now.
+  kubectl -n argocd annotate application clearance-apps argocd.argoproj.io/refresh=normal --overwrite > /dev/null
+  for i in $(seq 1 120); do
+    state=$(kubectl -n argocd get application clearance -o json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    app = json.load(sys.stdin)
+except ValueError:
+    print("no Application yet"); sys.exit()
+s = app.get("status", {})
+sync = s.get("sync", {})
+chart = (sync.get("comparedTo", {}).get("sources") or [{}])[0]
+print(sync.get("status"), s.get("health", {}).get("status"), (s.get("operationState") or {}).get("phase"),
+      chart.get("repoURL"), (sync.get("revisions") or [None])[0])
+for c in s.get("conditions", []):
+    print(c["type"], c["message"][:400])') || state="unreadable"
+    if [ "$state" = "Synced Healthy Succeeded $1 $2" ]; then
+      kubectl -n "$ns" rollout status deploy/clearance-core --timeout=120s
+      kubectl -n "$ns" rollout status deploy/clearance-api --timeout=120s
+      note "PASS Argo CD: the Application is Synced and Healthy at $2 from $1"
+      return 0
+    fi
+    if [ $((i % 10)) = 0 ]; then echo "waiting for $2 from $1: $state"; fi
+    sleep 5
+  done
+  note "FAIL Argo CD: not Synced and Healthy at $2 from $1: $state"
+  return 1
+}
+
+same_as_helm() { # VERSION: what Argo CD applied is what helm install applied, and the image is that version's
+  if python3 - "$work/helm-$1.yaml" "$ns" <<'PY'
+import difflib, json, subprocess, sys, yaml
+
+def get(*args):
+    return json.loads(subprocess.run(["kubectl", "get", "-o", "json", *args], check=True, stdout=subprocess.PIPE).stdout)
+
+def clean(v):
+    if isinstance(v, dict):
+        return {k: clean(x) for k, x in v.items() if x is not None}
+    return [clean(x) for x in v] if isinstance(v, list) else v
+
+def normal(obj):
+    """Without what the two tools add around the chart's own output: Argo CD's tracking id, and the release namespace."""
+    obj = clean(obj)
+    meta = obj["metadata"]
+    if meta.get("namespace") == sys.argv[2]:
+        del meta["namespace"]
+    notes = {k: v for k, v in meta.get("annotations", {}).items() if k != "argocd.argoproj.io/tracking-id"}
+    meta.pop("annotations", None)
+    if notes:
+        meta["annotations"] = notes
+    return obj
+
+def keyed(objs):
+    return {"%s %s %s" % (o["apiVersion"], o["kind"], o["metadata"]["name"]): normal(o) for o in objs}
+
+helm = keyed(d for d in yaml.safe_load_all(open(sys.argv[1])) if d)
+applied = []
+for r in get("application", "clearance", "-n", "argocd")["status"]["resources"]:
+    kind = ".".join([r["kind"], r["version"], r["group"]]) if r.get("group") else r["kind"]
+    live = get(kind, r["name"], *(["-n", r["namespace"]] if r.get("namespace") else []))
+    # The object as Argo CD sent it, before the API server's defaults.
+    applied.append(json.loads(live["metadata"]["annotations"]["kubectl.kubernetes.io/last-applied-configuration"]))
+argo = keyed(applied)
+text = lambda objs: json.dumps(objs, indent=1, sort_keys=True).splitlines()
+print("%d objects from Helm, %d from Argo CD" % (len(helm), len(argo)))
+for line in difflib.unified_diff(text(helm), text(argo), "helm", "argocd", lineterm=""):
+    print(line)
+sys.exit(0 if helm == argo and len(helm) >= 5 else 1)
+PY
+  then note "PASS Argo CD: the applied objects equal helm install's at $1"
+  else note "FAIL Argo CD: the applied objects differ from helm install's at $1"; fail=1; fi
+  local got
+  got=$(kubectl -n "$ns" get deploy clearance-core -o jsonpath='{.spec.template.spec.containers[?(@.name=="core")].image}')
+  if [ "$got" = "$image:v$1" ]; then note "PASS the core runs $got"; else note "FAIL the core runs $got, not $image:v$1"; fail=1; fi
+  # Argo CD does not run the chart's test hook, which is why the page gives a command (Helm's release has the hook, above).
+  if [ -z "$(kubectl -n "$ns" get pod clearance-chain-verify --ignore-not-found -o name)" ]; then
+    note "PASS Argo CD did not create the chart's helm test pod"
+  else note "FAIL Argo CD created the chart's helm test pod: docs/install/argocd.md says it does not"; fail=1; fi
+}
+
+chain() { # [ARGS]: the page's chain check; prints "<count>:<head>"
+  local out
+  out=$(kubectl -n "$ns" exec deploy/clearance-core -- /clearance chain verify "$@") || { echo "$out" >&2; return 1; }
+  echo "$out" >&2
+  sed -nE 's/^ok ([0-9]+) head ([0-9a-f]{64})$/\1:\2/p' <<< "$out" | grep .
+}
+
+# ---- 2. the published chart -------------------------------------------------------------------------------------------
+step "Argo CD: the example folder at $PREV_VERSION, from ghcr.io"
+prerequisites
+kubectl apply -f "$gitops/clearance/bootstrap.yaml"
+wait_synced "$published" "$PREV_VERSION"
+same_as_helm "$PREV_VERSION"
+before=$(chain)
+note "PASS the page's chain check at $PREV_VERSION: ${before%%:*} records"
+
+# The caller the example's values name (ci/deploy-gate) registers a change, so the upgrade has a record to carry. The
+# answer, cleared or held, is the gate's business; that it was recorded is checked on the chain.
+kubectl create namespace ci
+kubectl -n ci create serviceaccount deploy-gate
+kubectl apply -f - <<Y
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rendered, namespace: ci}
+data:
+  app.yaml: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: {name: shop, namespace: shop}
+    data: {greeting: hello}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: register, namespace: ci}
+spec:
+  serviceAccountName: deploy-gate
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: register
+      image: $image:v$PREV_VERSION
+      args: [register, --url, "http://clearance-core.$ns.svc:8080", --token-file, /var/run/clearance/token, --app, shop,
+             --env, prod, --cluster, example, --after, /rendered, --repo, example/shop, --head,
+             "0123456789abcdef0123456789abcdef01234567", --pr, "1", --proposer, "user:example"]
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumeMounts:
+        - {name: token, mountPath: /var/run/clearance, readOnly: true}
+        - {name: rendered, mountPath: /rendered/app.yaml, subPath: app.yaml}
+  volumes:
+    - name: token
+      projected: {sources: [{serviceAccountToken: {path: token, audience: clearance, expirationSeconds: 3600}}]}
+    - {name: rendered, configMap: {name: rendered}}
+Y
+for _ in $(seq 1 60); do
+  case "$(kubectl -n ci get pod register -o jsonpath='{.status.phase}')" in Succeeded | Failed) break ;; esac
+  sleep 2
+done
+kubectl -n ci logs register || true
+recorded=$(chain)
+if [ "${recorded%%:*}" -gt "${before%%:*}" ]; then
+  note "PASS the caller in the example's values registered a change: ${recorded%%:*} records"
+else
+  note "FAIL the caller in the example's values recorded nothing (${before%%:*} records before, ${recorded%%:*} after)"; fail=1
+fi
+
+# ---- 3. the upgrade to the chart in this checkout ---------------------------------------------------------------------
+step "Argo CD: the same version from the test's registry"
+fill apps/clearance-app.yaml "repoURL: $published " "repoURL: $registry/charts "
+commit "Take the chart from the test's registry"
+wait_synced "$registry/charts" "$PREV_VERSION"
+
+step "Argo CD: the upgrade, by a changed version in Git"
+fill apps/clearance-app.yaml "targetRevision: $PREV_VERSION" "targetRevision: $CANDIDATE"
+commit "Clearance $CANDIDATE"
+changed=$(git -C "$gitops" diff --numstat HEAD~1)
+[ "$changed" = "$(printf '1\t1\tclearance/apps/clearance-app.yaml')" ] || { echo "the upgrade commit is more than one line: $changed"; exit 1; }
+wait_synced "$registry/charts" "$CANDIDATE"
+same_as_helm "$CANDIDATE"
+after=$(chain --anchor "$recorded")
+note "PASS the chain verifies after the upgrade (${after%%:*} records) and still holds the ${recorded%%:*} from before it"
+
+exit "$fail"

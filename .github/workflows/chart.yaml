@@ -2,7 +2,8 @@ name: chart
 # charts/clearance: helm lint, render tests (internal/tools/charttest) and kubeconform, then the install test on a fresh kind
 # cluster with no Airframe, Glidepath or Autopilot: a plain Postgres, the chart from this checkout, the image built
 # from this checkout, and a fake provider (tools/chart-install-test). release.yaml reruns the install test on the
-# published chart and image. release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
+# published chart and image. The argocd-install job installs and upgrades docs/examples/argocd with a real Argo CD
+# (tools/chart-install-test/argocd.sh). release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
 # before it builds anything.
 on:
   # A pull request runs this once, through pull_request: a push run on its branch would only repeat it. A branch without a
@@ -180,3 +181,70 @@ jobs:
           AGENT_IMAGE_REPO: clearance-argocd-agent
           AGENT_IMAGE_TAG: ci
         run: tools/chart-install-test/gate.sh
+
+  # DOC-16: the main way to install, as docs/install/argocd.md has it. A real Argo CD installs the example folder
+  # (docs/examples/argocd) from a Git repository: first the last published release, chart and image from ghcr.io, then, by a
+  # changed version in Git, the chart and image of this checkout from a registry in the test. What Argo CD applied must equal
+  # what `helm install` applies with the same values, and the evidence chain must verify and carry over
+  # (tools/chart-install-test/argocd.sh says what each part proves). The Argo CD is the current minor cmp.yaml tests;
+  # docs/install/argocd.md names it: keep the three in step. The test's registry has no TLS, which Argo CD v3.4.6
+  # does not support for a Helm source, so the oldest Argo CD cmp.yaml tests cannot run this job as it is.
+  argocd-install:
+    runs-on: ubuntu-latest
+    needs: render
+    timeout-minutes: 45
+    env:
+      ARGOCD_VERSION: v3.6.2
+      ARGOCD_CHART_VERSION: 10.18.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: pip install pyyaml
+      # The release before: the newest tag at or below VERSION that does not contain HEAD, so a release run does not pick
+      # itself and a release line does not pick a newer minor. A release that is still being published has a tag and no
+      # chart yet: the one before it is used then, with a warning.
+      - name: the release to start from, and the candidate's version
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tags="$(git tag -l 'v*' --no-contains HEAD | python3 -c '
+          import re, sys
+          key = lambda v: tuple(int(n) for n in v.lstrip("v").split("."))
+          tags = [t.strip() for t in sys.stdin if re.fullmatch(r"v\d+\.\d+\.\d+", t.strip())]
+          print(*sorted((t for t in tags if key(t) <= key(sys.argv[1])), key=key, reverse=True)[:3])' "$version")"
+          prev=""
+          for t in $tags; do
+            if helm show chart oci://ghcr.io/jfillman/charts/clearance --version "${t#v}" > /dev/null; then prev="${t#v}"; break; fi
+            echo "::warning::$t has no published chart yet; trying the release before it"
+          done
+          test -n "$prev" || { echo "::error::no published release to start from"; exit 1; }
+          echo "from $prev to this checkout, as $version-ci"
+          echo "PREV_VERSION=$prev" >> "$GITHUB_ENV"
+          echo "CANDIDATE=$version-ci" >> "$GITHUB_ENV"
+      - run: docker build --build-arg VERSION=ci -t clearance:ci .
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/argocd-charts
+          key: argocd-chart-${{ env.ARGOCD_CHART_VERSION }}
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - name: Argo CD install test
+        env:
+          CHART: charts/clearance
+          CANDIDATE_IMAGE: clearance:ci
+          KIND_CLUSTER: clearance
+          ARGOCD_CHART_CACHE: ${{ runner.temp }}/argocd-charts
+        run: tools/chart-install-test/argocd.sh

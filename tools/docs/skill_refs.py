@@ -49,6 +49,7 @@ AUDIENCE = "operate"
 # Full copies: what the install prompt has an assistant read first, upgrading and troubleshooting by symptom.
 # src under docs/ -> name under references/pages/.
 PAGES = (
+    ("install/argocd.md", "install-argocd.md"),
     ("install/chart.md", "install.md"),
     ("install/values.md", "install-values.md"),
     ("install/values-workloads.md", "install-values-workloads.md"),

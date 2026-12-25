@@ -74,6 +74,46 @@ class CheckPages(unittest.TestCase):
             self.assertEqual(len(f), 1, (cmd, f))
             self.assertIn("docs/p.md:%d: a fixed Clearance version" % (GOOD.count("\n") + 2), f[0])
 
+    def test_a_fixed_version_in_quotes_fails(self):
+        chart = "oci://ghcr.io/jfillman/charts/clearance"
+        app = "argocd app create clearance --repo ghcr.io/jfillman/charts "
+        source = "sources:\n  - chart: clearance\n    targetRevision: "
+        for q in "\"'":
+            for text in ("helm install clearance %s --version %s0.75.0%s" % (chart, q, q),
+                         "helm upgrade clearance --version=%s0.75.0%s %s" % (q, q, chart),
+                         "helm upgrade clearance %s%s%s --version %sv0.75.0%s" % (q, chart, q, q, q),
+                         "clearance upgrade check --to %sv0.75.0%s" % (q, q),
+                         "clearance upgrade check --to=%sv0.75.0%s" % (q, q),
+                         app + "--helm-chart clearance --revision %s0.75.0%s" % (q, q),
+                         app + "--revision=%s0.75.0%s --helm-chart %sclearance%s" % (q, q, q, q),
+                         source + "%s0.75.0%s" % (q, q)):
+                f = check_pages.check_versions("docs/p.md", "p.md", text + "\n")
+                self.assertEqual(len(f), 1, (text, f))
+
+    def test_quoted_placeholders_and_other_charts_pass(self):
+        chart = "oci://ghcr.io/jfillman/charts/clearance"
+        other = "argocd app create db --repo https://charts.example.com "
+        source = "sources:\n  - chart: %s\n    targetRevision: "
+        for q in "\"'":
+            for text in ("helm install clearance %s --version %s{{ clearance_version }}%s" % (chart, q, q),
+                         "helm install db oci://registry.example.com/charts/postgres --version %s1.2.3%s" % (q, q),
+                         "clearance upgrade check --to %s{{ clearance_tag }}%s" % (q, q),
+                         "argocd app set clearance --helm-chart clearance --revision %s{{ clearance_version }}%s" % (q, q),
+                         other + "--helm-chart %spostgres%s --revision %s1.2.3%s" % (q, q, q, q),
+                         source % "clearance" + "%s{{ clearance_version }}%s" % (q, q),
+                         source % "postgres" + "%s1.2.3%s" % (q, q)):
+                self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text + "\n"), [], text)
+
+    def test_each_command_on_a_line_is_judged_alone(self):
+        ours = "helm install clearance oci://ghcr.io/jfillman/charts/clearance --version "
+        other = "helm install db oci://registry.example.com/charts/postgres --version 1.2.3"
+        for sep in ("; ", " && ", " || ", " | "):
+            for text in (ours + "{{ clearance_version }}" + sep + other, other + sep + ours + "{{ clearance_version }}",
+                         "clearance upgrade check --url https://c.example.com" + sep + "tool --to 1.2.3"):
+                self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text + "\n"), [], text)
+            for text in (ours + "0.75.0" + sep + other, other + sep + ours + "0.75.0"):
+                self.assertEqual(len(check_pages.check_versions("docs/p.md", "p.md", text + "\n")), 1, text)
+
     def test_a_version_from_the_build_or_in_prose_passes(self):
         text = ("helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }}\n"
                 "clearance upgrade check --to {{ clearance_tag }} --provider argocd-agent=0.74.0\n"
@@ -81,6 +121,50 @@ class CheckPages(unittest.TestCase):
         self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text), [])
         note = "helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.76.1\n"
         self.assertEqual(check_pages.check_versions("docs/n.md", "upgrade/notes-by-release.md", note), [])
+
+    def test_a_fixed_version_in_an_application_fails(self):
+        chart = "repoURL: ghcr.io/jfillman/charts", "chart: clearance"
+        for lines, n in (
+                (("sources:", "  - " + chart[0], "    " + chart[1], "    targetRevision: 0.75.0"), 4),
+                (("sources:", "  - targetRevision: \"0.75.0\"", "    helm:", "      valueFiles:", "        - $values/v.yaml",
+                  "    # the chart", "    chart: clearance-observe-k8s"), 2),
+                (("source:", "  repoURL: oci://ghcr.io/jfillman/charts/clearance", "  path: .", "  targetRevision: v0.75.0"), 4),
+                (("sources: [{%s, %s, targetRevision: 0.75.0}]" % chart,), 1),
+                (("argocd app create clearance --repo ghcr.io/jfillman/charts --helm-chart clearance --revision 0.75.0",), 1)):
+            text = "\n".join(lines) + "\n"
+            f = check_pages.check_versions("docs/p.md", "p.md", text)
+            self.assertEqual(len(f), 1, (text, f))
+            self.assertIn("docs/p.md:%d: a fixed Clearance version" % n, f[0])
+
+    def test_another_charts_version_or_one_from_the_build_passes(self):
+        text = ("sources:\n  - repoURL: ghcr.io/jfillman/charts\n    chart: clearance\n"
+                "    targetRevision: {{ clearance_version }}\n"
+                "  - repoURL: https://charts.example.com\n    chart: postgres\n    targetRevision: 1.2.3\n"
+                "  - repoURL: https://git.example.com/platform/gitops.git\n    targetRevision: 1.2.3\n    ref: values\n")
+        self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text), [])
+
+    def test_a_fixed_version_in_an_example_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "examples" / "argocd" / "apps" / "clearance.yaml"
+            f.parent.mkdir(parents=True)
+            app = "sources:\n  - chart: clearance\n    targetRevision: %s\n"
+            f.write_text(app % check_pages.EXAMPLE_VERSION)
+            self.assertEqual(check_pages.check_examples(Path(d)), [])
+            f.write_text(app % "0.75.0")
+            found = check_pages.check_examples(Path(d))
+            self.assertEqual(len(found), 1)
+            self.assertIn("clearance.yaml:3: a fixed Clearance version in an example", found[0])
+
+    def test_the_argocd_page_shows_the_example_files(self):
+        """docs/install/argocd.md shows the Application and the values of docs/examples/argocd, comments left out."""
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        page_text = (docs / "install" / "argocd.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"^```yaml\n(.*?)^```$", page_text, re.S | re.M)
+        for name in ("apps/clearance-app.yaml", "values/clearance-values.yaml"):
+            text = (docs / "examples" / "argocd" / name).read_text(encoding="utf-8")
+            text = text.replace(check_pages.EXAMPLE_VERSION, "{{ clearance_version }}")
+            lines = [re.sub(r"(^|\s+)#.*$", "", x) for x in text.split("\n")]
+            self.assertIn("\n".join(x for x in lines if x.strip()) + "\n", blocks, name)
 
     def test_missing_field_fails(self):
         for key in check_pages.REQUIRED:

@@ -66,14 +66,14 @@ Install it, run it, upgrade it.
 [//]: # (doors:begin operate)
 
 - [The evidence chain and packets in five minutes](start/evidence-and-packets.md): Each decision is a hash-chained record; a packet carries a period's records and proofs so an auditor can verify offline. Exit 2 is no pass.
-- [Installing Clearance in five minutes](start/installing.md): Install the Clearance core and read API on Kubernetes with the Helm chart, or on OpenShift with platform-assigned IDs: a preflight checklist and one install.
+- [Installing Clearance in five minutes](start/installing.md): Install the Clearance core and read API with Argo CD from your own Git repository, or with Helm: a preflight checklist and one install.
 - [The deployment gate in five minutes](start/the-deployment-gate.md): The deployment gate registers each change, tiers it, then holds or clears it; its three commands use different exit codes.
 - [Tiers and approvals in five minutes](start/tiers-and-approvals.md): A change's tier is the highest of anything it touches; the tier decides whether policy or one or two named people clear it.
 - [Troubleshooting by symptom in five minutes](start/troubleshooting.md): Find a Clearance problem's cause from what you see: a stuck sync, a held change, a refused call, a core that will not start.
 
 <details markdown><summary>More</summary>
 
-- [Upgrading Clearance in five minutes](start/upgrading.md): Upgrade Clearance by checking the target release first, then helm upgrade: migrations run forward only at start, and some releases cannot be rolled back.
+- [Upgrading Clearance in five minutes](start/upgrading.md): Upgrade Clearance by checking the target release, then changing the version in Git, or helm upgrade; some releases cannot be rolled back.
 - [Deprecations](deprecations.md): The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
 - [The deployment gate](gate.md): The deployment gate in pages: the life of a change, then the design, the Argo CD agent and plugin, people, exceptions and subjects.
 - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md): A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.

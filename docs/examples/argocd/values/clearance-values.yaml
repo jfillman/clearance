@@ -1,0 +1,20 @@
+# The chart's values (docs/install/values.md has every one). No secret belongs in this file: it is in Git.
+
+# A new install names this domain; an install being upgraded names its legacy domain (docs/product-domain.md).
+productDomain: clearancehq.dev
+
+# The Secret clearance-db, key uri: made by hand or by secrets/clearance-db.yaml, before the first sync.
+database:
+  existingSecret: clearance-db
+
+# Who may register changes: <namespace>/<serviceaccount>. Here, a CI job.
+verifiers: ["ci/deploy-gate"]
+
+# The chart denies all traffic that is not listed.
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
+  postgres:
+    to:
+      - ipBlock: {cidr: 10.0.12.0/24}   # where your Postgres is
