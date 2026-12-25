@@ -83,7 +83,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   ([evidence.md](../evidence/fields-by-revision.md#the-foreign-profile-fields-revision-12-gw-2-oc-1)).
 - **Discovery.** `GET /.well-known/authzen-configuration` needs no authentication and answers
   `{"policy_decision_point": "<url>", "access_evaluation_endpoint": "<url>/access/v1/evaluation"}` with `<url>` the
-  `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`): an `https` base URL with no path, query or credentials; a
+  `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `core.authzen.publicURL`): an `https` base URL with no path, query or credentials; a
   value that is not one stops the core starting. Unset, the route is 404. Nothing is taken from the request (no `Host`, no
   `X-Forwarded-Proto`).
 - **Operator note: the records rate.** An unparsable foreign request is recorded (a native one is a 400 with no record), so

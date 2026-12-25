@@ -196,10 +196,10 @@ test fails if they drift. No AWS noise rules are defined yet. Values under `rule
 | Value | Meaning |
 |---|---|
 | `ruleset.name`, `ruleset.version` | The rule set's reference, recorded with each decision. |
-| `ruleset.applyRoles` | **Required** (unless `rules_bundle` is set). Exact CloudTrail session-issuer ARNs of the gated apply roles: a change made under one, inside a recorded apply window, is attributed. |
+| `ruleset.applyRoles` | **Required** (unless `ruleset.override` is set). Exact CloudTrail session-issuer ARNs of the gated apply roles: a change made under one, inside a recorded apply window, is attributed. |
 | `ruleset.ssoAdminRoles` | Session-issuer ARN globs of the SSO admin roles (console and CLI people). |
 | `ruleset.governedAccounts` | Account ids governed (fnmatch). Empty: the observed `account`. |
-| `rules_bundle` | A complete rule set that replaces the rendered one whole. |
+| `ruleset.override` | A complete rule set that replaces the rendered one whole. |
 
 ### Customer precondition: the logging account
 
@@ -312,15 +312,15 @@ to the own identity's trust policy. One provider entry registers them all, with 
 
 An EventBridge rule sees the events of its own region only, and the events of global services such as IAM arrive in `us-east-1`
 only. So an account used in several regions has the rules in each of them, forwarding to the event bus in `region`, where the
-one queue is drained; that forwarding is yours to set up. List those regions in `ruleRegions` (beta), `region` included when it
+one queue is drained; that forwarding is yours to set up. List those regions in `eventRuleRegions` (beta), `region` included when it
 holds the rules too:
 
 ```yaml
 region: us-east-1
-ruleRegions: [us-east-1, eu-west-1]
+eventRuleRegions: [us-east-1, eu-west-1]
 ```
 
-`rules-enabled` then needs every rule in `rules` enabled in each region, and `recorder-running` a Config recorder recording in
+`rules-enabled` then needs every rule in `eventRules` enabled in each region, and `recorder-running` a Config recorder recording in
 each. A failure names the region (`eu-west-1: observe-aws-config is DISABLED`), and a region that cannot be read fails the check
 while the others are still read. Empty, the default, checks `region` alone.
 

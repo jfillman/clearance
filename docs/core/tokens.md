@@ -213,7 +213,7 @@ might hold the key in signs ECDSA P-256 with SHA-256 and returns DER (AWS KMS `E
 `EC_SIGN_P256_SHA256`, Azure Key Vault `ES256`, Vault transit `ecdsa-p256`), while Ed25519 support across them is
 uneven. The signature code is the standard library's (`crypto/ecdsa`); there is no custom crypto.
 
-- **A PEM file**: a PEM file from a Secret the deployment names (`signing.existingSecret`), mounted read-only for the
+- **A PEM file**: a PEM file from a Secret the deployment names (`token.signingKey.existingSecret`), mounted read-only for the
   core only. The chart never creates it, the api never mounts it, and it is never logged.
 - **Publication**: at start the core writes the public key to `clearance_signing_keys` and retires the one it used
   before. `GET /v1/keys` (the core and clearance-api) serves the key in use and keys retired in the last 24 hours,
@@ -357,11 +357,11 @@ The keyless backend goes live when a signing platform provides all of these. Not
 
 | Need | Detail |
 |---|---|
-| **Fulcio** | the URL for `CLEARANCE_ATTEST_FULCIO_URL` (chart `attestation.keyless.fulcioUrl`): a Fulcio whose CA is ECDSA P-256, signed by the root from the owner's key ceremony. The core calls `POST <url>/api/v2/signingCert`; the Fulcio must serve v2 and issue code-signing certificates |
+| **Fulcio** | the URL for `CLEARANCE_ATTEST_FULCIO_URL` (chart `attestation.keyless.fulcioURL`): a Fulcio whose CA is ECDSA P-256, signed by the root from the owner's key ceremony. The core calls `POST <url>/api/v2/signingCert`; the Fulcio must serve v2 and issue code-signing certificates |
 | **OIDC issuer** | an issuer Fulcio trusts, configured in its `config.oidc-issuers`: the cluster's Kubernetes service account issuer (or the one that mints the core's token), with a type whose certificate identity is the token's **`sub`** (the core's proof of possession signs `sub`). The core's identity is `clearance-recorder@<cluster>` (C-2a); verifiers pin it with `--identity` and the issuer with `--issuer` |
 | **OIDC audience** | the audience Fulcio's issuer config expects (`sigstore` by default). Chart `attestation.keyless.audience` sets the projected service account token's audience (mounted at `/var/run/clearance-attest/oidc-token`, 10 minutes, rotated by the kubelet); the core re-reads it per signing |
-| **Rekor** | the URL for `CLEARANCE_ATTEST_REKOR_URL` (chart `attestation.rekorUrl`): a Rekor v1 API (`POST /api/v1/log/entries`, `dsse` entries) |
+| **Rekor** | the URL for `CLEARANCE_ATTEST_REKOR_URL` (chart `attestation.rekorURL`): a Rekor v1 API (`POST /api/v1/log/entries`, `dsse` entries) |
 | **Trust root** | for verifiers: the Fulcio root and intermediate certificates (PEM, `--trust-root`) and **Rekor's public key** (PEM, `--rekor-key`), or one [TrustedRoot JSON](#trusted-root-c-2a) holding both with their windows (`--trust-root`). They are public and belong in the repo or the cluster's trust bundle, not in the core's config: the core does not verify its own bundles |
 | **Network** | the core's NetworkPolicy egress to Fulcio and Rekor (chart `networkPolicy.extraEgress`) |
-| **Env and chart values** | `CLEARANCE_ATTEST_FULCIO_URL`, `CLEARANCE_ATTEST_REKOR_URL`, `CLEARANCE_ATTEST_OIDC_TOKEN_FILE` (set by the chart to the projected path); chart `attestation.keyless.fulcioUrl`, `attestation.keyless.audience`, `attestation.keyless.tokenExpirationSeconds`, `attestation.rekorUrl`. No Secret: the keyless backend holds no key |
+| **Env and chart values** | `CLEARANCE_ATTEST_FULCIO_URL`, `CLEARANCE_ATTEST_REKOR_URL`, `CLEARANCE_ATTEST_OIDC_TOKEN_FILE` (set by the chart to the projected path); chart `attestation.keyless.fulcioURL`, `attestation.keyless.audience`, `attestation.keyless.tokenExpirationSeconds`, `attestation.rekorURL`. No Secret: the keyless backend holds no key |
 | **autopilot** | after a clearance release carries this, the autopilot version bump that pins it |

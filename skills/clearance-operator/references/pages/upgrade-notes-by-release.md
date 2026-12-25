@@ -383,6 +383,90 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
   `clearance_last_applied`.
 - **Rollback** is open. On an older core the 7 days apply again.
 
+## 0.79.0: chart settings have new names {#setting-names}
+
+This is for an install whose values use one of the names below. **You do not have to change anything to upgrade.** Each old
+name still works until the next major version of its chart, and renders what it rendered before. After `helm install` or
+`helm upgrade`, the chart's notes list the old names you use, so you do not have to search for them.
+
+**Upgrade first, rename afterwards.** The chart before 0.79.0 refuses the new names. When you rename, do not leave the old
+name behind: if both are set, the new one wins. In a map with several members, that is decided for each member, and a list
+or a map with names of your own is taken whole. A new name set to its default counts as not set.
+
+**The signing key is the exception.** If `signing` and `token.signingKey` are both set and would mount another Secret or
+use another key, the chart stops and names both. That includes a half-moved key, such as `token.signingKey.existingSecret`
+with `signing.key`. Move the whole of `signing` to `token.signingKey` at once. The clearance token key does not change.
+
+### The clearance chart
+
+| Old name | New name |
+| --- | --- |
+| `audience` | `auth.workload.audience` |
+| `signing` | `token.signingKey` |
+| `agents` | `agentDefinitions` |
+| `foreignCluster` | an entry of `foreignClusters` (second step, below) |
+| `backstage` | `directory.backstage` |
+| `authzen` | `core.authzen` |
+| `rbac` | `auth.workload.authDelegator` |
+| `route` | `openshiftRoutes` |
+| `vocabulary.gateOutsideGroups` | `gate.outsideGroups` |
+| `vocabulary.gateOwnerFallback` | `gate.ownerFallback` |
+| `vocabulary.gateReleaseStamps` | `gate.releaseStamps` |
+| `vocabulary.approverAliases` | `gate.approverAliases` |
+| `vocabulary.automationSubjects` | `gate.automationSubjects` |
+| `vocabulary.automationIssuers` | `gate.automationIssuers` |
+| `slack.publicUrl` | `slack.publicURL` |
+| `slack.webUrl` | `slack.webURL` |
+| `attestation.rekorUrl` | `attestation.rekorURL` |
+| `api.attest.rekorUrl` | `api.attest.rekorURL` |
+| `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` |
+| `grc.vanta.baseUrl` | `grc.vanta.baseURL` |
+| `web.clientID` | `web.clientId` |
+| `api.definitionsInterval` | `api.definitionsSeconds` |
+| `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` |
+| `verifyPage.route` | `verifyPage.openshiftRoute` |
+| `sync.send.maxBody` | `sync.send.maxBodyBytes` |
+| `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` |
+| `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` |
+| `extauthz.tls.secretName` | `extauthz.tls.existingSecret` |
+
+### The other charts
+
+`clearance-argocd-agent`:
+
+| Old name | New name |
+| --- | --- |
+| `labels` | `applicationLabels` |
+| `annotations` | `applicationAnnotations` |
+| `issuer` | `tokenIssuer` |
+| `cmpImage` | `notes.cmpImage` |
+| `waitImage` | `notes.waitImage` |
+
+`clearance-observe-k8s`:
+
+| Old name | New name |
+| --- | --- |
+| `webhook.tlsSecret` | `webhook.tls.existingSecret` |
+
+`clearance-observe-aws`:
+
+| Old name | New name |
+| --- | --- |
+| `rules` | `eventRules` |
+| `ruleRegions` | `eventRuleRegions` |
+| `rules_bundle` | `ruleset.override` |
+
+### Two renames that change what runs
+
+- **`backstage` to `directory.backstage`** (renamed in 0.72.0): the core and the api get other environment variable names,
+  so their pods restart once.
+- **`foreignCluster` to `foreignClusters`**: do this in a second step, after the upgrade. An entry of the list needs an
+  `https` issuer, and `https` for `jwksURL` if you set it. The move restarts the core. While the old block is set, it works as before,
+  and you may add other clusters to the list beside it.
+
+The agent and observer charts also have a new setting, `image.digest`, to pin the image by digest. A digest written in
+`image.tag` still works.
+
 ## Older releases
 
 The notes for 0.69.1 to 0.75.0 are on [a page of their own](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md):

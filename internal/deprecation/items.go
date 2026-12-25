@@ -6,6 +6,19 @@ import "time"
 // domainMigration.step 3 (SEP-18): the readers still accept them, through every 1.0.x release.
 const LegacyGateKeys = "D-legacy-gate-keys"
 
+// chartValue is a chart setting that changed its name. The binaries never see it: the chart renders the old name as the new
+// one and its notes list it. It is removed with the chart's next major version, and not before RemoveAfter.
+func chartValue(id, chart, old, replacement string) Item {
+	return Item{
+		ID:           id,
+		What:         "the " + chart + " chart's " + old,
+		Replacement:  replacement,
+		DeprecatedIn: "v0.79.0",
+		DeprecatedOn: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 3, 25, 0, 0, 0, 0, time.UTC),
+	}
+}
+
 // items is every deprecated item of the clearance binaries; docs/deprecations.md lists the same ids (a test holds the two
 // equal).
 var items = []Item{
@@ -48,4 +61,40 @@ var items = []Item{
 		// The first minor release after v1.0.0 (D-1), and not before the policy's 90 days.
 		RemoveAfter: time.Date(2027, 3, 22, 0, 0, 0, 0, time.UTC),
 	},
+	chartValue("D-values-audience", "clearance", "audience", "auth.workload.audience"),
+	chartValue("D-values-signing", "clearance", "signing", "token.signingKey"),
+	chartValue("D-values-agents", "clearance", "agents", "agentDefinitions"),
+	chartValue("D-values-foreign-cluster", "clearance", "foreignCluster", "an entry of foreignClusters"),
+	chartValue("D-values-authzen", "clearance", "authzen", "core.authzen"),
+	chartValue("D-values-rbac", "clearance", "rbac", "auth.workload.authDelegator"),
+	chartValue("D-values-route", "clearance", "route", "openshiftRoutes"),
+	chartValue("D-values-vocabulary-gate-outside-groups", "clearance", "vocabulary.gateOutsideGroups", "gate.outsideGroups"),
+	chartValue("D-values-vocabulary-gate-owner-fallback", "clearance", "vocabulary.gateOwnerFallback", "gate.ownerFallback"),
+	chartValue("D-values-vocabulary-gate-release-stamps", "clearance", "vocabulary.gateReleaseStamps", "gate.releaseStamps"),
+	chartValue("D-values-vocabulary-approver-aliases", "clearance", "vocabulary.approverAliases", "gate.approverAliases"),
+	chartValue("D-values-vocabulary-automation-subjects", "clearance", "vocabulary.automationSubjects", "gate.automationSubjects"),
+	chartValue("D-values-vocabulary-automation-issuers", "clearance", "vocabulary.automationIssuers", "gate.automationIssuers"),
+	chartValue("D-values-slack-public-url", "clearance", "slack.publicUrl", "slack.publicURL"),
+	chartValue("D-values-slack-web-url", "clearance", "slack.webUrl", "slack.webURL"),
+	chartValue("D-values-attestation-rekor-url", "clearance", "attestation.rekorUrl", "attestation.rekorURL"),
+	chartValue("D-values-api-attest-rekor-url", "clearance", "api.attest.rekorUrl", "api.attest.rekorURL"),
+	chartValue("D-values-attestation-keyless-fulcio-url", "clearance", "attestation.keyless.fulcioUrl", "attestation.keyless.fulcioURL"),
+	chartValue("D-values-grc-vanta-base-url", "clearance", "grc.vanta.baseUrl", "grc.vanta.baseURL"),
+	chartValue("D-values-web-client-id", "clearance", "web.clientID", "web.clientId"),
+	chartValue("D-values-api-definitions-interval", "clearance", "api.definitionsInterval", "api.definitionsSeconds"),
+	chartValue("D-values-verify-page-network-policy-from", "clearance", "verifyPage.networkPolicy.from", "networkPolicy.verifyPage.from"),
+	chartValue("D-values-verify-page-route", "clearance", "verifyPage.route", "verifyPage.openshiftRoute"),
+	chartValue("D-values-sync-send-max-body", "clearance", "sync.send.maxBody", "sync.send.maxBodyBytes"),
+	chartValue("D-values-sync-receive-limits-max-body", "clearance", "sync.receive.limits.maxBody", "sync.receive.limits.maxBodyBytes"),
+	chartValue("D-values-sync-receive-limits-max-stream-body", "clearance", "sync.receive.limits.maxStreamBody", "sync.receive.limits.maxStreamBodyBytes"),
+	chartValue("D-values-extauthz-tls-secret-name", "clearance", "extauthz.tls.secretName", "extauthz.tls.existingSecret"),
+	chartValue("D-values-agent-labels", "clearance-argocd-agent", "labels", "applicationLabels"),
+	chartValue("D-values-agent-annotations", "clearance-argocd-agent", "annotations", "applicationAnnotations"),
+	chartValue("D-values-agent-issuer", "clearance-argocd-agent", "issuer", "tokenIssuer"),
+	chartValue("D-values-agent-cmp-image", "clearance-argocd-agent", "cmpImage", "notes.cmpImage"),
+	chartValue("D-values-agent-wait-image", "clearance-argocd-agent", "waitImage", "notes.waitImage"),
+	chartValue("D-values-observe-k8s-webhook-tls-secret", "clearance-observe-k8s", "webhook.tlsSecret", "webhook.tls.existingSecret"),
+	chartValue("D-values-observe-aws-rules", "clearance-observe-aws", "rules", "eventRules"),
+	chartValue("D-values-observe-aws-rule-regions", "clearance-observe-aws", "ruleRegions", "eventRuleRegions"),
+	chartValue("D-values-observe-aws-rules-bundle", "clearance-observe-aws", "rules_bundle", "ruleset.override"),
 }
