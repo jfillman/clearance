@@ -105,7 +105,7 @@ features:
   - id: correlation
     group: agents
     name: Business reference
-    does: "Keeps one value from the caller's trace baggage in each record, as a keyed hash."
+    does: "Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`."
     sign: "An auditor must match a decision to an order or a ticket."
     switch: [core.correlation.businessKey]
     more: values.md#callers-and-policy
@@ -383,7 +383,7 @@ pages:
             text: "Token issuers that never sign in a person. `none` turns the list off."
             empty: {default: "a built-in list, such as `*kubernetes*` and GitHub Actions", from: ['internal/vocab/vocab.go: AutomationIssuers: DefaultAutomationIssuers()', 'internal/vocab/automation.go: "*kubernetes*"', 'internal/vocab/automation.go: "*token.actions.githubusercontent.com*"']}
           - set: vocabulary.approverAliases
-            text: "One person's several sign-in names, `a=b`, so that they count once."
+            text: "One person's several names, `a=b`, so that they count as one. Needed when CI names authors differently from the sign-in name: otherwise an author can approve their own change."
             empty: unused
           - set: vocabulary.v0Provider
             text: "The provider shown on records older than the provider field."
@@ -526,7 +526,7 @@ pages:
             text: "Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`."
             empty: {default: "<issuer>/keys", from: "internal/authn/env.go: CLEARANCE_OIDC_JWKS_URL default <issuer>/keys"}
           - set: oidc.userClaim
-            text: "The claim that names the person."
+            text: "The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change."
             empty: {default: email, from: 'internal/authn/env.go: get("CLEARANCE_OIDC_USER_CLAIM", "email")'}
           - set: ["{oidc,foreignCluster,githubActions}.keyRefresh", auth.workload.keyRefresh]
             type: duration
@@ -621,8 +621,8 @@ pages:
         see: "[Database](../values.md#database)"
         settings:
           - set: database.existingSecret
-            text: "Your Secret with the Postgres connection string."
-            empty: {required: "always, unless cnpg.enabled or externalSecrets makes it"}
+            text: "Your Secret with the Postgres connection string. It must stay empty with `database.auth: iam`."
+            empty: {required: "with `database.auth: password`, unless `cnpg.enabled` or `externalSecrets` makes it"}
           - set: database.key
             text: "The connection string's name in that Secret."
           - set: database.reader.existingSecret
@@ -769,7 +769,7 @@ pages:
             text: "How long a write waits for its turn, up to 20s."
             empty: {default: 2s, from: "internal/server/recordsinflight.go: DefaultRecordsInflightWait = 2 * time.Second"}
           - set: core.correlation.businessKey
-            text: "The baggage key whose value each record keeps, as a keyed hash."
+            text: "The baggage key whose value each record keeps: a keyed hash of it, or the value itself for a provider with `intent_capture: full`."
             empty: {means: "no baggage is read"}
           - set: core.correlation.hmacKey.existingSecret
             text: "Your Secret with 32 or more random bytes, the key of that hash."
@@ -1326,7 +1326,7 @@ pages:
           - set: networkPolicy.postgres.port
             text: "The database's port."
           - set: networkPolicy.kubeAPIServer.cidrs
-            text: "The API server's addresses. Narrow it where you can."
+            text: "The API server's addresses. The default is every address: narrow it."
           - set: networkPolicy.kubeAPIServer.ports
             text: "The API server's ports."
           - set: networkPolicy.kubeAPIServer.ciliumEntity
@@ -1395,8 +1395,10 @@ pages:
           - set: ["{route,ingress}.{core,api,web,slack}.annotations", "verifyPage.{route,ingress}.annotations"]
             text: "Annotations on the object."
             empty: unused
-          - set: "route.{core,api,web,slack}.tls.termination"
-            text: "`edge` ends TLS at the router. `reencrypt` goes on to the pod's own https port."
+          - set: "route.{core,api}.tls.termination"
+            text: "`edge` ends TLS at the router. `reencrypt` goes on to the pod's own https port, and needs `tls.enabled`."
+          - set: "route.{web,slack}.tls.termination"
+            text: "Only `edge`: these pods serve plain http."
           - set: ["route.{core,api,web,slack}.tls.insecureEdgeTerminationPolicy", verifyPage.route.tls.insecureEdgeTerminationPolicy]
             text: "What plain http gets: `Redirect`, `Allow` or `None`."
           - set: ["route.{core,api,web,slack}.tls.{certificate,key,caCertificate}", "verifyPage.route.tls.{certificate,key,caCertificate}"]
