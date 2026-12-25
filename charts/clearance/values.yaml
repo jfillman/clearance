@@ -469,7 +469,7 @@ oidc:
   issuer: ""
   audience: ""
   # CLEARANCE_OIDC_JWKS_URL (default <issuer>/keys) and CLEARANCE_OIDC_USER_CLAIM (default email).
-  # @docs level=4 feature=signin
+  # @docs level=2 feature=signin
   jwksURL: ""
   # @docs level=4 feature=signin
   userClaim: ""

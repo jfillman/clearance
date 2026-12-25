@@ -42,10 +42,18 @@ version and your values from Git, and how to check it, upgrade it and roll it ba
 
 ```shell
 kubectl create namespace clearance
-# The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
-# Paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown.
-read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
 
+The core's DSN is a Secret that you manage, with the key `uri` (or turn on `cnpg.enabled` and skip this). Run this line by itself, then
+paste `postgres://<user>:<password>@<host>:5432/<database>`; it is not shown.
+
+```shell
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+Then install, and verify the chain:
+
+```shell
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
