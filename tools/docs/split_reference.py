@@ -41,6 +41,18 @@ OLD_REFS = {
     "install": "aa5dd9fe",
     "upgrade": "48addee1",
     "observe-k8s": "1ce96c36",
+    "cli": "9b699e4e",
+    "clearance-api": "9b699e4e",
+    "evidence": "9b699e4e",
+    "provider-protocol": "9b699e4e",
+    "sync": "9b699e4e",
+}
+# Pages that stay pages and had whole sections moved to new ones (DOC-15): page: (the commit before the move, the new
+# pages). `anchors` maps the old anchors that left the page, and `words` compares the old page with the pages it became.
+MOVED = {
+    "core/binary-api": ("9b699e4e", ["core/foreign-profile"]),
+    "gate/argo-agent": ("9b699e4e", ["gate/grant-expiry-webhook"]),
+    "install-openshift": ("9b699e4e", ["install-openshift/operating"]),
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
 FROZEN = ("gate", "core")
@@ -65,7 +77,8 @@ GATE = [
     ("exceptions", "The deployment gate: protected environments, outage, exceptions and break-glass", [
         (1060, "## Protected environments"), (3828, "## A person's resolution")]),
     ("argo-agent", "The deployment gate: the Argo CD agent and the grant-expiry webhook", [
-        (1379, "## The Argo CD agent"), (1604, "## The grant-expiry webhook")]),
+        (1379, "## The Argo CD agent")]),
+    ("grant-expiry-webhook", "The deployment gate: the grant-expiry webhook", [(1604, "## The grant-expiry webhook")]),
     ("subjects", "The deployment gate: platform kinds, the change id and the Terraform plan", [
         (1850, "## OpenShift and KServe"), (1912, "## Register from GitLab"), (1948, "## The change id"),
         (1972, "## The manifest-tree digest"), (2020, "## The terraform-plan subject"), (2126, "## Hold, release")]),
@@ -141,8 +154,44 @@ OBSERVE_K8S = [
     ("openshift", "The Kubernetes audit collector on OpenShift", [
         "## OpenShift: audit through the cluster log forwarder (OS-8)"]),
 ]
+CLI = [
+    ("commands", "The person CLI: sign-in, commands and writes", [
+        "# The person CLI (`clearance`, alias `clr`)", "## `clearance packet`",
+        "## `clearance kinds lint` and `clearance gate test` (beta)", "## `clearance trust-root build`"]),
+    ("chain-and-support", "The person CLI: chain checks, restore verify and the support bundle", [
+        "## `clearance chain verify`", "## `clearance chain clear-suspect`", "## `clearance support-bundle` (beta)"]),
+]
+
+CLEARANCE_API = [
+    ("reference", "clearance-api: routes, roles and environment", [
+        "# clearance-api: Clearance's read API", "### The grant feed and the token (C-1)"]),
+    ("observations-and-coverage", "clearance-api: observations, coverage and the Map", [
+        "### Observations and the coverage statement (O-1)"]),
+    ("design", "clearance-api: the design as built in Python", ["## Why"]),
+]
+
+EVIDENCE = [
+    ("record", "The evidence record: the schema, the chain rule and versioning", [
+        "# The evidence record: clearance.evidence/v1 and v1.1", "## Versioning rule"]),
+    ("fields-by-revision", "The evidence record: fields by revision and observations", [
+        "## The flight recorder fields (revision 3: AP-C1, AP-C2)"]),
+]
+
+PROVIDER_PROTOCOL = [
+    ("protocol", "The provider protocol", ["# The provider protocol and the conformance harness"]),
+    ("conformance", "The conformance harness", ["## The conformance control interface (test only)"]),
+]
+SYNC = [
+    # routes.md holds every `<!-- schema:NAME -->` example and the table of codes: contract/sync_test.go reads it
+    ("routes", "The sync protocol: the routes, limits and errors", [
+        "# The sync protocol", "## `POST /v1/sync/records`", "### Registering a stream", "## Limits"]),
+    ("receivers", "The sync protocol: the receivers", [
+        "## The entries receiver", "## The mirrored-stream receiver", "### What the receiver stores"]),
+    ("sender-and-verifier", "The sync protocol: the sender and the verifier", ["## The sender"]),
+]
 PLANS = {"gate": GATE, "core": CORE, "install-argocd-plugin": ARGOCD_PLUGIN, "install": INSTALL, "upgrade": UPGRADE,
-         "observe-k8s": OBSERVE_K8S}
+         "observe-k8s": OBSERVE_K8S, "cli": CLI, "clearance-api": CLEARANCE_API, "evidence": EVIDENCE,
+         "provider-protocol": PROVIDER_PROTOCOL, "sync": SYNC}
 # The few edits to the moved text that the split makes (the rest is moved as it was): (page, old text, new text).
 # Both are checked against the code at VERSION: the status line (admission, the grant-expiry webhook, exceptions and
 # outcome records are built) and the tier 1 line limit (internal/gate/classify.go: tier 1 holds while the lines are
@@ -152,11 +201,27 @@ EDITS = [
     # a link to a folder of the repository, which the docs site does not serve (it was a dead link before the split too)
     ("gate", "argo-design", "](../../providers/argocd/crd/)", "](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/)"),
     ("gate", "design", "provenance confirmed, under 400 changed lines", "provenance confirmed, at most 400 changed lines"),
+    ("clearance-api", "reference", "This page's first section is the Go API; the sections after it\nare the design as built in Python",
+     "This page and [observations and coverage](observations-and-coverage.md) are the Go API; [the design page](design.md)\nis the design as built in Python"),
+    ("sync", "routes", "This page is the wire contract of that, and the library that\nchecks it.",
+     "This page is the wire contract of that; [the receivers](receivers.md), and [the sender and the library that checks\nit](sender-and-verifier.md), have pages of their own."),
+    # it was under the stream's GET route, and its parent heading is now on another page
+    ("sync", "routes", "\n### Registering a stream\n", "\n## Registering a stream\n"),
+    ("sync", "sender-and-verifier", "applies stays the one above:",
+     "applies stays the one of [the records route](routes.md#post-v1syncrecords):"),
+    # DOC-15 asks the harness part to say how to run it; checked against cmd/clearance/conformance.go and
+    # internal/conformance (Report.Print, the Pass rule in harness.go)
+    ("provider-protocol", "conformance", "## What the harness drives and asserts\n\n",
+     "## What the harness drives and asserts\n\nRun it with `clearance conformance` ([Running it](#running-it)). It prints one `PASS` or `FAIL` line for each rule (an\n"
+     "assertion in the tables below), then a summary line. Exit 0 means every rule held. With `--role gate`, exit 0 means the\n"
+     "gate reached the level asked for (`--level`, default L1), so a rule of a higher level may still say `FAIL`. Exit 1\n"
+     "means the provider did not pass, and exit 2 is a usage or harness error.\n\n"),
 ]
 
 
 def old_lines_of(name):
-    out = subprocess.run(["git", "show", "%s:docs/%s.md" % (OLD_REFS[name], name)], check=True, capture_output=True,
+    ref = OLD_REFS[name] if name in OLD_REFS else MOVED[name][0]
+    out = subprocess.run(["git", "show", "%s:docs/%s.md" % (ref, name)], check=True, capture_output=True,
                          text=True)
     return out.stdout.split("\n")
 
@@ -199,6 +264,17 @@ def anchors_of(lines):
             slug = "%s_%d" % (base, n)
         seen.add(slug)
         out.append((i, lv, text, slug))
+    return out
+
+
+def explicit_anchors(lines):
+    """[(0-based line, id)] of every `<a id="...">` outside a fenced block."""
+    out, fence = [], False
+    for i, line in enumerate(lines):
+        if is_fence(line):
+            fence = not fence
+        elif not fence:
+            out += [(i, m) for m in re.findall(r'<a id="([^"]+)"', line)]
     return out
 
 
@@ -259,7 +335,7 @@ def owner_of_lines(name, old):
 def old_anchor_pages(name, old):
     """old anchor -> page file."""
     owner, _ = owner_of_lines(name, old)
-    return {slug: owner[i + 1] for i, _, _, slug in anchors_of(old)}
+    return {slug: owner[i + 1] for i, slug in [(i, s) for i, _, _, s in anchors_of(old)] + explicit_anchors(old)}
 
 
 def retarget(line, name, fn, maps):
@@ -357,13 +433,34 @@ def new_anchor_table(name, old):
         k = used[(fn, text)]
         used[(fn, text)] += 1
         table[slug] = (fn, found[min(k, len(found) - 1)])
+    for i, explicit in explicit_anchors(old):  # an `<a id>` in the text goes with the line it is on
+        fn = owner_of_lines(name, old)[0][i + 1]
+        table[explicit] = (fn, explicit)
+    return table
+
+
+def moved_anchor_table(name):
+    """old anchor -> new place, for every anchor of a MOVED page that left it."""
+    _, new_pages = MOVED[name]
+    here = {slug: text for _, _, text, slug in anchors_of(front_matter_split((DOCS / (name + ".md")).read_text())[1])}
+    there = {}
+    for new in new_pages:
+        for _, _, text, slug in anchors_of(front_matter_split((DOCS / (new + ".md")).read_text())[1]):
+            there.setdefault(text, "%s/#%s" % (new, slug))
+    table = {}
+    for _, _, text, slug in anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1]):
+        if here.get(slug) != text:
+            if text not in there:
+                sys.exit("%s.md: the heading %r is on neither the page nor its new pages" % (name, text))
+            table[slug] = there[text]
     return table
 
 
 JS_HEAD = """/* Generated by tools/docs/split_reference.py anchors; do not edit.
    Long pages were split into folders of pages (DOC-6 and DOC-14, decision D-2). A link into one of the old anchors,
    /gate/#the-signed-grant-feed-c-10-built for one, opens the stub page; this maps the anchor to its new page and
-   anchor and moves the reader there. With JavaScript off the stub lists the new pages. */
+   anchor and moves the reader there. With JavaScript off the stub lists the new pages. A page that had only some
+   sections moved (DOC-15) maps those anchors the same way. */
 (function () {
   "use strict";
   var MAP = """
@@ -382,8 +479,10 @@ def cmd_anchors(args):
     for name in PLANS:
         table = new_anchor_table(name, old_lines_of(name))
         out[name] = {a: "%s/%s/#%s" % (name, fn, slug) for a, (fn, slug) in table.items()}
+    for name in MOVED:
+        out[name] = moved_anchor_table(name)
     Path("docs/javascripts").mkdir(exist_ok=True)
-    Path("docs/javascripts/reference-anchors.js").write_text(JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL.replace("PAGES", "|".join(PLANS)))
+    Path("docs/javascripts/reference-anchors.js").write_text(JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL.replace("PAGES", "|".join(n.replace("/", "\\/") for n in out)))
     print("wrote docs/javascripts/reference-anchors.js: " + ", ".join("%s %d anchors" % (k, len(v)) for k, v in out.items()))
 
 
@@ -439,7 +538,7 @@ def cmd_words(args):
                     ok = False
                     print("%s/%s.md: %d words, over %d" % (name, fn, n, MAX_WORDS))
         return 0 if ok else 1
-    for name in args.names or PLANS:
+    for name in [n for n in (args.names or PLANS) if n in PLANS]:
         _, old_body = front_matter_split("\n".join(old_lines_of(name)))
         new_body, sizes = [], []
         for fn, _, _ in PLANS[name]:
@@ -458,6 +557,24 @@ def cmd_words(args):
             print("    - " + l[:300])
         for l in only_new:
             print("    + " + l[:300])
+    for name in [n for n in (args.names or MOVED) if n in MOVED]:
+        _, old_body = front_matter_split("\n".join(old_lines_of(name)))
+        pages = [name] + MOVED[name][1]
+        texts = [(DOCS / (p + ".md")).read_text() for p in pages]
+        a = content_lines(old_body)
+        b = content_lines([x for t in texts for x in front_matter_split(t)[1]])
+        print("%s.md: %d words old, %d words new, outside headings, link targets and front matter; %d pages" % (
+            name, sum(len(x.split()) for x in a), sum(len(x.split()) for x in b), len(pages)))
+        for p, t in zip(pages, texts):
+            n = len(t.split())
+            ok = ok and n <= MAX_WORDS
+            print("    %-36s %5d words (with front matter)" % (p + ".md", n))
+        only_old, only_new = Counter(a) - Counter(b), Counter(b) - Counter(a)
+        print("  lines only in the old page: %d, only in the new pages: %d" % (sum(only_old.values()), sum(only_new.values())))
+        for l in only_old:
+            print("    - " + l[:300])
+        for l in only_new:
+            print("    + " + l[:300])
     return 0 if ok else 1
 
 
@@ -468,7 +585,7 @@ def main():
     ap.add_argument("--sizes", action="store_true", help="words: only check the size of each page")
     args = ap.parse_args()
     for name in args.names:
-        if name not in PLANS:
+        if name not in PLANS and not (args.command == "words" and name in MOVED):
             ap.error("unknown page %r (one of %s)" % (name, ", ".join(PLANS)))
     return {"split": cmd_split, "anchors": cmd_anchors, "links": cmd_links, "words": cmd_words}[args.command](args) or 0
 

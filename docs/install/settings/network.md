@@ -52,7 +52,7 @@ More: [Evidence ledger](../values-workloads.md#evidence-ledger).
 
 ## Sync, sending
 
-More: [The sender](../../sync.md#the-sender).
+More: [The sender](../../sync/sender-and-verifier.md#the-sender).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ More: [The sender](../../sync.md#the-sender).
 
 ## Sync, receiving
 
-More: [The entries receiver](../../sync.md#the-entries-receiver).
+More: [The entries receiver](../../sync/receivers.md#the-entries-receiver).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|

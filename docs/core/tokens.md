@@ -64,7 +64,7 @@ turning it on blindly could lock the portal out. Set it to the names the portal 
 Any person write may say where it came from, in two headers: `X-Clearance-Via` (`cli`, `web`, `slack`, `api`, or a name in
 `CLEARANCE_VIAS_EXTRA`; else `400 DG-VIA`) and `X-Clearance-Surface-Ref` (printable text, at most 512 bytes, such as a Slack permalink; needs a
 `via`, else `400 DG-SURFACE-REF`). The core records them as a **claimed** `surface` {`via`, `ref`} on the evidence record
-([evidence.md](../evidence.md#the-surface-of-a-persons-write-revision-7-g4)): `deploy.clear`, `deploy.deny`, every
+([evidence.md](../evidence/fields-by-revision.md#the-surface-of-a-persons-write-revision-7-g4)): `deploy.clear`, `deploy.deny`, every
 `resolution` of a call, `breakglass.open` and an early `breakglass.close`. Nothing verifies it; the verified identity is
 the person. The CLI sends `cli`; a portal's backend names itself in `CLEARANCE_VIAS_EXTRA` and
 sends that name for the person it names; a Slack service sends `slack` with the message permalink.
@@ -320,7 +320,7 @@ transaction.
   record_seq, created_at}`, or `null`.
 - `GET /v1/clearances/{id}/attestation` is the bundle (404 until the change has one).
 - `GET /v1/clearances/{id}/attestation/verify` verifies the stored bundle server-side with `attest.Verify`, against the
-  trust clearance-api is configured with, and `GET /v1/attestations` lists them ([clearance-api.md](../clearance-api.md#change-history-and-attestations)).
+  trust clearance-api is configured with, and `GET /v1/attestations` lists them ([clearance-api.md](../clearance-api/reference.md#change-history-and-attestations)).
 
 **Verifying.** `clearance attest verify` checks, offline: the payload type; the signature (static: a key in `--key`;
 keyless: the leaf certificate chains to `--trust-root` at **Rekor's integrated time**, with `--identity` as its SAN and

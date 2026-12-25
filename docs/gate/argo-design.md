@@ -150,7 +150,7 @@ What follows for G-ARGO-2:
   one (see "The running tree and the active grant").
 - **Expiry is the agent's.** Kubernetes CEL in admission has no clock; the agent sets `status.valid` (status
   subresource, written only by the agent) and removes the active label on expiry, and the policy checks
-  `status.valid`. (Built later, I-44: the [grant-expiry webhook](argo-agent.md#the-grant-expiry-webhook-i-44-built) is the clock beside
+  `status.valid`. (Built later, I-44: the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built) is the clock beside
   the policy. When it is enabled and enforcing, expiry no longer depends on the agent running; it is off by default.)
 - **The Warn to Deny toggle flips two fields**, `validationActions` and `parameterNotFoundAction` (Allow in Warn,
   Deny in Deny), and Warn has a gap the agent covers: with no grant, nothing warns.
@@ -335,5 +335,5 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   redirect it is refused. It still needs an active grant to exist under Deny (the param resolves first). Envtest: the CMP's
   Job is admitted; about 40 deviations (listed in `test_admission.py`) are each refused by the policy.
 - **Not checked by the policy:** the stamp's content (CEL has no digest function), expiry by time (the agent's
-  `status.valid`; since I-44 also the [grant-expiry webhook](argo-agent.md#the-grant-expiry-webhook-i-44-built)'s clock, and the policy's
+  `status.valid`; since I-44 also the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built)'s clock, and the policy's
   optional CREATE-only clock), the signature. Those stay the CMP's, the agent's and G-ARGO-3's.

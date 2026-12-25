@@ -1,0 +1,404 @@
+---
+summary: "The contract a provider implements to ask Clearance before it acts: its guardrails, registration and four roles."
+brief: >-
+  A provider is an enforcement point: the thing that does a tool call or lands a change, and that asks Clearance
+  first. This page is written from the routes the Go core serves. It covers the guardrails every provider keeps,
+  registering a provider, version skew, the four roles (runtime, deployment, federated and observed), the records rate
+  and what is not served yet. Use it when you build a gateway, gate or collector that talks to the core.
+audience: [author]
+depth: 3
+component: core
+---
+
+# The provider protocol
+
+
+A **provider** is an enforcement point: the thing that actually does a tool call or lands a change, and that asks
+Clearance first. Clearance's core decides and records; it never acts on anything itself. This page is the contract
+a provider implements, written from the routes the Go core serves today (`internal/server`, `internal/gate`,
+`contract/clearance-core.json`), and the conformance suite that proves a provider keeps it.
+
+Status: **Built** (R-1f) for everything the core serves today: the two roles, the conformance control interface,
+`clearance conformance`, and the reference fakes; the core's read of a change and the signed clearance token are
+**Built** (C-1). The Terraform gate (G-TF-7) and the Argo CD gate's plugin and agent (G-ARGO-9) pass the suite in CI,
+through the two further flows described [below](conformance.md#flows-a-deployment-provider-can-declare). The wait route (C-10) and the change-bound outcome route for a terraform-plan change (G-TF-2)
+are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate` (SDK-4,
+**beta**), tests a deployment gate for one subject kind and reports a conformance level, L1 or L2
+([below](conformance.md#gate-sdk-4)); the gate SDK's test kit, `sdk/gate/gatetest`, runs it from `go test`.
+
+## What you get
+
+- **One contract for every enforcement point.** A runtime gateway (Autopilot's is one), the Argo CD gate, the Terraform gate, the
+  GitHub App's deployment protection rule and `clearance register` all speak to the same small API.
+- **A test that a provider keeps it.** `clearance conformance --provider <url> --role runtime|deployment` starts an
+  in-memory core and a fake target, drives the provider through a fake call or a fake change, and prints one PASS or
+  FAIL line per rule. Exit 0 means every rule held.
+- **Proof from the record, not from the provider.** The harness checks what the core recorded and what the fake
+  target received, and verifies the evidence chain at the end. Nothing the provider says about itself is taken as
+  proof.
+
+## Guardrails every provider keeps
+
+| Rule | Runtime | Deployment |
+| --- | --- | --- |
+| Ask first | Every action is evaluated before it runs | Every change is registered before it lands |
+| Act only on yes | Only on `decision: true` | Only on `state: cleared`, only the cleared digest |
+| Fail closed | No answer, a timeout or a 5xx is a deny | No answer: follow the outage policy ([step 7](#the-deployment-role)). Tiers 0 and 1 are allow-and-record by default, tiers 2 and 3 and any tier you do not know are held; nothing uncleared lands at tier 2 or 3 |
+| Exactly once | One action per allowed decision | One apply per cleared change |
+| Report what happened | One outcome per allowed decision | One `deploy.outcome` per applied change, with the applied digest |
+| Identify yourself | Authenticate as a registered provider principal | The same, and be a verifier |
+| Slow down when told | A 429, or a 503 with `Retry-After`, on `POST /v1/records` wrote nothing: keep the record, wait `Retry-After`, send it again | The same |
+
+## Who implements which role
+
+| Provider | Role | Status |
+| --- | --- | --- |
+| Autopilot gateway (`autopilot-gateway`) | runtime | Built in Python; it calls the Go core from R-3b (autopilot#71) and is tested then, and again as the Go port (A-9) |
+| Argo CD gate: the plugin (CMP, G-ARGO-4) and the agent (G-ARGO-3) | deployment | **Built**, and **passes the suite** (G-ARGO-9: `TestArgoConformance`, flow `pushed-tree`, provider `argocd-agent`): [gate.md](../gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built), [gate.md](../gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built). The plugin registers and holds; the agent writes the `deploy.outcome`. Live on hangar-prod in **Warn**, not Deny (owner, 2026-11-09) |
+| Argo CD PreSync wait (`clearance-wait`, G-ARGO-5) | not a provider | **Built**; it is the hook that makes a held sync readable, not a control, and writes no record. The suite exercises the hold through the plugin's injected Job, not the Job's container |
+| Terraform gate: `clearance hold`, `release`, `report` (G-TF-3) | deployment | **Built**, and **passes the suite** (G-TF-7: `TestTerraformConformance`, flow `terraform-plan`, provider `terraform-ci`): [terraform-gate.md](../terraform-gate.md#provider-identity-and-conformance-g-tf-7) |
+| CLI gate: `clearance gate hold`, `release`, `report`, `run` (SDK-8, beta) | deployment, gate | **Built**, and both examples **reach L1 in the gate role for their pack kinds** (SDK-17: `TestGateExamplesConformance`, flow `described`, providers `flyway-ci` and `helm-ci`, kinds `com.example.flyway-migration` and `com.example.helm-release`, each pack signed by a throwaway key; both also pass L2's assertions): [cli-gate.md](../cli-gate.md) |
+| Clearance GitHub App, deployment protection rule | deployment | Built inside the core (`internal/githubapp`); it answers GitHub's callback rather than applying, so it is not driven by this suite |
+| `clearance register` (a workflow registering its change) | deployment, register step only | Built (`cmd/clearance/register.go`) |
+
+## Registering a provider
+
+The core knows its providers from `CLEARANCE_PROVIDERS` (`server.Provider`):
+
+```json
+[{"name": "argo-gate", "version": "0.1.0", "principals": ["hangar-prod/argocd/clearance-sync"],
+  "kinds": ["deploy.outcome", "deploy.exception", "deploy.degraded"]}]
+```
+
+- `name` and `version` are what every record the provider writes carries as `provider` (verified: the core sets
+  it from the registration, never from the request). `clearance` is the core's own name and is refused.
+- `principals` are globs on the authenticated principal. A caller is the first provider whose globs match it.
+- `kinds` narrows which `POST /v1/records` kinds it may write (default: all but the observation kinds, which a
+  provider writes only when it names them: `observation`, `assessment`, `resolution`, `observation.health`; see the
+  observed role below). `"kinds": []` writes none: a targets-only (or definitions-only) publisher registers
+  `{"name": "...", "version": "...", "principals": [...], "kinds": [], "targets": ["<source>"]}`. Absent `kinds`
+  stays "all", even beside `targets`.
+- `class: "assurance"` (P-1) makes it a **recipient** of evidence packets instead of an enforcement point: a name, a version and `keys` (ECDSA P-256 public keys, PEM) and nothing else (no `principals`, `kinds`, `targets` or `definitions`; it is never a caller and `POST /v1/records` refuses it). [assurance.md](../assurance.md).
+- `definitions: true` lets it publish its cluster-pinned agent definitions (`PUT /v1/definitions`, below). At most
+  one provider has it.
+- `targets: ["<source>", ...]` lets it publish the declared targets of those sources (`PUT /v1/targets/{source}`, below).
+- A deployment provider registers changes, so its principal must also match `CLEARANCE_VERIFIERS`.
+
+Every call carries `Authorization: Bearer <token>`: in a cluster an audience-bound projected service-account token,
+from a workflow a GitHub Actions OIDC token. A provider never logs it.
+
+## Version skew (N-6c)
+
+A provider sends its own program and version on every call as `Clearance-Provider: <program>/<version>` (the Go client
+does it when `Options.Provider` and `Options.ProviderVersion` are set; `argocd-agent`, `observe-k8s` and `observe-aws`
+do). The core holds a compatibility table, published as `compat.json` on each release and served at `GET /v1/version`,
+that gives per core release the provider versions it accepts (`min` inclusive, `max` exclusive). A version outside the
+range is refused before the route runs: `412` with `{"error": "...", "code": "provider_version_unsupported"}` (the Go
+client's `ErrProviderVersion`). Nothing is refused when the header is absent (a provider from before N-6), the program has
+no range in the table, or the version is not exactly `X.Y.Z` (a development or pre-release build such as `0.58.0-rc1` or `dev`). Any route may answer the 412, since the check wraps the whole server. See [Upgrading](../upgrade.md).
+
+## The runtime role
+
+The gateway's loop, for every tool call, model call, session open and spawn:
+
+1. **Evaluate.** `POST /access/v1/evaluation` with the AuthZEN request (`decide.EvaluationRequest`): `subject`
+   (the principal and its tier ceiling), `action` (`tool.call`, `model.call`, `session.open`, `session.spawn`, with
+   the arguments), `resource` (the tool, model or agent), `context` (the session state the provider holds: limits,
+   budgets used and reserved, breaker, scope, `now`). The core holds no session. The answer
+   (`server.EvaluationResult`):
+
+   ```json
+   {"decision": true,
+    "context": {"rule": "", "message": "allowed", "tier": 1,
+                "spend": {"tool_calls": 1, "github_calls": 4, "open_prs": 1},
+                "policy": {"bundle": "clearance-core", "version": "..."}},
+    "decision_id": "1", "record": {"seq": 1, "hash": "..."}}
+   ```
+
+   The decision is recorded before it is answered. A 503 means the core could not record it, which is no decision.
+2. **Apply the spend**, allow or deny. `context.spend` is what the provider must do to the session the request
+   named: add `tool_calls`, `github_calls`, `open_prs`, `children`; reserve `reserve` on the parent (a spawn); count
+   one denial when `denial` is set; trip the breaker with `trip`, and the descendants with `trip_tree`. A provider
+   that ignores the spend lets a session run past its budgets.
+3. **Act only on `decision: true`.** On a deny, return `context.message` and `context.hint` to the caller and do
+   nothing else. On `session.open` and `session.spawn`, `context.grant` is the session to create.
+4. **Report the outcome.** `POST /v1/decisions/{decision_id}/outcome` once the call ran, allowed decisions only:
+
+   ```json
+   {"result": "ok", "effect": {"repo": "o/r", "pr": 7, "commit": "5348e71", "branch": "agent/t-1", "paths": ["app.js"]},
+    "receipt": {"backend_id": "..."}}
+   ```
+
+   `result` is the call's result line (`ok`, `error:<Kind>`, a handler's refusal). `effect` is only for a tool with a
+   receipt or that writes files (it is what provenance later reads). `receipt` is flat scalars. A handler that
+   refused after the core allowed (a rule the core cannot see) also sends `"refusal": {"rule": "HR-003", "message":
+   "..."}`, claimed on the record beside the decision's own `decision` and `rule`; a refusal carries no effect. The core links the
+   record to the decision with `outcome_of {seq, hash}` and copies the decision's identity fields (verified). It
+   refuses a second outcome (409), an outcome for a deny (409), and an outcome for another provider's decision (403).
+5. **Write the runtime records** the provider owns: `POST /v1/records` with
+   `{"provider": "<name>", "kind": "<kind>", "record": {...}}`. Kinds and what each must carry
+   (<a id="record-kinds"></a>`internal/server/records.go`; each is what the Python gateway recorded for it at
+   clearance v0.26.1):
+
+   | Kind | Must carry | What it is |
+   | --- | --- | --- |
+   | `session.open` | session, task_id, principal, agent, result | a session the provider opened itself |
+   | `run.launch`, `run.delete`, `session.freeze` | session, principal, agent, result | a run created or deleted; a person froze a session |
+   | `run.finish` | session, task_id, principal, agent, args_sha256, result | a run handed back its result (`run_finish`), or the sweep closed one that ended without it (`no-result`); the status, never the text |
+   | `session.end` | session, principal, agent, target, result | a person ended a session (`ended: <reason>[ via <delegate>]`) |
+   | `human.answer` | principal, target, result | a person answered a human request |
+   | `trigger.hold`, `trigger.release` | principal, agent, target, result | a person held or released an agent's triggers |
+   | `tool.call` | session, task_id, principal, agent, tool, tier, args_sha256, result, coverage | a T0 read the provider ran while the core was unreachable (below) |
+
+   Only `provider` and `ts` are verified on these; everything else is claimed. `definition.load`, `definition.unload`
+   and `definition.reject` are not provider kinds: the core writes them when the provider publishes its definitions.
+6. **Fail closed.** A connection error, a timeout or a 5xx from the core is a deny for the call in hand. The one
+   exception is the recorded switch in R-3's outage policy (`GATEWAY_OUTAGE_ALLOW_READS`): a T0 read the provider
+   can stand behind on its own may run while the core is unreachable. It is kept in the provider's outbox and
+   posted in order once the core answers, as a `tool.call` record: `tool` is the tool called, `tier` 0,
+   `coverage: coverage-unavailable`, `decision` allow if set, and no `rule`, `subject`, `effect`, `outcome` or
+   `change`. The core refuses it unless the tool is a T0 tool it knows. Its `ts` is when the core took it; say when
+   it ran in `reason`. Its subject is derived from `tool` and `args_sha256` (a tool-call digest) and, like the rest,
+   is claimed: it is never a decision.
+
+### A person's run
+
+A `session.open` evaluation with `"properties": {"run": true, "via": "<delegate>"}` is a person opening a session
+to run a task agent (Autopilot's `Gateway.run_agent`: Tower's Run, or the person's own token). It asks for no limits
+and is not triggered; `via` is optional and needs `run`. The decision record is the Python gateway's: `args_sha256`
+of `{"via": <delegate or null>}` and result `opened to run[ via <delegate>]`.
+
+### Publishing declared targets
+
+The Map's registry says what should be protected. A source (a cluster's gitops render, an account's bootstrap) sends
+every target it declares, after each render that changed it; the core replaces that source's set and leaves the others:
+
+```json
+PUT /v1/targets/hangar-prod
+{"targets": [{"id": "gate-api-prod", "name": "gate-api", "kind": "k8s-namespace", "group": "hangar-prod",
+              "env": "prod", "app": "gate-api", "owner": "group:default/team-gate", "registry": "flight",
+              "scope": "hangar-prod",
+              "gates": [{"type": "glidepath", "instance": "gate-api-cicd", "mode": "enforce"},
+                        {"type": "g-argo", "instance": "argo-gate", "mode": "flag"}],
+              "observers": [{"provider": "observe-k8s", "source": "k8s-audit-webhook"}]}]}
+```
+
+`kind` is `k8s-namespace`, `k8s-cluster`, `aws-account`, `github-environment` or `other`; `group` is the cluster or account;
+`registry` is the registry tier, a lower-case name (`ground`, `flight`); `scope` is the coverage scope the target's observations arrive under; a gate's `mode` is
+`enforce` or `flag` (refusals recorded, not enforced) and its `instance` is the name its records carry (a provider's name, or
+the verifier principal that registers its changes). The answer is `{source, digest, targets, changed, seq}`: publishing the
+same set again is `changed: false` and records nothing, so it is safe to retry and to send on a timer. The Python and Go
+clients have `publish_targets` and `PublishTargets`.
+
+### Publishing pinned definitions
+
+A provider that loads agent definitions pinned on the cluster (Autopilot's Agent XR loader, `agent_xrs.py`) hands
+its whole set to the core after every poll that changed it, so the core's provenance and the read API see the same
+definitions the provider enforces:
+
+```json
+PUT /v1/definitions
+{"provider": "autopilot-gateway",
+ "pins": [{"source": {"repo": "jfillman/gate-api", "path": "agents/gate-triage.yaml", "commit": "1a2b3c4...",
+                      "namespace": "app-gate-api-cicd", "xr": "gate-triage", "loaded_at": "2026-11-03T10:00:00Z"},
+           "owner": "group:default/team-gate",
+           "doc": {"name": "gate-triage", "owner": "group:default/team-gate", "...": "..."}}],
+ "rejected": [{"name": "half-pin", "source": {"repo": "", "path": "", "commit": "", "xr": "half-pin"},
+               "reason": "the XR has no complete spec.source (repo, path, commit)"}]}
+```
+
+- `pins` is every pin the provider fetched: the file's document, its source, and the Agent XR's `spec.owner`. A
+  pin's source names its repository (`owner/name`), path, commit (hex), namespace and XR. An empty list unpins
+  everything.
+- `rejected` is the pins it could not load itself (an incomplete `spec.source`, a file the broker refused), each
+  with its reason.
+- The core decides every pin again with its own schema and rules (the agent-definition schema; the name is the
+  XR's; the owner is the XR's; a workload identity is `autopilot-runs/<name>`; not a bundled name). A pin it refuses
+  is a rejection with the core's reason, whatever the provider decided.
+- The set replaces the stored one in one transaction, and each change is one record, sealed by the core with
+  `caller`: `definition.load` (`loaded <pin>`, `re-pinned <pin>`), `definition.unload` (`pin removed <pin>`),
+  `definition.reject` (deny, `DF-PIN`, the reason). The pin's own fields are claimed: the core did not fetch the
+  file. The same set again records nothing.
+- The answer is what changed: `{"added", "changed", "removed", "rejected", "cleared", "cluster"}`.
+- At most 256 pins and 256 rejections, 4 MiB.
+
+#### The provider's own definitions
+
+Definitions that ship with the provider (Autopilot's gateway image bundles `parachute`, `app-provisioner` and the
+other platform agents in its `agents/` directory) are not pinned to a repository, so they ride the same request as
+`bundled`, each with the build it ships in:
+
+```json
+PUT /v1/definitions
+{"provider": "autopilot-gateway", "pins": [],
+ "bundled": [{"name": "parachute", "version": "gateway-v0.9.0", "doc": {"name": "parachute", "...": "..."}}]}
+```
+
+- The core decides each one with the same agent-definition schema, and the document's name must be the published
+  name. There is no XR, so no owner or identity rule beyond the schema: the provider enforces its own definitions;
+  the core needs to know them so provenance (AS002 to AS004, the `Clearance / agent-scope` check) can evaluate a pull
+  request one of them opened.
+- Each is a definition with source kind `provider` (pin line `provider:<provider>@<version>`). Changes are recorded
+  once, like a pin's: `definition.load` (`loaded provider:autopilot-gateway@gateway-v0.9.0`; a new build of the same
+  definition is `re-pinned`), `definition.unload`, `definition.reject`. The principal is `provider:<provider>`.
+- A provider's definition is never shadowed: a pin of the same name is rejected (`'x' is a definition provided by
+  <provider>; a pin cannot replace it`), and a name the core itself bundles (`CLEARANCE_AGENTS_DIR`) keeps the core's definition: the same document is ignored (a deployment that mounts the image's `agents/` into the core too), a different one is rejected (`differs from the core's own bundled definition`).
+- `bundled` absent keeps the set the core holds for the provider (a publish from a provider that does not send it
+  unloads nothing); an empty list clears it. The answer's `provided` is how many are live (`cluster` counts pins).
+- A core older than this field refuses the whole request (`400`, unknown field). A provider that sends `bundled`
+  retries without it and keeps running; its bundled agents are then unknown to that core (AS004), so upgrade the
+  core.
+
+## The deployment role
+
+For every change to a protected environment:
+
+1. **Register the change with its subject.** `POST /v1/clearances` with the change (`gate.ChangeRequest`,
+   [docs/gate.md](../gate.md)): app, env, cluster, repo, pr, head, proposer, owner, objects, paths, checks, and
+   `treeDigest`, the manifest-tree digest of the rendered tree ([gate.md](../gate/subjects.md#the-manifest-tree-digest-built)); for
+   Terraform, a `subject` of kind `terraform-plan` instead, whose `planDigest` (the saved plan file's sha256) becomes
+   the change's `tree_digest` ([gate.md](../gate/subjects.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
+   clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
+   or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
+   G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
+   `state`, `tree_digest`, `target`, `expires_at`. While the change is cleared the answer also has `token`, its live clearance
+   token as `GET /v1/clearances/{id}` serves it: verify it before you act on the state
+   ([gate/trust-model.md](../gate/trust-model.md)).
+2. **Hold while `state` is `holding`.** Tiers 0 and 1 clear by policy at once; tier 2 waits for one person from the
+   owner group, tier 3 for one owner and one outside, never the proposer. Nothing is applied while the change holds.
+   Wait on `GET /v1/clearances/{id}/wait?state=holding&timeout=60` (C-10): it answers as soon as the state
+   changes, with the token once cleared.
+3. **Release on `cleared`, once, and only the cleared digest.** Re-hash what is about to be applied and compare it
+   with `tree_digest`; if they differ, do not apply (a push after clearing is a new head, so a new change). Apply
+   exactly once.
+4. **Refuse on `denied`, `expired`, `superseded`, `degraded` or `exception`.** Never apply. A change the core never
+   answered for is not cleared either. A change to an environment the deployment does not protect comes back
+   `cleared` at tier 0 (reason `unprotected`); never send `protected: false` (refused, `DG-PROTECTED`).
+5. **Report the outcome.** `POST /v1/records`, kind `deploy.outcome` (must carry `app`, `target`, `outcome`):
+
+   ```json
+   {"provider": "argo-gate", "kind": "deploy.outcome", "record": {
+     "app": "gate-api", "target": "jfillman/gitops-gate-api#12@25216f9", "result": "applied",
+     "change": {"id": "ch-0123456789abcdef", "tree": "sha256:8b19...", "head": "25216f9..."},
+     "subject": {"kind": "manifest-tree", "name": "gate-api/prod", "digests": {"sha256": "8b19...", "gitCommit": "25216f9..."}},
+     "destination": {"cluster": "hangar-prod", "environment": "prod", "application": "gate-api-prod"},
+     "outcome": {"applied": true, "observed_revision": "25216f9...", "digests": {"sha256": "8b19..."}, "health": "Healthy"}}}
+   ```
+
+   `change.id` names the change, and `outcome.digests.sha256` is the digest the provider actually applied: comparing
+   it with the cleared `tree_digest` says whether what deployed is what was cleared. The core does not compare them yet; the
+   harness does. A gate that reads the target back may then record what it checked: [`deploy.readback`](../evidence/fields-by-revision.md#the-readback-of-a-change-revision-17-sdk-24-experimental).
+6. **Report exceptions.** A change seen in the environment that no clearance covers (a break-glass apply included)
+   is a `deploy.exception` record: `principal`, `target`, `result`, `destination` {cluster, environment} and
+   `exception` {kind: `out-of-band` | `drift` | `untraced-apply` | `digest-mismatch`, and what the kind carries}; the
+   core sets the coverage from the kind ([gate.md](../gate/exceptions.md#exceptions-deployexception)). Name the change
+   (`change.id`) when there is one: it moves to `exception` and its token is revoked. It is a finding, never a way
+   around the hold.
+7. **When the core is unreachable, follow the outage policy and report on recovery.** Tiers 0 and 1 may go through
+   (allow-and-record), 2 and 3 and any change whose tier you do not know hold; a change's own `outage` (from its
+   registration) and the repo's `clearance.yaml` may say `hold` for 0 and 1 too. Once the core answers, post a
+   `deploy.degraded` record for each change you let through or held: `decision`, `coverage: coverage-unavailable`,
+   `outage` {from, to}, `destination`, and `change.id` and `tier` when you know them
+   ([gate.md](../gate/exceptions.md#degraded-mode-reports-deploydegraded)). The core records the outage policy you were held to.
+8. **Honour break-glass.** `GET /v1/breakglass?cluster=` lists the windows open now; what a window permits is the
+   provider's (G-ARGO-3's marker). Every exception you file inside one is tagged with it.
+
+## The federated role
+
+A federated source observes decisions another gateway's own PDP made. It posts each one as a
+`federated.decision` record through `POST /v1/records`. It has no hold and no outcome, only posture and
+correlation. Every field is claimed.
+
+- **Required fields:** `decision` (`allow` or `deny`), `result` and `coverage`.
+- **Coverage:** always `observed-not-attributed`. Another PDP decided, so the core refuses
+  `authorized-and-verified`. A `task_id` the source correlated is kept as a claim (the Hub adapter also sets
+  `source.correlated: true`).
+- **Refused:** the core refuses a Clearance `rule` or `tier`, an `effect`, `outcome` or `change`, and a `tool`.
+
+The first source is the [Traefik Hub adapter](../federate-traefik-hub.md) (Unverified). Register it with
+`"kinds": ["federated.decision"]`.
+
+## The observed role
+
+A provider that watches an environment without gating it (a cloud audit trail, a Kubernetes audit webhook, a
+configuration recorder) registers with `kinds` naming the observation kinds it writes and posts them through
+`POST /v1/records` ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)). Every field is claimed.
+
+- **`observation`** must carry `scope`, `source` {`name`, `event_id`}, `resource`, `actor`, `action`, `integrity` and
+  `times`. The core sets its coverage (`observed-not-attributed`) and refuses one the provider sets.
+- **Idempotency.** `source.event_id` is the provider's own id for the event. A repeat of the same provider, kind,
+  `source.name` and `event_id` is answered `200` with the first record's `{seq, hash}` and `duplicate: true`, and
+  nothing is written, so delivery can be at least once.
+- **Health.** Post an `observation.health` record per scope and source on a schedule (`interval_seconds`): the state
+  and the checks that produced it. A feed that stops reporting is blind after twice the interval.
+- **Secrets at Metadata.** An observation of a Secret says `source.level: Metadata` and carries no `state_change`; the
+  core refuses any observation that carries a Secret's body.
+- **Monitoring.** Mark an operation on the controls that watch the environment `action.protects_monitoring: true`, or
+  let the deployment's `CLEARANCE_MONITORING_PROTECTION_OPS` name it; the core makes it tier 3 and flips the scope's health.
+- **Assessments and resolutions** name the observation they are about (`about.seq`, the `seq` the post returned) and are
+  usually written by a correlating provider, not the one that saw the event.
+
+The conformance suite does not drive this role yet (descoped); `internal/server/observed_test.go` is the reference fake.
+
+## The records rate
+
+`POST /v1/records` holds every sender (the principal a registered provider is matched by) to a rate: by default 50
+records a second with a burst of 500 (the core's `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`,
+[core.md](../core/binary-api.md#decisions-outcomes-and-records)). A sender over it is answered:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 1
+Content-Type: application/json
+
+{"error": "over this sender's records rate limit (50 records a second, burst 500): retry after 1 s"}
+```
+
+The core **wrote nothing**: the record is not in the chain and no de-duplication key was taken. A sender must:
+
+- **keep the record**: a 429 is not a refusal of the record (a 4xx it should drop), and not an outage (no deny follows
+  from it);
+- **wait the `Retry-After`** (whole seconds, at least 1) before it sends the same record again, and never retry at once
+  (a sender that spins only stays over its rate);
+- **send it again unchanged**: a record with `source.event_id` is still de-duplicated, so a record the core did take
+  (its answer lost) is not written twice.
+
+A sender that ignores `Retry-After` loses each record it does not send again. The senders in this repository do all three:
+the Go client (`client`) waits a `Retry-After` of up to 10 s itself within `Options.Retries`, then returns
+`client.ErrRateLimited` with `APIError.RetryAfter`; the Python client does the same (`CoreRequestError.retry_after`);
+the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push wait and send again until
+the record is written or they stop (the Kubernetes collector keeps the event in its queue meanwhile).
+
+### A busy core
+
+Apart from each sender's rate, the core bounds the writes it has in flight, whoever sends them
+(`CLEARANCE_RECORDS_INFLIGHT`, default 64 slots, each waited for at most `CLEARANCE_RECORDS_INFLIGHT_WAIT`, default 2 s;
+[core.md](../core/binary-api.md#decisions-outcomes-and-records)). When every slot stays taken for the wait, the answer is:
+
+```
+HTTP/1.1 503 Service Unavailable
+Retry-After: 1
+Content-Type: application/json
+
+{"error": "the core is busy: no write slot came free within 2s; nothing was written: retry after 1 s"}
+```
+
+Treat it as a 429: the core **wrote nothing**, so keep the record, wait the `Retry-After` and send it again unchanged. It
+is not an outage of the core (it answered at once) and no deny follows from it. A 503 **without** `Retry-After` is
+different: the store failed, and the record may or may not have been written; send it again only with its
+`source.event_id`, so that a written one is de-duplicated. The senders in this repository honour both: the Go client waits
+a busy 503's `Retry-After` itself within `Options.Retries`, without moving its breaker, then returns an
+`*client.UnavailableError` with `Status` 503 and `RetryAfter`; the Python client does the same (`CoreUnavailable.retry_after`);
+the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push wait and send again until the
+record is written or they stop.
+
+## Not served yet
+
+| What | Route or piece | Why a provider needs it | Interim |
+| --- | --- | --- | --- |
+| Wait for a decision | `GET /v1/clearances/{id}/wait?state=&timeout=` (C-10, used by G-TF and G-ARGO-5) | A held change can wait days; the PreSync hook and `clearance hold` need to block on it | **Built** (C-10): long-polls up to 60 s for any subject kind and answers the state and, once cleared, the token |
+| Read a change | `GET /v1/clearances/{id}` on the core | A provider that did not register the change (the grant-sync agent, a reconciler) learns its state and its token | **Built** (C-1): for every registered provider and the verifier that registered the change; clearance-api's feed readers read a cluster's cleared changes there |
+| Change-bound outcome | `POST /v1/clearances/{id}/outcome` (G-TF-2) | The core compares the applied digest with the cleared one, writes `matched`, and files `deploy.exception` (digest-mismatch) on a mismatch | **Built** for terraform-plan changes, from the registrant ([gate.md](../gate/subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). A manifest change's provider still posts `deploy.outcome` through `POST /v1/records`, all claimed |
+| Signed clearance token | issued on `deploy.clear` (C-1) | Lets a provider (and admission) verify offline that a release binds this digest, without trusting the poll answer | **Built** (C-1): a DSSE envelope and its JWT projection, verified against `GET /v1/keys` ([core.md](../core/tokens.md#the-clearance-token)) |
+| A group directory in the Go core | `gate.Service.Directory` (nil from `core.Build`) | Without it nobody is in any group, so no person can clear a tier-2 or tier-3 change on `clearance core` | The harness sets its own directory on the built core; a deployment needs R-2 to wire one (the Python core reads Tower's catalog) |
+| Conformance in records | `provider.conformance` (reserved in the v1 schema) | A record says which suite its writer passed | **Built** (C-1): `CLEARANCE_PROVIDERS` entries take `conformance` (`clearance-conformance/v1@2026-11-03`: the report's `suite` and the date it passed), stamped on every record the provider writes |

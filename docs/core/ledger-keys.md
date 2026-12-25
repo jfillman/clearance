@@ -170,7 +170,7 @@ work. Retiring them is a decision for a release after the ledger has been on in 
 
 ## The sync sender (C-26)
 
-A core can mirror its sealed chain to a receiver of the [sync protocol](../sync.md#the-sender): a second Clearance core, or
+A core can mirror its sealed chain to a receiver of the [sync protocol](../sync/sender-and-verifier.md#the-sender): a second Clearance core, or
 anything in front of one that speaks the same routes. It is **off by default** (`CLEARANCE_SYNC_SEND`, chart
 `sync.send.enabled`), and it only reads. The chain is the queue, so the sender takes no lock the decide path takes, writes
 no row, and a receiver that is down, slow or refusing changes no decision and no record. Where it is, what it has sent and
@@ -193,7 +193,7 @@ consistency proof from size `n` to the latest signed checkpoint, with that check
 ## The sync receiver (C-24)
 
 A core can take batches of claimed `audit.event` entries from a registered appender at
-[`POST /v1/sync/entries`](../sync.md#the-entries-receiver). It is **off by default** (`CLEARANCE_SYNC_RECEIVE`, chart
+[`POST /v1/sync/entries`](../sync/receivers.md#the-entries-receiver). It is **off by default** (`CLEARANCE_SYNC_RECEIVE`, chart
 `sync.receive.enabled`), is never open (the core refuses to start with it on unless a provider has `routes: ["sync.entries"]`
 or `CLEARANCE_ADMINS` names someone, and with `--insecure-dev-auth`), and every one of its settings with it off is refused.
 Each entry becomes one record in the core's own chain, sealed with the appender's name; a key it already holds is a
@@ -201,21 +201,21 @@ duplicate and appends nothing, but only if the entry is the same: a held key is 
 writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
 `CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_MAX_RECORDS`, `CLEARANCE_SYNC_MAX_STREAM_BODY`, `CLEARANCE_SYNC_RATE`,
 `CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`, and `CLEARANCE_SYNC_WITNESS_KEYS_FILE` with `CLEARANCE_SYNC_WITNESS_MIN`
-(verify witness cosignatures on mirrored checkpoints; unset, nothing is checked: [sync.md](../sync.md#witness-cosignatures)).
+(verify witness cosignatures on mirrored checkpoints; unset, nothing is checked: [sync.md](../sync/receivers.md#witness-cosignatures)).
 
 With the receiver on, the core also keeps **mirrored streams** (C-25): verified, verbatim copies of other chains, registered by an
 admin (`CLEARANCE_ADMINS`) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the
 stream's registered principals, and read at `GET /v1/sync/streams/{id}` (the core and clearance-api) and
 `GET /v1/sync/streams/{id}/records` (clearance-api) by those principals, the stream's read-only `readers` and admins. A mirrored record is held beside the core's chain and never in it; each accepted
 batch is committed to by one `sync.accepted` record in the core's chain, and `clearance verify --stream` checks a copy from the
-database. [sync.md](../sync.md#the-mirrored-stream-receiver) is the contract.
+database. [sync.md](../sync/receivers.md#the-mirrored-stream-receiver) is the contract.
 
 ## The hosted-recorder mode (C-21)
 
 `CLEARANCE_MODE` (chart `mode`) is `standard` (the default, and exactly the core described everywhere else in this document) or
 `hosted-recorder`. The second is a validated preset, not another code path: a core whose job is to keep a verifiable record,
 not to decide. It holds the evidence chain and its ledger, signs checkpoints with a key it minted, takes records at the
-[entries receiver](../sync.md#the-entries-receiver) and serves the read side. It refuses to start unless:
+[entries receiver](../sync/receivers.md#the-entries-receiver) and serves the read side. It refuses to start unless:
 
 - the ledger is on (`CLEARANCE_LEDGER_DIR`);
 - the log key is minted (`CLEARANCE_LEDGER_KEY_SOURCE=minted`): the operator never holds a recorder's key, so a key file is refused;

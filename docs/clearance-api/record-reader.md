@@ -21,7 +21,7 @@ an auditor also reads every change with its clearance token. `CLEARANCE_API_RECO
 - **nothing else.** Any other `types`, or none, is a 403, as is every other route, `whoami` included. The routes that
   ask no token (the contract and the public keys) answer it as they answer anyone. It may not name a person in the
   on-behalf-of header. It reads a mirrored stream only if that stream's registration names it, as any caller would
-  ([sync.md](../sync.md#reading-a-stream)).
+  ([sync.md](../sync/receivers.md#reading-a-stream)).
 
 Start with `after=-1` to copy the whole chain, or with no cursor to follow from the head, which the stream names first.
 
@@ -31,4 +31,4 @@ literal character. A route takes the first role it admits, so a principal that i
 is that on the stream and is refused records. One that is also an `auditor` keeps the auditor's read. A person is never
 a record reader. A glob of `*`, or one with no literal character, is refused at start-up (and at render).
 
-The stream itself, its events and its limits: [clearance-api.md](../clearance-api.md#the-gates-reads-c-10-built).
+The stream itself, its events and its limits: [clearance-api.md](reference.md#the-gates-reads-c-10-built).

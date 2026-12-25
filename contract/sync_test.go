@@ -46,7 +46,7 @@ func validate(t *testing.T, s *jsonschema.Schema, raw []byte) error {
 }
 
 // messages are the definitions that are a request, a response or an error body of a route, and so must have a valid
-// and an invalid fixture and be in docs/sync.md.
+// and an invalid fixture and be in docs/sync/routes.md.
 var messages = []string{"entriesRequest", "entriesResponse", "recordsRequest", "recordsResponse", "checkpointsRequest",
 	"checkpointsResponse", "streamState", "streamRegistration", "streamRegistered", "error", "entry", "auditEvent"}
 
@@ -113,10 +113,10 @@ func TestFixtures(t *testing.T) {
 	}
 }
 
-// TestTheDocsExamplesValidate: every JSON example in docs/sync.md marked <!-- schema:NAME --> validates under NAME, and
+// TestTheDocsExamplesValidate: every JSON example in docs/sync/routes.md marked <!-- schema:NAME --> validates under NAME, and
 // every message has at least one.
 func TestTheDocsExamplesValidate(t *testing.T) {
-	raw, err := os.ReadFile("../docs/sync.md")
+	raw, err := os.ReadFile("../docs/sync/routes.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestTheDocsExamplesValidate(t *testing.T) {
 	for _, m := range messages {
 		if m != "entry" && found[m] == 0 { // an entry is shown inside an entriesRequest
 
-			t.Errorf("docs/sync.md has no example of %s", m)
+			t.Errorf("docs/sync/routes.md has no example of %s", m)
 		}
 	}
 }
@@ -157,13 +157,13 @@ func TestTheErrorVocabularyIsOne(t *testing.T) {
 			}
 		}
 	}
-	doc, err := os.ReadFile("../docs/sync.md")
+	doc, err := os.ReadFile("../docs/sync/routes.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range syncverify.Codes {
 		if !strings.Contains(string(doc), "| `"+c+"` |") {
-			t.Errorf("docs/sync.md has no table row for the code %s", c)
+			t.Errorf("docs/sync/routes.md has no table row for the code %s", c)
 		}
 	}
 }

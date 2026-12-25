@@ -180,7 +180,7 @@ and skips ([Argo CD: Helm hooks](https://argo-cd.readthedocs.io/en/stable/user-g
 and *Healthy* does not mean that this check ran. `helm test` itself does not work here either, because Argo CD renders the
 chart and leaves no Helm release.
 
-If you cannot `exec` into pods, run [`clearance chain verify`](../cli.md#clearance-chain-verify) with the database's connection
+If you cannot `exec` into pods, run [`clearance chain verify`](../cli/chain-and-support.md#clearance-chain-verify) with the database's connection
 string from a place that can reach the database.
 
 ## 4. Then the collectors and the plugin

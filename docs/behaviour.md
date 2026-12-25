@@ -36,7 +36,7 @@ last 30 days (`--days`). It prints one JSON document.
 
 ## What is verified first
 
-The whole chain is read and verified from genesis, as [chain verify](cli.md#clearance-chain-verify) does. If the store
+The whole chain is read and verified from genesis, as [chain verify](cli/chain-and-support.md#clearance-chain-verify) does. If the store
 keeps a [ledger](core/ledger.md) checkpoint, the records under it must also hash to its root. A chain that fails either
 gives **no report**: the command exits 1, the route answers 409.
 
@@ -147,7 +147,7 @@ the chain's head, so a later run over a longer chain has another digest.
 
 ## Calls through a foreign gateway
 
-A [foreign-profile](core/binary-api.md#the-foreign-profile-gw-2) decision counts like any other. It has no session, so for an
+A [foreign-profile](core/foreign-profile.md#the-foreign-profile-gw-2) decision counts like any other. It has no session, so for an
 agent seen only that way `sessions.availability` is `unavailable` and the session figures are null; for an agent seen
 both ways it is `native-only`. `foreign` gives the number of such decisions and the rules that were not evaluated for
 them. A call that such a gateway let through without asking is not on the chain, and nothing here shows it.

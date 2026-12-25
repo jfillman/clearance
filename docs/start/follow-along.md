@@ -268,7 +268,8 @@ web-prod --show-labels`. To go back to warn mode, remove the label: `kubectl lab
 ## 8. Add a witness and a backup {#step-8}
 
 **What you do.** Make two keys, and keep them out of Git. Start a witness, which signs that it saw the evidence. Then back up the
-database. For an install you keep, run the witness somewhere else and make a backup every day.
+database. For an install you keep, run the witness somewhere else and make a backup every day. If `~/clearance-practice` exists
+from an earlier run, move it away or remove it first.
 
 ```shell
 KEEP=~/clearance-practice; mkdir -m 700 "$KEEP" &&

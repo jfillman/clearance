@@ -137,7 +137,7 @@ no fraction (`1.0`), an integer above 2^53, an empty stream, or the same object 
 
 `internal/describe` checks the first two in Go, and `clients/python/tests/test_vectors.py` checks them again in Python
 from the standard library alone, written from this page. `internal/gate/render` checks the other two, and the
-conformance suite runs them through a gate ([provider protocol](provider-protocol.md#gate-sdk-4)). A vector is
+conformance suite runs them through a gate ([provider protocol](provider-protocol/conformance.md#gate-sdk-4)). A vector is
 added, never changed: a changed value breaks every SDK.
 
 ## `clearance.kind/v1`

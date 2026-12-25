@@ -216,7 +216,7 @@ spec:
             body: '{{ .Decision | toJson }}'   # Clearance's context: rule id and hint
 ```
 
-Where it failed, and what the foreign profile (GW-2, [core.md](core/binary-api.md#the-foreign-profile-gw-2)) changed:
+Where it failed, and what the foreign profile (GW-2, [core.md](core/foreign-profile.md#the-foreign-profile-gw-2)) changed:
 
 1. **Discovery.** Traefik documents `pdpEndpoint` as the PDP's AuthZEN configuration endpoint (its example is
    OpenFGA's `/.well-known/authzen-configuration/<store>`), which is AuthZEN 1.0 §9 metadata. Hub reads

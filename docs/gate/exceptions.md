@@ -140,7 +140,7 @@ A registered provider posts it through `POST /v1/records` (kind `deploy.exceptio
 | `untraced-apply` | `actor` (the principal behind the write) | `out-of-band-detected` | G-TF-5's state-backend watch: S3 object versions and CloudTrail (**Built**) |
 | `digest-mismatch` | `expected`, `observed` and `change.id` | `out-of-band-detected` | G-TF-2's outcome route; the CMP's applied-tree check |
 | `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | O-1: an operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception |
-| `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | O-1: an operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
+| `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | O-1: an operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
 | `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule (W-42): the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
 
 Optional on every kind: `state` {backend, key, version}, `detected_at` (RFC 3339), `detail`. Unknown fields are
@@ -295,7 +295,7 @@ It writes a `resolution` record about the observation's seq, in the observation'
 `initiator` is `{sub, iss}` (`iss` is `delegate:<delegate>` when a delegate asked), `resolution.by` is the person; when the
 person signed in themselves the core marks `initiator` verified, and when a delegate named them it does not. Append-only:
 an edit is another record about the same seq, the newest wins when read, and the earlier ones stay in the chain
-([evidence.md](../evidence.md#observations-clearanceevidencev11-o-1)). Tested: `TestAPersonSetsAResolutionCauseAndTheRecordNamesThem`.
+([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)). Tested: `TestAPersonSetsAResolutionCauseAndTheRecordNamesThem`.
 
 ### Bulk resolution
 

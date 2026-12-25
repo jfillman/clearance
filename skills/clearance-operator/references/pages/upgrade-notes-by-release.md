@@ -188,7 +188,7 @@ rm hmac-key
 and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A program run without the chart sets
 `CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
 already written keep their unsalted SHA-256, and `?business=` does not find them
-([evidence.md](https://docs.clearancehq.dev/evidence.md#trace-and-business-correlation-oc-1)).
+([evidence.md](https://docs.clearancehq.dev/evidence/fields-by-revision.md#trace-and-business-correlation-oc-1)).
 
 ## 0.77.0: clearance-extauthz bounds the calls of a pod
 
@@ -339,7 +339,7 @@ refuses every write ([what it asks](https://docs.clearancehq.dev/core/ledger.md#
 
 - **If `ledger.state` in `/readyz` says `witness-rejected` or `stalled` now**, this can be you: for example, records
   were lost in a restore, and the marker was cleared. Before you upgrade, run [`clearance restore
-  verify`](https://docs.clearancehq.dev/cli.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
+  verify`](https://docs.clearancehq.dev/cli/chain-and-support.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
   marker, so the next restart refuses writes on the old version too. Restore the records, or follow [When the records
   are gone for good](https://docs.clearancehq.dev/backup.md#when-the-records-are-gone-for-good) before the upgrade.
 - **For everybody else with the ledger on**, a start takes one more round trip to the witnesses, and up to 20 seconds if

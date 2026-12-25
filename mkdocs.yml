@@ -29,7 +29,9 @@ nav:
           - Every setting for people, identities and the database: install/settings/identity.md
           - Every setting for the core, API and optional services: install/settings/workloads.md
           - Every setting for ledger, sync, TLS, network and routes: install/settings/network.md
-      - Installing on OpenShift: install-openshift.md
+      - Installing on OpenShift:
+          - Installing on OpenShift: install-openshift.md
+          - Break-glass, support bundle, sizing and uninstall on OpenShift: install-openshift/operating.md
       - Installing the Argo CD plugin:
           - The Argo CD plugin guide, overview: install-argocd-plugin.md
           - Argo CD plugin prerequisites, sidecar and doctor: install-argocd-plugin/sidecar.md
@@ -67,7 +69,8 @@ nav:
           - Release records, the grant feed and the policy in the record: gate/release-records.md
           - The token, proposers and the people behind a change: gate/people.md
           - Protected environments, outage, exceptions and break-glass: gate/exceptions.md
-          - The Argo CD agent and the grant-expiry webhook: gate/argo-agent.md
+          - The Argo CD agent: gate/argo-agent.md
+          - The grant-expiry webhook: gate/grant-expiry-webhook.md
           - Platform kinds, the change id and Terraform plans: gate/subjects.md
           - The Argo CD plugin and the PreSync wait: gate/plugin.md
           - Plugin settings, benchmarks and parity: gate/plugin-settings.md
@@ -80,13 +83,23 @@ nav:
       - What a gate trusts, the pinned key and the required token: gate/trust-model.md
       - The change description and subject kinds: change-description.md
       - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
-      - The provider protocol and conformance: provider-protocol.md
+      - The provider protocol and conformance:
+          - The provider protocol and conformance, overview: provider-protocol.md
+          - The provider protocol: provider-protocol/protocol.md
+          - The conformance harness: provider-protocol/conformance.md
       - The provenance GitHub App: provenance-app.md
   - Audit:
       - The evidence chain and packets in five minutes: start/evidence-and-packets.md
-      - The evidence record: evidence.md
-      - The sync protocol and its verifier: sync.md
-      - Search and coverage over a mirrored stream: sync/search.md
+      - The evidence record:
+          - The evidence record, overview: evidence.md
+          - The record, the chain rule and versioning: evidence/record.md
+          - Fields by revision and observations: evidence/fields-by-revision.md
+      - The sync protocol:
+          - The sync protocol, overview: sync.md
+          - Routes, limits and errors: sync/routes.md
+          - The receivers: sync/receivers.md
+          - The sender and the verifier: sync/sender-and-verifier.md
+          - Search and coverage over a mirrored stream: sync/search.md
       - The evidence packet: packet.md
       - Verifying a packet offline: verify.md
       - The self-gate, Clearance on its own pull requests: self-gate.md
@@ -106,6 +119,7 @@ nav:
       - The Go core:
           - Overview: core.md
           - The binary and its API: core/binary-api.md
+          - The foreign profile: core/foreign-profile.md
           - Configuration and metrics: core/configuration.md
           - Sign-in, the clearance token and attestations: core/tokens.md
           - The evidence ledger: core/ledger.md
@@ -114,9 +128,16 @@ nav:
           - The ext_authz adapter: core/extauthz.md
           - The OpenTelemetry exporter: core/otel.md
           - The store, building and testing: core/store.md
-      - The read API and the write path: clearance-api.md
-      - The record-reader role: clearance-api/record-reader.md
-      - The person CLI: cli.md
+      - The read API and the write path:
+          - The read API, overview: clearance-api.md
+          - Routes, roles and environment: clearance-api/reference.md
+          - Observations, coverage and the Map: clearance-api/observations-and-coverage.md
+          - The design as built in Python: clearance-api/design.md
+          - The record-reader role: clearance-api/record-reader.md
+      - The person CLI:
+          - The person CLI, overview: cli.md
+          - Sign-in, commands and writes: cli/commands.md
+          - Chain checks, restore verify and the support bundle: cli/chain-and-support.md
       - Error and refusal codes: e/index.md
       - Deprecations: deprecations.md
       - Cutting a release and a patch release line: releasing.md
