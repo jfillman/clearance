@@ -190,7 +190,9 @@ destination and app from the cleared description, and `outcome {applied, digests
 digest of what was applied (the description's root when empty). The core attaches it to the change and sets
 `matched` when that digest is the cleared one; a gate that sees a difference also reports `DigestMismatch`. `Extra`
 adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like every member, they are claimed.
-`Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends.
+`Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends. When the answer has
+no token, compare its `App`, `Env`, `Cluster` and `Repo` with your own target before you act on `cleared`, and stop if any
+differs. This applies to `Wait` too; `Run` does it for you by registering its own target.
 `AppliedChanges(ctx, scope, env, kind, since, until)` (SDK-11, experimental) lists the target's changes recorded
 applied in the window, in outcome order, with `Complete` false when the core's answer was cut: what a readback folds
 ([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). The core answers a principal its provider's
