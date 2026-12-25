@@ -144,6 +144,16 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
 
 ## 3. Check it
 
+After the first apply, wait for Argo CD to make the Application, sync it, and start the core:
+
+```shell
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
+```
+
+If the first line keeps waiting, look at the parent: `kubectl -n argocd describe application clearance-apps`. Then check:
+
 ```shell
 kubectl -n argocd get application clearance \
   -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revisions[0]}{"\n"}'   # Synced Healthy {{ clearance_version }}
@@ -164,8 +174,8 @@ string from a place that can reach the database.
 Add these when the core is Healthy. Each calls the core, so it only fails and retries before that.
 
 1. **The audit collectors**, the [Kubernetes](https://docs.clearancehq.dev/observe-k8s.md) and [AWS](https://docs.clearancehq.dev/observe-aws.md) ones: copy `apps/clearance-app.yaml` to a new
-   file in `apps/`, and change the Application's name, the `chart` (`clearance-observe-k8s`), the values file and the
-   destination namespace. Give each chart the same `productDomain`.
+   file in `apps/`, and change the Application's name, the `chart` (`clearance-observe-k8s` or
+   `clearance-observe-aws`), the values file and the destination namespace. Give each chart the same `productDomain`.
 2. **The gate for your applications**: the `clearance-argocd-agent` chart the same way, then the plugin, which is a sidecar
    of Argo CD's own repo-server and not a chart ([its guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md)). List the repo-server's service
    account in the core's `verifiers`, and its namespace in `networkPolicy.core.from`.
@@ -212,6 +222,8 @@ Revert the commit that changed `targetRevision`. `argocd app rollback` is refuse
 The schema only moves forward. Reverting works across expand migrations; past a no-rollback release the older core
 refuses to start, and the way back is the backup
 ([No-rollback releases and the way back](https://docs.clearancehq.dev/upgrade/how-upgrades-work.md#no-rollback-releases-and-the-way-back)).
+**Before a restore, stop the automated sync, in Git**: otherwise Argo CD starts the core again while you restore
+([how, and when to turn it on again](https://docs.clearancehq.dev/backup.md#first-if-argo-cd-runs-the-install-stop-its-automated-sync)).
 
 ## What is tested
 
