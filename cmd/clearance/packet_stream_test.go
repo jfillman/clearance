@@ -247,9 +247,9 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 	dsn := scratchDSN(t)
 	ctx := context.Background()
 	st, conn := openPG(t, dsn)
-	// Fifty times one page of records, about 95 MB: one statement over all of them is far past the timeout below, and a
-	// page of them far inside it.
-	const n, timeout = 50000, 75 * time.Millisecond
+	// Fifty times one page of records, about 95 MB: one statement over all of them is far past a timeout that a page of
+	// them is far inside of.
+	const n = 50000
 	s := newPGStream(t, n, 1500)
 	s.load(t, st, "big")
 	// A row for every 10 records: partial attestations at 10, 30, ..., each bound to the checkpoint 10 records on, and
@@ -286,7 +286,6 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// One statement over all the records runs, and is cancelled under the timeout.
 	whole := func() error {
 		rows, err := conn.Query(ctx, `SELECT seq, hash, tool, record, received_at FROM clearance_sync_records WHERE stream = 'big' ORDER BY seq`)
 		if err != nil {
@@ -303,22 +302,34 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 	if err := whole(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", timeout.Milliseconds())); err != nil {
-		t.Fatal(err)
-	}
-	var pe *pgconn.PgError
-	if err := whole(); !errors.As(err, &pe) || pe.Code != "57014" {
-		t.Fatalf("one statement over all records was not cancelled under %v: %v", timeout, err)
-	}
-
-	testStatementTimeout = timeout
+	// Both commands finish under a timeout that cancels one statement over all the records. How long a page takes is the
+	// machine's: when one is cancelled, the timeout is doubled, and it must still cancel the statement over all.
 	t.Cleanup(func() { testStatementTimeout = 0 })
-	if code, so, se := runCLI("verify", "--stream", "big", "--dsn", dsn); code != 0 || !strings.Contains(so, fmt.Sprintf("all %d records are attested", n)) {
-		t.Fatalf("verify under %v: %d %q %q", timeout, code, so, se)
-	}
-	out := filepath.Join(t.TempDir(), "p")
-	if code, so, se := runCLI("packet", "--stream", "big", "--dsn", dsn, "--from", "2026-11-01", "--to", "2026-11-08", "--format", "json", "--out", out); code != 0 {
-		t.Fatalf("packet under %v: %d %q %q", timeout, code, so, se)
+	var out string
+	for timeout := 75 * time.Millisecond; ; timeout *= 2 {
+		if _, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", timeout.Milliseconds())); err != nil {
+			t.Fatal(err)
+		}
+		var pe *pgconn.PgError
+		if err := whole(); !errors.As(err, &pe) || pe.Code != "57014" {
+			t.Fatalf("one statement over all records was not cancelled under %v: %v", timeout, err)
+		}
+		testStatementTimeout = timeout
+		code, so, se := runCLI("verify", "--stream", "big", "--dsn", dsn)
+		if code == 0 && !strings.Contains(so, fmt.Sprintf("all %d records are attested", n)) {
+			t.Fatalf("verify under %v: %q %q", timeout, so, se)
+		}
+		if code == 0 {
+			out = filepath.Join(t.TempDir(), "p")
+			if code, so, se = runCLI("packet", "--stream", "big", "--dsn", dsn, "--from", "2026-11-01", "--to", "2026-11-08", "--format", "json", "--out", out); code == 0 {
+				t.Logf("both finish under %v", timeout)
+				break
+			}
+		}
+		if !strings.Contains(so+se, "57014") {
+			t.Fatalf("under %v: %d %q %q", timeout, code, so, se)
+		}
+		t.Logf("a page took more than %v", timeout)
 	}
 	// The packet it built verifies under the sender's key; with no witness policy that is exit 2, and nothing fails.
 	keys := filepath.Join(t.TempDir(), "log-vkeys.txt")

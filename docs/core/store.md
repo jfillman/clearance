@@ -84,6 +84,9 @@ component: core
     hash link valid) above the newest signed checkpoint: after a restart the start accepts the rewritten tail as the committed
     head and a pass would verify clean, so without the marker the core would accept writes and sign a checkpoint over the
     rewrite.
+  - **A marker from a start.** With the ledger on, a start writes a marker too when a witness cosigned records the chain
+    lacks ([The witnesses are asked at every start](ledger.md#the-witnesses-are-asked-at-every-start)). That comparison comes
+    before every other write of a start except the migrations, so also before the clears below are recorded.
   - **Clearing it.** Only an operator clears a marker, after investigating:
     `clearance chain clear-suspect --dsn <DSN> --reason "<text>" [--by <name>]` (`--dsn` defaults to `$CLEARANCE_DSN`, `--by` to
     the OS user; the `CLEARANCE_DB_AUTH` settings apply as for `chain verify`). It sets `cleared_at`, `cleared_by` and

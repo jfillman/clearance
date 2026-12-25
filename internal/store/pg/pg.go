@@ -201,6 +201,9 @@ type Options struct {
 	// CheckpointKeys returns the keys the core holds, to verify the signed verified checkpoints Open may start from (FS-4).
 	// nil, or an error: Open verifies from genesis and says why.
 	CheckpointKeys func(ctx context.Context) ([]CheckpointVerifier, error)
+	// BeforeWrites, when set, runs in Open once the chain is verified and before anything but the migrations is written. When
+	// it returns false Open leaves out what an open store writes on its own (Begin); an error fails the open.
+	BeforeWrites   func(ctx context.Context, s *Store) (begin bool, err error)
 	rowRead        func()            // test hook: called for every chain row the verification reads
 	verifyTo       int64             // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
 	backfillBatch  int               // rows per ever_cleared backfill statement (default defaultBackfillBatch)
@@ -366,6 +369,9 @@ type Store struct {
 	// it returns only when every fn that saw the store clean has finished. It is never held with mu.
 	guard sync.RWMutex
 
+	// clears says that the schema has the chain-suspect markers, so Begin records the clears not yet in the chain.
+	clears bool
+
 	// mark is MarkCheckpointed's cursor (internal/store/pg/ledger.go).
 	mark markCursor
 
@@ -385,7 +391,8 @@ func (s *Store) Written() *store.Written { return &s.written }
 
 // Open opens the writer: takes the lock (store.ErrWriterLocked if another writer has it), migrates (the versioned list, after the version guard), verifies
 // the chain from genesis and reads its head. It then reads the chain-suspect markers (CF-7): an uncleared one opens the store in
-// chain-suspect; with none, each cleared marker not yet in the chain is recorded there.
+// chain-suspect; with none, each cleared marker not yet in the chain is recorded there. Options.BeforeWrites runs between the
+// two: the migrations are the only thing Open writes before it.
 func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	opt = opt.withDefaults()
 	cfg, hook, err := poolConfig(dsn, opt, false)
@@ -437,19 +444,38 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.fullyVerified = cp
 	}
 	opt.Logger.Info("clearance store open", "records", cp.Count, "head", cp.Head)
-	// CF-7: a chain-suspect marker that no operator has cleared puts the store back in chain-suspect; else each clear not yet
-	// in the chain is recorded there.
+	// CF-7: a chain-suspect marker that no operator has cleared puts the store back in chain-suspect.
 	if err := s.openSuspect(ctx, list); err != nil {
 		s.Close()
 		return nil, err
 	}
+	if opt.BeforeWrites != nil {
+		begin, err := opt.BeforeWrites(ctx, s)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		if !begin {
+			return s, nil
+		}
+	}
+	s.Begin(ctx)
+	return s, nil
+}
+
+// Begin does what an open store writes on its own: the clears of the chain-suspect markers that are not in the chain yet, and
+// in the background the index of the mirrored streams, the map's indexes and the ever_cleared backfill. Open calls it, unless
+// Options.BeforeWrites said not to: then the caller calls it once, or never.
+func (s *Store) Begin(ctx context.Context) {
+	if s.suspect.Load() == nil && s.clears {
+		s.recordClears(ctx)
+	}
 	s.startSyncFill()
-	// Only the process that holds the writer advisory lock (s.lock, above) starts this build, and only after it has
+	// Only the process that holds the writer advisory lock (Open took it) starts this build, and only after it has
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
 	// each other's in-progress (INVALID) index and fight over it.
 	s.startIndexBuild()
 	s.startBackfill()
-	return s, nil
 }
 
 // lock connects the writer connection and takes the advisory lock on it.
