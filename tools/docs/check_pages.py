@@ -69,15 +69,16 @@ OVERSIZE = {
 }
 BRIEF_MAX_WORDS = 150
 # A fixed Clearance version in a command: the chart with --version (in either order), or `clearance upgrade check --to`.
-_VERSION = r"v?\d+\.\d+\.\d+"
+# The number may be in quotes (--version "0.75.0", --to='v0.75.0').
+_QUOTE = "[\"']?"
+_VERSION = _QUOTE + r"v?\d+\.\d+\.\d+"
 FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b[^\n]*?--version[ =]+%(v)s|--version[ =]+%(v)s\b[^\n]*?charts/clearance"
                            r"|\bclearance upgrade check\b[^\n]*?--to[ =]+%(v)s"
-                           r"|\bargocd app (?:create|set)\b(?=[^\n]*--helm-chart[ =]+clearance)[^\n]*?--revision[ =]+%(v)s"
-                           % {"v": _VERSION})
+                           r"|\bargocd app (?:create|set)\b(?=[^\n]*--helm-chart[ =]+%(q)sclearance)[^\n]*?--revision[ =]+%(v)s"
+                           % {"v": _VERSION, "q": _QUOTE})
 # The same in an Argo CD Application: a source of a Clearance chart (`chart: clearance...`, or a repoURL that ends in
 # charts/clearance...) whose targetRevision is a fixed version, in a page's YAML or in a file under docs/examples/.
-_QUOTE = "[\"']?"
-TARGET_REVISION = re.compile(r"\btargetRevision:\s*" + _QUOTE + _VERSION)
+TARGET_REVISION = re.compile(r"\btargetRevision:\s*" + _VERSION)
 CHART_SOURCE = re.compile(r"\bchart:\s*" + _QUOTE + r"clearance[\w-]*|\brepoURL:\s*" + _QUOTE + r"[^\s\"',}]*charts/clearance\b")
 YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
 # What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
