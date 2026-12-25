@@ -277,6 +277,7 @@ func New(cfg Config, d Deps) (*Collector, error) {
 		c.mu.Unlock()
 		cfg.Log.Error("operation on the controls that watch this cluster", "scope", a.Scope, "health", a.Health, "detail", a.Detail)
 	}
+	d.Pipeline.OnScopeError = func(s pipeline.ScopeError) { cfg.Log.Error("observe rules: "+s.String(), "scope", cfg.Cluster) }
 	return c, nil
 }
 

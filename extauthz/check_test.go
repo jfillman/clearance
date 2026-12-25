@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,7 +17,11 @@ import (
 	"time"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -367,5 +372,69 @@ func TestDrainStopsHardWhenAStreamStaysOpen(t *testing.T) {
 	case <-g.stopped:
 		t.Fatal("Stop was called after a clean drain")
 	default:
+	}
+}
+
+// After the stop signal a new connection is still served for a while, because the Service may still route to the pod
+// (clearance#675). Then the listener closes and the process ends in time, although a client keeps a stream open.
+func TestAStopServesNewConnectionsForAWhile(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := grpc.NewServer()
+	healthpb.RegisterHealthServer(gs, health.NewServer())
+	check := func() error {
+		conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = conn.Close() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err = healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{})
+		return err
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	stopping, ended := make(chan struct{}), make(chan error, 1)
+	const wait, max = time.Second, 200 * time.Millisecond
+	go func() {
+		ended <- serveUntilDrained(ctx, func() error { return gs.Serve(lis) }, func() { close(stopping); linger(gs, wait, max) })
+	}()
+	if err := check(); err != nil {
+		t.Fatalf("before the stop: %v", err)
+	}
+	open, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = open.Close() }()
+	w, err := healthpb.NewHealthClient(open).Watch(context.Background(), &healthpb.HealthCheckRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Recv(); err != nil {
+		t.Fatal(err)
+	}
+
+	stop()
+	<-stopping
+	if err := check(); err != nil {
+		t.Errorf("a new connection right after the stop signal: %v", err)
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	case <-time.After(wait + max + 10*time.Second):
+		t.Fatal("the stop did not end")
+	}
+	if err := check(); err == nil {
+		t.Error("a connection is still served after the stop has ended")
+	}
+	if lingerPeriod+drainPeriod > 20*time.Second {
+		t.Errorf("a stop may take %s, too near the chart's 30 s", lingerPeriod+drainPeriod)
 	}
 }

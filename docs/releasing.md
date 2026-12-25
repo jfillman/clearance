@@ -32,7 +32,10 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    `changes/`: `go run ./tools/changelog -release X.Y.Z` writes the version's section from the entries waiting in
    `changes/` and deletes them. Merged pull requests add those entries ([changes/README.md](https://github.com/jfillman/clearance/blob/main/changes/README.md)),
    and put what an upgrader has to know in [the upgrade notes by release](upgrade/notes-by-release.md).
-2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag.
+2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag:
+   `git fetch origin && git tag -m vX.Y.Z vX.Y.Z <sha> && git push origin vX.Y.Z`. Give the full sha. A clone that is set to
+   sign tags (`tag.gpgSign`) needs the message (`-m`) and stops without it. The workflow `image-licenses` must be green too,
+   on that commit or on the last one that touched its paths: it builds every image and is not a required check.
 3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.
@@ -87,7 +90,7 @@ A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor ver
      `CHANGELOG.md` by hand, copying each entry's text under its section's heading (`breaking` is `### Breaking`, and so
      on), and delete the entry files (`git rm changes/<section>/*.md`) in the same PR. Do not bring the tool over;
      the line keeps the procedure it was cut with.
-4. After the merge and a green CI on `release/X.Y`, tag the merge commit `vX.Y.Z` and push the tag.
+4. After the merge and a green CI on `release/X.Y`, tag the merge commit `vX.Y.Z` and push the tag, with the same commands.
 
 **What the workflow does with a line tag**
 

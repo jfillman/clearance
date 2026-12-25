@@ -36,8 +36,8 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
 - [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
-      Git. The chart can make the database with `cnpg.enabled: true`, but not for an install you keep: removing the release or
-      turning the value off [deletes the database and the evidence](https://github.com/jfillman/clearance/issues/682).
+      Git. Or let the chart make the database with `cnpg.enabled: true`, if the CloudNativePG operator is installed: it
+      [stays when the release is removed](../install/chart.md#removing-the-release-keeps-the-database).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
       legacy domain.
 - [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs
@@ -108,6 +108,7 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 
 ## Go deeper
 
+- [Which settings matter, and when](../install/settings.md): six to install, and the rest when you need them
 - [Installing with Argo CD](../install/argocd.md): the files, the order, checking, upgrading and rolling back
 - [Installing: the chart and its values](../install.md): every value, sizing, the witness chart, the one-writer rule
 - [Installing on OpenShift](../install-openshift.md) and [the Argo CD plugin](../install-argocd-plugin.md)

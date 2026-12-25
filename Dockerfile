@@ -42,6 +42,10 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -ldflags "-s -w -buildid= -X main.version=${VERSION}" -o /out/clearance ./cmd/clearance && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false \
       -ldflags "-s -w -buildid=" -o /out/installtest ./tools/installtest
+# The licence texts of everything linked into the image's programs (tools/licenses); it fails for a module that has none.
+COPY LICENSE NOTICE tools/licenses/main.go /licensing/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run /licensing/main.go -out /out/licenses -root /licensing -goos $TARGETOS -goarch $TARGETARCH ./cmd/clearance
 
 FROM ${BASE_IMAGE} AS installtest
 COPY --from=build /out/installtest /installtest
@@ -53,9 +57,12 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="clearance" \
       org.opencontainers.image.description="Clearance: change assurance in the path of every change (core, api, CLI)" \
       org.opencontainers.image.source="https://github.com/jfillman/clearance" \
-      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/clearance /clearance
+COPY --from=build /out/licenses /licenses
+# The web UI's own libraries: their texts come with the first clearance-ui release that carries them (web-ui.lock).
+COPY tools/licenses/WEB-UI.txt /licenses/WEB-UI.txt
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/clearance"]

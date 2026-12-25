@@ -7,7 +7,10 @@ Python's standard library only.
 
 import http.client
 import json
+import os
+import socket
 import sys
+import threading
 import time
 
 GATEWAY = ("agentgateway.clearance-gw4.svc", 3000)
@@ -17,6 +20,7 @@ SERVER = ("sample-mcp.clearance-gw4.svc", 8000)
 AGENT = "spiffe://cluster.local/ns/agents/sa/demo-agent"
 ADAPTER = "clearance-extauthz"
 INIT_TRIES = 6  # open_session
+CONNECT_TRIES = 6  # wait_for_gateway
 # The core's decision p99 for a foreign call (ADR 0009 decision 11, spec Q-5), not the end-to-end time. A shared CI runner
 # cannot hold the target reliably, so the pull request run only warns above it and fails above the limit; the scheduled
 # run (--strict, .github/workflows/gateway-latency.yaml) fails at the target itself.
@@ -134,7 +138,23 @@ def check_record(name, seq, **want):
           {"profile": rec.get("profile"), "provider": caller, "agent": rec.get("agent")})
 
 
+def wait_for_gateway():
+    """Until the gateway's Service accepts a TCP connection: just after the rollout it may not route to the pod yet. It
+    sends no request, so no answer of the gateway is ever asked for twice."""
+    for attempt in range(1, CONNECT_TRIES + 1):
+        try:
+            socket.create_connection(GATEWAY, timeout=20).close()
+            return
+        except ConnectionRefusedError:
+            if attempt == CONNECT_TRIES:
+                raise
+        wait = 2 ** (attempt - 1)
+        print(f"RETRY connect to the gateway: refused (try {attempt} of {CONNECT_TRIES}), again in {wait}s", flush=True)
+        time.sleep(wait)
+
+
 def handshake():
+    wait_for_gateway()
     session, records = open_session("")
     for method in ("tools/list", "ping"):
         status, h, body = mcp(method, session=session)
@@ -216,6 +236,56 @@ def adapter_back():
     check("adapter back: 10 calls in a row are allowed within 30 s", row == 10, f"{denied} calls denied before")
 
 
+def rolling_restart(started="/state/rolling", stop="/state/rolling-stop", limit=900):
+    """Steady calls from four callers while run.sh restarts the adapter's pods one after the other: none may be denied. It
+    makes the file `started` once every caller has had an allowed call, and goes on until the file `stop` is there.
+    The limit is longer than run.sh's three restarts can take."""
+    session, before = session_id(), len(calls())
+    begin, lock, allowed_by, bad, slowest = time.monotonic(), threading.Lock(), [0] * 4, [], 0.0
+    halt = threading.Event()
+
+    def caller(n):
+        nonlocal slowest
+        while not halt.is_set():
+            at = time.monotonic()
+            try:
+                status, h, body = call("catalog.read", session)
+                ok, answer = status == 200 and "clearance-record" in h, (status, h.get("clearance-record"), body)
+            except (OSError, http.client.HTTPException) as e:
+                ok, answer = False, repr(e)
+            with lock:
+                slowest = max(slowest, time.monotonic() - at)
+                if ok:
+                    allowed_by[n] += 1
+                else:
+                    bad.append((round(at - begin, 2), answer))
+            halt.wait(0.05)
+
+    callers = [threading.Thread(target=caller, args=(n,), daemon=True) for n in range(len(allowed_by))]
+    for t in callers:
+        t.start()
+    ready = False
+    while not os.path.exists(stop) and time.monotonic() - begin < limit:
+        if not ready and all(allowed_by):
+            ready = True
+            open(started, "w").close()
+        time.sleep(0.1)
+    stopped = os.path.exists(stop)
+    halt.set()
+    for t in callers:
+        t.join(30)
+    total = sum(allowed_by) + len(bad)
+    print(f"rolling restart: {total} calls in {time.monotonic() - begin:.0f} s, {len(bad)} not allowed, "
+          f"slowest {slowest * 1000:.0f} ms", flush=True)
+    for at, answer in bad[:20]:
+        print(f"  at {at} s: {answer}", flush=True)
+    check("rolling restart: the restarts ended while the calls ran", ready and stopped, f"started {ready}, ended {stopped}")
+    check("rolling restart: at least 200 calls were made", total >= 200, total)
+    check("rolling restart: no call was denied or failed", not bad, f"{len(bad)} of {total}")
+    ran = len(calls()) - before
+    check("rolling restart: the MCP server ran each allowed call once", ran == sum(allowed_by), (ran, sum(allowed_by)))
+
+
 def verify():
     out = api("/v1/evidence/verify")
     check("the whole chain verifies", out.get("ok") is True, out)
@@ -285,7 +355,7 @@ def latency(mode=""):
 
 
 PHASES = {f.__name__.replace("_", "-"): f
-          for f in (handshake, allowed, refused, core_down, adapter_down, adapter_back, recovered, verify, latency)}
+          for f in (handshake, allowed, refused, core_down, adapter_down, adapter_back, recovered, rolling_restart, verify, latency)}
 
 if __name__ == "__main__":
     try:
