@@ -200,6 +200,10 @@ run ended with "Not ready" and seven open points, so the prompt now asks for tho
 and left no point open. After a review it corrected one sentence of its runbook. No person has edited the folder it made. CI
 installs that folder with Argo CD on a new kind cluster, and then the CI job of the runbook registers a change, which must be held.
 
+Since that run the prompt has new sentences on the runbook: it has only the steps of your route, the checks after an upgrade expect the
+new version, and the move to enforce waits for issue 691. No agent has followed those yet. **The Helm route and the route with a parent
+Application have never been run with an agent.**
+
 CI supplies what the runbook asks a person for: the Secrets, the database, and the two resource types of the Prometheus Operator. The
 identity provider and the witness in those answers do not exist, so that test proves neither a person's sign-in, nor that an author
 is refused, nor a witnessed log. The prompt has not yet been used for a real production cluster.
