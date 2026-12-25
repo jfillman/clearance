@@ -103,6 +103,11 @@ After each start the core fills missing rows in the background, in batches, from
 records. A core of the release before runs on the new schema (it never uses the table), so rolling back works; on it running
 versions lapse after 7 days again, and the next start of this release gives them their token back.
 
+Migration 11 (`commit-changes`, release 0.79.0) is an expand migration: two new tables, `clearance_commit_changes` (the change that
+answered a commit registered with an already cleared tree or an already registered plan) and `clearance_deployment_requests` (which change keeps a GitHub
+deployment's entry). It changes no existing table, so it waits for no lock on one. A core of the release before ignores both, so
+rolling back works; read [the note on 0.79.0](notes-by-release.md#deployment-waits-for-every-change) first.
+
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
 The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that

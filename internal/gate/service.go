@@ -187,6 +187,7 @@ func (s *Service) op(ctx context.Context, fn func(tx store.Tx, w *writer) error)
 			failed = result
 			return result
 		}
+		w.answerDeployments()
 		w.signFeeds() // the touched clusters' grant feeds, in this transaction
 		if w.err != nil {
 			return w.err
@@ -219,6 +220,8 @@ type writer struct {
 	wr       evidence.Writer
 	svc      *Service
 	touched  map[string]string // change id -> cluster, of every change or token written
+	written  map[string]*Change
+	settled  []deployKey // the commits whose changes moved (settle)
 	// fail, when set by the operation, rolls the whole transaction back and is returned as it is (op otherwise commits what
 	// fn wrote when fn returns an error: an expiry found while clearing, a refused clear's record).
 	fail error
@@ -235,6 +238,10 @@ func (w *writer) put(c *Change) {
 		return
 	}
 	w.touch(c.ID, c.Cluster)
+	if w.written == nil {
+		w.written = map[string]*Change{}
+	}
+	w.written[c.ID] = c
 	w.err = w.tx.PutChange(w.ctx, store.Change{ID: c.ID, App: c.App, Env: c.Env, State: c.State, Repo: c.Repo,
 		Head: c.Head, PR: int(c.PR), ExpiresAt: c.ExpiresAt.Time, Record: raw})
 }
@@ -270,10 +277,6 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	// before I-1 has none stored and gets them computed from what it stores, under the baseline.
 	stampClass(ev, c, w.svc.Policy)
 	return w.recordVerified([]string{"operational_class", "class_mapping", "kind"}, func() store.Record { return w.append(ev) })
-}
-
-func (w *writer) settle(c *Change) {
-	w.answered += AnswerDeployments(c, w.now)
 }
 
 func strOrNil(p *string) any {
@@ -414,7 +417,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			return err
 		} else if c != nil {
 			out = c
-			return nil
+			return w.linkCommit(req, c)
 		}
 		// The people behind the change, before any state moves: the tree's record (grow-only, outlives every change on
 		// the tree) takes this registration's proposer and set, or the registration is refused whole (DG-SOURCE-LIMIT).
@@ -444,7 +447,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		}
 		if existing != nil && existing.State != StateHolding {
 			out = existing
-			return nil
+			return w.linkCommit(req, existing)
 		}
 		// A plugin's added InferenceService names the model it replaces: From from the target's last registration (CF-43).
 		if err := fillLastModel(ctx, tx, &req); err != nil {
@@ -477,13 +480,14 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			}
 			now := PyTime{w.now}
 			ch.DenyReason, ch.DeniedBy, ch.DecidedAt, ch.UpdatedAt = strp(ge.Message), strp("policy"), &now, now
+			w.settle(ch)
 			w.put(ch)
 			if existing == nil {
 				w.record(p.ID, nil, "deploy.request", ch, "allow", nil, fmt.Sprintf("tier %d: denied (%s)", ch.Tier, ge.Rule), body, modelExtra(ch.Objects))
 			}
 			w.record("policy", nil, "deploy.deny", ch, "deny", &ge.Rule, ge.Message, map[string]any{"rule": ge.Rule})
 			out = ch
-			return nil
+			return w.linkCommit(req, ch)
 		} else if cerr != nil {
 			return cerr
 		}
@@ -560,7 +564,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		w.settle(ch)
 		w.put(ch)
 		out = ch
-		return nil
+		return w.linkCommit(req, ch) // a plan held under another commit
 	})
 	if err != nil {
 		return nil, err

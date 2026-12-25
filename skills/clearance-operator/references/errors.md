@@ -340,8 +340,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: the answer to a deployment run
 - What it means: A deployment ran for a commit with no registered change.
-- The usual cause: The deploy job started before its change was registered, or it was never registered.
-- The fix: Register the change first (the CI gate check, or clearance register in the workflow before the deploy job).
+- The usual cause: The deploy job started before its change was registered, or it was never registered. Or a newer commit replaced the commit's change.
+- The fix: Register the change first (the CI gate check, or clearance register in the workflow before the deploy job). If a newer commit replaced it, push a new commit.
 - Page: https://docs.clearancehq.dev/e/DG-UNREGISTERED/
 
 ### DG-VERIFIER-APP

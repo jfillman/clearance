@@ -331,10 +331,10 @@ func TestTheGitHubAppsRecordsNameWhoCleared(t *testing.T) {
 	if _, err := f.svc.Clear(f.ctx, principals["tower"], cid, "user:erin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.DeploymentRequested(f.ctx, "177375213", "jfillman/gitops-gate-api", head, "prod", 9, "https://cb"); err != nil {
+	if _, err := f.svc.DeploymentRequested(f.ctx, "177375213", "jfillman/gitops-gate-api", head, "prod", 9, "https://cb", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.DeploymentDelivered(f.ctx, cid, 9, "prod"); err != nil {
+	if _, err := f.svc.DeploymentDelivered(f.ctx, cid, 9, "prod", 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range []string{"deploy.request", "deploy.answer"} {
@@ -348,7 +348,7 @@ func TestTheGitHubAppsRecordsNameWhoCleared(t *testing.T) {
 	}
 	// A policy clear says so.
 	p := f.register(t, "ci", change(map[string]any{"objects": imageBump, "head": strings.Repeat("4", 40), "pr": json.Number("8")}))
-	if _, err := f.svc.DeploymentRequested(f.ctx, "177375213", "jfillman/gitops-gate-api", p.Head, "prod", 10, "https://cb"); err != nil {
+	if _, err := f.svc.DeploymentRequested(f.ctx, "177375213", "jfillman/gitops-gate-api", p.Head, "prod", 10, "https://cb", 0); err != nil {
 		t.Fatal(err)
 	}
 	recs := f.records(t, "deploy.request")

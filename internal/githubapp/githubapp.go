@@ -129,9 +129,10 @@ type Provenance interface {
 
 // Deployments is what the App asks the gate for deployments (gate.Service).
 type Deployments interface {
-	DeploymentRequested(ctx context.Context, installation, repo, head, environment string, runID int64, callbackURL string) (gate.DeploymentResult, error)
+	DeploymentRequested(ctx context.Context, installation, repo, head, environment string, runID int64, callbackURL string, deploymentID int64) (gate.DeploymentResult, error)
 	UndeliveredDeployments(ctx context.Context) ([]gate.Undelivered, error)
-	DeploymentDelivered(ctx context.Context, changeID string, runID int64, environment string) (store.Record, error)
+	RecheckApproval(ctx context.Context, u gate.Undelivered) (gate.Undelivered, bool, error)
+	DeploymentDelivered(ctx context.Context, changeID string, runID int64, environment string, deploymentID int64) (store.Record, error)
 }
 
 // CheckRun is one check run posted.
@@ -444,6 +445,7 @@ func (a *App) Protect(ctx context.Context, installation int64, payload map[strin
 	dep, _ := payload["deployment"].(map[string]any)
 	sha, _ := dep["sha"].(string)
 	sha = strings.ToLower(sha)
+	id, _ := asInt(dep["id"]) // tells a re-run from the same event again; 0 when the event has none
 	url, _ := payload["deployment_callback_url"].(string)
 	cbRepo, run, ok := a.callback(url)
 	repoDoc, _ := payload["repository"].(map[string]any)
@@ -453,9 +455,15 @@ func (a *App) Protect(ctx context.Context, installation int64, payload map[strin
 		a.log.Warn("github app: deployment_protection_rule without a usable environment, sha or callback")
 		return []any{}, nil
 	}
-	out, err := a.dep.DeploymentRequested(ctx, fmt.Sprint(installation), repo, sha, environment, run, url)
+	out, err := a.dep.DeploymentRequested(ctx, fmt.Sprint(installation), repo, sha, environment, run, url, id)
 	if err != nil {
 		return nil, err
+	}
+	if out.Closed {
+		return []any{}, nil // delivered late: a later request of the run took its place
+	}
+	if out.Quiet {
+		return []any{Answer{run, environment, nil}}, nil
 	}
 	if out.Answer == nil {
 		// Waiting on people: a status report (no state) so the run page says who must clear it. Best effort: the
@@ -500,6 +508,16 @@ func (a *App) DeliverAnswers(ctx context.Context) ([]any, error) {
 			continue
 		}
 		token, err := a.DeploymentToken(ctx, inst, d.Repo)
+		if err == nil && d.Answer != nil && *d.Answer == "approved" {
+			// GitHub may have refused it for hours: it is sent only if the rule still gives it.
+			var send bool
+			if d, send, err = a.dep.RecheckApproval(ctx, d); err != nil {
+				return done, err
+			}
+			if !send {
+				continue
+			}
+		}
 		if err == nil {
 			err = a.review(ctx, token, d.Repo, run, d.Environment, d.Answer, d.Comment)
 		}
@@ -511,7 +529,7 @@ func (a *App) DeliverAnswers(ctx context.Context) ([]any, error) {
 		if err != nil {
 			return done, err
 		}
-		if _, err := a.dep.DeploymentDelivered(ctx, d.Change, d.RunID, d.Environment); err != nil {
+		if _, err := a.dep.DeploymentDelivered(ctx, d.Change, d.RunID, d.Environment, d.DeploymentID); err != nil {
 			return done, err
 		}
 		done = append(done, Answer{d.RunID, d.Environment, d.Answer})

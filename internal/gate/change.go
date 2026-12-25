@@ -318,19 +318,15 @@ func DeploymentAnswer(state string) *string {
 	return strp("rejected")
 }
 
-// AnswerDeployments settles the deployments waiting on c from its state; returns how many were answered now.
+// AnswerDeployments gives the deployments waiting on c their answer; returns how many were answered now.
 // answered_at is isoformat here (gate.answer_deployments), audit.iso in DeploymentRequested, as in gate.py.
-func AnswerDeployments(c *Change, now time.Time) int {
-	answer := DeploymentAnswer(c.State)
-	if answer == nil {
-		return 0
-	}
+func AnswerDeployments(c *Change, answer string, now time.Time) int {
 	n := 0
 	for i := range c.Deployments {
 		d := &c.Deployments[i]
 		if d.Answer == nil {
 			at := pycompat.Isoformat(now)
-			d.Answer, d.AnsweredAt, d.Delivered = strp(*answer), &at, false
+			d.Answer, d.AnsweredAt, d.Delivered = strp(answer), &at, false
 			n++
 		}
 	}

@@ -312,7 +312,7 @@ func TestASupersededClearedChangeIsRejectedForDeployment(t *testing.T) {
 	f, _ := withTokens(t)
 	c := f.register(t, "ci", change(map[string]any{"objects": imageBump}))
 	f.register(t, "ci", change(map[string]any{"objects": replicas, "head": headN(2)}))
-	out, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/gitops-gate-api", head, "prod", 1, "https://cb")
+	out, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/gitops-gate-api", head, "prod", 1, "https://cb", 0)
 	if err != nil || out.Answer == nil || *out.Answer != "rejected" || out.Rule == nil || *out.Rule != "DG-UNREGISTERED" {
 		t.Fatal(out, err)
 	}

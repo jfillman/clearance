@@ -1171,7 +1171,7 @@ func TestADenyAndAnUnregisteredDeploymentCarryAPolicyGroup(t *testing.T) {
 	if d["ref"] != "clearance.yaml@"+commit || d["version"] != "baseline-2026-10-31" || d["verdict"] != "fail" {
 		t.Fatal(d)
 	}
-	if _, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/nothing", head, "prod", 5, ""); err != nil {
+	if _, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/nothing", head, "prod", 5, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	reqs := f.records(t, "deploy.request")

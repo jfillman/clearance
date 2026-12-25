@@ -125,7 +125,7 @@ func TestOperationalClassOfATerraformPlan(t *testing.T) {
 
 func TestAnUnregisteredDeploymentHasNoClass(t *testing.T) {
 	f := newGate(t)
-	res, err := f.svc.DeploymentRequested(f.ctx, "inst", "jfillman/gitops-gate-api", head, "prod", 1, "")
+	res, err := f.svc.DeploymentRequested(f.ctx, "inst", "jfillman/gitops-gate-api", head, "prod", 1, "", 0)
 	if err != nil || res.Rule == nil || *res.Rule != "DG-UNREGISTERED" {
 		t.Fatalf("%v %+v", err, res)
 	}
