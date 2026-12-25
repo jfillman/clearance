@@ -307,7 +307,7 @@ func NewOwners(c *Catalog, ttl time.Duration, clock func() time.Time) *Owners {
 }
 
 // OwnerOf is the app's owner group ref (NormalizeOwner), and an owner of another kind (a user), an unknown app or any failure is "" (the gate then lets the
-// outside group stand in as owner).
+// owner fallback or first outside group stand in as owner).
 func (o *Owners) OwnerOf(ctx context.Context, app string) string {
 	if !valid(app) {
 		return ""

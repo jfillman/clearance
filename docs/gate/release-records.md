@@ -236,8 +236,8 @@ without an owner gets its app's Component `spec.owner` (`.../by-name/component/d
 
 It fails closed for clearing: Backstage down, refusing, slow (10 s deadline per call), redirecting, answering more
 than 1 MiB or answering something that is not an entity is no groups and no owner, cached for the TTL like any
-answer, so a person cannot clear until it answers again; an unknown owner falls back to the outside group, which
-nobody is in either while Backstage is down. Differences from the Python transport: the per-call deadline is 10 s
+answer, so a person cannot clear until it answers again; an unknown owner falls back to the owner
+fallback, or to the first outside group when none is set, and nobody is in either while Backstage is down. Differences from the Python transport: the per-call deadline is 10 s
 (was 30 s; the Go gate asks inside its lock and the operation's transaction), redirects are not followed (the token
 stays with the configured URL), the answer is capped at 1 MiB (was 16 MiB), a malformed answer is no groups where
 Python raised, and each cache holds at most 4096 entries.

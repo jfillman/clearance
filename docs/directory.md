@@ -117,7 +117,7 @@ Clearance stores no owner for an app. The owner group is set on each change when
 1. The `owner` field of the change request ([`schemas/change-request.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/change-request.schema.json)).
 2. The directory's owner for the app: the Backstage Component's `spec.owner`, or the `apps:` map of the directory file.
 3. The owner fallback (`CLEARANCE_GATE_OWNER_FALLBACK`).
-4. The policy's first outside group. A tier 3 change then needs two people of that one group, so set a fallback that is another group.
+4. The policy's first outside group. The owner clear of a tier 3 change then comes from that group too, and its outside clear from any outside group. With one outside group, both people come from it, so set a fallback that is another group.
 
 What happens when the same change is registered again (same repository, pull request and head):
 

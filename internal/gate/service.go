@@ -110,7 +110,7 @@ type Service struct {
 	Store     store.Store
 	Clock     func() time.Time
 	Writer    evidence.Writer // who the deploy.* records name as provider; zero: evidence.Core("")
-	Owners    Owners          // nil: the outside group stands in
+	Owners    Owners          // nil: the owner fallback stands in, or the first outside group
 	Directory Directory       // nil: nobody is in any group
 	Tools     review.Registry
 	Parse     definitions.Parser

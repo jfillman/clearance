@@ -381,6 +381,8 @@ This is for an install that sets both `vocabulary.gateOwnerFallback` and `vocabu
 have no owner in the change request or the directory. Until now such a change was owned by the first outside group, and the
 fallback was ignored. From 0.78.0 the fallback owns it.
 
+- **If the fallback group is empty, or your directory does not know it**, such a change cannot get its owner clear, and it stays
+  held.
 - **Before you upgrade**, check that the fallback group exists in your directory and has people in it: they give the owner clear
   from now on. People who are only in the outside group can no longer give it; they still give the outside clear of a tier 3
   change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
