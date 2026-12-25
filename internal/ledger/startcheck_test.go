@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,7 +35,8 @@ type keptWitness struct {
 	drop bool
 	// answer, when set, replaces the witness.
 	answer http.HandlerFunc
-	cps    int // the requests that are not at their own size: this process's checkpoints
+	cps    int      // the requests that are not at their own size: this process's checkpoints
+	sizes  []string // the sizes it answered a checkpoint of this process with (409), while neither drop nor answer is set
 }
 
 func newKeptWitness(t *testing.T, trusts ...keyPair) *keptWitness {
@@ -65,7 +68,18 @@ func newKeptWitness(t *testing.T, trusts ...keyPair) *keptWitness {
 			_, _ = rw.Write(rec.Body.Bytes())
 			return
 		}
-		w.ServeHTTP(rw, r)
+		rec := httptest.NewRecorder()
+		w.ServeHTTP(rec, r)
+		if old, _, _ := strings.Cut(string(body), "\n"); rec.Code == http.StatusConflict && old != "old 3" {
+			k.mu.Lock()
+			k.sizes = append(k.sizes, strings.TrimSpace(rec.Body.String()))
+			k.mu.Unlock()
+		}
+		for h, v := range rec.Header() {
+			rw.Header()[h] = v
+		}
+		rw.WriteHeader(rec.Code)
+		_, _ = rw.Write(rec.Body.Bytes())
 	}))
 	t.Cleanup(k.srv.Close)
 	return k
@@ -100,6 +114,12 @@ func (k *keptWitness) size() uint64 {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.w.Size(origin)
+}
+
+func (k *keptWitness) conflicts() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.sizes)
 }
 
 func (k *keptWitness) lost() int { k.mu.Lock(); defer k.mu.Unlock(); return k.cps }
@@ -189,9 +209,49 @@ func TestAnOwnCheckpointWhoseAnswerWasLostIsNoFinding(t *testing.T) {
 		t.Fatalf("%v, the witness holds %d, %+v", found(), w.size(), c.Comparison())
 	}
 	w.set(false, nil)
+	appendN(t, st, "c", 2)
 	run(t, s, "the next checkpoint", witnessedAll(s, st))
-	if len(found()) != 0 || c.Comparison().State != ledger.ComparisonConfirmed {
-		t.Fatalf("%v %+v", found(), c.Comparison())
+	if len(found()) != 0 || c.Comparison().State != ledger.ComparisonConfirmed || w.size() != 7 {
+		t.Fatalf("%v %+v, the witness holds %d", found(), c.Comparison(), w.size())
+	}
+	// It named the size whose answer was lost, and took the proof from there.
+	if got := w.conflicts(); !slices.Contains(got, "5") {
+		t.Fatalf("the witness answered with the sizes %q", got)
+	}
+}
+
+// A lost answer excuses a size only until the witness says that its tree is not this log's (a 422 to a checkpoint with a proof):
+// what it holds at that size is then not what this process sent.
+func TestARefusedProofEndsTheExcuseOfALostAnswer(t *testing.T) {
+	old, cur := newKey(t, origin), newKey(t, origin)
+	w := newKeptWitness(t, old, cur)
+	st := witnessedChain(t, w, old, 3)
+	w.trust(cur)
+	s, c, found := started(t, w.config(logDir(t), logKey(cur, old)), st)
+	w.set(true, nil)
+	appendN(t, st, "b", 2)
+	run(t, s, "a cosignature that gets lost", func() bool { return w.lost() > 0 })
+	var refused atomic.Bool
+	w.set(false, func(rw http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.HasPrefix(string(body), "old 3\n\n") {
+			rw.Header().Set("Content-Type", "text/x.tlog.size")
+			rw.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(rw, "5\n")
+			return
+		}
+		refused.Store(true)
+		http.Error(rw, "the consistency proof does not verify", http.StatusUnprocessableEntity)
+	})
+	c.Ask(bg)
+	if len(found()) != 0 {
+		t.Fatalf("a finding at a size this process sent: %+v", found())
+	}
+	appendN(t, st, "c", 2)
+	run(t, s, "the refused proof", refused.Load)
+	c.Ask(bg)
+	if f := found(); len(f) != 1 || f[0].Seq != 3 || !strings.Contains(f[0].Reason, "cosigned 5 records and the chain held 3") {
+		t.Fatalf("%+v", f)
 	}
 }
 

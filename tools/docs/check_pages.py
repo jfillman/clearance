@@ -86,7 +86,7 @@ PLACEHOLDER = re.compile(r"\{\{.*?\}\}")
 YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
 # What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
 EXAMPLE_VERSION = "CLEARANCE_VERSION"
-VERSION_NOTES = ("upgrade/notes-by-release.md",)
+VERSION_NOTES = ("upgrade/notes-by-release.md", "upgrade/notes-0-69-to-0-75.md")
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 DEPTHS = ("1", "2", "3")
 COMPONENTS_FILE = Path("visuals") / "components.yaml"  # under the docs directory

@@ -49,7 +49,14 @@ func indexedDB(t *testing.T) (string, *pgx.Conn, *PG) {
 
 // randomChain is n records of a few people, agents, apps and tasks that overlap in every way: opens of one task by
 // several people, records before the first open, and records without a task, a session, an agent or an app.
-func randomChain(r *rand.Rand, n int) []Record {
+func randomChain(r *rand.Rand, n int) []Record { return randomChainOf(r, n, 9) }
+
+// randomChainOf is randomChain with this many tasks. A person with more of them than pageSources gets the long walk.
+func randomChainOf(r *rand.Rand, n, tasks int) []Record {
+	names := make([]string, tasks)
+	for i := range names {
+		names[i] = fmt.Sprintf("t-%d", i)
+	}
 	pick := func(null int, of ...string) any { // one of them, or null in null cases of ten
 		if r.IntN(10) < null {
 			return nil
@@ -58,7 +65,7 @@ func randomChain(r *rand.Rand, n int) []Record {
 	}
 	out := make([]Record, n)
 	for i := range out {
-		task := pick(1, "t-0", "t-1", "t-2", "t-3", "t-4", "t-5", "t-6", "t-7", "t-8")
+		task := pick(1, names...)
 		tool := pick(0, "session.open", "catalog.read", "catalog.read", "repo.pr.open", "deploy.request")
 		out[i] = Record{"seq": json.Number(strconv.Itoa(i)), "ts": fmt.Sprintf("2026-11-01T00:%02d:%02dZ", i/60, i%60),
 			"task_id": task, "session": pick(3, "s-0", "s-1", "s-2"), "tool": tool,
@@ -69,6 +76,23 @@ func randomChain(r *rand.Rand, n int) []Record {
 		}
 	}
 	return out
+}
+
+// taken is how many tasks the person opened that somebody else had opened first: they are not the person's.
+func taken(recs []Record, person string) int {
+	first, theirs := map[any]any{}, map[any]bool{}
+	for _, r := range recs {
+		if r["tool"] != "session.open" || r["task_id"] == nil {
+			continue
+		}
+		if _, ok := first[r["task_id"]]; !ok {
+			first[r["task_id"]] = r["principal"]
+		}
+		if r["principal"] == person && first[r["task_id"]] != person {
+			theirs[r["task_id"]] = true
+		}
+	}
+	return len(theirs)
 }
 
 // fewOpens leaves few enough opens in recs that a page for any person is merged (pageSources).
@@ -132,9 +156,9 @@ func TestPersonPagesAnswerAsTheWalkDoes(t *testing.T) {
 		{Person: "user:ann", Agents: []string{"a-1", "a-2", "a-1"}, Apps: []string{"app-2"}}, {Person: "user:nobody"}, {Person: "user:nobody", Agents: []string{"a-3"}}}
 	filters := []EvidenceFilter{{}, {}, {Outcomes: OutcomesExclude}, {Tool: "catalog.read"}, {Decision: "deny"}, {Agent: "a-1"}, {App: "app-1"},
 		{Principal: "user:ben"}, {Tools: []string{"deploy.request", "repo.pr.open"}}, {Since: "2026-11-01T00:01:00Z", Until: "2026-11-01T00:02:00Z"}}
-	made, records := map[string]int{}, 0
+	made, records, others := map[string]int{}, 0, 0
 	for chain := range chains {
-		recs := randomChain(r, 60+r.IntN(300))
+		recs := randomChainOf(r, 60+r.IntN(300), []int{9, 200}[chain%2])
 		insertChain(t, conn, recs)
 		mem := &memStore{recs: recs}
 		for _, v := range viewers {
@@ -154,6 +178,9 @@ func TestPersonPagesAnswerAsTheWalkDoes(t *testing.T) {
 				window := []int64{0, 1, 10, 50}[r.IntN(4)]
 				got, how := madeOf(t, rd, f, v, limit, after, window)
 				made[how]++
+				if how == pageMerged && page == 0 {
+					others += taken(recs, v.Person)
+				}
 				if !reflect.DeepEqual(got, walk) {
 					t.Fatalf("%s window %d, a %s: %v, the walk gives %v", where, window, how, recordSeqs(got), recordSeqs(walk))
 				}
@@ -170,9 +197,9 @@ func TestPersonPagesAnswerAsTheWalkDoes(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("pages %v, %d records", made, records)
-	if made[pageWalked] < 100 || made[pageMerged] < 100 || made[pageLong] < 100 || records < 1000 {
-		t.Errorf("pages %v, %d records: too few to compare", made, records)
+	t.Logf("pages %v, %d records, %d tasks that the person opened after somebody else", made, records, others)
+	if made[pageWalked] < 100 || made[pageMerged] < 100 || made[pageLong] < 100 || records < 1000 || others < 100 {
+		t.Errorf("pages %v, %d records, %d tasks of others: too few to compare", made, records, others)
 	}
 	// A cursor is the caller's: any number is one.
 	for _, after := range []int64{math.MinInt64, -1, 0, math.MaxInt64} {
@@ -453,8 +480,8 @@ func TestPersonPageReadsWhatThePersonSees(t *testing.T) {
 		  SELECT i, md5(i::text) || md5(i::text), md5((i-1)::text) || md5((i-1)::text),
 		    jsonb_build_object('session', 's-' || k, 'task_id', 't-' || k, 'seq', i, 'ts', '2026-11-01T00:00:00Z',
 		      'agent', CASE WHEN k < $3::int * 3 / 4 AND k % 2 = 0 THEN 'agent-old' ELSE 'helper' END, 'app', 'app-' || CASE WHEN k < $3::int THEN k % 500 ELSE 500 END,
-		      'tool', CASE WHEN i % 10 = 0 THEN 'session.open' ELSE 'catalog.read' END,
-		      'principal', CASE WHEN k < $3::int AND k % 400 = 7 THEN 'user:five' WHEN k < $3::int AND k % 200 = 9 THEN 'user:ten'
+		      'tool', CASE WHEN i % 10 = 0 OR k < $3::int AND k % 400 = 8 THEN 'session.open' ELSE 'catalog.read' END,
+		      'principal', CASE WHEN k < $3::int AND k % 400 = 7 THEN 'user:five' WHEN k < $3::int AND k % 400 = 8 THEN 'user:often' WHEN k < $3::int AND k % 200 = 9 THEN 'user:ten'
 		        WHEN k % 100 = 50 THEN 'user:percent' WHEN k % 5 = 1 THEN 'user:fifth' ELSE 'user:other-' || k % 97 END),
 		    now()
 		  FROM (SELECT i, i / 10 AS k FROM generate_series($1::int, $2::int - 1) i) c`, from*each, to*each, tasks); err != nil {
@@ -474,10 +501,12 @@ func TestPersonPageReadsWhatThePersonSees(t *testing.T) {
 		most int // the most records a page may read, on either chain
 		made string
 	}{
-		// the opens, the first open of each task, and the page
-		{"5 tasks", &Viewer{Person: "user:five"}, EvidenceFilter{}, window + 5 + 5 + 50, pageMerged},
-		{"10 tasks", &Viewer{Person: "user:ten"}, EvidenceFilter{}, window + 10 + 10 + limit + 10, pageMerged},
-		{"10 tasks, a filter nothing matches", &Viewer{Person: "user:ten"}, EvidenceFilter{Decision: "deny"}, window + 10 + 10 + 100, pageMerged},
+		// a step for each task and the one that finds no more (its count is an average, rounded up), the first open of each
+		// task, and the page
+		{"5 tasks", &Viewer{Person: "user:five"}, EvidenceFilter{}, window + 6 + 5 + 50, pageMerged},
+		{"5 tasks, each opened 10 times", &Viewer{Person: "user:often"}, EvidenceFilter{}, window + 6 + 5 + 50, pageMerged},
+		{"10 tasks", &Viewer{Person: "user:ten"}, EvidenceFilter{}, window + 11 + 10 + limit + 10, pageMerged},
+		{"10 tasks, a filter nothing matches", &Viewer{Person: "user:ten"}, EvidenceFilter{Decision: "deny"}, window + 11 + 10 + 100, pageMerged},
 		{"nothing", &Viewer{Person: "user:none"}, EvidenceFilter{}, window, pageMerged},
 		{"an agent that stopped", &Viewer{Person: "user:none", Agents: []string{"agent-old"}}, EvidenceFilter{}, window + limit + 1, pageMerged},
 		{"an app", &Viewer{Person: "user:none", Apps: []string{"app-3", "app-none"}}, EvidenceFilter{}, window + limit + 2, pageMerged},
