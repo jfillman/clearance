@@ -1,9 +1,10 @@
 package verify
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"runtime"
 
 	"github.com/jfillman/clearance/internal/receipt"
 	"github.com/jfillman/clearance/internal/token"
@@ -140,26 +141,44 @@ type packetDoc struct {
 
 // loadPacket reads packet.json when there is one (the JSON presentation is optional in a packet, the evidence is not).
 func (c *ctx) loadPacket() {
-	raw, err := c.read(filePacket)
+	p, err, decErr := c.decodePacket()
 	if err != nil {
 		c.rep.add(Check{Name: "packet.json", Status: NotChecked, Detail: "no packet.json to read the packet's own figures from (" + err.Error() + "); its counts and claims are not checked"})
 		return
 	}
-	var p packetDoc
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&p); err != nil {
-		c.rep.add(Check{Name: "packet.json", Status: Fail, Detail: fmt.Sprintf("is not readable: %v", err)})
+	if decErr != nil {
+		c.rep.add(Check{Name: "packet.json", Status: Fail, Detail: fmt.Sprintf("is not readable: %v", decErr)})
 		return
 	}
 	if p.Schema != "clearance.packet/v1" {
 		c.rep.add(Check{Name: "packet.json", Status: Fail, Detail: fmt.Sprintf("schema is %q, this verifier reads clearance.packet/v1", p.Schema)})
 		return
 	}
-	c.pk = &p
+	c.pk = p
 	if s := p.Header.Chain.Stream; s != nil {
 		c.rep.note("This packet is of the mirrored stream %q, not of the chain of the install that made it: its records are registered there as %q's. "+
 			"That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.", s.ID, s.Origin)
 	}
+}
+
+// decodePacket decodes packet.json from the file: its text is held once, and only until it is decoded. Data after the
+// document is not looked at, but the file is read to its end, so one that cannot be read or is too large is err whatever
+// it starts with.
+func (c *ctx) decodePacket() (p *packetDoc, err, decErr error) {
+	f, err := c.open(filePacket)
+	if err != nil {
+		return nil, err, nil
+	}
+	defer f.Close()
+	p = &packetDoc{}
+	dec := json.NewDecoder(f)
+	decErr = dec.Decode(p)
+	c.probe("packet.json")
+	runtime.KeepAlive(dec) // the probe sees the text too
+	if _, err := io.Copy(io.Discard, f); err != nil {
+		return nil, err, nil
+	}
+	return p, nil, decErr
 }
 
 // stream says whether packet.json says the packet is of a mirrored stream.

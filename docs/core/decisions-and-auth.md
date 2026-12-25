@@ -72,7 +72,7 @@ loader still refuses at load. A bundle holds:
 | `vars` | `ctx.<name>` variables, `{name, type: bool or int, expr}`, CEL over the call, in order. |
 | `arg_checks` | `{when, checks}`: for a call `when` selects, each check that is true is one bad argument (R008). |
 | `documents` | Field scope over a file a file-writing tool carries (`internal/docscope`): the file name, pointer rules (inline, or from a source at a JSON pointer; scopes `open`, `tighten`, `human` and `propose`, the last optionally only for some kinds of change, `proposeOn`), the rule id and hint of each finding class (`whole_file`, `human`, `loosened`, and `propose`, required when a rule is propose: a change to a propose field is one only a person's merge may land, which a file-writing tool cannot mark, so the check refuses it and its hint names the tool that can), and structural invariants (a keyed collection whose attribute may not change and whose protected items may not change at all; counted items per entry that may not decrease). `ctx.<name>` is its finding count. |
-| `app` | CEL string over the call alone (no `ctx.*`): the application a call acts on, recorded as `app`. |
+| `app` | CEL string over the call alone (no `ctx.*`): the application a call acts on, recorded as `app`; if the expression errors, the record has no `app`. |
 | `rules` | Deny-if rules (`id, name, expr, message, hint, order`, optional `problems` naming a document) placed among the core's by `order`. A rule with `problems` decides with that document's findings: the first finding's rule id and hint, every message, all of them as `problems`. |
 
 **Context expressions** (vars, arg checks, app) are CEL, compiled and type-checked once at load like the rules,
@@ -175,6 +175,11 @@ The token mechanism is the `TokenSource` interface in `internal/store/pg/iamauth
 - **`aws-rds`**: a SigV4-presigned `connect` request (a 15-minute token) from the AWS SDK's RDS token builder and its
   default credential chain, which includes pod-level role bindings. The region comes from `CLEARANCE_DB_IAM_REGION`, else
   from the endpoint host name. The role the token maps to should own only its database.
+  Credentials that are still valid go on being used when their source cannot be reached. No token is signed with expired
+  ones: the connection fails with `the AWS credentials expired at <time> and could not be refreshed`, and the log has the
+  reason. When AWS STS refuses the role itself, for example with `AccessDenied`, the connection fails with that error at
+  the first refresh, also while the old credentials are still valid. A source outside this refresh logic, such as
+  `credential_process`, fails with its own error once its credentials have expired.
 
 `iamauth` is the only package that imports the AWS SDK (a test fails if another does), and the SDK is reached only when
 `CLEARANCE_DB_AUTH=iam`. Another provider is another `TokenSource`; the pool code does not change.

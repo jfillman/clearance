@@ -11,6 +11,23 @@ This page is about install, which puts Clearance in place with charts, images, u
 This page explains the values at length. Start with [which settings matter, and when](https://docs.clearancehq.dev/install/settings.md); it also links to a short
 list of every setting.
 
+## Names the chart does not know
+
+Each chart's `values.schema.json` names every setting with its type, and Helm refuses the rest, at any level. The message
+says where, and which name:
+
+```text
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+clearance:
+- at '/core': additional properties 'replicaz' not allowed
+```
+
+Maps whose keys are yours stay open: labels, annotations, node selectors, `resources`, and Kubernetes objects such as
+`extraEnv` or `tolerations`. So does `global`, which charts share: a misspelt name there, for example in place of
+`global.imageRegistry`, is still ignored. When your own chart has this one as a dependency, put
+its values under the dependency's key (`clearance:`, or its alias). `enabled` is accepted there, for your `condition`.
+An unknown name under that key is refused, and your names under `global` pass.
+
 ## Every value
 
 Each value becomes one of the variables in [core.md](https://docs.clearancehq.dev/core/configuration.md#configuration); an empty value leaves the variable
@@ -31,7 +48,7 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Variable | Meaning |
 |---|---|---|
-| `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error says what to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](https://docs.clearancehq.dev/product-domain.md). |
+| `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error says what to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](https://docs.clearancehq.dev/product-domain.md). |
 | `providers` | `CLEARANCE_PROVIDERS` | The registered providers, `{name, version, principals, kinds?, intent_capture?, definitions?, conformance?}` ([core.md](https://docs.clearancehq.dev/core/binary-api.md#registered-providers-clearance_providers)). Without one nobody may evaluate or record. `definitions: true` (one provider at most) may publish its cluster-pinned agent definitions. |
 | `verifiers` | `CLEARANCE_VERIFIERS` | Principal globs that may register changes and ask for provenance. |
 | `delegates` | `CLEARANCE_DELEGATES` | Principal globs that may act for a person they name. |
@@ -57,7 +74,6 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
 | `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `[<kind glob>:]<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](https://docs.clearancehq.dev/gate/exceptions.md#protected-environments)). |
-| `gate.requireVerifiedApplyPath` | `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` | *Reserved (SDK-10, experimental).* The core records no apply path as verified yet, so the chart refuses to render with a value and the core refuses to start with one. Leave it empty ([cli-gate.md](https://docs.clearancehq.dev/cli-gate.md#the-apply-path)). |
 | `gate.kindPacks` | `CLEARANCE_KIND_PACKS` | Signed kind packs to load: file paths (bundle at `<file>.sigstore.json`) or `source:<name>` ([change-description.md](https://docs.clearancehq.dev/change-description.md#kind-packs-sdk-2-beta)). Empty: only the built-in kinds. Needs `gate.kindSigners`. Beta. |
 | `gate.kindSigners` | `CLEARANCE_KIND_SIGNERS` | Who may sign a kind pack: `{publicKeyFile}` or `{identity, issuer}` entries, matched exactly. |
 | `gate.kindTrustedRoot` | `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` path, for keyless signers. |
@@ -89,7 +105,6 @@ unset, so the core's default applies. Lists are joined with commas.
 | `hcpRunTask.enabled`, `.existingSecret`, `.installations` | `CLEARANCE_HCP_RUN_TASK_CONFIG_FILE` | The HCP Terraform run task: one installation per organization, its HMAC key a key of the Secret, mounted at `/etc/clearance/hcp-run-task/` ([docs/terraform-gate.md](https://docs.clearancehq.dev/terraform-gate.md#the-hcp-terraform-run-task-g-tf-6-built-not-live-verified)). |
 | `githubApp.comments`, `githubApp.api` | `CLEARANCE_GITHUB_APP_COMMENTS`, `CLEARANCE_GITHUB_API` | `off` or `agent-failures`; the API base. |
 | `signing.existingSecret`, `signing.key` | `CLEARANCE_SIGNING_KEY_FILE` | The clearance token signing key: an existing Secret (never created by the chart) and its key (default `signing-key.pem`), mounted read-only (mode 0400) for the core only at `/etc/clearance/signing/`. Empty: no tokens ([the clearance token signing key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key)). |
-| `signing.kms` | `CLEARANCE_SIGNING_KMS` | A KMS key reference. Reserved: the core refuses to start with it until the KMS signer is built. |
 | `token.ttl`, `token.issuer` | `CLEARANCE_TOKEN_TTL`, `CLEARANCE_TOKEN_ISSUER` | Each token's life (empty: `15m`; at least four `gate.expireSeconds`) and its `iss` (empty: `clearance`). |
 | `sync.send.enabled`, `.url`, `.stream`, `.binding`, `.audience` | `CLEARANCE_SYNC_SEND`, `..._URL`, `..._STREAM`, `..._BINDING` | The [sync sender](https://docs.clearancehq.dev/sync.md#the-sender) (off): mirrors the chain to a receiver. `audience` is the receiver's, for the projected token (`sync.send.tokenExpirationSeconds`, 3600) mounted read-only at `/var/run/secrets/clearance-sync/`. `binding: checkpoint` needs `ledger.enabled`. `.cursorFile`, `.maxRecords`, `.maxBody`, `.interval`, `.maxBackoff` are the optional limits; `.egress` the NetworkPolicy rules to the receiver. Any of them with the sender off is refused at render. |
 | `sync.receive.enabled`, `.limits.maxEntries`, `.limits.maxBody`, `.limits.maxRecords`, `.limits.maxStreamBody`, `.rate.requestsPerSecond`, `.rate.bytesPerSecond`, `.maxQueue`, `.refusalInterval`, `.witness.keys`, `.witness.min` | `CLEARANCE_SYNC_RECEIVE`, `..._MAX_ENTRIES`, `..._MAX_BODY`, `..._MAX_RECORDS`, `..._MAX_STREAM_BODY`, `..._RATE`, `..._MAX_QUEUE`, `..._REFUSAL_INTERVAL`, `..._WITNESS_KEYS_FILE`, `..._WITNESS_MIN` | The [sync receiver](https://docs.clearancehq.dev/sync.md#the-entries-receiver) (off): `POST /v1/sync/entries`. Needs a `providers` entry with `routes: [sync.entries]` and `kinds: [audit.event]`, or `admins`. The provider is the prerequisite of `POST /v1/sync/entries` only: entries are accepted only from a principal that matches such a provider. With `admins` alone the core starts and an admin can register a mirrored stream (`PUT /v1/sync/streams/{id}`), whose registered principals then submit records and checkpoints with no entries provider; callers authenticate with `auth.workload`, and one in another namespace needs `networkPolicy.core.from`. `witness.keys` (public cosignature verifier keys, one per line, in a ConfigMap) makes the receiver [verify witness cosignatures](https://docs.clearancehq.dev/sync.md#witness-cosignatures) on mirrored checkpoints and refuse one that fails; `witness.min` (default 1) is how many distinct witnesses must have cosigned. Any setting with it off is refused at render. |

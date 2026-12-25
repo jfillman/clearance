@@ -110,7 +110,7 @@ type Service struct {
 	Store     store.Store
 	Clock     func() time.Time
 	Writer    evidence.Writer // who the deploy.* records name as provider; zero: evidence.Core("")
-	Owners    Owners          // nil: the outside group stands in
+	Owners    Owners          // nil: the owner fallback stands in, or the first outside group
 	Directory Directory       // nil: nobody is in any group
 	Tools     review.Registry
 	Parse     definitions.Parser
@@ -382,8 +382,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		req.Owner = s.Owners.OwnerOf(ctx, req.App)
 	}
 	if req.Owner == "" {
+		// The fallback an operator sets wins; the first outside group stands in only when there is none.
 		req.Owner = vocab.Get().OwnerFallback
-		if len(s.Policy.OutsideGroups) > 0 {
+		if req.Owner == "" && len(s.Policy.OutsideGroups) > 0 {
 			req.Owner = s.Policy.OutsideGroups[0]
 		}
 	}

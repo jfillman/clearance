@@ -1,0 +1,43 @@
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [FAIL] records: hashes and chain links: 1 problem(s) in 41 records
+      - line 41 (seq 14) does not come after seq 40: records are out of order or repeated
+  [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [FAIL] ledger: inclusion proofs: 3 problem(s)
+      trust: keys you supplied
+      - seq 14: the log committed to hash 24312d68d935... and the record now hashes to 8e246578f908...: the record was changed after it was logged
+      - seq 14 is under the checkpoint and has no valid inclusion proof
+      - seq 14 is under the checkpoint and has no valid inclusion proof
+  [FAIL] packet.json: counted figures recompute from the records: 10 figure(s) no longer recompute
+      - coverage x assurance: observed-not-attributed checkpointed: the packet says 2, the records give 3
+      - coverage x assurance: observed-not-attributed total: the packet says 9, the records give 10
+      - coverage: records checkpointed: the packet says 16, the records give 17
+      - coverage: records observed-not-attributed: the packet says 9, the records give 10
+      - coverage: total records: the packet says 37, the records give 38
+      - header: last seq in the window: the packet says 40, the records give 14
+      - header: records carried: the packet says 40, the records give 41
+      - header: records in the window: the packet says 37, the records give 38
+      - verification: carried records under the checkpoint: the packet says 19, the records give 20
+      - verification: proofs carried: the packet says 19, the records give 20
+  [FAIL] packet.json: each scope's coverage statement recomputes from the records: 3 statement figure(s) no longer recompute
+      - scope acct-one, cleared and verified: the packet says 1, the records give 2
+      - scope acct-one, observations counted for source integrity: the packet says 3, the records give 4
+      - scope acct-one, observations with a verified source: the packet says 0, the records give 1
+  [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
+  [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+FAILED: the packet does not verify. Do not rely on it.
+exit code 1

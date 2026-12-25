@@ -82,6 +82,13 @@ jobs:
           set -euo pipefail
           go test -count=1 -v -run '^TestPacketHeapIsBounded$' ./cmd/clearance | tee "$RUNNER_TEMP/packet-heap.log"
           grep -E '^--- PASS: TestPacketHeapIsBounded ' "$RUNNER_TEMP/packet-heap.log"
+      # The heap that verifying the same packet needs, and tampering with the last of its 100,000 records (SC-15). With the
+      # race detector the first skips and the second runs on a short chain, so both PASS lines are required here.
+      - run: |
+          set -euo pipefail
+          go test -count=1 -v -run '^(TestVerifyHeapIsBounded|TestVerifyNamesTamperingAtTheEndOfALongChain)$' ./cmd/clearance | tee "$RUNNER_TEMP/verify-heap.log"
+          grep -E '^--- PASS: TestVerifyHeapIsBounded ' "$RUNNER_TEMP/verify-heap.log"
+          grep -E '^--- PASS: TestVerifyNamesTamperingAtTheEndOfALongChain ' "$RUNNER_TEMP/verify-heap.log"
       # A change row stored by 0.73.0 is redacted on read through a real Postgres (jsonb rewrites the row's text). The test skips
       # without a database, so its PASS line is required here.
       - run: |

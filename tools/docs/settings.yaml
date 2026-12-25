@@ -368,8 +368,8 @@ pages:
             text: "Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`."
             empty: {means: "nobody can give that second approval, so a tier 3 change cannot be cleared"}
           - set: vocabulary.gateOwnerFallback
-            text: "The group that owns an app with no owner in the directory. It is used only while `vocabulary.gateOutsideGroups` is empty; else the first of those owns it ([issue 686](https://github.com/jfillman/clearance/issues/686))."
-            empty: unused
+            text: "The group that owns a change when neither the request nor the directory names an owner. It must have people in it."
+            empty: {means: "the first of `vocabulary.gateOutsideGroups` owns such a change; with neither, nobody can give its owner clear"}
           - set: vocabulary.gateReleaseStamps
             text: "Fields a release stamps on its objects, as JSON pointers. They do not count as a change."
             empty: {default: "the `app.kubernetes.io/version` label, on the object and its pod template", from: 'internal/vocab/vocab.go: GateReleaseStamps: []string{"/metadata/labels/app.kubernetes.io~1version", "/spec/template/metadata/labels/app.kubernetes.io~1version"}'}
@@ -414,9 +414,6 @@ pages:
             empty: {means: "any registry is trusted"}
           - set: gate.unknownClusterScopedTier
             text: "The tier of a cluster-wide object whose kind the gate does not know: 2 or 3."
-          - set: gate.requireVerifiedApplyPath
-            text: "Reserved. The chart refuses a value here."
-            empty: unused
           - set: gate.kindPacks
             text: "Signed files that teach the gate more kinds of change. `gate.kindSigners` must name a signer."
             empty: {means: "only the built-in kinds"}
@@ -461,9 +458,6 @@ pages:
             empty: {means: "no token is made, and a gate that needs one admits nothing"}
           - set: signing.key
             text: "The key's name in that Secret."
-          - set: signing.kms
-            text: "Reserved for a key service. The core does not start with a value here."
-            empty: unused
           - set: token.ttl
             type: duration
             text: "How long a token lives, 1m to 24h."
@@ -1197,6 +1191,8 @@ pages:
             type: duration
             text: "How long a record may wait for its witnesses before the ledger counts as stalled."
             empty: {default: "three checkpoint intervals and 20s, so 3m20s", from: ["internal/ledger/service.go: cfg.StallAfter = 3*cfg.Log.CheckpointInterval + cfg.Log.WitnessTimeout", "internal/ledger/log.go: DefaultWitnessTimeout = 20 * time.Second"]}
+          - set: ledger.requireWitnessAtStart
+            text: "After a start, refuses every write until each witness has answered that no record is missing."
           - set: ledger.persistence.size
             text: "The size of the log's volume."
           - set: ledger.persistence.storageClass

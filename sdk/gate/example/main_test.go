@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/gate/render"
 	"github.com/jfillman/clearance/sdk/gate"
 	"github.com/jfillman/clearance/sdk/gate/gatetest"
 	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
@@ -199,6 +200,41 @@ func TestABrokenGateFailsConformance(t *testing.T) {
 	}
 	for _, f := range rep.Failed() {
 		if f.ID != "gate.wait-timeout-not-a-decision" {
+			t.Errorf("also failed: %s: %s", f.ID, f.Detail)
+		}
+	}
+}
+
+// treeRoot is a gate's tree/1 for Options.Roots.
+func treeRoot(artifact []byte) (string, error) {
+	set := render.Set{}
+	if err := render.Add(set, artifact); err != nil {
+		return "", err
+	}
+	return render.TreeDigest(set), nil
+}
+
+// TestConformanceRunsTheRootVectors: the kit runs the golden vectors through Options.Roots. The right function passes;
+// a wrong one (the digest of the stream, not of its objects) fails gate.root-vectors.
+func TestConformanceRunsTheRootVectors(t *testing.T) {
+	rep := gatetest.Run(t, gatetest.Options{Name: "example-gate", Version: "1.0.0", Level: gatetest.L1,
+		Roots: map[string]func([]byte) (string, error){"tree/1": treeRoot}}, exampleFlow(t, false))
+	if a := rep.Get("gate.root-vectors"); a == nil || !a.Pass || !strings.Contains(a.Detail, "tree/1 vectors gave their root") {
+		t.Fatalf("%+v", a)
+	}
+
+	rec := &recorder{TB: t}
+	rep = gatetest.Run(rec, gatetest.Options{Name: "example-gate-wrong-root", Version: "1.0.0", Level: gatetest.L1,
+		Roots: map[string]func([]byte) (string, error){"tree/1": func(artifact []byte) (string, error) {
+			sum := sha256.Sum256(artifact)
+			return hex.EncodeToString(sum[:]), nil
+		}}}, exampleFlow(t, false))
+	a := rep.Get("gate.root-vectors")
+	if a == nil || a.Pass || rep.Level != "" || rep.Pass || !rec.failed {
+		t.Fatalf("level %q, pass %v, the kit failed the test %v, assertion %+v", rep.Level, rep.Pass, rec.failed, a)
+	}
+	for _, f := range rep.Failed() {
+		if f.ID != "gate.root-vectors" {
 			t.Errorf("also failed: %s: %s", f.ID, f.Detail)
 		}
 	}

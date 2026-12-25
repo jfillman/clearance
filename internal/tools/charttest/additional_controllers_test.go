@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/providers/argocd/crd"

@@ -300,7 +300,7 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   change id](subjects.md#the-change-id)); a holding change is re-evaluated
   with the new check results and clears by policy once they hold; a new head supersedes the heads still holding),
   `clear_change` and `deny_change` (the delegate model; the owner group is the request's, or the catalog's through
-  `AppOwners`, or the outside group when nobody knows), `expire_changes` in the expiry sweep. Records in the
+  `AppOwners`, or the owner fallback when nobody knows, or the first outside group when no fallback is set), `expire_changes` in the expiry sweep. Records in the
   **deployment boundary**: `deploy.request` (the verifier; result = the tier and why), `deploy.clear` (`policy`, or the
   person with their role and delegate), `deploy.deny` (`DG-PROVENANCE`, `DG-POLICY`, or a person's `DG-DENIED` with the
   reason), `deploy.expire` (TTL, or `superseded by <head>`). Each carries `app`, the target `repo#pr@head` and a

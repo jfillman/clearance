@@ -84,6 +84,9 @@ component: core
     hash link valid) above the newest signed checkpoint: after a restart the start accepts the rewritten tail as the committed
     head and a pass would verify clean, so without the marker the core would accept writes and sign a checkpoint over the
     rewrite.
+  - **A marker from a start.** With the ledger on, a start writes a marker too when a witness cosigned records the chain
+    lacks ([The witnesses are asked at every start](ledger.md#the-witnesses-are-asked-at-every-start)). That comparison comes
+    before every other write of a start except the migrations, so also before the clears below are recorded.
   - **Clearing it.** Only an operator clears a marker, after investigating:
     `clearance chain clear-suspect --dsn <DSN> --reason "<text>" [--by <name>]` (`--dsn` defaults to `$CLEARANCE_DSN`, `--by` to
     the OS user; the `CLEARANCE_DB_AUTH` settings apply as for `chain verify`). It sets `cleared_at`, `cleared_by` and
@@ -203,6 +206,31 @@ and `clearance_evidence_session_open_caller` (the same by verified caller and ta
 up).
 Until they are valid, those reads can scan the whole chain, and on a chain of millions of records they can pass
 `statement_timeout` and answer 503. The query above checks them too, with their names in its list.
+
+**A person's evidence pages.** A page of `GET /v1/evidence` for a person who is not an auditor first reads the newest
+1,000 records from its cursor and keeps those that the person may see. For a person who sees much, that fills the page.
+For the rest of a page that is not full, the store starts from the person: it finds the tasks whose first `session.open`
+names the person, and merges the records of those tasks with the records that the person sees through an agent, an app or
+their own name, newest first. So the cost follows what the person sees, and not the length of the chain. Four more
+indexes from the background build serve this:
+
+| Index | Holds |
+| --- | --- |
+| `clearance_evidence_open_person` | the `session.open` records with a task, by principal |
+| `clearance_evidence_person` | the records with no session whose principal is a person (`user:`) |
+| `clearance_evidence_agent` | the records that name an agent, by agent |
+| `clearance_evidence_app_name` | the records that name an app, by app |
+
+- **While one of them is missing**, the page is one walk along the chain, as before. The answer is the same.
+- **A person with many tasks, agents and apps** also gets a walk after the first 1,000 records. The limit is the square
+  root of the number of records in the chain, and 1,000 at most.
+- **A read with a filter on** a task, a session, a trace, a business value, an installation or a scope, and the list of
+  exceptions, do not use the merge: an index of their own serves them.
+- **Cost on write.** A record with an agent and an app adds one entry of about 70 bytes to each of two indexes. Measured
+  with 30,000 records of about 1.3 KB, each with an agent and an app, the four indexes together are 4.3 MB of 54 MB. An
+  insert in bulk writes 13% more WAL and takes about 23% longer (59 against 48 microseconds for each record).
+- An older core does not use these indexes and does not remove them. It runs on the database as before. To get the space
+  back after a rollback, drop them with `DROP INDEX CONCURRENTLY`; the next core that knows them builds them again.
 
 ## Building and testing
 

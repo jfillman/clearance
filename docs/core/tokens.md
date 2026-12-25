@@ -222,8 +222,8 @@ uneven. The signature code is the standard library's (`crypto/ecdsa`); there is 
 - **Revoking a retired key** (a key that leaked, not a routine rotation): `clearance keys revoke <kid> --reason R` (`POST /v1/keys/{kid}/revoke`, an
   admin). Rotate first: the key in use is refused. `GET /v1/keys` then omits the key, packet credentials it signed stop verifying, and the core refuses
   to start with it again ([assurance.md](../assurance.md#one-of-the-cores-token-keys)).
-- **KMS**: `signing.kms` (`CLEARANCE_SIGNING_KMS`) is the chart's reference for a KMS-held key. The KMS signer is
-  not built: the core refuses to start with it set. The interface it implements is `token.Signer` (`KeyID()`,
+- **KMS**: `CLEARANCE_SIGNING_KMS` is the core's reference for a KMS-held key. The KMS signer is not built: the core
+  refuses to start with it set, and the chart has no setting for it. The interface it implements is `token.Signer` (`KeyID()`,
   `Public()`, `Sign(ctx, sha256 digest) -> DER`), which is what the KMS signing APIs above take and return; the
   token code does not change for it. A hosted Clearance (C-13) needs it.
 

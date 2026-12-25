@@ -142,6 +142,7 @@ record, as `tools/call` does. The test checks that:
 - a refused one is a `403` that names the rule (`R006`), is recorded, and never reaches the MCP server;
 - with the core scaled to zero the call is denied (`core-unavailable`) and no record is written;
 - with the adapter scaled to zero agentgateway denies it itself (`failureMode: deny`);
+- with the adapter's two pods restarted one after the other, three times, under steady calls, no call is denied;
 - the whole chain verifies.
 
 It prints p50 and p99 of 1000 decisions sent straight to the core, and of a `tools/call` through the gateway. The
@@ -173,6 +174,12 @@ In your own agentgateway configuration, give the ext_authz backend a request tim
 when it gives up first the caller gets its plain `authorization failed` instead of the adapter's reason. The call is
 denied either way. [agentgateway.yaml](https://github.com/jfillman/clearance/blob/main/tools/gateway-conformance/agentgateway.yaml)
 is the configuration the test uses.
+
+**Once the last adapter pod is gone,** the gateway denies every call, but at first each caller waits for the whole
+`requestTimeout`. In a test with agentgateway v1.8.1 that lasted 11 seconds after the pods ended, the time the gateway takes
+to give up its connection attempt to a pod that is gone. After that a denial took about a second at most. A call made just
+after the adapter is back can be denied too, when that attempt has not ended yet. Rolling restarts with two pods are not
+affected.
 
 With Traefik Hub there is no test yet.
 

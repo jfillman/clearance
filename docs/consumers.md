@@ -174,6 +174,10 @@ Three words. They say what a release will not change under you.
   `ruleRegions` of the collector's `--config`), and the health check `role-assumed`. They may change in a minor release with a
   CHANGELOG entry; see [Onboarding an account](observe-aws.md#onboarding-an-account).
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
+- The comparison with the witnesses at a start (new in this release;
+  [core.md](core/ledger.md#the-witnesses-are-asked-at-every-start)): `ledger.comparison` in `/readyz`,
+  `ledger.requireWitnessAtStart` and `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`. A chain-suspect state can now come
+  from a start, with a reason that begins with `core start:`.
 - Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
   `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
 
@@ -424,7 +428,7 @@ prefix `D/`, where `D` is the configured domain. The schema `$id` base applies o
 change-description work on (`change-description`, `kind`, `policy`, `clearance-yaml` and `agent-definition`), and comes from
 the compiled-in default, `clearancehq.dev` since 0.75.0 (`https://clearancehq.dev/schemas/`); the schemas published before
 them, the evidence and statement schemas among them, keep their own `$id` whatever the domain. From 0.75.0 every install
-names its domain: no chart and no service takes a default ([upgrade.md](upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+names its domain: no chart and no service takes a default ([upgrade.md](upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)).
 
 The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
 under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.

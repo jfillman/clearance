@@ -115,7 +115,8 @@
 //	                              (default /var/run/clearance/attest-oidc-token)
 //	                              Neither a key nor Fulcio: attestations are off, and /readyz says so (docs/core.md)
 //	CLEARANCE_LEDGER_DIR, _KEY_FILE, _WITNESS_POLICY_FILE, _RETIRED_KEYS_FILE, _CHECKPOINT_INTERVAL, _TIER3_WAIT,
-//	_STALL_AFTER                  the evidence ledger (C-3, ledger.FromEnv): off unless CLEARANCE_LEDGER_DIR is set
+//	_STALL_AFTER, _REQUIRE_WITNESS_AT_START
+//	                              the evidence ledger (C-3, ledger.FromEnv): off unless CLEARANCE_LEDGER_DIR is set
 //	CLEARANCE_SYNC_SEND, CLEARANCE_SYNC_SEND_URL, _STREAM, _BINDING, _TOKEN_FILE, _CURSOR_FILE, _MAX_RECORDS, _MAX_BODY,
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
 //	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_MAX_RECORDS,
@@ -340,7 +341,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		// now, not at someone's hold.
 		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set (%s), and this version cannot meet it: the core records "+
 			"every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would "+
-			"be refused. Unset it (chart: gate.requireVerifiedApplyPath; docs/cli-gate.md, The apply path)", strings.Join(v, ","))
+			"be refused. Unset it (docs/cli-gate.md, The apply path)", strings.Join(v, ","))
 	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
@@ -677,6 +678,10 @@ type Core struct {
 	LedgerRotator *ledger.Rotator
 	// Sender mirrors the chain to a receiver (C-26); nil: off.
 	Sender *syncsend.Sender
+	// check is the comparison of this start with the witnesses (nil: the ledger is off); held says that the core refuses writes
+	// until they have answered (startcheck.go).
+	check *ledger.StartCheck
+	held  bool
 	// settleHook and expireHook replace the gate's SettleEvidence and Expire in tests only.
 	settleHook, expireHook func(context.Context) ([]string, error)
 	clock                  func() time.Time
@@ -790,29 +795,60 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		voc = *cfg.Vocabulary
 	}
 	vocab.Set(voc.WithPolicy(eng))
+	if cfg.Progress == nil {
+		cfg.Progress = &StartProgress{}
+	}
 	var st store.Store
+	var check *ledger.StartCheck
+	held := false
 	switch {
 	case cfg.Memory:
-		st = memory.New()
+		m := memory.New()
+		if cfg.Ledger != nil { // an empty chain without a checkpoint: nothing is asked
+			if check, err = compare(ctx, cfg, m, func(*evidence.BadRecord) {}, log); err != nil {
+				m.Close()
+				return nil, err
+			}
+		}
+		st = m
 	case cfg.DSN == "":
 		return nil, errors.New("core: CLEARANCE_DSN is required (or --memory for an in-memory store, tests only)")
 	default:
-		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth, Progress: cfg.VerifyProgress, VerifyBatch: cfg.VerifyBatch, CheckpointKeys: cfg.checkpointKeys})
+		before := func(ctx context.Context, s *pg.Store) (bool, error) {
+			if cfg.Ledger == nil {
+				return true, nil
+			}
+			var err error
+			if check, err = compare(ctx, cfg, s, s.EnterChainSuspect, log); err != nil {
+				return false, err
+			}
+			held = cfg.Ledger.RequireWitnessAtStart && s.ChainSuspect() == nil && len(check.Unconfirmed()) > 0
+			return !held && check.Finding() == nil, nil
+		}
+		p, err := pg.Open(ctx, cfg.DSN, pg.Options{BeforeWrites: before, Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth, Progress: cfg.VerifyProgress, VerifyBatch: cfg.VerifyBatch, CheckpointKeys: cfg.checkpointKeys})
 		if err != nil {
 			return nil, fmt.Errorf("core: opening the store: %w", err)
 		}
 		st = p
+		if held {
+			st = heldStore{Store: p, check: check}
+		}
 	}
-	if cfg.Progress == nil {
-		cfg.Progress = &StartProgress{}
-	}
-	c := &Core{Config: cfg, Store: st, Engine: eng, Kinds: kindPacks, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
+	c := &Core{Config: cfg, Store: st, Engine: eng, Kinds: kindPacks, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress, check: check, held: held}
 	if cs, ok := st.(store.ChainSuspecter); ok && cs.ChainSuspect() != nil {
 		c.progress.setSuspect() // CF-7: an uncleared chain-suspect marker; the store refuses writes and the verifier does not run
 	}
+	if err := c.finish(ctx); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// finish wires the core over its store and writes the start checkpoint. A core that cannot be wired is closed.
+func (c *Core) finish(ctx context.Context) error {
 	if err := c.wire(ctx); err != nil {
 		c.Close()
-		return nil, err
+		return err
 	}
 	live := &liveMetrics{} // a nil pointer in an interface field would not be a nil interface
 	if wc, ok := c.Store.(store.WrittenCounter); ok {
@@ -828,8 +864,23 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		live.ledger = c.Ledger
 	}
 	c.progress.live.Store(live)
+	if c.held {
+		c.logHeld(ctx)
+		return nil
+	}
 	c.writeStartCheckpoint(ctx)
-	return c, nil
+	return nil
+}
+
+// logClosed says that the ledger is on and its log is not opened: the core is held, or it started in chain-suspect and not
+// every witness confirmed the chain. A core that writes nothing has nothing to add to the log, and a log over a chain that
+// may lack cosigned records must sign nothing, mint no key and send no witness a checkpoint.
+func (c *Core) logClosed() bool {
+	if c.held {
+		return true
+	}
+	cs, ok := c.Store.(store.ChainSuspecter)
+	return ok && cs.ChainSuspect() != nil && c.check != nil && c.check.Comparison().State == ledger.ComparisonUnconfirmed
 }
 
 func (c *Core) wire(ctx context.Context) error {
@@ -880,7 +931,10 @@ func (c *Core) wire(ctx context.Context) error {
 	providers := cfg.Providers
 	g.ProviderOf = func(principal string) (evidence.Provider, bool) { return server.ProviderFor(providers, principal) }
 	var tokenSigning server.TokenSigning // /readyz's tokenSigning: on only once the key is published
-	if cfg.Signer != nil {
+	logClosed := c.logClosed()
+	if c.held {
+		// Nothing is signed, published or recorded until the witnesses have answered: the core that takes over does it.
+	} else if cfg.Signer != nil {
 		published, err := c.useKey(ctx, cfg.Signer)
 		if err != nil {
 			return err
@@ -918,7 +972,9 @@ func (c *Core) wire(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("core: CLEARANCE_DIRECTORY_FILE: %w", err)
 		}
-		if err := c.recordDirectory(ctx, snap, nil); errors.Is(err, store.ErrChainSuspect) {
+		if c.held {
+			// recorded by the core that takes over
+		} else if err := c.recordDirectory(ctx, snap, nil); errors.Is(err, store.ErrChainSuspect) {
 			// CF-7: in chain-suspect nothing is recorded, and nothing the directory decides can be either; the start goes on.
 			c.log.ErrorContext(ctx, "gate: the directory file's record is not written: the core is in chain-suspect", "sha256", snap.Hash)
 		} else if err != nil {
@@ -941,13 +997,15 @@ func (c *Core) wire(ctx context.Context) error {
 	if !cfg.Gate.Off && len(cfg.Gate.Protected) == 0 {
 		c.log.InfoContext(ctx, "gate: no CLEARANCE_PROTECTED_ENVIRONMENTS, so every environment is protected")
 	}
-	if cfg.Ledger != nil {
+	if cfg.Ledger != nil && logClosed {
+		c.log.WarnContext(ctx, "ledger: the evidence ledger is on and its log is not opened: nothing is added to it, signed or sent to a witness")
+	} else if cfg.Ledger != nil {
 		lst, ok := c.Store.(store.Ledger)
 		if !ok {
 			return errors.New("core: the store cannot hold the evidence ledger's checkpoints")
 		}
 		lc := *cfg.Ledger
-		lc.Records, lc.Version = c.Store, cfg.Version
+		lc.Records, lc.Version, lc.Check = c.Store, cfg.Version, c.check
 		if m := lc.Minted; m != nil {
 			ks := cfg.LedgerKeys
 			if ks == nil {
@@ -985,12 +1043,15 @@ func (c *Core) wire(ctx context.Context) error {
 	} else {
 		c.log.InfoContext(ctx, "ledger: the evidence ledger is off")
 	}
-	if cfg.SyncSend != nil {
+	if cfg.SyncSend != nil && logClosed {
+		c.log.WarnContext(ctx, "sync: the sender is not started: the evidence ledger's log is not opened")
+	} else if cfg.SyncSend != nil {
 		var lg syncsend.Ledger // a nil *Log in it would not be a nil interface
 		if c.Ledger != nil {
 			lg = c.Ledger.Log()
 		}
-		snd, err := syncsend.New(*cfg.SyncSend, syncsend.Options{Chain: c.Store, Ledger: lg, Clock: c.clock, Log: c.log})
+		snd, err := syncsend.New(*cfg.SyncSend, syncsend.Options{Chain: c.Store, Ledger: lg, Clock: c.clock, Log: c.log,
+			Halted: func() bool { return c.check != nil && c.check.Finding() != nil }})
 		if err != nil {
 			return fmt.Errorf("core: the sync sender: %w", err)
 		}
@@ -1033,6 +1094,8 @@ func (c *Core) wire(ctx context.Context) error {
 	} // a nil *Service in it would not be a nil interface
 	if c.Ledger != nil {
 		led = c.Ledger
+	} else if logClosed {
+		led = ledger.Held{Check: c.check, Tier3Wait: cfg.Ledger.Tier3Wait}
 	}
 	var rotator server.LedgerRotator // a nil *Rotator in it would not be a nil interface
 	if c.LedgerRotator != nil {
@@ -1168,6 +1231,10 @@ func (c *Core) Loops(ctx context.Context) {
 		ledgered := make(chan struct{})
 		go func() { c.Ledger.Run(ctx); close(ledgered) }()
 		defer func() { <-ledgered }()
+		// The witnesses that did not answer at the start are asked until they have; a finding then acts as at the start.
+		asked := make(chan struct{})
+		go func() { c.check.Run(ctx); close(asked) }()
+		defer func() { <-asked }()
 	}
 	if c.Sender != nil {
 		sent := make(chan struct{})
@@ -1281,8 +1348,8 @@ func (c *Core) refreshHolding(ctx context.Context) {
 // rotateLedgerKey is the minted log key's turn in the expiry loop: it loads a key a rotation added, so the switch at the new
 // key's not_before needs no restart, and starts a rotation when the key in use is older than CLEARANCE_LEDGER_KEY_MAX_AGE.
 func (c *Core) rotateLedgerKey(ctx context.Context) {
-	if c.LedgerRotator == nil {
-		return
+	if c.LedgerRotator == nil || (c.check != nil && c.check.Finding() != nil) {
+		return // off, or a witness made a finding: no key is minted
 	}
 	rot, err := c.LedgerRotator.Tick(ctx)
 	switch {
@@ -1398,7 +1465,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		}
 	}
-	serveErr := make(chan error, 4)
+	serveErr := make(chan error, 5)
 	var hs, ts, ms *http.Server
 	if ln != nil {
 		hs = newSrv(cfg.Listen)
@@ -1480,14 +1547,44 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		}
 		return err
 	}
-	defer c.Close()
+	// cur is the core that serves: c, or the one that takes over once c, held, may write. The loops' goroutine sets it, and it is
+	// read again only after that has ended.
+	cur := c
+	defer func() { cur.Close() }()
 	if s, ok := cfg.Auth.(authn.Starter); ok {
 		s.Start(ctx) // the workload signing keys' refresh timer, until ctx ends
 	}
 	loopCtx, stopLoops := context.WithCancel(context.Background())
 	loopsDone := make(chan struct{})
-	go func() { c.Loops(loopCtx); close(loopsDone) }()
-	swap.Set(c.Server.HTTPServer(cfg.Listen).Handler)
+	verifySwap := &SwapHandler{}
+	show := func(c *Core) {
+		swap.Set(c.Server.HTTPServer(cfg.Listen).Handler)
+		if cfg.VerifyListen != "" {
+			verifySwap.Set(c.Server.VerifyHTTPServer(cfg.VerifyListen).Handler)
+		}
+	}
+	show(c)
+	go func() {
+		defer close(loopsDone)
+		if c.Held() {
+			n, err := c.Opened(loopCtx)
+			if err != nil {
+				if loopCtx.Err() == nil {
+					serveErr <- fmt.Errorf("core: opening for writes: %w", err)
+				}
+				return
+			}
+			if n == nil {
+				return // stopping, or in chain-suspect: the held core stays, and nothing runs in it
+			}
+			cur = n
+			show(n)
+			if cfg.VerifyListen != "" {
+				n.Server.StartStatements()
+			}
+		}
+		cur.Loops(loopCtx)
+	}()
 	// The verify page (P-3) is a second listener, started only when CLEARANCE_VERIFY_LISTEN is set. With it unset nothing
 	// below runs: there is no socket for the public page.
 	var vs *http.Server
@@ -1502,6 +1599,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		// The statement index is read in the background, after the core serves, page by page; the page answers 503 until it is warm.
 		c.Server.StartStatements()
 		vs = c.Server.VerifyHTTPServer(cfg.VerifyListen)
+		vs.Handler = verifySwap
 		go func() { serveErr <- vs.Serve(vln) }()
 		log.Info("clearance verify page serving (public, read-only)", "addr", vln.Addr().String())
 	}

@@ -288,7 +288,7 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
        `upgrade check` and the release's section in [the upgrade page](https://docs.clearancehq.dev/upgrade.md) say which.
     3. **No product domain.** From 0.75.0 the chart does not render, so the upgrade changes nothing, until you add `productDomain`. An
        existing install names its legacy domain and keeps its names until it migrates
-       ([the migration steps](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+       ([the migration steps](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md#0750-name-the-product-domain-on-every-install)).
 
 ## Go deeper
 
@@ -1612,9 +1612,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.69.1 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.76.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.69.1 to 0.75.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md (depth 3)
+
+What the Clearance releases 0.69.1 to 0.75.0 change for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md
 
 ---
 

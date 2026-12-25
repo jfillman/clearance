@@ -38,7 +38,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_PROTECTED_ENVIRONMENTS` | Comma-separated `[<kind glob>:]<cluster glob>/<env glob>` entries (a kind-qualified entry applies to that kind only): the environments the gate protects. **Unset: every environment is protected** (fail closed). A change to any other is cleared at tier 0, reason `unprotected` ([gate.md](../gate/exceptions.md#protected-environments)). |
 | `CLEARANCE_KIND_PACKS` | Comma-separated kind packs: a file (its Sigstore bundle beside it at `<file>.sigstore.json`) or `source:<name>`, read through `CLEARANCE_BUNDLE_SOURCES`. Unset: only the built-in kinds. An unsigned pack, one no listed signer signed, a reserved name or a name collision fails the start ([change-description.md](../change-description.md#kind-packs-sdk-2-beta)). Beta. |
 | `CLEARANCE_KIND_SIGNERS` | A JSON list of `{"publicKeyFile"}` or `{"identity", "issuer"}` (exact): who may sign a kind pack. Required with `CLEARANCE_KIND_PACKS`. |
-| `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` for keyless kind signers (required with one). |
+| `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` for keyless kind signers (required with one). `clearance conformance` also reads these three `CLEARANCE_KIND_*` variables, and `CLEARANCE_BUNDLE_SOURCES` and its wait for `source:` entries, in its deployment and gate roles ([provider-protocol.md](../provider-protocol.md#gate-sdk-4)). |
 | `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` | *Reserved (SDK-10, experimental).* The targets that will require a verified apply path at tier 2 and above. The core records no apply path as verified yet, so **it refuses to start with a value**. Leave it unset ([cli-gate.md](../cli-gate.md#the-apply-path)). |
 | `CLEARANCE_BREAKGLASS_MAX_TTL` | The longest break-glass window, a Go duration from `1m` to `4h` (default `4h`, the ceiling). |
 | `CLEARANCE_FRESH_AUTH_TIER2` | The longest sign-in age that may clear a tier 2 change, a Go duration from `1m` to `24h`. **Unset (the product default): no requirement.** [Fresh sign-in](tokens.md#fresh-sign-in-and-the-surface-g3-g4). |
@@ -96,7 +96,7 @@ product-neutral default (`internal/vocab`).
 | `CLEARANCE_BASELINE_DENY_PATHS` | Path globs every agent is denied, whatever its definition says. | `CODEOWNERS,**/CODEOWNERS,.github/**` |
 | `CLEARANCE_BASELINE_DENY_FIELDS` | JSON pointers every agent is denied. | none |
 | `CLEARANCE_GATE_OUTSIDE_GROUPS` | The gate baseline's outside groups (group refs). | none |
-| `CLEARANCE_GATE_OWNER_FALLBACK` | The owner group of a change nobody names an owner for, when there is no outside group. | none |
+| `CLEARANCE_GATE_OWNER_FALLBACK` | The owner group of a change nobody names an owner for. | none: the first outside group, if there is one |
 | `CLEARANCE_V0_PROVIDER` | `name/version` that rows written before providers were recorded are projected with. | `unrecorded/unrecorded` |
 | `CLEARANCE_ATTEST_KEY_FILE` | Change attestations, **static** backend (tests, labs): a PEM ECDSA P-256 private key, read once at start. Never with `CLEARANCE_ATTEST_FULCIO_URL`. | unset |
 | `CLEARANCE_ATTEST_FULCIO_URL` | Change attestations, **keyless** backend: the Fulcio base URL (https; http only for loopback or an in-cluster Service name, `<svc>.<ns>.svc`). Needs `CLEARANCE_ATTEST_REKOR_URL`. | unset |
@@ -122,6 +122,7 @@ The evidence ledger is **off unless `CLEARANCE_LEDGER_DIR` is set** ([The eviden
 | `CLEARANCE_LEDGER_CHECKPOINT_INTERVAL` | A Go duration, 1s to 1h: how often a grown log is checkpointed and sent to the witnesses, and how often the witnesses are asked again when it has not grown. | `1m` |
 | `CLEARANCE_LEDGER_TIER3_WAIT` | `true` or `false`: a tier 3 change waits while evidence cannot be checkpointed. | `true` |
 | `CLEARANCE_LEDGER_STALL_AFTER` | A Go duration: how long records may wait for a witnessed checkpoint before the ledger counts as stalled. | three intervals plus the 20 s witness timeout |
+| `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START` | `true` or `false`: after a start, refuse every write until each witness has answered that no record is missing ([The witnesses are asked at every start](ledger.md#the-witnesses-are-asked-at-every-start)). | `false` |
 | `CLEARANCE_SYNC_SEND` | `true` turns the [sync sender](ledger-keys.md#the-sync-sender-c-26) on. Every other `CLEARANCE_SYNC_SEND_*` variable with it off is an error. | off |
 | `CLEARANCE_SYNC_SEND_URL`, `CLEARANCE_SYNC_SEND_STREAM` | The receiver's base URL (https, or http on a loopback address) and the stream id it registered this chain under. Required with the sender. | |
 | `CLEARANCE_SYNC_SEND_BINDING` | `checkpoint` (needs the ledger) or `none`. | `checkpoint` |

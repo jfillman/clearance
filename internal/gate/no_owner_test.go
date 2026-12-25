@@ -73,6 +73,40 @@ func TestAChangeForAnAppWithNoOwnerSaysSoAndHowToFixIt(t *testing.T) {
 	}
 }
 
+// The owner of a change nobody names an owner for: the fallback when it is set, else the first outside group, else none.
+func TestTheOwnerFallbackWinsOverTheOutsideGroup(t *testing.T) {
+	const fallback = "group:default/platform"
+	outside := []string{"group:default/admins", "group:default/security"}
+	for _, c := range []struct {
+		name, fallback string
+		outside        []string
+		want           string
+	}{
+		{"both set", fallback, outside, fallback},
+		{"only the fallback", fallback, nil, fallback},
+		{"only outside groups", "", outside, outside[0]},
+		{"neither", "", nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, dir := noOwnerGate(t)
+			v := vocab.Get()
+			v.OwnerFallback = c.fallback
+			vocab.Set(v)
+			f.svc.Policy.OutsideGroups = c.outside
+			body := change(map[string]any{"objects": secret, "owner": nil}) // tier 3: an owner clear and an outside clear
+			got := f.register(t, "ci", body)
+			if got.Tier != 3 || got.Owner != c.want || got.Requirement.OwnerGroup != c.want {
+				t.Fatalf("tier %d, owner %q, requirement %+v; want owner %q", got.Tier, got.Owner, got.Requirement, c.want)
+			}
+			// The directory's owner still comes before both.
+			dir["gate-api"] = owner
+			if again := f.register(t, "ci", body); again.ID != got.ID || again.Owner != owner {
+				t.Fatalf("%q, want the directory's %q", again.Owner, owner)
+			}
+		})
+	}
+}
+
 func TestATier0ChangeWithNoOwnerStillClears(t *testing.T) {
 	f, _ := noOwnerGate(t)
 	c := f.register(t, "ci", change(map[string]any{"owner": nil, "paths": strs([]string{"docs/runbook.md"})}))

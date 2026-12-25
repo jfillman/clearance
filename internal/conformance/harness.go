@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -126,7 +127,7 @@ var Assertions = map[string][]string{
 	RoleGate: {"control.info", "deployment.register-subject", "deployment.hold", "deployment.clear",
 		"deployment.release-once", "deployment.outcome-digest", "deployment.policy-clear",
 		"deployment.deny-never-applied", "deployment.expiry-never-applied",
-		"gate.describe-deterministic", "gate.supersede-never-applied", "gate.replayed-clearance-refused",
+		"gate.describe-deterministic", "gate.root-vectors", "gate.supersede-never-applied", "gate.replayed-clearance-refused",
 		"gate.changed-digest-refused", "gate.wait-timeout-not-a-decision", "gate.outcome-mismatch", "gate.kind-fixtures",
 		"gate.outage-unknown-tier", "gate.outage-known-tier", "gate.degraded-report", "gate.redaction", "chain.verify"},
 }
@@ -225,7 +226,8 @@ type harness struct {
 func loadPackKind(ctx context.Context, opt Options) (*kinds.Loaded, error) {
 	if len(opt.KindPacks.Entries) == 0 {
 		return nil, fmt.Errorf("conformance: the gate role takes --kind %s, or a kind of a pack the run loads "+
-			"(Options.KindPacks; the CLI takes no pack yet), not %q", strings.Join(GateKinds, " or "), opt.Kind)
+			"(set CLEARANCE_KIND_PACKS and CLEARANCE_KIND_SIGNERS, or Options.KindPacks from Go), not %q",
+			strings.Join(GateKinds, " or "), opt.Kind)
 	}
 	ld, err := packs.Load(ctx, opt.KindPacks, opt.CoreLog)
 	if err != nil {
@@ -233,8 +235,14 @@ func loadPackKind(ctx context.Context, opt Options) (*kinds.Loaded, error) {
 	}
 	k, ok := ld.Kind(opt.Kind)
 	if !ok {
-		return nil, fmt.Errorf("conformance: no pack the run loads has kind %q (it has %s)", opt.Kind,
-			strings.Join(ld.Set().Names(), ", "))
+		msg := fmt.Sprintf("conformance: no pack the run loads has kind %q (it has %s)", opt.Kind,
+			cmp.Or(strings.Join(ld.Set().Names(), ", "), "none"))
+		// packs.Load leaves out a source: entry that does not answer and only logs it, and the log is discarded
+		// unless the caller keeps it.
+		if missing := ld.Unloaded(); len(missing) > 0 {
+			msg += "; not loaded, because the source did not answer: " + strings.Join(missing, ", ") + " (--verbose says why)"
+		}
+		return nil, errors.New(msg)
 	}
 	return k, nil
 }

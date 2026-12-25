@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
 
 	f_log "github.com/transparency-dev/formats/log"
@@ -27,17 +29,112 @@ type checkpoint struct {
 
 // proofsDoc is evidence/proofs.json.
 type proofsDoc struct {
-	Schema   string `json:"schema"`
-	Origin   string `json:"origin"`
-	TreeSize int64  `json:"tree_size"`
-	Root     string `json:"root"`
-	Proofs   []struct {
-		Seq      int64    `json:"seq"`
-		Hash     string   `json:"hash"`
-		LeafHash string   `json:"leaf_hash"`
-		Path     []string `json:"path"`
-		TreeSize int64    `json:"tree_size"`
-	} `json:"proofs"`
+	Schema   string       `json:"schema"`
+	Origin   string       `json:"origin"`
+	TreeSize int64        `json:"tree_size"`
+	Root     string       `json:"root"`
+	Proofs   []proofEntry `json:"proofs"`
+}
+
+// proofEntry is one proof. It is an alias because an error of encoding/json, which the report prints, spells out the
+// type a value did not fit.
+type proofEntry = struct {
+	Seq      int64    `json:"seq"`
+	Hash     string   `json:"hash"`
+	LeafHash string   `json:"leaf_hash"`
+	Path     []string `json:"path"`
+	TreeSize int64    `json:"tree_size"`
+}
+
+// proofs reads proofs.json and gives each its proofs in turn, holding one at a time. It returns the document without
+// them. A document of any form but the one the packet builder writes (a key twice, unknown or in other capitals, a null, data
+// after it, anything that is not JSON) is read a second time, whole, by json.Unmarshal, whose reading of it and whose
+// error are the ones that count: start is called before each reading, and what each was given before it is void. So such
+// a document takes memory for all its proofs. err is a file that cannot be read, decErr one that is not such a document;
+// after either, what each was given is void too.
+func (c *ctx) proofs(start func(), each func(*proofEntry)) (doc proofsDoc, err, decErr error) {
+	f, err := c.open(fileProofs)
+	if err != nil {
+		return proofsDoc{}, err, nil
+	}
+	defer f.Close()
+	start()
+	if doc, plain := plainProofs(f, each); plain {
+		return doc, nil, nil
+	}
+	if f.err != nil {
+		return proofsDoc{}, f.err, nil
+	}
+	raw, err := c.read(fileProofs)
+	if err != nil {
+		return proofsDoc{}, err, nil
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return proofsDoc{}, nil, err
+	}
+	start()
+	for i := range doc.Proofs {
+		each(&doc.Proofs[i])
+	}
+	doc.Proofs = nil
+	return doc, nil, nil
+}
+
+// plainProofs reads a proofs.json of the usual form: one object with the document's keys, each at most once, in any
+// order, and nothing after it. plain is false for any other, which it does not judge.
+func plainProofs(r io.Reader, each func(*proofEntry)) (doc proofsDoc, plain bool) {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	is := func(want json.Delim) bool {
+		t, err := dec.Token()
+		return err == nil && t == want
+	}
+	if !is('{') {
+		return doc, false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok || seen[key] {
+			return doc, false
+		}
+		seen[key] = true
+		switch key {
+		case "schema":
+			err = dec.Decode(&doc.Schema)
+		case "origin":
+			err = dec.Decode(&doc.Origin)
+		case "tree_size":
+			err = dec.Decode(&doc.TreeSize)
+		case "root":
+			err = dec.Decode(&doc.Root)
+		case "proofs":
+			if !is('[') {
+				return doc, false
+			}
+			for dec.More() {
+				var e proofEntry
+				if err := dec.Decode(&e); err != nil {
+					return doc, false
+				}
+				each(&e)
+			}
+			if !is(']') {
+				return doc, false
+			}
+		default:
+			return doc, false
+		}
+		if err != nil {
+			return doc, false
+		}
+	}
+	if !is('}') {
+		return doc, false
+	}
+	_, err := dec.Token()
+	return doc, err == io.EOF
 }
 
 // material picks a trust input: the user's, else the packet's own copy.
@@ -290,51 +387,35 @@ func (c *ctx) crossCheckLedger(cp checkpoint) {
 // proofsCheck checks every carried record under the checkpoint against its root, and that none is missing a proof.
 func (c *ctx) proofsCheck(cp checkpoint) {
 	chk := Check{Name: "ledger: inclusion proofs", Trust: trustWords(c.cpTrust)}
-	raw, err := c.read(fileProofs)
-	if err != nil {
-		chk.Status, chk.Detail = Fail, fileProofs+" cannot be read: "+err.Error()
-		c.rep.add(chk)
-		return
-	}
-	var pd proofsDoc
-	if err := json.Unmarshal(raw, &pd); err != nil {
-		chk.Status, chk.Detail = Fail, fileProofs+" is not readable: "+err.Error()
-		c.rep.add(chk)
-		return
-	}
 	var bad []string
-	if pd.Origin != cp.origin || pd.TreeSize != cp.size || pd.Root != hex.EncodeToString(cp.root) {
-		bad = append(bad, "proofs.json describes a different checkpoint (origin, size or root) than the checkpoint file")
-	}
-	bySeq := map[int64]*rec{}
-	for i := range c.recs {
-		bySeq[c.recs[i].seq] = &c.recs[i]
-	}
-	have := map[int64]bool{}
-	verified := 0
-	for _, e := range pd.Proofs {
-		r := bySeq[e.Seq]
+	var have []bool // by place in c.recs: has a proof
+	verified, read := 0, 0
+	pd, err, decErr := c.proofs(func() {
+		bad, have, verified = nil, make([]bool, len(c.recs)), 0
+	}, func(e *proofEntry) {
+		if read++; read%1000 == 0 {
+			c.probe("proofs")
+		}
+		at, ok := c.find(e.Seq)
 		switch {
-		case r == nil:
+		case !ok:
 			bad = append(bad, fmt.Sprintf("a proof for seq %d, which the packet does not carry", e.Seq))
-			continue
+			return
 		case e.Seq >= cp.size:
 			bad = append(bad, fmt.Sprintf("a proof for seq %d, which is past the checkpoint (%d records)", e.Seq, cp.size))
-			continue
-		case have[e.Seq]:
+			return
+		case have[at]:
 			bad = append(bad, fmt.Sprintf("seq %d has two proofs", e.Seq))
-			continue
+			return
 		case e.TreeSize != cp.size:
 			bad = append(bad, fmt.Sprintf("seq %d: its proof is for a tree of %d records, the checkpoint has %d", e.Seq, e.TreeSize, cp.size))
-			continue
-		case e.Hash != r.computed:
-			bad = append(bad, fmt.Sprintf("seq %d: the log committed to hash %s and the record now hashes to %s: the record was changed after it was logged", e.Seq, short8(e.Hash), short8(r.computed)))
-			continue
+			return
+		case e.Hash != c.recs[at].hex():
+			bad = append(bad, fmt.Sprintf("seq %d: the log committed to hash %s and the record now hashes to %s: the record was changed after it was logged", e.Seq, short8(e.Hash), short8(c.recs[at].hex())))
+			return
 		}
-		have[e.Seq] = true
-		entry, _ := hex.DecodeString(r.computed)
+		have[at] = true
 		var path [][]byte
-		ok := true
 		for _, h := range e.Path {
 			b, good := unhex32(h)
 			ok = ok && good
@@ -342,20 +423,32 @@ func (c *ctx) proofsCheck(cp checkpoint) {
 		}
 		if !ok {
 			bad = append(bad, fmt.Sprintf("seq %d: a hash in its proof is not a SHA-256", e.Seq))
-			continue
+			return
 		}
-		if err := proof.VerifyInclusion(rfc6962.DefaultHasher, uint64(e.Seq), uint64(cp.size), rfc6962.DefaultHasher.HashLeaf(entry), path, cp.root); err != nil {
+		if err := proof.VerifyInclusion(rfc6962.DefaultHasher, uint64(e.Seq), uint64(cp.size), rfc6962.DefaultHasher.HashLeaf(c.recs[at].hash[:]), path, cp.root); err != nil {
 			bad = append(bad, fmt.Sprintf("seq %d: NOT under the checkpoint. The record, or its proof, is not what the log committed to (%v)", e.Seq, err))
-			continue
+			return
 		}
 		verified++
+	})
+	if err != nil {
+		chk.Status, chk.Detail = Fail, fileProofs+" cannot be read: "+err.Error()
+		c.rep.add(chk)
+		return
+	}
+	if decErr != nil {
+		chk.Status, chk.Detail = Fail, fileProofs+" is not readable: "+decErr.Error()
+		c.rep.add(chk)
+		return
+	}
+	if pd.Origin != cp.origin || pd.TreeSize != cp.size || pd.Root != hex.EncodeToString(cp.root) {
+		bad = slices.Insert(bad, 0, "proofs.json describes a different checkpoint (origin, size or root) than the checkpoint file")
 	}
 	after := 0
 	for _, r := range c.recs {
-		switch {
-		case r.seq >= cp.size:
+		if r.seq >= cp.size {
 			after++
-		case !have[r.seq]:
+		} else if at, _ := c.find(r.seq); !have[at] {
 			bad = append(bad, fmt.Sprintf("seq %d is under the checkpoint and has no valid inclusion proof", r.seq))
 		}
 	}

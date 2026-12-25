@@ -100,6 +100,10 @@ What memory still grows with:
 Measured on 2026-12-24, Linux on amd64, 100,000 records of about 1 KB, all in the window: the process had 173 MiB at most from
 a file, and 169 MiB from PostgreSQL with a checkpoint.
 
+`clearance verify` refuses a file over 1 GiB ([verify.md](verify.md#memory-and-file-size)). When the job writes one, it prints
+a warning on stderr that names the file. The packet is written and the exit code is still 0. Make packets of shorter windows
+instead.
+
 ## The directory
 
 | File | What it is |
