@@ -3,7 +3,8 @@ package main
 // Readback and drift for the CLI gate (SDK-11, experimental; docs/cli-gate.md "Readback and drift"): hold keeps the
 // pre-apply inventory beside the held description, report reads the target back after the apply and files what the
 // cleared changes do not explain, and `clearance gate drift` compares the target with its last baseline on a
-// schedule. Only digests are kept, compared or sent: values never leave the runner.
+// schedule. Values never leave the runner: only digests are kept and compared, and a digest is sent only for a field
+// that a cleared change declares with one (generic.Difference).
 
 import (
 	"context"

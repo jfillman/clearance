@@ -16,12 +16,17 @@ import (
 // and the classification of each difference into a digest-mismatch (this change's own items) or an untraced-apply
 // (a difference no cleared change explains). It reads nothing and sends nothing; the commands wire it.
 //
-// Values never leave the runner: a readback's values are hashed here (ValueDigests) and only digests are kept,
-// compared or reported. A sensitive field is compared by presence only (Present): a digest of a low-entropy secret
-// can be brute-forced.
+// Values never leave the runner: a readback's values are hashed here (ValueDigests) and only digests are kept and
+// compared. A digest of a low-entropy secret can be brute-forced, so a sensitive field is compared by presence only
+// (Present), and a digest is reported only for a field that a folded change declares with one (Difference): of any
+// other field, which may be a secret nobody marked, a report says that the value differs (Differs).
 
 // Present is a sensitive field's entry: the field exists. Its value is never hashed.
 const Present = "present"
+
+// Differs is what a Difference observed of a field that is there with another value, when no folded change declares the
+// field: the two digests were compared, and neither is in the difference.
+const Differs = "differs"
 
 // MaxReadbackItems bounds one readback (the description's own bound, describe.MaxItems).
 const MaxReadbackItems = describe.MaxItems
@@ -153,8 +158,9 @@ func Fold(inventory Snapshot, chain []AppliedChange) (Expected, error) {
 }
 
 // Difference is one thing the readback found that the expectation does not say: an item (Pointer "") present when
-// expected absent or absent when expected present, or one declared field whose digest or presence differs. Expected
-// and Observed are the digests (Present, or "" for absent), never values; By is who set the expectation.
+// expected absent or absent when expected present, or one declared field whose digest or presence differs. By is who
+// set the expectation. Expected and Observed are never values: of a field a folded change set, the digests (Present, or
+// "" for absent); of a field only the inventory explains, Present, Differs or "", and nothing made from its digests.
 type Difference struct {
 	Item     ItemKey
 	Pointer  string
@@ -271,6 +277,28 @@ func observed(fe FieldExpect, o string) string {
 	return o
 }
 
+// fieldDifference is the difference of one field, whose expectation fe the readback contradicts with o. What it holds may
+// leave the runner, so a digest is in it only when a folded change set the expectation: that change's cleared
+// description has the expected digest already, and the core refuses one for a field the kind marks sensitive. Nobody has
+// said that of a field only the inventory explains, so its digests stop here.
+func fieldDifference(k ItemKey, pointer string, fe FieldExpect, o string) Difference {
+	d := Difference{Item: k, Pointer: pointer, Expected: fe.Digest, Observed: o, By: fe.By}
+	if fe.By != Inventory {
+		return d
+	}
+	if d.Expected != "" {
+		d.Expected = Present
+	}
+	switch {
+	case o == "":
+	case d.Expected == "":
+		d.Observed = Present
+	default:
+		d.Observed = Differs
+	}
+	return d
+}
+
 // differences are all differences between the expectation and the readback, sorted by address. Only declared fields
 // are compared (both sides carry only those), and of an item a change created or replaced, only the fields that change
 // declared: a field the target fills itself on create (a default, a generated id) is not value-checked unless the
@@ -288,7 +316,7 @@ func differences(exp Expected, got Snapshot, sc Scope) []Difference {
 		case e.Present && found:
 			for p, fe := range e.Fields {
 				if o := observed(fe, fs[p]); o != fe.Digest {
-					add(Difference{Item: k, Pointer: p, Expected: fe.Digest, Observed: o, By: fe.By})
+					add(fieldDifference(k, p, fe, o))
 				}
 			}
 			if e.By != Inventory {
@@ -296,7 +324,7 @@ func differences(exp Expected, got Snapshot, sc Scope) []Difference {
 			}
 			for p, o := range fs {
 				if _, ok := e.Fields[p]; !ok {
-					add(Difference{Item: k, Pointer: p, Observed: o, By: Inventory})
+					add(fieldDifference(k, p, FieldExpect{By: Inventory}, o))
 				}
 			}
 		}
@@ -313,8 +341,9 @@ func differences(exp Expected, got Snapshot, sc Scope) []Difference {
 }
 
 // ExceptionBody is what a deploy.exception about some differences carries (internal/gate/exception.go): the
-// addresses, the expected and observed digests (sha256 of the canonical JSON of each side, address to digest or
-// presence; never a value) and a detail naming each item, what was expected and the change that set it, if one did.
+// addresses, the expected and observed digests (sha256 of the canonical JSON of each side, address to what the Difference
+// holds; never a value, nor the digest of one no folded change declares) and a detail naming each item, what was expected
+// and the change that set it, if one did.
 type ExceptionBody struct {
 	Addresses          []string
 	Expected, Observed string
@@ -348,6 +377,9 @@ func Body(what string, ds []Difference) (ExceptionBody, error) {
 			by = " (expectation set by " + d.By + ")"
 		}
 		line := fmt.Sprintf(" %s expected %s, found %s%s;", a, shown(d.Expected), shown(d.Observed), by)
+		if d.Observed == Differs {
+			line = fmt.Sprintf(" %s its value differs (no digest: no cleared change compared here declares the field);", a)
+		}
 		if detail.Len()+len(line) <= maxDetail {
 			detail.WriteString(line)
 		}

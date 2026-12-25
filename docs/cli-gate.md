@@ -338,12 +338,17 @@ readback:
   marks sensitive is compared by presence only: map it to `'present'` (`has(entry.password) ? dyn('present') : null`)
   **and** list its pointer in the configuration's `sensitive` (for example `sensitive: [/password]`). For a listed
   pointer, one under it or one that contains it, the gate refuses anything but `'present'` or `null` before anything
-  is sent or kept. The gate does not read the pack, so a sensitive field left off the list rests on the pack's mapping
-  and the core's refusal.
+  is sent or kept. The gate does not read the pack, so it cannot warn you about a sensitive field left off the list:
+  the digest of its value is then kept under `--dir`. List every secret field.
   The core is the second check: it refuses a digest for a sensitive field and an undeclared pointer (`DG-UNBOUND`).
   A field that is not sensitive and whose real value is the string `present` is refused the same way.
-- **Values never leave the runner.** A readback's values are hashed on the runner at once; only digests are compared,
-  kept (`--dir`/changes/`<id>`.inventory.json, `--dir`/drift) or sent.
+- **Values never leave the runner.** A readback's values are hashed on the runner at once. The digests are compared there
+  and kept there (`--dir`/changes/`<id>`.inventory.json, `--dir`/drift). Protect that directory: a digest of a short
+  secret can be guessed.
+- **Which digests are sent.** An exception carries a digest only for a field that a cleared change declares with one, among
+  the changes this readback folds. Any other field is still compared by its digest, and a changed value is still
+  reported, with its address. The exception then says `its value differs`, or that the field appeared or is gone. Nothing in it
+  is made from the value or its digest, and the same holds for the files in `--dir`/outbox.
 - **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change; that time starts
   the window of changes the readback folds. With `dryRun`, `describe.map.before` gives the described items' current
   values, and an item outside them is not compared.
@@ -363,7 +368,8 @@ readback:
   set, or an item nothing accounts for) is an `untraced-apply` exception with `actor: "unknown"` (a readback cannot
   see who wrote). A difference in what another folded change set is not filed here: that change's own readback
   reports it, and one made after that readback is the next drift run's. Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a
-  field) and carry `expected` and `observed` as digests of each side, never a value. `report` then exits 1.
+  field) and say in `detail` what was expected and what was found, never a value. A `digest-mismatch` also carries
+  `expected` and `observed`, a digest of each side. `report` then exits 1.
 - **Fail closed.** A readback that cannot run, a chain out of order, an op not one of the four, or a core answer that
   is not complete (`complete: false`) exits 1 without comparing against a partial expectation.
 - **Who may read.** The core answers the applied-changes read only for a principal its provider's `protection` entries
@@ -379,6 +385,9 @@ readback:
   run, which folds that change again. Two causes can give a `drift` that is none: an apply that is finished but whose
   outcome is not reported yet when drift runs, and a runner clock that runs ahead of the core's. Check for both before
   you act on one. The baseline is local while this is experimental; no chain record holds it.
+- **The same drift twice.** A run that cannot record its drift keeps the old baseline, so the next run reports the difference
+  again. For a field without a digest the two exceptions read the same, also when the value changed again in between. A
+  field you add to `sensitive` is reported once as drift by the next run, because the baseline still holds its digest.
 - **The record.** After each readback that was due, clean or not, and after its exceptions, the gate records what it compared as `deploy.readback`
   ([evidence.md](evidence.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each
   matched, or the reason the readback failed. It holds no value, digest or error text. A value a later change set is not listed.
