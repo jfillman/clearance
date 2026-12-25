@@ -22,14 +22,19 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
 connect() { # NAMESPACE SERVICE LOCAL-PORT PORT
-  kubectl -n "$1" port-forward --address 127.0.0.1 "svc/$2" "$3:$4" > /dev/null 2>&1 < /dev/null &
+  : > "$log"
+  kubectl -n "$1" port-forward --address 127.0.0.1 "svc/$2" "$3:$4" >> "$log" 2>&1 < /dev/null &
   echo $! >> "$pids"
   for _ in $(seq 1 30); do
+    # kubectl says this when it has the port itself; another program can already answer on it
+    if grep -q '^Forwarding from ' "$log"; then echo "$2: localhost:$3"; return; fi
     kill -0 $! 2> /dev/null || break
-    if (exec 3<> "/dev/tcp/127.0.0.1/$3") 2> /dev/null; then echo "$2: localhost:$3"; return; fi
     sleep 1
   done
+  cat "$log" >&2
   echo "$2: no connection on localhost:$3; is its pod running, and is the port free?" >&2
   return 1
 }

@@ -41,18 +41,18 @@ OLD_REFS = {
     "install": "aa5dd9fe",
     "upgrade": "48addee1",
     "observe-k8s": "1ce96c36",
-    "cli": "931823de",
-    "clearance-api": "931823de",
-    "evidence": "931823de",
-    "provider-protocol": "931823de",
-    "sync": "931823de",
+    "cli": "9b699e4e",
+    "clearance-api": "9b699e4e",
+    "evidence": "9b699e4e",
+    "provider-protocol": "9b699e4e",
+    "sync": "9b699e4e",
 }
 # Pages that stay pages and had whole sections moved to new ones (DOC-15): page: (the commit before the move, the new
 # pages). `anchors` maps the old anchors that left the page, and `words` compares the old page with the pages it became.
 MOVED = {
-    "core/binary-api": ("931823de", ["core/foreign-profile"]),
-    "gate/argo-agent": ("931823de", ["gate/grant-expiry-webhook"]),
-    "install-openshift": ("931823de", ["install-openshift/operating"]),
+    "core/binary-api": ("9b699e4e", ["core/foreign-profile"]),
+    "gate/argo-agent": ("9b699e4e", ["gate/grant-expiry-webhook"]),
+    "install-openshift": ("9b699e4e", ["install-openshift/operating"]),
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
 FROZEN = ("gate", "core")

@@ -62,7 +62,7 @@ last 7 days by default.
 
 When you decide who may clear what, or a change is held and you need to know why. A repository's `clearance.yaml` can
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
-Clearing a tier 3 change asks for a terminal and a second person.
+Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
 ## Three things that go wrong
 

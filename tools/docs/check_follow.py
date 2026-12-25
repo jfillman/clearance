@@ -36,8 +36,27 @@ DO_LANGS = ("shell", "yaml", "json")
 FENCE = re.compile(r"^(`{3,})(\w*)[ \t]*$")
 HEADING = re.compile(r"^## (?:(\d+)\. )?(.+?)(?: \{#([\w-]+)\})?$")
 LABEL = re.compile(r"^\*\*([^*]+[.:])\*\*[ \t]*(.*)$")
-COMMENT = re.compile(r"(?:^|\s)#(?:\s|$)", re.M)
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+
+
+def has_comment(code):
+    """Whether a shell command has a comment: a # that starts a word, outside quotes."""
+    quote, start, i = "", True, 0
+    while i < len(code):
+        c = code[i]
+        if c == "\\" and quote != "'":
+            i, start = i + 2, False
+            continue
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote, start = c, False
+        elif c == "#" and start:
+            return True
+        else:
+            start = c.isspace() or c in ";&|()"
+        i += 1
+    return False
 
 
 class Step:
@@ -133,7 +152,7 @@ def check_step(step):
         elif set(langs) - {"shell", "text"} or any(a == "shell" and b != "text" for a, b in zip(langs, langs[1:] + [""])):
             out.append("%s: in **%s** each shell block is followed by the text block it prints" % (step.name, SEE))
     for label in (DO, SEE):
-        if any(lang == "shell" and COMMENT.search(code) for lang, code in step.blocks(label)):
+        if any(lang == "shell" and has_comment(code) for lang, code in step.blocks(label)):
             out.append("%s has a comment (#) in a command in **%s**: zsh does not know it when pasted; write it in the sentence" % (step.name, label))
     if step.blocks(IF_NOT):
         out.append("%s has a code block in **%s**: write the command in the sentence" % (step.name, IF_NOT))
@@ -155,7 +174,11 @@ def check_way_back(docs, step):
     if not linked.is_file():
         return ["%s links %s, which is not a page" % (step.name, step.links[0])]
     back = "%s#step-%d" % (posixpath.relpath(PAGE, posixpath.dirname(target) or "."), step.number or 0)
-    top = re.split(r"^## ", linked.read_text(encoding="utf-8"), maxsplit=1, flags=re.M)[0]
+    top = ""
+    for item in split_code(linked.read_text(encoding="utf-8").split("\n")):
+        if item[0] == "line" and item[1].startswith("## "):
+            break
+        top += item[1] + "\n" if item[0] == "line" else ""
     if "](%s)" % back in top:
         return []
     return ["%s has no line at its top that leads back to %s: link %s before the first section" % (linked, step.name, back)]

@@ -162,7 +162,7 @@ It reads the running core's `GET /v1/version` (or `--current-file` with a saved 
 `compat.json` and notes (release assets; `--compat` and `--notes` take a file or an https URL instead), and prints what the
 schema does, whether the release is **no-rollback**, which providers the target core would refuse (they go first), and the
 release-note lines about migrations and upgrade steps. Exit 1 when something blocks (a target older than the running core or
-the data, a core older than the schema's `min_core`). It does not run `clearance doctor`, which does not exist yet (N-3);
+the data, a core older than the schema's `min_core`), or when the core or one of those files cannot be read. Exit 2 is a usage error. It does not run `clearance doctor`, which does not exist yet (N-3);
 it says so. See [Upgrading](../upgrade.md).
 
 ## `clearance packet`
