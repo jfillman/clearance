@@ -170,18 +170,20 @@ to read them.
 |---|---|
 | It holds the same checkpoint | Starts. |
 | It cosigned more records than the chain holds | Records are missing. The core starts in [chain-suspect](store.md#the-store-internalstore): the marker names the witness and both sizes, every write is refused, `/readyz` answers 503, and reads work on the pod itself. |
-| It cosigned a different tree of the same size | The same: chain-suspect. |
+| It says it cosigned a different tree of the same size, as `clearance-witness` does | The same: chain-suspect. |
 | It cosigned more than the stored checkpoint, and the chain holds that many records | Starts, and logs it. This is normal after a crash between the witness's answer and the write of the checkpoint. |
 | It holds less than the stored checkpoint | Starts, with a warning that names the witness: the witness lost its state. |
-| It does not answer, or refuses the question | Starts, and asks again about every 10 s. Until it answers, it is asked before each checkpoint it is sent. A later answer is still compared with the length the chain had at the start, and a finding then puts the running core in chain-suspect. |
+| It does not answer, or refuses the question. A plain 409 or a 422 from another witness is a refusal, even when it means a different tree | Starts, and asks again about every 10 s. Until it answers, it is asked before each checkpoint it is sent. A later answer is still compared with the length the chain had at the start, and a finding then puts the running core in chain-suspect. |
 
 One finding from one witness is enough, whatever the quorum says. After a finding the core does not open the log: it
 adds nothing to it, makes no log key and sends no checkpoint. A finding that comes later, in a core that already
 serves, stops the log's signer and the [sync sender](ledger-keys.md#the-sync-sender-c-26) too, before the next
 request; what they sent before it cannot be taken back. If the records are lost for good, see [When the records are
 gone for good](../backup.md#when-the-records-are-gone-for-good). The core logs one line for each witness, and
-`ledger.comparison` in `/readyz` says how it stands. With no witnessed checkpoint in the database, as in a new
-install, there is nothing to ask about: the state is `not-possible` and the core starts.
+`ledger.comparison` in `/readyz` says how it stands. In chain-suspect `/readyz` has the state, the record and the
+reason instead. With no witnessed checkpoint in the database, as in a new install or a restore of a backup from before
+the first one, there is nothing to ask about: the state is `not-possible`, and the core starts and writes, whatever
+the witnesses hold and also with the setting below.
 
 **To wait for the witnesses**, set `ledger.requireWitnessAtStart` (`CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`). The
 core then refuses every write until each witness has answered. Reads work, `/readyz` answers 503 with the names, and

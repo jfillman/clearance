@@ -35,11 +35,21 @@ func startGateCore(t *testing.T) string {
 // startGateCoreWithKey is startGateCore with the token signing key in keyFile, or none for "".
 func startGateCoreWithKey(t *testing.T, keyFile string) string {
 	t.Helper()
+	gateCoreEnv(t, keyFile, nil)
+	return startCore(t)
+}
+
+// gateCoreEnv sets the environment of a core with both example packs, a pack in edited taking the example's place.
+func gateCoreEnv(t *testing.T, keyFile string, edited map[string][]byte) {
+	t.Helper()
 	t.Setenv("CLEARANCE_SIGNING_KEY_FILE", keyFile)
 	var entries []string
 	var signers []map[string]string
 	for _, ex := range gateExamples {
 		cfg := examplePack(t, ex.name)
+		if pack := edited[ex.name]; pack != nil {
+			cfg = signedPack(t, ex.name, pack)
+		}
 		entries = append(entries, cfg.Entries...)
 		signers = append(signers, map[string]string{"publicKeyFile": filepath.Join(filepath.Dir(cfg.Entries[0]), "signer.pem")})
 	}
@@ -48,7 +58,6 @@ func startGateCoreWithKey(t *testing.T, keyFile string) string {
 	t.Setenv("CLEARANCE_KIND_SIGNERS", string(sj))
 	t.Setenv("CLEARANCE_PROVIDERS", `[{"name": "flyway-ci", "version": "1.0.0", "principals": ["`+tfRunner+`"], "protection": ["`+tfRunner+`=db-main"]},
 		{"name": "helm-ci", "version": "1.0.0", "principals": ["`+tfRunner+`"]}]`)
-	return startCore(t)
 }
 
 // gateCLI is one example gate's directory and the flags every command takes.

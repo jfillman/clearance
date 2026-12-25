@@ -33,6 +33,7 @@ type restoreRig struct {
 	dsn     string
 	st      *pg.Store
 	logSign note.Signer
+	logVKey string
 	witness *ledger.Witness
 	srv     *httptest.Server
 	policy  string
@@ -49,7 +50,7 @@ func newRestoreRig(t *testing.T, records int64) *restoreRig {
 	if _, err := chaingen.Append(context.Background(), st, records); err != nil {
 		t.Fatal(err)
 	}
-	lskey, _, _, err := ledger.GenerateKey(restoreOrigin)
+	lskey, lvkey, _, err := ledger.GenerateKey(restoreOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func newRestoreRig(t *testing.T, records int64) *restoreRig {
 	if err := os.WriteFile(policy, []byte(fmt.Sprintf("witness restore-witness %s %s\nquorum restore-witness\n", wcosig, srv.URL)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &restoreRig{t: t, dsn: dsn, st: st, logSign: ls, witness: w, srv: srv, policy: policy}
+	return &restoreRig{t: t, dsn: dsn, st: st, logSign: ls, logVKey: lvkey, witness: w, srv: srv, policy: policy}
 }
 
 // hashes are the chain's first n record hashes, then extra made-up ones (records the witness saw that the chain lacks).

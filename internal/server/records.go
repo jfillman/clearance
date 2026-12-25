@@ -33,7 +33,7 @@ var RecordKinds = []string{"session.open", "run.launch", "run.delete", "run.fini
 	"session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome",
 	"deploy.exception", "deploy.degraded", FederatedKind,
 	evidence.KindObservation, evidence.KindAssessment, evidence.KindResolution, evidence.KindHealth, evidence.KindVerification,
-	KindGRCPush, KindGRCReport}
+	KindGRCPush, KindGRCReport, gate.KindReadback}
 
 // The GRC push's records (P-4, internal/grc, docs/grc-push.md): what clearance-grc did with a change or a report it
 // sent to a GRC hub. Written only by a provider that names them in its kinds (like the observation kinds), claimed
@@ -177,6 +177,8 @@ var recordKinds = map[string]kindSpec{
 	// P-4: target is the hub ("vanta"), result is pushed or failed.
 	KindGRCPush:   {[]string{"target", "result"}, "deployment"},
 	KindGRCReport: {[]string{"target", "result"}, "deployment"},
+	// Evidence revision 17; Readback.values and gate.Service.RecordReadback hold it to its shape and to its change.
+	gate.KindReadback: {[]string{"app", "change", "destination", "readback"}, "deployment"},
 }
 
 // RecordRequest is POST /v1/records's body. provider must be the provider the caller authenticates as; kind is the
@@ -256,6 +258,9 @@ type ProviderEvent struct {
 	Resolution  map[string]any `json:"resolution,omitempty"`
 	// Verification is an observation.verification's {method, verified, reference?} (O-5).
 	Verification map[string]any `json:"verification,omitempty"`
+
+	// Readback is a deploy.readback's: what the gate's readback checked (evidence revision 17).
+	Readback *Readback `json:"readback,omitempty"`
 }
 
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}\z`)
@@ -337,6 +342,16 @@ func (e *ProviderEvent) event(kind string, spec kindSpec, ts string) (store.Even
 	}
 	if err := e.recorderFields(kind, ev); err != nil {
 		return nil, err
+	}
+	if e.Readback != nil {
+		if kind != gate.KindReadback {
+			return nil, fmt.Errorf("readback is a %s field", gate.KindReadback)
+		}
+		rb, err := e.Readback.field()
+		if err != nil {
+			return nil, err
+		}
+		ev["readback"] = rb
 	}
 	for _, k := range spec.required {
 		switch v := ev[k].(type) {
@@ -442,10 +457,10 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		bodyError(w, err)
 		return
 	}
-	if s.opt.Mode == ModeHostedRecorder && (gate.IsReport(body.Kind) || body.Kind == "deploy.outcome") {
+	if s.opt.Mode == ModeHostedRecorder && (gate.IsReport(body.Kind) || body.Kind == "deploy.outcome" || body.Kind == gate.KindReadback) {
 		// An exception or an outage report is acted on by the gate (an exemption is granted, a break-glass window and a change's
-		// state move), and an outcome is set on the change it names (Gate.RecordOutcome): gate state, which a recorder does not
-		// keep or change (C-21). Every other kind is recorded as sent.
+		// state move), an outcome is set on the change it names (Gate.RecordOutcome) and a readback is checked against its
+		// change: gate state, which a recorder does not keep or change (C-21). Every other kind is recorded as sent.
 		s.notInThisMode(w, r)
 		return
 	}
@@ -482,6 +497,10 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && isGRCKind(body.Kind) {
 		err = checkGRC(body.Kind, &body.Record)
+	}
+	var readback []gate.ReadbackValue
+	if err == nil && body.Kind == gate.KindReadback {
+		readback, err = body.Record.checkReadback(prov.Name)
 	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -564,6 +583,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	} else if body.Kind == "deploy.outcome" && s.opt.Gate != nil {
 		// The gate appends it and sets the outcome of the change it names (the clearance view shows it).
 		rec, err = s.opt.Gate.RecordOutcome(r.Context(), ev, wr)
+	} else if body.Kind == gate.KindReadback {
+		// The gate holds its entries to the change's own description. Without a gate there is nothing to hold them to.
+		if s.opt.Gate != nil {
+			rec, err = s.opt.Gate.RecordReadback(r.Context(), prov.Name, readback, ev, wr)
+		} else {
+			err = &gate.ReadbackRefused{Message: "this core keeps no changes, so it cannot check a readback", Status: http.StatusBadRequest}
+		}
 	} else {
 		err = s.opt.Store.Atomic(r.Context(), func(tx store.Tx) error {
 			var err error
@@ -574,7 +600,11 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	var br *gate.BadReport
 	var xr *gate.ExemptionRefused
 	var long *store.IDTooLongError
+	var rr *gate.ReadbackRefused
 	switch {
+	case errors.As(err, &rr):
+		writeError(w, rr.Status, rr.Message)
+		return
 	case errors.As(err, &br), errors.As(err, &xr):
 		exceptionError(w, err)
 		return
@@ -583,6 +613,10 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, evidence.ErrInvalid), errors.Is(err, evidence.ErrNotStorable), errors.Is(err, evidence.ErrEnvelopeField):
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.Is(err, store.ErrChainSuspect): // a retry does not help: the caller must see why
+		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "the evidence chain failed a verification (chain-suspect): the core records nothing; a restart does not clear this, clearance chain clear-suspect does")
 		return
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())

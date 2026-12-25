@@ -26,15 +26,18 @@ func TestSparsePageTiming(t *testing.T) {
 		t.Skip("CLEARANCE_SPARSE_PAGE_TIMING is not 1")
 	}
 	const records, batch, runs = 600000, 100000, 7
-	// Ten records a task, the first its open. A task's owner: see the principal expression below.
+	// Ten records a task, the first its open. A task's owner: see the principal expression below. The records of 200 tasks
+	// of other people are instead 2 000 opens of 5 tasks by one person.
+	const often = "i/10 BETWEEN 20001 AND 20202 AND (i/10) % 100 <> 50"
 	viewers := []struct {
 		name, person string
 		want         int // records on the page
 		most         int // the most records the page that starts from the person may read: the window, the tasks, the page
 	}{
-		{"5 tasks of 60000: 50 visible records, the page walks the whole chain", "user:few", 50, 1 + 2*pageWindow + 2*5 + 50},
-		{"10 tasks of 60000: 100 visible records, the page is full only after the whole chain", "user:ten", 100, 1 + 2*pageWindow + 2*10 + 110},
-		{"600 tasks of 60000 (1%): the page fills after about a sixtieth of the chain", "user:percent", 100, 1 + 2*pageWindow + 2*600 + 700},
+		{"5 tasks of 60000: 50 visible records, the page walks the whole chain", "user:few", 50, 1 + 2*pageWindow + 2*5 + 1 + 50},
+		{"10 tasks of 60000: 100 visible records, the page is full only after the whole chain", "user:ten", 100, 1 + 2*pageWindow + 2*10 + 1 + 110},
+		{"600 tasks of 60000 (1%): the page fills after about a sixtieth of the chain", "user:percent", 100, 1 + 2*pageWindow + 2*600 + 1 + 700},
+		{"5 tasks, each opened 400 times", "user:often", 100, 1 + 2*pageWindow + 2*5 + 1 + 110},
 	}
 	// Two storage shapes of a record of about 3 KB, since each lookup probe fetches an open record.
 	shapes := []struct{ name, detail string }{
@@ -59,9 +62,9 @@ func TestSparsePageTiming(t *testing.T) {
 			for from := 0; from < records; from += batch {
 				if _, err := conn.Exec(bg, `INSERT INTO clearance_evidence (seq, hash, prev_hash, record, written_at)
 				  SELECT i, md5(i::text) || md5(i::text), md5((i-1)::text) || md5((i-1)::text),
-				    jsonb_build_object('session', 's-' || i/10, 'task_id', 't-' || i/10, 'agent', 'helper', 'seq', i,
-				      'ts', '2026-11-01T00:00:00Z', 'tool', CASE WHEN i % 10 = 0 THEN 'session.open' ELSE 'catalog.read' END,
-				      'principal', CASE WHEN (i/10) % 12000 = 3000 THEN 'user:few' WHEN (i/10) % 6000 = 0 THEN 'user:ten'
+				    jsonb_build_object('session', 's-' || i/10, 'task_id', CASE WHEN `+often+` THEN 'often-' || i%5 ELSE 't-' || i/10 END, 'agent', 'helper', 'seq', i,
+				      'ts', '2026-11-01T00:00:00Z', 'tool', CASE WHEN i % 10 = 0 OR `+often+` THEN 'session.open' ELSE 'catalog.read' END,
+				      'principal', CASE WHEN `+often+` THEN 'user:often' WHEN (i/10) % 12000 = 3000 THEN 'user:few' WHEN (i/10) % 6000 = 0 THEN 'user:ten'
 				        WHEN (i/10) % 100 = 50 THEN 'user:percent' ELSE 'user:other-' || (i/10) % 500 END,
 				      'caller', jsonb_build_object('principal', 'gateways/one'),
 				      'detail', `+shape.detail+`),

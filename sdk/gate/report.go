@@ -228,6 +228,32 @@ func descriptionDestination(d *Description) (map[string]any, error) {
 	return nil, fmt.Errorf("gate: the %s description has no scope or workspace to report against", d.Subject.Kind)
 }
 
+// refusedReport is a report the core refused for good: its name in rejected/, its kind (deploy.outcome, ...) and why.
+// Flush's error joins one for each report it saw refused. Not exported: `clearance gate` tells a refused readback from a
+// refused outcome by its RefusedKind.
+type refusedReport struct {
+	name, kind string
+	err        error
+	unmoved    error // why it could not be moved to rejected/, if so
+}
+
+// RefusedKind is the kind of the record the core refused.
+func (e *refusedReport) RefusedKind() string { return e.kind }
+
+func (e *refusedReport) Error() string {
+	if e.unmoved != nil {
+		return fmt.Sprintf("gate: the core refused report %s (not moved to %s/: %s): %s", e.name, outboxRejected, e.unmoved, e.err)
+	}
+	return fmt.Sprintf("gate: the core refused report %s (moved to %s/): %s", e.name, outboxRejected, e.err)
+}
+
+func (e *refusedReport) Unwrap() []error {
+	if e.unmoved != nil {
+		return []error{e.unmoved, e.err}
+	}
+	return []error{e.err}
+}
+
 // Flush sends the outbox's reports in the order they were written. A report the core recorded (or had recorded:
 // a replay is de-duplicated on its source.event_id) leaves the outbox; one it refused for good (a 4xx other than
 // 429) moves to rejected/ and the error names it; an outage, a rate limit or ctx ending stops the flush and leaves
@@ -276,10 +302,10 @@ func (r *Runner) flush(ctx context.Context) (map[string]error, error) {
 			return out, errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
 		case errors.As(err, &apiErr):
 			if rerr := r.box.reject(name); rerr != nil { // refused all the same: it stays pending, to be moved next time
-				out[name] = fmt.Errorf("gate: the core refused report %s (not moved to %s/: %w): %w", name, outboxRejected, rerr, err)
+				out[name] = &refusedReport{name: name, kind: req.Kind, err: err, unmoved: rerr}
 				return out, errors.Join(append(errs, out[name])...)
 			}
-			out[name] = fmt.Errorf("gate: the core refused report %s (moved to %s/): %w", name, outboxRejected, err)
+			out[name] = &refusedReport{name: name, kind: req.Kind, err: err}
 			errs = append(errs, out[name])
 		default: // an answer that did not decode: the core may have recorded it; the replay is de-duplicated
 			return out, errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)

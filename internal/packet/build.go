@@ -104,7 +104,8 @@ var sectionsByView = map[string][]string{
 }
 
 // Source is what a packet is made from: a store, or a dump. One that also keeps the ledger's checkpoint
-// (LedgerCheckpoint) is asked for it. Records is asked for each record once, in seq order.
+// (LedgerCheckpoint) is asked for it, and one that keeps the change rows (Change) for the description of a change whose
+// values the packet prints. Records is asked for each record once, in seq order.
 type Source interface {
 	Records(ctx context.Context, from int64, limit int) ([]store.Record, error)
 	Attestation(ctx context.Context, changeID string) (store.Attestation, error)
@@ -140,7 +141,8 @@ type builder struct {
 	r      Source
 	stream *StreamRef
 	scopes []string
-	err    error // the first failure to read a record back
+	values map[string]*valueState // by change: what the records say of its values
+	err    error                  // the first failure to read a record back
 }
 
 // section builds one part of the packet from the records it speaks for: those in the window and in the filter.
@@ -268,6 +270,9 @@ func (b *builder) build(ctx context.Context, maps []Mapping) (res *Result, err e
 	probe(ctx, "replayed")
 	for _, s := range parts {
 		s.done(pk)
+	}
+	if err := b.valueLines(ctx, pk); err != nil {
+		return nil, err
 	}
 	res = &Result{Packet: pk, Mappings: maps, c: b.c, ls: b.ls}
 	pk.Assertions = b.evaluate(pk, maps)
@@ -524,6 +529,10 @@ func (b *builder) changesSection() section {
 	var order []*Change
 	add := func(r Record) {
 		tool := str(r, "tool")
+		if tool == gate.KindReadback && str(r, "boundary") == "deployment" {
+			b.noteValues(changeKey(r), r) // says what was checked of a change; it is no change of its own
+			return
+		}
 		if !changeTools[tool] || str(r, "boundary") != "deployment" {
 			return
 		}
@@ -546,6 +555,7 @@ func (b *builder) changesSection() section {
 			order = append(order, c)
 		}
 		c.Seqs = append(c.Seqs, seqOf(r))
+		b.noteValues(key, r)
 		if c.Subject == nil {
 			c.Subject = subjectOf(r)
 		}
