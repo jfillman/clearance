@@ -353,8 +353,10 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
   is your `productDomain`:
 
     ```shell
-    kubectl get clearancegrants -A -l '<domain>/active=true'
+    kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
     ```
+
+  An empty list means that no grant was found, not that all is well.
 
   The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
 
