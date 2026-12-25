@@ -85,7 +85,7 @@ ledger:
       ports: [{protocol: TCP, port: 8080}]
 token:
   ttl: 10m
-  issuer: clearance-hangar-dev
+  issuer: clearance-example
 oidc:
   issuer: https://dex.example.test
   audience: clearance
