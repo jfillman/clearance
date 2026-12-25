@@ -1,10 +1,15 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/cel-go/cel"
+
+	"github.com/jfillman/clearance/internal/vocab"
 )
 
 func mustTime(s string) time.Time {
@@ -113,6 +118,102 @@ func TestRuntimeCostLimitCutsOffEvaluation(t *testing.T) {
 	if _, err := evalBool(prg, ev, nil); err == nil {
 		t.Fatal("an evaluation over the cost limit completed")
 	}
+}
+
+// A scope condition that errors covers the event, for an ordinary write and for one to monitoring, whatever the error is.
+// One that is false still leaves it out.
+func TestAScopeConditionThatErrorsKeepsTheEventInScope(t *testing.T) {
+	write := RawEvent{Provider: Kubernetes, Scope: "prod-eu-1", Raw: json.RawMessage(`{"auditID":"w1","stage":"ResponseComplete","verb":"update",
+	 "stageTimestamp":"2026-11-05T12:00:00Z","responseStatus":{"code":200},"user":{"username":"alice@example.com"},
+	 "objectRef":{"resource":"configmaps","namespace":"shop","name":"web"},
+	 "responseObject":{"kind":"ConfigMap","apiVersion":"v1","metadata":{"name":"web","namespace":"shop"},"data":{"a":"b"}}}`)}
+	monitoring := RawEvent{Provider: AWS, Scope: "111122223333", Raw: json.RawMessage(`{"eventID":"m1","eventName":"StopLogging",
+	 "eventSource":"cloudtrail.amazonaws.com","eventTime":"2026-11-05T12:00:00Z","awsRegion":"us-east-1","readOnly":false,
+	 "recipientAccountId":"111122223333","requestParameters":{"name":"org-trail"},
+	 "userIdentity":{"type":"AssumedRole","arn":"arn:aws:sts::111122223333:assumed-role/ops/alice","accountId":"111122223333"}}`)}
+	for _, c := range []struct {
+		name, when string
+		cut, in    bool
+	}{
+		{"true", "event.succeeded", false, true},
+		{"false", "!event.succeeded", false, false},
+		{"a key the event does not have", `event.labels.team == "shop"`, false, true},
+		{"the same key, asked for with has()", `has(event.labels.team) && event.labels.team == "shop"`, false, false},
+		{"the same key, asked for with in", `"team" in event.labels && event.labels["team"] == "shop"`, false, false},
+		{"the cost limit", "", true, true},
+	} {
+		for name, raw := range map[string]RawEvent{"write": write, "monitoring": monitoring} {
+			t.Run(c.name+"/"+name, func(t *testing.T) {
+				rs := mustRules(t)
+				prg := overLimit(t)
+				if !c.cut {
+					var err error
+					if prg, err = rs.compile("probe", c.when); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for i := range rs.governed {
+					rs.governed[i].when = prg
+				}
+				p := New(rs, nil, vocab.Default())
+				told := 0
+				p.OnScopeError = func(ScopeError) { told++ }
+				a, d, detail, err := p.Process(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if in := d == Assessed; in != c.in || !c.in && d != OutOfScope {
+					t.Fatalf("%v %q, want in scope %v", d, detail, c.in)
+				}
+				if c.in && a.Monitoring != (name == "monitoring") {
+					t.Fatalf("monitoring %v", a.Monitoring)
+				}
+				if errs := c.cut || c.name == "a key the event does not have"; (told > 0) != errs {
+					t.Fatalf("%d scope errors told, want some: %v", told, errs)
+				}
+			})
+		}
+	}
+}
+
+// An operator is told of a condition that errors at the first event and then once an hour, with the count between.
+func TestAScopeErrorIsToldOnceAnHour(t *testing.T) {
+	rs := mustRules(t)
+	p := New(rs, nil, vocab.Default())
+	at := mustTime("2026-11-05T12:00:00Z")
+	p.now = func() time.Time { return at }
+	var told []ScopeError
+	p.OnScopeError = func(s ScopeError) { told = append(told, s) }
+	err := errors.New("no such key: team")
+	for i := 0; i < 100; i++ {
+		p.scopeError(0, err)
+	}
+	p.scopeError(1, err) // another entry is told at once
+	at = at.Add(time.Hour)
+	p.scopeError(0, err)
+	if len(told) != 3 || told[0].Events != 1 || told[1].Entry != 1 || told[2].Entry != 0 || told[2].Events != 100 {
+		t.Fatalf("%+v", told)
+	}
+	if s := told[2].String(); !strings.Contains(s, "scope.governed[0]") || !strings.Contains(s, "100 event(s)") || !strings.Contains(s, "no such key: team") {
+		t.Fatal(s)
+	}
+}
+
+// overLimit is a program that always runs into its cost limit.
+func overLimit(t *testing.T) cel.Program {
+	t.Helper()
+	ast, iss := celEnv.Compile(`[1, 2, 3].all(x, x > 0)`)
+	if iss.Err() != nil {
+		t.Fatal(iss.Err())
+	}
+	prg, err := celEnv.Program(ast, cel.CostLimit(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prg.Eval(map[string]any{}); err == nil || !strings.Contains(err.Error(), "cost limit exceeded") {
+		t.Fatalf("the program does not reach its limit: %v", err)
+	}
+	return prg
 }
 
 // Done when (scope note): "anything from a service account" is refused by a validator at bundle load, with a test.
