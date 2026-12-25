@@ -13,6 +13,225 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-25
+
+0.77.0 has images and charts, but no GitHub release and none of the files attached to one. Go from 0.76.1 straight to 0.78.0,
+and read the breaking entries of both versions: what 0.77.0 changed is in 0.78.0 too.
+
+### Breaking
+
+- **An install with rules of its own must check them before it upgrades: a rule near its cost limit can now be refused.**
+  The CEL library is `cel.dev/cel-go` v0.33.5 (before, `github.com/google/cel-go` v0.31.0), and it estimates the worst-case
+  cost of some expressions higher. The limits are unchanged. With a policy bundle that is refused, the core does not start,
+  and the chart stops the old core before it starts the new one. An observer whose rule set is refused does not start
+  either. A kind pack has no estimate at load, and its rules are cut off at the same limit as before: a rule that is
+  cut off raises the change to tier 3, held for a person, and never lets it through. No rule that ships
+  with Clearance is near its limit, and none decides differently.
+  [How to check your rules](docs/upgrade/notes-by-release.md#check-your-own-rules-cel)
+
+- **If your values file for any of the five charts holds a name the chart does not have, or a value of the wrong type,
+  you must correct it before you upgrade: the chart now refuses it.** Until now a misspelt name, such as
+  `core.replicaz`, was ignored in silence, so a setting you meant to turn on could be off. Each chart's
+  `values.schema.json` now names every setting with its type, and Helm names the one it refuses. Maps whose keys are
+  yours (labels, annotations, node selectors, resources, Kubernetes objects such as `extraEnv`) stay open, and so does
+  `global`. The clearance chart's reserved settings `signing.kms` and `gate.requireVerifiedApplyPath` are removed,
+  and are refused even when empty, so `helm upgrade --reuse-values` is refused too: use `--reset-then-reuse-values`,
+  or pass your values file. [How to check before you upgrade](docs/upgrade/notes-by-release.md#chart-refuses-unknown)
+
+- **An install that sets both an owner fallback and an outside group must check that the fallback group has people in it.** The
+  fallback (`vocabulary.gateOwnerFallback`, `CLEARANCE_GATE_OWNER_FALLBACK`) now owns every change nobody names an owner for.
+  Before, the first outside group replaced it whenever there was one. If nobody is in the fallback group, such a change cannot
+  get its owner clear and stays held. With no fallback set, the first outside group owns the change, as before.
+  [What to check](docs/upgrade/notes-by-release.md#owner-fallback-wins)
+
+### Added
+
+- A core with the evidence ledger on now asks its witnesses before its first write whether they cosigned records its
+  database lacks. A database restored from an old copy then starts in chain-suspect: it writes no record, signs nothing,
+  and the marker names the witness. A witness that does not answer holds nothing up: the core keeps asking, and a later
+  finding acts the same way. With no witnessed checkpoint in the database nobody can be asked: a restored
+  backup that has none starts and writes, also with the setting below, and the core logs a warning. `/readyz` reports
+  the result in `ledger.comparison`, and in chain-suspect the record and the reason instead
+  ([docs/core/ledger.md](docs/core/ledger.md#the-witnesses-are-asked-at-every-start)). If
+  `/readyz` says `witness-rejected` or `stalled` before you upgrade, read
+  [the upgrade note](docs/upgrade/notes-by-release.md#witnesses-at-start) first.
+- A sync sender stops when a witness finds that records are missing: it sends no more of that chain (`stopped_code`
+  `chain-suspect`).
+- Chart value `ledger.requireWitnessAtStart` (`CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`, default `false`): after a
+  start the core refuses every write until each witness has answered.
+
+- `clearance conformance` loads signed kind packs (beta), so a gate of a pack kind can be tested from a shell. The
+  gate and deployment roles read the core's own `CLEARANCE_KIND_PACKS`, `CLEARANCE_KIND_SIGNERS`,
+  `CLEARANCE_KIND_TRUSTED_ROOT` and, for `source:` entries, `CLEARANCE_BUNDLE_SOURCES` and
+  `CLEARANCE_BUNDLE_SOURCE_WAIT`. No new flag or variable, and the signature check is the core's
+  ([provider-protocol/conformance.md](docs/provider-protocol/conformance.md#gate-sdk-4)).
+
+- Golden vectors for the `tree/1` and `plan/1` root functions (beta), in `schemas/vectors/tree-v1.json` and
+  `plan-v1.json`. The conformance suite runs them through a gate that declares `rootFns` and serves
+  `POST /conformance/v1/root` (assertion `gate.root-vectors`, L1); `gatetest.Options.Roots` does the same from
+  `go test`. A gate that declares neither passes as before, unchecked
+  ([provider-protocol/conformance.md](docs/provider-protocol/conformance.md#gate-sdk-4)).
+
+- Docs: [Which settings matter, and when](docs/install/settings.md) puts the chart's settings in four levels: six settings to
+  install, a few before production, one row for each optional feature, and four lists with every setting. The lists are
+  generated from the chart's `values.yaml`; CI fails when a setting has no level or no text, or when a listed default is not
+  the chart's. A second values file to copy, `docs/examples/argocd/values/clearance-production-values.yaml`, holds what to add
+  before production. The comments in the chart's `values.yaml` now carry each key's level; no value changed.
+
+- A second prompt for AI assistants, [the production prompt](https://docs.clearancehq.dev/ai/production-prompt/): the assistant
+  asks eight questions, writes the Argo CD folder and a runbook on a branch, and checks them without a cluster. People and
+  Argo CD change the cluster. The `clearance-operator` skill follows it for a production install. CI installs a folder that
+  was made with it.
+
+- Docs: [Follow along](docs/start/follow-along.md) is one path in ten steps on a practice cluster, from nothing to a protected app
+  and a first evidence packet, linked from the top of the home page. It says where practice ends and where to go for production.
+  Each step has the same four parts: what you do, what you should see, what to do if you do not, and one link to read more.
+  The files to copy are in `docs/examples/follow-along/`, with a practice database and a practice sign-in service. The
+  five-minute pages now open with a step in the same form, and explain after it. The docs check fails when a step lacks one of its
+  parts, and a workflow of its own (`follow-along.yaml`: weekly, by hand, and when the page or its files change) runs the page's own
+  commands on a kind cluster and compares what they print with the page. No release waits for it.
+
+- **The size of a cluster's grant feed is visible** (Beta): `clearance_grant_feed_entries{cluster}` and
+  `clearance_grant_feed_max_entries` on the core's metrics, and with `core.alerts.enabled` the warning
+  `ClearanceGrantFeedNearLimit` above 80 percent of the limit. Over it the core stops signing the feed.
+
+- Every image carries the licence texts of what is in it, in `/licenses`: Clearance's own licence and notice, and those of
+  the Go modules linked into its programs, Helm's and kustomize's in `clearance-cmp` included. The label
+  `org.opencontainers.image.licenses` now says `Apache-2.0`. The `clearance` image also has the texts of the JavaScript
+  libraries in its web UI ([verify-images.md](docs/verify-images.md#licence-texts-in-the-images)).
+
+- The core says when it cannot compare an approver's name with the people behind a change, so that the rule against
+  clearing your own change does not apply: people who sign in with an email address, and a CI that names the proposer by a
+  login. A warning in the log at start and at each such clear, a warning per person in `clearance doctor directory`, and the
+  counter `clearance_gate_clears_total{names}`. Who may clear does not change; approver aliases or a login as the sign-in
+  name fix the cause ([people.md](docs/gate/people.md)).
+
+- **Experimental:** the evidence packet says what a gate's readback checked, value by value: checked, different, present
+  only, or not checked and why ([docs/packet.md](docs/packet.md#what-the-readback-checked)). `clearance gate report` and
+  `clearance gate run` record it as `deploy.readback`, a new kind of `POST /v1/records` (evidence schema revision 17), with the
+  names of the fields and whether each matched, never a value or a digest. `Runner.Readback` in `sdk/gate` does the same for
+  a gate of your own. Upgrade the core before the gates, and before you add `deploy.readback` to a provider's `kinds`: an older core
+  refuses the record, which the gate reports as a warning, and does not start with a kind it does not know.
+
+- `clearance restore verify --checkpoint <file>` (beta) checks a restored database against a newer checkpoint of its
+  log than the one it holds, for example `ledger/checkpoint.txt` of an evidence packet. A backup taken after the last
+  records and before their checkpoint was stored can now pass. `--log-keys <file>` gives the log's public keys when
+  the database holds none (key source `file`). A file that cannot be used is refused (`REFUSED`, exit 2) and nothing
+  is recorded; a chain that does not hold what a good file covers is a finding, recorded as a chain-suspect marker.
+  Without the options only two failure messages change: they now name `--checkpoint`
+  ([binary-api.md](docs/core/binary-api.md#check-a-restore-against-a-newer-checkpoint)).
+
+### Changed
+
+- Docs: the person CLI, clearance-api, evidence record, provider protocol and sync protocol pages are folders of
+  shorter pages, and the foreign profile, the grant-expiry webhook and OpenShift's break-glass, support, sizing and
+  uninstall sections have pages of their own. On the docs site, old links still lead to the right section; on GitHub, a
+  link to a section that moved opens the page it used to be on.
+
+- The Go modules of the AWS SDK (`aws-sdk-go-v2` 1.51.1) and `github.com/coder/websocket` (1.8.17) are updated. With
+  `database.auth=iam`, the pod's AWS credentials are now refreshed earlier. When the source of the credentials cannot be
+  reached, credentials that are still valid go on being used. When they have expired, new database connections fail with
+  `the AWS credentials expired at <time> and could not be refreshed`, and the log has the reason as a warning. The next
+  try then comes after at least 60 seconds: up to 90 seconds when the credentials have expired, up to 10 minutes when
+  they are valid for longer. When AWS STS refuses the role itself, for example with `AccessDenied`, new database
+  connections fail with that error at the first refresh, also while the old credentials are still valid.
+
+- The `clearance` image may now be up to 50 MB unpacked; the limit, and the README's promise, was 40 MB. The checks on a pull
+  request now measure the unpacked size too, so an image over the limit fails there and not in the release run.
+
+- `clearance verify` and `clearance-verify` no longer hold a packet's records and proofs in memory. They read them one at a
+  time. Measured, a record of about 1 KB now takes about 0.2 KB of memory instead of about 6 KB, and a packet of 100,000 such
+  records takes 22 MiB. What is checked, the report and the exit codes are unchanged. A file over 1 GiB is still refused, and
+  `clearance packet` now prints a warning on stderr when it writes one
+  ([docs/verify.md](docs/verify.md#memory-and-file-size)).
+
+### Fixed
+
+- `clearance changes show`, `clearance inbox` and the confirmation of `clearance changes clear` no longer count an approval
+  that the core set aside, so they name who is still missing. `changes show` marks such an approval as not counting, with
+  the reason. The core counted correctly before; only the text was wrong (#697).
+
+- Docs: [the settings to make before production](docs/install/settings.md#level-2-before-production) say that the name a person signs in with
+  must be the name that CI sends for the author of a change. With two different names, such as an email address and a Git login, the author
+  of a change could approve it, and only `docs/gate/people.md` said so. The production values file has the setting too. Also new there:
+  how to narrow the pods' way to the Kubernetes API server.
+
+- A page of `GET /v1/evidence` for a person who sees little no longer reads the whole chain. The store now starts from
+  the person's own tasks, agents and apps, so the time follows what the person sees and not the length of the chain. On
+  a test chain of 40,000 records, a page for a person with 5 tasks reads about 2,100 records instead of 80,000. Who may
+  see what, the order and the page cursors are unchanged. After the upgrade the core builds four new indexes on the
+  evidence table in the background. Until they are ready, these pages are as slow as before. The indexes add about 8% to
+  the size of the table in our measurement ([docs/core/store.md](docs/core/store.md#coverage-reads-and-the-background-indexes)).
+
+- `clearance-extauthz` keeps serving for 5 seconds after it is told to stop. Before, it closed its listener at once, while the
+  Service could still route a gateway to it, so a restart or an upgrade could deny a few calls (3 of 1,873 in a test with three
+  rolling restarts). None was let through (#675).
+  Once all adapter pods are gone, the gateway still denies every call, as before, but for about 11 seconds a caller can wait for
+  the gateway's whole request timeout, where the denial came at once before (#694).
+
+- `clearance gate release` compares the target too: the app, environment, cluster and repository of the cleared change
+  must be the ones described now, with or without a clearance token. On a difference it exits 1 and names both targets.
+  `clearance gate run` does the same before the apply ([docs/cli-gate.md](docs/cli-gate.md#the-commands)).
+  So `release` now stops when one change id is used for a second environment, cluster, app or repository, when the repository
+  was renamed after `hold`, and when a `terraform-plan` kind in `gate.yaml` was already held for another target with the same
+  plan: hold once for each target.
+  When the core answers no token, the line on stderr now says that it issued no live clearance token, and no longer names
+  a missing signing key as the reason.
+
+- Gate SDK (`sdk/gate`): `Run` now sends the report of an outage before it returns, when the core is back by then. Before,
+  the client's circuit breaker was usually still open at that point, so `Run` returned at once and the `deploy.degraded`
+  report waited in `OutboxDir`; a CI job that does not keep that directory lost it. A gate that ends in an outage can now
+  return up to 7 seconds later. `OutboxDir` must still outlive the job, because a longer outage leaves the report there
+  (#674).
+
+- An Argo CD sync that prunes no longer deletes the volume claims of the witness's state, the ledger and the Kubernetes
+  observer's queue, for example when `ledger.enabled` goes back to `false`. They had only Helm's `keep`, which Argo CD
+  respects when it deletes an Application but not when it prunes (#682).
+
+- The `clearance` chart no longer lets its CloudNativePG database (`cnpg.enabled`) be deleted with the release. `helm
+  uninstall`, `cnpg.enabled` set back to `false`, an Argo CD prune and the deletion of the Argo CD Application now leave
+  the `Cluster`, its volumes and its data; delete it by name when you mean to
+  ([chart.md](docs/install/chart.md#removing-the-release-keeps-the-database)). An existing install
+  must first upgrade with `cnpg.enabled` unchanged: if the same upgrade turns it off, the database is still deleted
+  ([notes](docs/upgrade/notes-by-release.md#0780-the-charts-database-outlives-the-release)) (#682).
+
+- Observers: a write is now assessed when the condition (`when`) of a `scope.governed` entry in your own rule set cannot be
+  evaluated for it, because the condition reads a key the event does not have or reaches the cost limit. Before, the entry
+  was skipped, and the write was counted out of scope if no other entry covered it. The observer logs the error, at most
+  once an hour for each entry. An install with such a condition can get more assessments than before. To leave those writes
+  out, ask for the key first: `has(event.labels.team) && event.labels.team == "shop"`. The rule sets in the charts have no
+  such condition.
+
+- `clearance gate report` and `clearance gate run` (readback, experimental): a field the cleared description holds as
+  `present` is compared by presence only, also when `gate.yaml` does not list it under `sensitive`. Before, a
+  `digest-mismatch` exception about such a field could be computed over the digest of its value. Keep listing every secret
+  field under `sensitive`: the files the gate keeps under `--dir` still rest on that list.
+
+- `clearance gate report`, `clearance gate run` and `clearance gate drift` (readback, experimental): an `untraced-apply` or a
+  `drift` exception no longer carries a digest of a field that no cleared change declares with one. Such a field can be a
+  secret that `gate.yaml` does not list under `sensitive`. The value is still compared on the runner, and a changed one is
+  still reported with its address: the exception says `its value differs`. The digests in the files under `--dir` stay (#735).
+
+- `POST /v1/records` says why it refuses a record while the core is in chain-suspect, as the gate's routes do. The
+  status stays 503. Before, the answer was only "the record could not be recorded".
+
+- **A running version keeps its grant past 7 days** (#691): the 7 days limit how long a cleared change may wait to be
+  deployed, but the core also ended the token of a version that was already running. In `Deny` its namespace then refused
+  every matched write until the next release. Now the version an application runs keeps its token until another one is
+  applied, also after a failed sync. Running versions that had lost their token get it back after the upgrade.
+
+- **A running version's grant ends when another tree is applied without a change** (#751): an apply that names no cleared
+  change was recorded, but the version that ran before kept its token for as long as nothing else was applied. Now it has its
+  7 days again, as after any other release. Two rare cases are closed as well: a version first applied after its 7 days no
+  longer keeps a token when a new head follows at once (#752), and the fill after the upgrade no longer writes its answer
+  onto a newer run (#753).
+
+### Security
+
+- **`clearance web` embeds clearance-ui 0.4.0** (before: 0.3.0). It is built with `react-router-dom` 7.18.7, which has the
+  fix for GHSA-x8j4-g9rr-8j87. When the core asks for a fresh sign-in before an action, the page now says why and
+  goes to the sign-in only when you press Continue. No API, chart value or flag changes.
+
 ## [0.77.0] - 2026-12-25
 
 ### Breaking
