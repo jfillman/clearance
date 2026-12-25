@@ -68,7 +68,7 @@ Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, 
 kept in the witnessed ledger; checking the restored database against the chain and the witnesses is `clearance restore verify` (N-11, beta; see
 [backup.md](https://docs.clearancehq.dev/backup.md)). After a restore, also run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
 ledger on, the core compares the restored chain with the last witnessed checkpoint's root itself: at the next start when that
-start is from genesis, otherwise in the first background pass ([below](https://docs.clearancehq.dev/upgrade/restore-and-recover.md#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
+start is from genesis, otherwise in the first background pass ([a chain that disagrees with a checkpoint](https://docs.clearancehq.dev/upgrade/restore-and-recover.md#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
 
 ## Compatibility as data
 
@@ -96,7 +96,7 @@ own once the core is upgraded: its next sync registers again.
 ## `clearance upgrade check`
 
 ```
-clearance upgrade check --to v0.60.0 --url https://clearance.example.com --token-file /path/to/token \
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file /path/to/token \
   --provider argocd-agent=0.58.0
 ```
 

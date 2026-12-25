@@ -702,6 +702,10 @@ api:
   # theirs when its first session.open record has their principal as its verified caller. `*` and any glob with no
   # literal character are refused (by this chart's schema and by the api at start-up).
   sessionReaders: []
+  # CLEARANCE_API_RECORD_READERS (beta): principal globs of service accounts (an exporter) that read every evidence
+  # record by `GET /v1/stream?types=records`, and nothing else. `*` and any glob with no literal character are refused
+  # (by this chart's schema and by the api at start-up).
+  recordReaders: []
   # CLEARANCE_API_FEED_READERS: who reads a cluster's grant feed (GET /v1/clearances?cluster=<c>&state=cleared, the
   # cleared changes with their tokens), each {principal: <glob>, cluster: <name or "*">}: a protected cluster's
   # grant-sync agent. A feed reader reads nothing else.

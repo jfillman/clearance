@@ -397,7 +397,7 @@ ran on (from `provenance.verify` targets). It is the deployment's operator view:
 gateway, never by the App), the receipts of pull requests that installation checked (a `provenance.verify` by
 `app:<id>` targets their `repo#pr`). Viewer scoping applies first, as on every read.
 
-**The stream**, `GET /v1/stream` (`text/event-stream`; person roles and `feed`):
+**The stream**, `GET /v1/stream` (`text/event-stream`; person roles, `notifier`, `feed` and, beta, `record-reader`):
 
 - `event: record`, `data:` a record as `getEvidence` serves it; `event: clearance`, `data:` `{seq, tool, ts, change}`
   with the change summary the `deploy.*` record carried (id, app, env, cluster, head, tree, tier, state, objects, and
@@ -406,10 +406,15 @@ gateway, never by the App), the receipts of pull requests that installation chec
   second, so a reconnect at that id has both.
 - Resume with `Last-Event-ID` (or `after=<seq>`); with neither the stream starts at the head. `types=records`,
   `types=clearances` or both (the default). Delivery is at least once: dedupe by seq.
+- **The head (beta).** A stream with `types=records` that an `auditor` or a `record-reader` opens with neither
+  `Last-Event-ID` nor `after` begins with a line `id: <seq>`, with no `event` or `data`: the seq it starts after (`-1`
+  for an empty chain). A client that keeps it and loses the stream before its first event resumes from it and misses
+  nothing.
 - Scoping is the reads': records as `/v1/evidence` shows them to the viewer, clearance events for changes the
   viewer may read (`changeVisible`, on the change as stored). A **feed reader** gets clearance events of its clusters
   only (a cue to re-read its signed feed sooner than its interval; the feed stays the authority), and
-  `types=records` is 403 for it.
+  `types=records` is 403 for it (and for a `notifier`). A **record reader** (beta) gets every record and asks for
+  `types=records` ([its page](clearance-api/record-reader.md)).
 - Cost and bounds: one poller per replica reads the chain's head every second while any stream is open (an indexed
   `ORDER BY seq DESC LIMIT 1`) and wakes the streams only when it moves; each stream then reads what is new for its
   viewer in batches of 200 by `seq`. At most 64 streams per replica and 8 per caller (503 with `Retry-After`), a
@@ -502,6 +507,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
 | `CLEARANCE_API_SESSION_READERS` | none | principal globs: the `session-reader` role, a gateway that reads the evidence of the tasks it opened (`GET /v1/evidence`, `/v1/evidence/{seq}`, `/v1/evidence/counts`) and nothing else; `*` or a glob with no literal character is refused at start-up (GW-6) |
+| `CLEARANCE_API_RECORD_READERS` | none | beta. Principal globs: the `record-reader` role, a service account that reads every evidence record by `GET /v1/stream?types=records` and nothing else; `*` or a glob with no literal character is refused at start-up |
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
 | `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers (C-1) |
 | `CLEARANCE_ADMINS` | none | principal globs (`user:<login>`), the core's own list: `GET /v1/whoami` reports `admin` from it (the chart sets it for both) |
@@ -805,10 +811,11 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
 | `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
+| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([its page](clearance-api/record-reader.md)) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
-route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`; a route that admits none
+route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`, `record-reader`; a route that admits none
 of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
 not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
 needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
@@ -870,7 +877,7 @@ and counted.
 
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.5.0), generated from the Go
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.6.0), generated from the Go
 route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may

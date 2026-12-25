@@ -40,7 +40,7 @@ kubectl create namespace clearance
 # The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
 kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
 
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
 
@@ -310,7 +310,7 @@ A core rolled back to a release before this one ignores the marker too. Two sett
             severity: critical
           annotations:
             summary: "The Clearance evidence chain failed a full verification: the core refuses every write"
-            description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in upgrade.md."
+            description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in docs/upgrade/restore-and-recover.md."
   ```
 
   The core serves that gauge on its opt-in metrics listener (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`; scrape it

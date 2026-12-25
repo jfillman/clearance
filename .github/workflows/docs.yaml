@@ -1,7 +1,10 @@
 name: docs
 # The docs site (mkdocs.yml over docs/) builds with --strict: a broken link or a missing page fails the pull request.
 # Packages are pinned in tools/docs/requirements.txt. A push to main also publishes the built site to
-# GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds. tools/docs/check_pages.py runs first: every
+# GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds. docs-release.yaml starts this workflow by
+# hand (workflow_dispatch) when the latest release is not the one the site names.
+# A published site names the release GitHub marks as latest; a pull request's build names VERSION and asks nobody.
+# tools/docs/check_pages.py runs first: every
 # page needs its front matter (summary, brief, audience, depth, component) and no navigation title carries a card id,
 # and no page is over 6,000 words (the pages listed in OVERSIZE only up to their own limit);
 # tools/docs/check_home.py: the home page has at most 150 words of prose and every depth-2 page is one click from a role
@@ -20,6 +23,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -52,12 +56,25 @@ jobs:
         run: |
           python tools/docs/skill_refs_test.py
           python tools/docs/skill_refs.py check
+      # The latest release, not the newest tag: a tag exists before its images and charts do. VERSION on main does not
+      # know of a patch release cut on release/X.Y. No answer, or not a vX.Y.Z, fails the build: it never publishes
+      # VERSION in its place.
+      - name: Name the latest release in the pages (a build that is published only)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the latest release is '$tag', not vX.Y.Z"; exit 1; }
+          echo "the pages name $tag"
+          echo "CLEARANCE_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
       - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)
         run: |
           set -o pipefail
           mkdocs build --strict --site-dir "$RUNNER_TEMP/site" 2>&1 | tee "$RUNNER_TEMP/build.log"
           test "$(grep -c 'llms bundle .* tokens' "$RUNNER_TEMP/build.log")" = 4
           test -s "$RUNNER_TEMP/site/llms.txt"
+          test "$(cat "$RUNNER_TEMP/site/release.txt")" = "${CLEARANCE_RELEASE_TAG:-v$(cat VERSION)}"
           for a in evaluate operate author audit; do test -s "$RUNNER_TEMP/site/llms/$a.txt"; done
       - name: Check that the site has a search box, its index, and none of MkDocs' own search script
         run: |
@@ -78,12 +95,12 @@ jobs:
       - name: Check every internal link of the built site
         run: python tools/docs/check_site_links.py --site "$RUNNER_TEMP/site"
       - name: Upload the site
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/site
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: docs
     runs-on: ubuntu-latest
     # One publish at a time; a later push waits instead of cancelling a deploy in flight.

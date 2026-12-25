@@ -347,13 +347,16 @@ var routeTable = []Route{
 			"action of the last app.installation record, the status it leaves, the records by tool, their seq and ts " +
 			"bounds, and the repositories its checks ran on",
 		Response: InstallationList{}, Errors: []int{401, 403, 503}, serve: (*Server).listInstallations},
-	{OperationID: "streamEvents", Method: "GET", Path: "/v1/stream", Roles: NotifierChangeRoles,
+	{OperationID: "streamEvents", Method: "GET", Path: "/v1/stream", Roles: StreamRoles,
 		Params: []string{"types", "after"}, Stream: true,
 		Summary: "Server-sent events of new evidence records (event: record, the record as getEvidence serves it) and " +
 			"gate state changes (event: clearance: the deploy.* record's seq, tool and ts and the change summary it " +
 			"recorded), each with id: <seq>. Resume with Last-Event-ID (or after=<seq>); without either the stream " +
 			"starts at the head. types=records,clearances (default both). The same scoping as the reads: a person sees " +
-			"the records and changes they may read; a feed reader only clearance events of its clusters. A comment " +
+			"the records and changes they may read; a feed reader only clearance events of its clusters. Beta: a record " +
+			"reader (CLEARANCE_API_RECORD_READERS, machine principals only) reads every record here, only with types=records " +
+			"(anything else is 403), and no other route. Beta: a stream with types=records that an auditor or a record reader opens with neither " +
+			"Last-Event-ID nor after begins with a line id: <seq>, with no event or data: the head it starts from (-1 for an empty chain), to resume from. A comment " +
 			"every 15 s keeps it open; the server ends it after 10 minutes (reconnect with Last-Event-ID)",
 		Response: StreamEvent{}, Errors: []int{400, 401, 403, 503}, serve: (*Server).stream},
 	{OperationID: "whoami", Method: "GET", Path: "/v1/whoami", Roles: AnyCaller, Params: []string{},

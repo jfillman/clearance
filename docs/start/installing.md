@@ -61,7 +61,7 @@ networkPolicy:
       - ipBlock: {cidr: 10.0.12.0/24}
 verifiers: ["ci/deploy-gate"]      # your CI job's principal; add providers: [...] for each gateway
 EOF
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only
 ```
 
