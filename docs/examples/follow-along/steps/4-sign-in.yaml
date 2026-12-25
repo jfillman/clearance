@@ -1,6 +1,6 @@
 # Step 4: people sign in. Copied to clearance/values/.
-# For your own identity provider: change issuer and audience (the client id), remove jwksURL when the provider's keys are at
-# <issuer>/keys, name your people, and let the core reach the provider in extraEgress.
+# For your own identity provider: change issuer and audience (the client id), copy jwks_uri from
+# <issuer>/.well-known/openid-configuration into jwksURL, name your people, and let the core reach the provider in extraEgress.
 oidc:
   issuer: http://localhost:5556/dex                    # practice/sign-in.yaml
   audience: clearance-cli

@@ -6,8 +6,8 @@ cannot drift. Every block runs in one bash, as a reader's do in one terminal: a 
 of one step is there in the next. The log is the transcript.
 
   - The blocks under **What you do** run in order. A command that fails ends the test.
-  - The block under **What you should see** runs again every few seconds, until it prints exactly the text block below it, or the
-    time is up. A text block with no command above it is what **What you do** printed.
+  - The block under **What you should see** runs once, and must print exactly the text block below it. It runs again only where the
+    page tells the reader to ask again, "for up to N minutes", and only for that long. A text block with no command above it is what **What you do** printed.
   - In a text block, `<word>` is any one word, `...` is any text in its line, and a line of only `...` is any lines. Spaces
     count as one, and empty lines are left out. Everything else must be the same: a line the page does not show fails.
 
@@ -34,7 +34,7 @@ import check_follow  # noqa: E402
 import hooks  # noqa: E402
 
 DO_TIMEOUT = 1500
-SEE_TIMEOUT = 300
+WAIT = re.compile(r"ask again\b.*?\bfor up to (\d+) minutes?\b")   # the page's words for a wait, in **What you should see**
 SEE_EVERY = 5
 # The one value of the page that a reader replaces: the address of their Git repository.
 SUBSTITUTE = "https://git.example.com/platform/gitops.git   # your repository"
@@ -141,6 +141,12 @@ def show(title, text):
     print("--- %s\n%s" % (title, text.rstrip("\n")), flush=True)
 
 
+def patience(step):
+    """How many seconds the page tells the reader to go on asking; 0 when it does not say."""
+    m = WAIT.search(" ".join(step.parts[check_follow.SEE][0].split()))
+    return 60 * int(m.group(1)) if m else 0
+
+
 def do_step(term, step):
     print("\n================ %s" % step.name, flush=True)
     login = re.search(r"The person is `([^`]+)` and the password is `([^`]+)`", " ".join(step.parts[check_follow.DO][0].split()))
@@ -149,6 +155,7 @@ def do_step(term, step):
         show("What you do", "\n".join("$ " + line for line in code.split("\n")))
         person = login.groups() if login and re.search(r"^clearance login$", code, re.M) else None
         printed += term.do(code, person)
+    wait = patience(step)
     command = None
     for lang, text in step.blocks(check_follow.SEE):
         if lang == "shell":
@@ -160,14 +167,14 @@ def do_step(term, step):
                 raise Failed("the output above is not what the page shows")
         else:
             show("What you should see", "\n".join("$ " + line for line in command.split("\n")) + "\n" + text)
-            end = time.time() + SEE_TIMEOUT
+            end = time.time() + wait
             while True:
                 got = term.see(command)
                 if matches(text, got):
                     break
                 if time.time() > end:
                     show("What it printed", got)
-                    raise Failed("after %d seconds the output is not what the page shows" % SEE_TIMEOUT)
+                    raise Failed("after %d seconds the output is not what the page shows" % wait)
                 time.sleep(SEE_EVERY)
             show("What it printed", got)
         print("--- the same", flush=True)

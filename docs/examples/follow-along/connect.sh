@@ -15,6 +15,13 @@ fi
 : > "$pids"
 if [ "${1:-}" = stop ]; then exit 0; fi
 
+# A pod that is being replaced still answers for a few seconds, with the old settings: wait until it is gone.
+for _ in $(seq 1 60); do
+  old=$(kubectl -n clearance get pods -o jsonpath='{.items[?(@.metadata.deletionTimestamp)].metadata.name}')
+  if [ -z "$old" ]; then break; fi
+  sleep 2
+done
+
 connect() { # NAMESPACE SERVICE LOCAL-PORT PORT
   kubectl -n "$1" port-forward --address 127.0.0.1 "svc/$2" "$3:$4" > /dev/null 2>&1 < /dev/null &
   echo $! >> "$pids"

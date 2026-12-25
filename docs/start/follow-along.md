@@ -1,11 +1,12 @@
 ---
-summary: "One path from nothing to production in nine steps: what you do, what you should see, and what to do if you do not."
+summary: "Nine steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production."
 brief: >-
   Follow nine steps in order, from an empty kind cluster to a protected app and a first evidence packet. Try the
   quickstart, get a cluster and a Git repository ready, install the core with Argo CD, connect sign-in, protect a first
   app in warn mode, clear its first change, turn protection on, add a witness and a backup, and make a first packet. Each
-  step has the same four parts: what you do, what you should see, what to do if you do not, and one link to read more. The
-  database and the sign-in service are for practice; the step says what to change for your own. CI runs the
+  step has the same four parts: what you do, what you should see, what to do if you do not, and one link to read more. It is
+  a practice install: the cluster, the database, the sign-in service and the witness beside the core are not for production.
+  For the real one, go on to the production prompt and to level 2 of the settings page. CI runs the
   commands of this page and compares what they print with what the page says.
 audience: [evaluate, operate]
 depth: 3
@@ -15,9 +16,15 @@ ids: [DOC-19]
 
 # Follow along
 
-Nine steps, in order, from nothing to production. Each one says what to do, what you should see, and what to do if you do not.
-Use one terminal for all of them. You need Git, `kind`, `kubectl`, `helm`, Go, `openssl`, `perl`, `python3`, `curl`, and Docker or
-Podman. In the outputs, `<...>` is a value that is different for you, and `...` is text left out. Start in a new folder:
+Nine steps, in order, from nothing to a protected app and a first evidence packet. Each one says what to do, what you
+should see, and what to do if you do not. Use one terminal for all of them. You need Git, `kind`, `kubectl`, `helm`, Go, `openssl`, `perl`, `python3`, `curl`, and Docker or
+Podman. In the outputs, `<...>` is a value that is different for you, and `...` is text left out.
+
+**This is practice, and it ends with step 9.** The cluster, the database, the sign-in and the witness beside the core are not for
+production. For the real install, go on to [the production prompt](../ai/production-prompt.md), which has an assistant write it with you as
+files, and to [what to set before production](../install/settings.md#level-2-before-production).
+
+Start in a new folder:
 
 ```shell
 mkdir follow-along && cd follow-along
@@ -69,7 +76,7 @@ kubectl -n argocd get pods -l app.kubernetes.io/name=argocd-repo-server --no-hea
 ```
 
 ```text
-argocd-repo-server-<id>   2/2   Running   0   <age>
+argocd-repo-server-<id>   2/2   Running   <restarts>   <age>
 ```
 
 **If you do not.** `kubectl -n argocd describe pods -l app.kubernetes.io/name=argocd-repo-server` says why under *Events*. Most often an image
@@ -92,9 +99,13 @@ openssl ecparam -name prime256v1 -genkey -noout |
   kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=/dev/stdin
 kubectl apply -f clearance/practice/postgres.yaml
 kubectl apply -f clearance/bootstrap.yaml
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
 
-**What you should see.** Within a few minutes the core is in place, and its evidence chain verifies.
+**What you should see.** The core is in place, and its evidence chain verifies. The read API may need a little longer: while the
+first line says *Progressing*, ask again, for up to 3 minutes.
 
 ```shell
 kubectl -n argocd get application clearance \
@@ -158,7 +169,7 @@ cp clearance/steps/5-*.yaml clearance/apps/
 clearance/push.sh "Protect web, in warn mode"
 ```
 
-**What you should see.** The rule warns, and the app waits.
+**What you should see.** The rule warns, and the app waits. Until the second line is there, ask again, for up to 3 minutes.
 
 ```shell
 kubectl get validatingadmissionpolicybinding clearance-protected-writes.clearancehq.dev \
@@ -172,7 +183,7 @@ waiting for completion of hook batch/Job/clearance-awaiting-approval-<id>
 ```
 
 **If you do not.** `kubectl -n argocd describe application web` shows a code that starts with `CMP-`. Look it up in
-the list of codes, or wait a minute if there is no code yet.
+the list of codes.
 
 **Read more:** [the deployment gate in five minutes](the-deployment-gate.md)
 
@@ -187,7 +198,7 @@ clearance changes show "$CHANGE" -o table
 clearance changes clear "$CHANGE" --reason "The first change, reviewed" --yes -o table
 ```
 
-**What you should see.** The change is cleared, and a moment later the app is in place.
+**What you should see.** The change is cleared. Then Argo CD applies the app: ask again until it is in place, for up to 3 minutes.
 
 ```text
 ...
@@ -221,7 +232,8 @@ kubectl -n web-prod wait clearancegrants -l clearancehq.dev/active=true --for=js
 kubectl label namespace web-prod clearancehq.dev/protected=true
 ```
 
-**What you should see.** Argo CD can no longer write something that nobody cleared. This asks as Argo CD, and changes nothing:
+**What you should see.** Argo CD can no longer write something that nobody cleared. This asks as Argo CD, and changes
+nothing. The rule needs a moment to start: ask again until it refuses, for up to 1 minute.
 
 ```shell
 kubectl -n web-prod create configmap by-hand --from-literal=a=b --dry-run=server \
@@ -256,7 +268,8 @@ clearance/push.sh "Add a witness"
 kubectl -n clearance exec deploy/postgres -- pg_dump -U clearance --format=custom clearance > "$KEEP/clearance.dump"
 ```
 
-**What you should see.** Within two minutes the witness has signed, and the backup holds the evidence.
+**What you should see.** The witness has signed, and the backup holds the evidence. The witness signs once a minute: ask again until
+the first line is there, for up to 3 minutes.
 
 ```shell
 kubectl -n clearance logs deploy/clearance-core | grep 'checkpoint witnessed' | tail -1

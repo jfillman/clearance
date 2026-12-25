@@ -1,0 +1,84 @@
+name: follow-along
+# DOC-19: the page docs/start/follow-along.md, done as written. The commands and the outputs are read from the page, so the two
+# cannot drift, and the log is the transcript. One run does step 1, the quickstart; the other goes from no cluster to a
+# cleared change (steps 2 to 6), and on through protection, the witness, the backup and the first packet (7 to 9). The page and
+# the example files are this checkout's; the charts, images and the clearance command are the newest published release's, as a
+# reader's are. tools/chart-install-test/follow-along.sh says what stands in for the reader's Git host, browser and keychain,
+# and what is not covered: a real identity provider, a private repository, a database of one's own, and restoring the backup.
+#
+# On a pull request that changes the page, its files or this test; weekly, because a new release, a new Argo CD image or a changed
+# download can break the page without a change here; and by hand. Not a required check, and no release waits for it. The
+# weekly and the manual run test the branch they run on. The tests that need no cluster (check_follow_test.py,
+# follow_along_test.py) run in docs.yaml, on every pull request.
+on:
+  pull_request:
+    paths:
+      - docs/start/follow-along.md
+      - docs/examples/follow-along/**
+      - hack/quickstart-kind.sh
+      - tools/chart-install-test/follow-along.sh
+      - tools/chart-install-test/follow_along.py
+      - tools/docs/check_follow.py
+      - .github/workflows/follow-along.yaml
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: follow-along-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  HELM_VERSION: v3.21.3
+  KIND_VERSION: v0.33.0
+jobs:
+  follow-along:
+    name: follow-along (steps ${{ matrix.steps }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        steps: ["1", "2-9"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # The newest release at or below VERSION whose charts and images are published. A tag exists before they do.
+      - name: the release the page names
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tags="$(git tag -l 'v*' | python3 -c '
+          import re, sys
+          key = lambda v: tuple(int(n) for n in v.lstrip("v").split("."))
+          tags = [t.strip() for t in sys.stdin if re.fullmatch(r"v\d+\.\d+\.\d+", t.strip())]
+          print(*sorted((t for t in tags if key(t) <= key(sys.argv[1])), key=key, reverse=True)[:3])' "$version")"
+          release=""
+          for t in $tags; do
+            if helm show chart oci://ghcr.io/jfillman/charts/clearance --version "${t#v}" > /dev/null; then release="${t#v}"; break; fi
+            echo "::warning::$t has no published chart yet; trying the release before it"
+          done
+          test -n "$release" || { echo "::error::no published release"; exit 1; }
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: a keychain and a session bus, as a desktop has
+        if: matrix.steps != '1'
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry sudo apt-get update -q
+          retry sudo apt-get install -y -q gnome-keyring dbus
+      - name: do what the page says
+        env:
+          STEPS: ${{ matrix.steps }}
+        run: tools/chart-install-test/follow-along.sh

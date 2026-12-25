@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The follow-along test (DOC-19; docs/start/follow-along.md) for .github/workflows/chart.yaml, job follow-along, on a runner
+# The follow-along test (DOC-19; docs/start/follow-along.md) for .github/workflows/follow-along.yaml, on a runner
 # with Docker, kind, kubectl, helm and Go. It runs the commands of the page and compares what they print with what the page
 # says (follow_along.py); the log is the transcript. This script only makes what a reader has and a runner has not:
 #

@@ -5,7 +5,7 @@ site_description: >-
   deployment decided and recorded
 nav:
   - Home: index.md
-  - Follow along, from nothing to production: start/follow-along.md
+  - Follow along, nine steps on a practice cluster: start/follow-along.md
   - Evaluate:
       - What Clearance is: start/what-is-clearance.md
       - The agent path in five minutes: start/the-agent-path.md

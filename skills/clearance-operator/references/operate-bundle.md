@@ -139,9 +139,12 @@ run this, and paste `postgres://<user>:<password>@<host>:5432/<database>` when i
 kubectl create namespace clearance
 read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
 kubectl apply -f clearance/bootstrap.yaml
+until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done
+kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
 
-**What you should see.** The core is in place, and its evidence chain verifies.
+**What you should see.** The core is in place, and its evidence chain verifies. If it says *Progressing*, ask again in a minute.
 
 ```shell
 kubectl -n argocd get application clearance \
@@ -163,7 +166,7 @@ ok <count> head <hash>
 
 Two parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
 (always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
-read-only). The Argo CD plugin, which gates your applications, is a separate guide. Argo CD does not run the chart's `helm test`; the chain
+read-only). Argo CD does not run the chart's `helm test`; the chain
 check above is the same check. Clearance does not gate its own Application: if the core is down, its repair must not wait for it.
 
 ## When you need it
@@ -199,7 +202,7 @@ helm test clearance -n clearance --logs
 
 !!! warning "Caution: three things that go wrong"
     1. **The render fails with "productDomain is not set".** Argo CD shows it on the Application, Helm on the command
-       line. Add the line to your values. The same refusal stops an upgrade from before 0.75.0, and changes nothing.
+       line. Add the line to your values. An upgrade from before 0.75.0 is refused the same way.
     2. **Nothing can reach the core.** The chart denies all ingress and egress; with no `networkPolicy.core.from`, no
        pod can call it. List the callers' namespaces.
     3. **A second core.** Do not scale the core or run a second release on one database: the second core fails on
@@ -208,8 +211,8 @@ helm test clearance -n clearance --logs
 
 ## Go deeper
 
-- [Which settings matter, and when](https://docs.clearancehq.dev/install/settings.md): six to install, and the rest when you need them
-- [Installing: the chart and its values](https://docs.clearancehq.dev/install.md): every value, sizing, the witness chart, the one-writer rule
+- [Which settings matter, and when](https://docs.clearancehq.dev/install/settings.md)
+- [Installing: the chart and its values](https://docs.clearancehq.dev/install.md)
 - [The Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md)
 - [TLS](https://docs.clearancehq.dev/tls.md)
 - [The product domain](https://docs.clearancehq.dev/product-domain.md)
@@ -1424,11 +1427,11 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 
 ---
 
-# Follow along, from nothing to production
+# Follow along, nine steps on a practice cluster
 
 Source: https://docs.clearancehq.dev/start/follow-along.md (depth 3)
 
-One path from nothing to production in nine steps: what you do, what you should see, and what to do if you do not.
+Nine steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production.
 
 Full page: https://docs.clearancehq.dev/start/follow-along.md
 

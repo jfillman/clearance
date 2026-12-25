@@ -53,13 +53,20 @@ class Running(unittest.TestCase):
     def test_an_output_that_is_not_the_page_s(self):
         with self.assertRaisesRegex(fa.Failed, "not what the page shows"):
             self.run_step("echo no", "```text\nyes\n```")
-        before = fa.SEE_TIMEOUT, fa.SEE_EVERY
-        fa.SEE_TIMEOUT, fa.SEE_EVERY = 1, 0.1
+        with self.assertRaisesRegex(fa.Failed, "after 0 seconds the output is not what the page shows"):
+            self.run_step("true", "```shell\necho no\n```\n\n```text\nyes\n```")
+
+    def test_it_asks_again_only_where_the_page_says_so(self):
+        # The command prints "no" the first time and "yes" the second.
+        do = "F=$(mktemp)"
+        see = "%s```shell\nif [ -s $F ]; then echo yes; else echo x > $F; echo no; fi\n```\n\n```text\nyes\n```"
+        before, fa.SEE_EVERY = fa.SEE_EVERY, 0.1
         try:
-            with self.assertRaisesRegex(fa.Failed, "not what the page shows"):
-                self.run_step("true", "```shell\necho no\n```\n\n```text\nyes\n```")
+            self.run_step(do, see % "While it says no, ask again,\nfor up to 1 minute.\n\n")
+            with self.assertRaisesRegex(fa.Failed, "after 0 seconds"):
+                self.run_step(do, see % "It can take a while.\n\n")
         finally:
-            fa.SEE_TIMEOUT, fa.SEE_EVERY = before
+            fa.SEE_EVERY = before
 
 
 if __name__ == "__main__":
