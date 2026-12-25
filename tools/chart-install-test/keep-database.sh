@@ -11,7 +11,9 @@
 #             the ledger's claim has only that annotation.
 #   by name   deleting the Cluster on purpose, as docs/install/chart.md says, removes the volumes too.
 #
-# "Still there" is: the same Cluster and claim uids, not being deleted, and a row written before the step still read back.
+# "Still there" is: the same Cluster and claim uids, not being deleted, the owner's Secret with the same password (a core
+# with a copied DSN must still get in), and a row written before the step still read back. The helm half also has the api's
+# reader role on a hand-made Secret, and logs in as that role after each install.
 #
 #   IMAGE_REPO, IMAGE_TAG   the clearance image, already loaded into kind (pullPolicy Never)
 #   CNPG_MANIFEST, ARGOCD_MANIFEST   the two operators' install manifests, already downloaded and checked
@@ -63,11 +65,14 @@ db_ready() { [ "$(kubectl -n "$1" get cluster.postgresql.cnpg.io clearance-pg -o
 # mark NS: wait for the database, write the row, and remember the uids.
 mark() {
   until_ok 420 "the database in $1 is ready" db_ready "$1"
-  sql "$1" "CREATE TABLE keep_test (v text); INSERT INTO keep_test VALUES ('written before')" >/dev/null
+  sql "$1" "SET ROLE clearance; CREATE TABLE keep_test (v text); INSERT INTO keep_test VALUES ('written before')" >/dev/null
   uids "$1" > "$work/$1.uids"
-  [ "$(wc -l < "$work/$1.uids")" -ge 2 ] || die "$1: expected a Cluster and at least one claim, got: $(cat "$work/$1.uids")"
+  [ "$(wc -l < "$work/$1.uids")" -ge 3 ] || die "$1: expected a Cluster, its Secret and at least one claim, got: $(cat "$work/$1.uids")"
 }
-uids() {
+uids() { # the Secret's line has a hash of the password, never the password
+  local pw
+  pw=$(kubectl -n "$1" get secret clearance-pg-app -o jsonpath='{.data.password}') && [ -n "$pw" ] || return 1
+  echo "secret $(kubectl -n "$1" get secret clearance-pg-app -o jsonpath='{.metadata.uid}') $(printf %s "$pw" | sha256sum | cut -c1-16)"
   kubectl -n "$1" get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.uid} {.metadata.deletionTimestamp}{"\n"}'
   kubectl -n "$1" get pvc -l cnpg.io/cluster=clearance-pg --sort-by=.metadata.name \
     -o jsonpath='{range .items[*]}{.metadata.uid} {.metadata.deletionTimestamp}{"\n"}{end}'
@@ -76,7 +81,7 @@ uids() {
 still_there() {
   sleep 20
   if uids "$1" 2>/dev/null | cmp -s - "$work/$1.uids" && [ "$(sql "$1" 'SELECT v FROM keep_test' 2>/dev/null)" = "written before" ]; then
-    pass "$2: the database, its volume and its data are still there"
+    pass "$2: the database, its volume, its data and its owner's password are still there"
   else
     bad "$2: the database changed. Before: $(tr '\n' ';' < "$work/$1.uids") now: $(uids "$1" 2>&1 | tr '\n' ';')"
   fi
@@ -97,6 +102,13 @@ cnpg: {enabled: false}
 database: {existingSecret: clearance-pg-app}
 networkPolicy: {postgres: {to: [{podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}}]}}
 Y
+sed 's/reader: {enabled: false}/reader: {enabled: true, passwordSecret: hand-made-reader}/' "$work/on.yaml" > "$work/on-reader.yaml"
+grep -q hand-made-reader "$work/on-reader.yaml" || die "the reader values were not made"
+reader_pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+reader_reads() { # NS: log in over TCP as the api's role, with its password, and read the row
+  [ "$(kubectl -n "$1" exec clearance-pg-1 -c postgres -- env PGPASSWORD="$reader_pw" \
+    psql -h 127.0.0.1 -U clearance_reader -d clearance -At -c 'SELECT v FROM keep_test')" = "written before" ]
+}
 chart=$root/charts/clearance
 
 step "the operators"
@@ -119,15 +131,20 @@ pass "control: without the annotations an uninstall deletes the Cluster and its 
 
 step "helm"
 ns=keep-helm
-helm install clearance "$chart" -n $ns --create-namespace -f "$work/on.yaml" >/dev/null
+kubectl create namespace $ns
+kubectl -n $ns create secret generic hand-made-reader --type=kubernetes.io/basic-auth \
+  --from-literal=username=clearance_reader --from-literal=password="$reader_pw" \
+  --from-literal=uri="postgresql://clearance_reader:${reader_pw}@clearance-pg-rw.${ns}.svc:5432/clearance" >/dev/null
+helm install clearance "$chart" -n $ns -f "$work/on-reader.yaml" >/dev/null
 mark $ns
+until_ok 120 "helm: the reader logs in and reads the row" reader_reads $ns
 kubectl -n $ns rollout status deploy/clearance-core --timeout=300s
 helm upgrade clearance "$chart" -n $ns -f "$work/off.yaml" >/dev/null
 if helm get manifest clearance -n $ns | grep '^kind: Cluster$' >/dev/null; then die "helm: cnpg.enabled=false still renders the Cluster"; fi
 still_there $ns "helm: cnpg.enabled back to false"
 kubectl -n $ns rollout status deploy/clearance-core --timeout=300s
 pass "helm: the core runs on the kept database through its Secret"
-if helm upgrade clearance "$chart" -n $ns -f "$work/on.yaml" > "$work/out" 2>&1; then
+if helm upgrade clearance "$chart" -n $ns -f "$work/on-reader.yaml" > "$work/out" 2>&1; then
   still_there $ns "helm: cnpg.enabled on again takes the Cluster over"
 else
   bad "helm: cnpg.enabled on again was refused: $(tail -3 "$work/out" | tr '\n' ' ')"
@@ -135,10 +152,12 @@ fi
 helm uninstall clearance -n $ns >/dev/null
 until_ok 120 "helm: the uninstall removes the core" gone $ns deployment/clearance-core
 still_there $ns "helm: uninstall"
-if helm install clearance "$chart" -n $ns -f "$work/on.yaml" > "$work/out" 2>&1; then
+if helm install clearance "$chart" -n $ns -f "$work/on-reader.yaml" > "$work/out" 2>&1; then
   still_there $ns "helm: an install with the same name and values takes the Cluster over"
   kubectl -n $ns rollout status deploy/clearance-core --timeout=300s
   pass "helm: the core starts on the database it had before the uninstall"
+  until_ok 120 "helm: the reader logs in after the install" reader_reads $ns
+  pass "helm: the reader still logs in and reads the row"
 else
   bad "helm: the install over the kept Cluster was refused: $(tail -3 "$work/out" | tr '\n' ' ')"
 fi

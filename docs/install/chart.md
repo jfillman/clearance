@@ -299,8 +299,35 @@ its resources.
 - **Installing again** with the same release name, namespace and values takes the kept `Cluster` over, and the core
   continues the chain in it.
 - **With `cnpg.enabled: false`** the core needs a DSN: set `database.existingSecret` to `<fullname>-pg-app` to stay on the
-  kept database. The chart then no longer renders the NetworkPolicy that limits who reaches the instances; add your own.
-  Argo CD shows the Application as `OutOfSync`, because the `Cluster` is on the cluster and not in the chart's output.
+  kept database, and admit its pods in `networkPolicy.postgres.to` (`podSelector`, label `cnpg.io/cluster: <fullname>-pg`). Argo CD shows the Application as `OutOfSync`, because the `Cluster` is on the cluster and not in the
+  chart's output.
+- **Changed `cnpg.*` values** do nothing while the `Cluster` is only kept. They take effect at the next install, except those
+  that create the database (`cnpg.database`, `cnpg.owner`, the reader's grants): `bootstrap` never runs twice.
+- **The kept database has no NetworkPolicy.** The chart's policy for the instances goes with the release: after an uninstall,
+  after the Application is deleted, and with `cnpg.enabled: false`. Until the next install, any pod that can reach the
+  namespace can reach the database's port, and only the password protects it. If you leave it so for longer, apply this
+  (release `clearance`), and delete it after the next install:
+
+    ```yaml
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: clearance-pg-kept, namespace: clearance}
+    spec:
+      podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:   # the core and the api, if they still run on it, and the instances themselves
+            - podSelector:
+                matchLabels: {app.kubernetes.io/instance: clearance}
+                matchExpressions: [{key: app.kubernetes.io/component, operator: In, values: [core, api]}]
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 5432}]
+        - from:   # the CloudNativePG operator and the instances: the status port
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 8000}]
+    ```
+
 - **To delete the database on purpose**, take the backup you must keep ([backup.md](../backup.md)), then delete it by name.
   The operator deletes its volumes with it:
 
