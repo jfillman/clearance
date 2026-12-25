@@ -75,8 +75,13 @@ func TestCoreLedgerAlertsRenderOnlyWithAlertsOn(t *testing.T) {
 		t.Fatal("no PrometheusRule with core.alerts.enabled")
 	}
 	groups := get(rule, "spec", "groups").([]any)
-	if len(groups) != 2 || get(groups[0], "name") != "clearance-chain" || get(groups[1], "name") != "clearance-ledger" {
+	if len(groups) != 3 || get(groups[0], "name") != "clearance-chain" || get(groups[1], "name") != "clearance-ledger" || get(groups[2], "name") != "clearance-grants" {
 		t.Fatalf("groups %v", groups)
+	}
+	near := get(groups[2], "rules", 0)
+	if e := fmt.Sprint(get(near, "expr")); get(near, "alert") != "ClearanceGrantFeedNearLimit" || get(near, "labels", "severity") != "warning" ||
+		strings.Count(e, `{namespace="clearance", app_kubernetes_io_instance="t"}`) != 2 || !strings.Contains(e, "0.8 * clearance_grant_feed_max_entries") {
+		t.Errorf("the feed limit's rule: %v", near)
 	}
 	var got []string
 	for _, r := range get(groups[1], "rules").([]any) {

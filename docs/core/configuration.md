@@ -165,16 +165,28 @@ or free text).
 | `clearance_ledger_tier3_wait` | gauge | | 1 when `CLEARANCE_LEDGER_TIER3_WAIT` is on (a tier 3 change waits while evidence cannot be checkpointed). |
 | `clearance_ledger_checkpoint_failures_total` | counter | `reason`: `witness-unavailable` (a witness request failed: down, past the witness timeout (20 s), 5xx; a request the core cancelled, at a stop or once the other witnesses met the policy, is not counted), `witness-rejected` (a witness refused a checkpoint), `store` (storing the witnessed checkpoint failed, such as a statement timeout), `mark` (a batch marking the records under it failed) | Failures on the way to a stored, marked checkpoint. All four series start at 0. |
 | `clearance_gate_holding` | gauge | `reason`: `evidence-wait` (the change has `evidence_wait`: its approvals are in and it waits for the ledger), `approvals` (every other held change) | Changes in `holding` now. Counted every 30 s by a worker the core's background loop starts (its own goroutine, so a slow read never delays expiry or token work) and cached: a scrape never reads the store. 0 until the first count. |
+| `clearance_grant_feed_entries` | gauge | `cluster` | Live clearance tokens on the cluster, counted when the core last signed its [grant feed](../gate/release-records.md#the-signed-grant-feed-c-10-built) or tried to (at least every 2 minutes; no series before the first time). It counts up to one more than the limit. |
+| `clearance_grant_feed_max_entries` | gauge | | The most entries one grant feed lists (2,000). |
 | `clearance_gate_clears_total` | counter | `names`: `compared` (every person behind the change has a name of a form the approver has too, and none is the approver's), `not-comparable` (one has a login where the approver has an email address, or the reverse, and no approver alias joins them), `no-person` (no person's name is behind the change) | Approvals this process recorded, by whether [the rule against clearing your own change](../gate/people.md) could compare the names. `compared` does not say that they are different people: two logins of one person compare as two names. All three series start at 0. |
 
 The `clearance_ledger_*` series are written only while the ledger is on; with it off there are none. A scrape never
 makes the core unready and never reads the database. The chart's opt-in alerts on these series are under
-[Exception surge](#exception-surge), [Ledger alerts](ledger.md#ledger-alerts) and in [The store](store.md#the-store-internalstore).
+[Grant feed limit](#grant-feed-limit), [Exception surge](#exception-surge), [Ledger alerts](ledger.md#ledger-alerts) and in [The store](store.md#the-store-internalstore).
 
 Which provider fills the chain, and with what: `sum by (source, kind) (rate(clearance_records_written_total[1h]))`.
 Which sender is held back by its rate: `sum by (source) (rate(clearance_records_rejected_total{reason="sender-rate"}[5m]))`.
 Whether the core sheds writes for load: `sum by (source) (rate(clearance_records_rejected_total{reason="busy"}[5m]))`, beside
 `clearance_records_inflight`.
+
+### Grant feed limit
+
+A cluster's grant feed lists at most 2,000 live clearances: one for each running application, and one for each change cleared
+in the last 7 days. **With more, the core stops signing the feed.** Every grant on the cluster then expires within about 15
+minutes, and with the admission policy in `Deny` every protected namespace there refuses its writes. The core logs `gate:
+re-signing grant feeds failed` every minute.
+
+With chart `core.alerts.enabled`, `ClearanceGrantFeedNearLimit` (warning) fires when a cluster has been above 80 percent of the
+limit for 10 minutes. An application that was deleted keeps its last clearance in the feed.
 
 ### Exception surge
 

@@ -340,6 +340,37 @@ refuses every write ([what it asks](https://docs.clearancehq.dev/core/ledger.md#
 - **For everybody else with the ledger on**, a start takes one more round trip to the witnesses, and up to 20 seconds if
   one hangs. With the ledger off nothing changes.
 
+## 0.78.0: a running version keeps its clearance {#running-version-keeps-its-clearance}
+
+Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant
+ended with it, so with the admission policy in `Deny` the namespace refused every matched write until the next release. From
+0.78.0 the version an application runs keeps its token until another one is applied
+([tokens.md](https://docs.clearancehq.dev/core/tokens.md#nonce-replay-and-a-new-head)).
+
+- **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
+  lost it this way. The Argo CD agent then writes the grant again.
+- **Before you set a cluster to `Deny`**, check that each protected namespace has a grant with `true` under `VALID`. `<domain>`
+  is your `productDomain`:
+
+    ```shell
+    kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
+    ```
+
+  An empty list means that no grant was found, not that all is well.
+
+  The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
+
+    ```
+    "msg":"gate: running versions whose token had lapsed have it again","changes":["ch-…"]
+    ```
+
+- **Old exceptions.** While such a version had no grant, the Argo CD agent reported its objects as `deploy.exception` (`hash listed
+  by no grant`). Those records stay in the chain. They name no change, so they do not stop the core from giving the token back.
+- **A version first applied after its 7 days** gets no token. Release it again.
+- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new table
+  `clearance_last_applied`.
+- **Rollback** is open. On an older core the 7 days apply again.
+
 ## Older releases
 
 The notes for 0.69.1 to 0.75.0 are on [a page of their own](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md):

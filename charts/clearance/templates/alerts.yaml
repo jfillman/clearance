@@ -97,6 +97,16 @@ spec:
           annotations:
             summary: "The Clearance evidence ledger keeps failing to store or mark its checkpoints"
             description: "For 10 minutes the core has failed to {{`{{ if eq $labels.reason \"store\" }}store witnessed checkpoints{{ else }}mark the records under the stored checkpoint{{ end }}`}} (reason {{`{{ $labels.reason }}`}}). Usually the database: statement timeouts, the database down or overloaded. Read the core log (ledger: recording a checkpoint failed, or marking records checkpointed failed) and the ledger block of /readyz; docs/core.md, Ledger alerts."
+    # The signed grant feed of each cluster lists at most clearance_grant_feed_max_entries tokens. With more the core signs none.
+    - name: clearance-grants
+      rules:
+        - alert: ClearanceGrantFeedNearLimit
+          expr: clearance_grant_feed_entries{{ $sel }} > on (namespace, app_kubernetes_io_instance, pod) group_left () 0.8 * clearance_grant_feed_max_entries{{ $sel }}
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "A cluster has almost as many live clearances as its grant feed can list"
+            description: "Cluster {{`{{ $labels.cluster }}`}} has {{ $pending }} live clearances, more than 80 percent of what one grant feed lists. Over the limit the core stops signing the feed: every grant on the cluster expires within minutes, and with the admission policy in Deny every protected namespace there refuses its writes. Each running application holds one, and each change cleared in its last 7 days; docs/core.md, Grant feed limit."
     {{- if $surge.enabled }}
     {{- $written := printf "clearance_records_written_total{namespace=%q, app_kubernetes_io_instance=%q, kind=\"deploy.exception\"}" .Release.Namespace .Release.Name }}
     # What is written to the chain. Summed over pods and senders: after a rollout the new pod's counter has no 7 days of

@@ -110,9 +110,9 @@ carries `enforcement: record-only` and, in `state` and `tier`, the decision the 
 
 `clearance-cmp doctor` reports the mode as a warning while it is `record-only`, so a readiness check never reads as an
 enforcing install. Moving to enforce is one value change (`CLEARANCE_CMP_MODE=enforce`, or remove it), done after the
-admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces). Stay in warn mode until
-[issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run: until then, an application that is still running
-loses its grant seven days after its change was cleared, by default, and in enforce its namespace can then refuse writes.
+admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces). With a core
+before 0.78.0, stay in warn mode: there, an application that is still running loses its grant seven days after its change was cleared,
+by default, and in enforce its namespace can then refuse writes ([issue 691](https://github.com/jfillman/clearance/issues/691)).
 
 **The config record.** The core writes one `deploy.config` record on the **first registration it sees from any principal
 that registers a change** (the plugin's, a CI check's, a Terraform gate's or an SDK client's), whatever the mode: `enforcement` (the mode, verified), no `previous_enforcement`, and a result line

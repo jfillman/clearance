@@ -94,6 +94,12 @@ moves. One case remains: if the older core both cleared such a change and moved 
 says it was never cleared, and a later held model change can name an older model than the one that last ran. The hold and the tier do not
 depend on it.
 
+Migration 10 (`last-applied`, release 0.78.0) is an expand migration: a new table, `clearance_last_applied`, with one row for each
+cluster, environment and application, the change last applied there. It changes no existing table, so it waits for no lock on one.
+After each start the core fills missing rows in the background, in batches, from the changes and the chain's `deploy.outcome`
+records. A core of the release before runs on the new schema (it never uses the table), so rolling back works; on it running
+versions lapse after 7 days again, and the next start of this release gives them their token back.
+
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
 The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that

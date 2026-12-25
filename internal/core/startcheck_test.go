@@ -753,6 +753,7 @@ func TestAHeldStoreDecidesOnEveryMethod(t *testing.T) {
 		"PutLedgerCheckpoint": "refused", "MarkCheckpointed": "refused",
 		"EnterChainSuspect": "the marker of a finding, which a held core must write",
 		"Begin":             "Opened calls it, once every witness has answered", "BackfillEverCleared": "only Begin runs it", "BuildIndexes": "only Begin runs it",
+		"FillLastApplied": "only Begin runs it",
 	}
 	for _, m := range []string{"ChainSuspect", "Close", "Head", "StartedFrom", "VerifyChain", "Written"} {
 		decided[m] = "writes nothing"
