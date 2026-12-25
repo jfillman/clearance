@@ -197,7 +197,7 @@ questions:
       - Run clearance support-bundle where the core runs (the binary is /clearance in the image).
       - It lists the names of settings with every value withheld.
       - It sends nothing anywhere; read the archive before sending it.
-    pages: [backup.md, cli.md]
+    pages: [backup.md, cli/chain-and-support.md]
 
   # Five of the form "do I need X yet?" (DOC-17): the levels of install/settings.md.
   - id: O-10
@@ -282,7 +282,7 @@ questions:
       - It follows the outage policy; tiers 0 and 1 may go through and are recorded (allow-and-record).
       - Tiers 2 and 3, and a change whose tier it does not know, hold.
       - When the core answers again it reports what it did with a deploy.degraded record.
-    pages: [provider-protocol.md, gate.md]
+    pages: [provider-protocol/protocol.md, gate.md]
     checked: internal/gate/outage.go (the baseline lets tiers 0 and 1 through, allow-and-record; 2 and 3 hold)
 
   - id: A-5
@@ -291,7 +291,7 @@ questions:
     facts:
       - Run clearance conformance --provider <url> --role runtime or deployment.
       - It prints one PASS or FAIL line per rule; exit 0 means every rule held.
-    pages: [provider-protocol.md]
+    pages: [provider-protocol/conformance.md]
 
   - id: A-6
     audience: author
@@ -345,7 +345,7 @@ questions:
       - hash is SHA-256 over the canonical JSON of the record without hash (keys sorted, no whitespace, UTF-8).
       - prev_hash is the previous record's hash, 64 zeros for seq 0.
       - seq counts from 0 with no gaps.
-    pages: [evidence.md]
+    pages: [evidence/record.md]
     checked: internal/evidence (Seal) and internal/canon
 
   - id: U-4
@@ -354,7 +354,7 @@ questions:
     facts:
       - By default it is stored only as a SHA-256.
       - The text is kept only where the deployment opts in (intent_capture = "full").
-    pages: [evidence.md]
+    pages: [evidence/record.md]
 
   - id: U-5
     audience: audit

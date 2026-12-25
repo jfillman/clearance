@@ -168,7 +168,7 @@ verified from genesis, the seq range carried).
 (`checkpointed`, `recorded-not-checkpointed`, `not-recorded`), and the cross of the two; **degraded windows** (the core
 unreachable, from a provider's `deploy.degraded` outage window; a feed blind or degraded; a break-glass window); and the
 **observation health** of each scope: the same three-part statement `GET /v1/coverage` answers
-([clearance-api.md](clearance-api.md#observations-and-the-coverage-statement-o-1)), built from the same function over
+([clearance-api.md](clearance-api/observations-and-coverage.md#observations-and-the-coverage-statement-o-1)), built from the same function over
 the same records, with `window_verified` true only when there is at least one scope and every one had a collector and a
 healthy feed throughout. Each scope prints the statement's **three parts**: (1) *cleared and verified* (the
 observations whose latest assessment is `authorized-and-verified`), (2) *seen, not cleared* (by coverage state) and (3)

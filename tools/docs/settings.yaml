@@ -101,7 +101,7 @@ features:
     does: "Gives the core a set of agent definitions from a ConfigMap."
     sign: "You release agents, and want each release reviewed like a change."
     switch: [agents.configMap]
-    more: ../clearance-api.md#definitions-from-the-cluster-v0180
+    more: ../clearance-api/design.md#definitions-from-the-cluster-v0180
   - id: correlation
     group: agents
     name: Business reference
@@ -151,7 +151,7 @@ features:
     does: "Lets auditors, exporters and other clusters read, each only its part."
     sign: "A machine or an auditor must read the records."
     switch: [api.auditors, api.notifiers, api.observationReaders, api.sessionReaders, api.recordReaders, api.feedReaders, networkPolicy.api.from]
-    more: ../clearance-api.md#who-sees-what
+    more: ../clearance-api/design.md#who-sees-what
   - id: verifypage
     group: evidence
     name: Verify page
@@ -499,7 +499,7 @@ pages:
             text: "The log's public address, for links."
             empty: unused
       - title: Agent definitions
-        see: "[Definitions from the cluster](../../clearance-api.md#definitions-from-the-cluster-v0180)"
+        see: "[Definitions from the cluster](../../clearance-api/design.md#definitions-from-the-cluster-v0180)"
         settings:
           - set: agents.configMap
             text: "Your ConfigMap of agent definitions."

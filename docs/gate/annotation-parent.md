@@ -264,7 +264,7 @@ agent's clock at every pass, feed or no feed. So nothing new is admitted during 
 at the longest sibling's (`TestEachObjectRunsOutAtItsOwnClearancesExpiryWhileTheFeedIsUnreadable`). **Admission cannot enforce this itself:**
 Kubernetes CEL in admission has no clock, so the policy never reads `expiresAt`; the bound is the agent's pass interval
 (`--grant-interval`, 30 s) and it holds only while the agent runs. If the agent is down, nothing expires (as for per-change grants),
-unless the [grant-expiry webhook](argo-agent.md#the-grant-expiry-webhook-i-44-built) enforces: it compares each object's `expiresAt` with its own clock.
+unless the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built) enforces: it compares each object's `expiresAt` with its own clock.
 
 - **Two Applications, one key.** The rule is: **the Application that already holds a key in the grant keeps it** (the incumbent, read
   from `app` in the held grant), at its own newest live hash, and the newcomer's claim on that key is left out. **A key that two

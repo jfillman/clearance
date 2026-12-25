@@ -226,7 +226,7 @@ definition review and waits for a person at the gate. Its triggers work much the
 and `event` are closed (a field one does not name is refused), and any other lower-case word is a trigger type a
 platform adds, whose other fields are free and which the core passes through unread. A definition review compares such a
 trigger whole, so any change to it
-is a change in authority ([clearance-api.md](../clearance-api.md#reviewing-a-definition-and-its-release-v0200)). A platform
+is a change in authority ([clearance-api.md](../clearance-api/design.md#reviewing-a-definition-and-its-release-v0200)). A platform
 that wants its sections or triggers checked validates its definitions against a stricter schema of its own.
 
 ### The boundary (`internal/boundary`)

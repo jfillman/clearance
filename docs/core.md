@@ -18,6 +18,7 @@ reference is split into the pages below.
 ## The pages
 
 - [The Go core: the binary and its API](core/binary-api.md): The Go core: the clearance binary's subcommands and the core's HTTP API, with registered providers, decisions, outcomes and records, and clients.
+- [The Go core: the foreign profile](core/foreign-profile.md): The foreign profile: how a gateway with no session asks the core for a decision with a plain AuthZEN request.
 - [The Go core: configuration and metrics](core/configuration.md): Every environment variable of the Go core, how it maps to chart values, and the core's Prometheus metrics, including exception surge.
 - [The Go core: sign-in, the clearance token and attestations](core/tokens.md): Fresh sign-in for person writes, the clearance token's format, claims and verification, and change attestations with trusted roots.
 - [The Go core: the evidence ledger](core/ledger.md): The evidence ledger: a transparency log of record hashes, its state in readyz and the chain, alerts, volume and rebuilding, and its keys.

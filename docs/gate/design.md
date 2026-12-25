@@ -116,7 +116,7 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
   from the portal, the portal's backend (Backstage, for example) calls the gateway as itself naming them, Clearance checks the person against the
   requirement (owner group, the outside group, not the proposer, not the same person twice) and records
   `deploy.clear` naming person and delegate. `Deny` is `deploy.deny` with a reason. A person may also sign in themselves
-  and call the core directly (the [CLI](../cli.md#writes)); either way the core checks the same rules, and a deployment can
+  and call the core directly (the [CLI](../cli/commands.md#writes)); either way the core checks the same rules, and a deployment can
   require a recent sign-in for tier 2 and tier 3 clears and for break-glass ([core.md](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)). The proposer of a change (the PR's
   author, or the person whose session an agent acted in) **cannot clear it**; the UI hides Clear from them rather than
   letting the gate refuse it.
@@ -165,7 +165,7 @@ Evidence records, in the existing chain, `boundary: deployment`:
 | `deploy.request` | the check registers a change | app, env, repo, pr, commit, tree digest, objects, tier and why, provenance, requirement |
 | `deploy.clear` | policy or a person clears | principal (policy or the person), via, which requirement it satisfies; `approvals` (each person's IdP `sub` and `iss`, `via`, `role`, `at`), `cleared_by`, and `token` (the clearance token's nonce) when it cleared the change (C-1) |
 | `deploy.revoke` | a new head supersedes a cleared change | the revoked token's nonce and the head that superseded it (C-1) |
-| `deploy.attestation` | the core signed the change's attestation after an applied `deploy.outcome` (C-2) | `attestation` {digest (sha256 of the DSSE envelope), backend, outcome_seq, rekor_log_index, rekor_uuid, key_id}; [core.md](../core/tokens.md#change-attestations); one change's records, in order: `GET /v1/clearances/{id}/records`; the signed list and server-side verification: [clearance-api.md](../clearance-api.md#change-history-and-attestations) |
+| `deploy.attestation` | the core signed the change's attestation after an applied `deploy.outcome` (C-2) | `attestation` {digest (sha256 of the DSSE envelope), backend, outcome_seq, rekor_log_index, rekor_uuid, key_id}; [core.md](../core/tokens.md#change-attestations); one change's records, in order: `GET /v1/clearances/{id}/records`; the signed list and server-side verification: [clearance-api.md](../clearance-api/reference.md#change-history-and-attestations) |
 | `deploy.deny` | a person denies, or the classifier denies (unknown agent) | reason, rule |
 | `deploy.expire` | the TTL passes | — |
 | `deploy.exception` | admission or the controller sees a change no grant covers | object, who applied it (the admission request's user) |

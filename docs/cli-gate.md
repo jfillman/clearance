@@ -181,7 +181,7 @@ can apply without running the gate makes the hold advice. `applyPath:` declares 
 **What the core records.** `clearance gate hold` sends the value as the registration's `applyPath`. Before it writes
 anything, the core checks what it can from what it established itself, never the gate's word about itself, and
 records the result as `apply_path` `{declared, status, environment, detail}` on every record of the change (evidence
-revision 16, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
+revision 16, [evidence.md](evidence/fields-by-revision.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
 **For now the recorded status is never `verified`:** a path the core saw hold is recorded `claimed` (its `detail`
 says the core saw the rule), and the field is claimed in the record. A later version records `verified`.
 
@@ -278,7 +278,7 @@ when a report may have to wait for Clearance: a report not sent yet waits only t
 
 Both examples reach L1 of the conformance suite's gate role for their pack kinds (SDK-17, beta), through the real
 `hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
-[provider-protocol.md](provider-protocol.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
+[provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
 and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied, expired, superseded or replayed
 change, one whose bound files changed after the hold and one whose wait ended with no decision are never applied;
 bound files changed under the apply are reported as a `digest-mismatch`; the value seeded into the bound file never

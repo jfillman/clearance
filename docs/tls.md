@@ -78,7 +78,7 @@ client certificate instead of a workload token. Off by default.
 
 ## The grant-expiry webhook's certificate
 
-The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/argo-agent.md#the-grant-expiry-webhook-i-44-built))
+The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built))
 is called by the API server over https and uses the same scheme: a cert-manager Certificate for its Service, signed by the chart's own
 namespaced CA (a self-signed Issuer, a CA Certificate and a CA Issuer, so it needs nothing but cert-manager) or by
 `grantExpiry.tls.certManager.issuerRef` (a shared cluster CA). cert-manager's CA injector writes the ValidatingWebhookConfiguration's

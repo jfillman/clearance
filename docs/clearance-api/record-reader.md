@@ -31,4 +31,4 @@ literal character. A route takes the first role it admits, so a principal that i
 is that on the stream and is refused records. One that is also an `auditor` keeps the auditor's read. A person is never
 a record reader. A glob of `*`, or one with no literal character, is refused at start-up (and at render).
 
-The stream itself, its events and its limits: [clearance-api.md](../clearance-api.md#the-gates-reads-c-10-built).
+The stream itself, its events and its limits: [clearance-api.md](reference.md#the-gates-reads-c-10-built).

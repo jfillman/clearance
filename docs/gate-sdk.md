@@ -251,7 +251,7 @@ Cloud workload identities are not here yet.
 ## The test kit, `gatetest`
 
 Status: **Built, Beta** (SDK-4). `sdk/gate/gatetest` runs the gate role of the conformance suite
-([provider-protocol.md](provider-protocol.md#gate-sdk-4), what `clearance conformance --role gate` runs) against a gate
+([provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4), what `clearance conformance --role gate` runs) against a gate
 built on this package, from `go test`: the suite's in-memory core (it signs tokens with a key of its own), a fake
 environment, an outage (the core drops every connection) and a slow core (the read routes stop answering). The report
 names the level the gate reached, L1 or L2, and `gatetest.Run` fails the test below `Options.Level` (default L2).

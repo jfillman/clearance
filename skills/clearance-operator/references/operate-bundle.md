@@ -494,7 +494,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [ext_authz adapter](https://docs.clearancehq.dev/core/extauthz.md) | Answers an Envoy gateway's question about each agent call. | Your agent gateway speaks Envoy ext_authz and not Clearance's API. | `extauthz.enabled` |
 | [AuthZEN](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
 | [Policy bundles](https://docs.clearancehq.dev/core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
-| [Agent definitions](https://docs.clearancehq.dev/clearance-api.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
+| [Agent definitions](https://docs.clearancehq.dev/clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
 | [Business reference](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
 
 ### Evidence
@@ -506,7 +506,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [Sync](https://docs.clearancehq.dev/sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
 | [Collectors](https://docs.clearancehq.dev/observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
 | [Attestations](https://docs.clearancehq.dev/core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
-| [API readers](https://docs.clearancehq.dev/clearance-api.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
+| [API readers](https://docs.clearancehq.dev/clearance-api/design.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
 | [Verify page](https://docs.clearancehq.dev/statement.md) | A public page that checks a statement. Do not turn it on before its security review. | People without the CLI must check a statement. | `verifyPage.enabled` |
 | [Recorder mode](https://docs.clearancehq.dev/install/chart.md#the-hosted-recorder-mode) | The core keeps records that others send, and decides nothing. | This core should only keep records that other cores send. | `mode: hosted-recorder` |
 
@@ -606,7 +606,7 @@ client certificate instead of a workload token. Off by default.
 
 ## The grant-expiry webhook's certificate
 
-The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](https://docs.clearancehq.dev/gate/argo-agent.md#the-grant-expiry-webhook-i-44-built))
+The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](https://docs.clearancehq.dev/gate/grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built))
 is called by the API server over https and uses the same scheme: a cert-manager Certificate for its Service, signed by the chart's own
 namespaced CA (a self-signed Issuer, a CA Certificate and a CA Issuer, so it needs nothing but cert-manager) or by
 `grantExpiry.tls.certManager.issuerRef` (a shared cluster CA). cert-manager's CA injector writes the ValidatingWebhookConfiguration's
@@ -704,7 +704,7 @@ exit 3
 **If you do not.** Exit 0 is good news: the change was cleared. Exit 1 means denied, refused or no answer, and exit 2 means an error in what
 you gave it. Add `--dry-run` to see the request without sending it.
 
-**Read more:** [the command and its options](https://docs.clearancehq.dev/cli.md#clearance-register-ci-step)
+**Read more:** [the command and its options](https://docs.clearancehq.dev/cli/commands.md#clearance-register-ci-step)
 
 ## What it is
 
@@ -860,7 +860,8 @@ reference is split into the pages below; the status of what is built is the firs
 - [The deployment gate: release records, the grant feed and the policy in the record](https://docs.clearancehq.dev/gate/release-records.md): Release records and their join to the Clearance record, the signed grant feed, the Go port, the policy in the record and the operational class.
 - [The deployment gate: the token, proposers and the people behind a change](https://docs.clearancehq.dev/gate/people.md): The clearance token, proposer kinds, the people behind a change, tier 3 approvers as distinct people, and commits nobody vouches for.
 - [The deployment gate: protected environments, outage, exceptions and break-glass](https://docs.clearancehq.dev/gate/exceptions.md): Protected environments, the outage policy, the state machine, exceptions, degraded-mode reports, break-glass, and a person's resolution of an observation.
-- [The deployment gate: the Argo CD agent and the grant-expiry webhook](https://docs.clearancehq.dev/gate/argo-agent.md): The Argo CD agent that applies grants and reports outcomes, its cluster-wide scope, and the grant-expiry webhook that enforces a grant's clock.
+- [The deployment gate: the Argo CD agent and the grant-expiry webhook](https://docs.clearancehq.dev/gate/argo-agent.md): The Argo CD agent that applies grants and reports outcomes, and its cluster-wide scope.
+- [The deployment gate: the grant-expiry webhook](https://docs.clearancehq.dev/gate/grant-expiry-webhook.md): The grant-expiry webhook, which refuses a write under an expired grant even when the Argo CD agent has stopped.
 - [The deployment gate: platform kinds, the change id and the Terraform plan](https://docs.clearancehq.dev/gate/subjects.md): What a change can be: OpenShift and KServe platform kinds, registering from GitLab CI, the change id, the manifest-tree digest and the Terraform plan subject.
 - [The Argo CD plugin and the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md): The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
 - [The Argo CD plugin: settings, benchmarks and parity](https://docs.clearancehq.dev/gate/plugin-settings.md): The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
@@ -1585,6 +1586,16 @@ Full page: https://docs.clearancehq.dev/install-openshift.md
 
 ---
 
+# Break-glass, support bundle, sizing and uninstall on OpenShift
+
+Source: https://docs.clearancehq.dev/install-openshift/operating.md (depth 3)
+
+Break-glass, the support bundle, sizing and uninstall for Clearance on OpenShift. Not run on an OpenShift cluster.
+
+Full page: https://docs.clearancehq.dev/install-openshift/operating.md
+
+---
+
 # The Argo CD plugin guide, overview
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin.md (depth 3)
@@ -1855,13 +1866,23 @@ Full page: https://docs.clearancehq.dev/gate/exceptions.md
 
 ---
 
-# The Argo CD agent and the grant-expiry webhook
+# The Argo CD agent
 
 Source: https://docs.clearancehq.dev/gate/argo-agent.md (depth 3)
 
-The Argo CD agent that applies grants and reports outcomes, its cluster-wide scope, and the grant-expiry webhook that enforces a grant's clock.
+The Argo CD agent that applies grants and reports outcomes, how it finds the active grant, and its cluster-wide scope.
 
 Full page: https://docs.clearancehq.dev/gate/argo-agent.md
+
+---
+
+# The grant-expiry webhook
+
+Source: https://docs.clearancehq.dev/gate/grant-expiry-webhook.md (depth 3)
+
+The grant-expiry webhook, which refuses a write under an expired grant even when the Argo CD agent has stopped.
+
+Full page: https://docs.clearancehq.dev/gate/grant-expiry-webhook.md
 
 ---
 
@@ -2025,6 +2046,16 @@ Full page: https://docs.clearancehq.dev/core/binary-api.md
 
 ---
 
+# The foreign profile
+
+Source: https://docs.clearancehq.dev/core/foreign-profile.md (depth 3)
+
+The foreign profile: how a gateway with no session asks the core for a decision with a plain AuthZEN request.
+
+Full page: https://docs.clearancehq.dev/core/foreign-profile.md
+
+---
+
 # Configuration and metrics
 
 Source: https://docs.clearancehq.dev/core/configuration.md (depth 3)
@@ -2105,13 +2136,43 @@ Full page: https://docs.clearancehq.dev/core/store.md
 
 ---
 
-# The read API and the write path
+# The read API, overview
 
 Source: https://docs.clearancehq.dev/clearance-api.md (depth 3)
 
-Reference for clearance-api, the read-only HTTP API: routes, roles, coverage, the Map, attestations and the stream. Later sections are the older Python-era design.
+Clearance's read API in pages: routes and roles, observations and coverage, the Python-era design and the record-reader role.
 
 Full page: https://docs.clearancehq.dev/clearance-api.md
+
+---
+
+# Routes, roles and environment
+
+Source: https://docs.clearancehq.dev/clearance-api/reference.md (depth 3)
+
+The Go clearance-api: its routes and roles, the grant feed and token, the person CLI reads, environment and indexes.
+
+Full page: https://docs.clearancehq.dev/clearance-api/reference.md
+
+---
+
+# Observations, coverage and the Map
+
+Source: https://docs.clearancehq.dev/clearance-api/observations-and-coverage.md (depth 3)
+
+The API's observation reads, the coverage statement, the coverage Map and the target registry.
+
+Full page: https://docs.clearancehq.dev/clearance-api/observations-and-coverage.md
+
+---
+
+# The design as built in Python
+
+Source: https://docs.clearancehq.dev/clearance-api/design.md (depth 3)
+
+The older design of the read API as built in Python: endpoints, person controls, definition review and who sees what.
+
+Full page: https://docs.clearancehq.dev/clearance-api/design.md
 
 ---
 
@@ -2125,13 +2186,33 @@ Full page: https://docs.clearancehq.dev/clearance-api/record-reader.md
 
 ---
 
-# The person CLI
+# The person CLI, overview
 
 Source: https://docs.clearancehq.dev/cli.md (depth 3)
 
-Reference for the person CLI, clearance or clr: sign in, read, clear and deny, plus operator commands for upgrade, chain, restore and support.
+The person CLI, clearance or clr, in two pages: the commands, and the chain checks and support bundle.
 
 Full page: https://docs.clearancehq.dev/cli.md
+
+---
+
+# Sign-in, commands and writes
+
+Source: https://docs.clearancehq.dev/cli/commands.md (depth 3)
+
+The person CLI: install, configure and sign in, the read and write commands, exit codes and the CI steps.
+
+Full page: https://docs.clearancehq.dev/cli/commands.md
+
+---
+
+# Chain checks, restore verify and the support bundle
+
+Source: https://docs.clearancehq.dev/cli/chain-and-support.md (depth 3)
+
+The operator commands chain verify, chain clear-suspect, restore verify and support-bundle.
+
+Full page: https://docs.clearancehq.dev/cli/chain-and-support.md
 
 ---
 

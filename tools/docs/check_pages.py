@@ -51,21 +51,11 @@ from pathlib import Path
 SUMMARY_MAX_WORDS = 25
 PAGE_MAX_WORDS = 6000
 PAGE_WARN_WORDS = 5500
-# The pages over the limit or close to it, as paths under docs/, each with its own limit in words: a listed page over it fails.
+# The pages over the limit, as paths under docs/, each with its own limit in words: a listed page over it fails.
 # The limits are written as numbers so that further growth shows in a diff. The list may only shrink.
 OVERSIZE = {
-    # DOC-15's five pages (each its size on 2026-12-24 plus 500): DOC-15 removes a page's entry when it splits the page.
-    "cli.md": 6807,
-    "clearance-api.md": 13720,
-    "evidence.md": 8285,
-    "provider-protocol.md": 8162,
+    # DOC-15 did not split sync.md: contract/sync_test.go reads its examples and its code table from this file.
     "sync.md": 9954,
-    # Four pages just under the limit get 500 words over it, so that a small addition does not fail an unrelated pull
-    # request. DOC-15 removes these entries too.
-    "core/binary-api.md": 6500,
-    "gate/argo-agent.md": 6500,
-    "install-openshift.md": 6500,
-    "statement.md": 6500,
 }
 BRIEF_MAX_WORDS = 150
 # A fixed Clearance version in a command: the chart with --version (in either order), or `clearance upgrade check --to`.

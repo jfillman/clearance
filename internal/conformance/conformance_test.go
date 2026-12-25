@@ -135,14 +135,14 @@ func TestAssertionList(t *testing.T) {
 	if len(conformance.GateLevels) != len(conformance.Assertions[conformance.RoleGate]) {
 		t.Fatalf("GateLevels has %d entries for %d gate assertions", len(conformance.GateLevels), len(conformance.Assertions[conformance.RoleGate]))
 	}
-	doc, err := os.ReadFile("../../docs/provider-protocol.md")
+	doc, err := os.ReadFile("../../docs/provider-protocol/conformance.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, list := range conformance.Assertions {
 		for _, id := range list {
 			if !strings.Contains(string(doc), "`"+id+"`") {
-				t.Errorf("docs/provider-protocol.md does not name %s", id)
+				t.Errorf("docs/provider-protocol/conformance.md does not name %s", id)
 			}
 		}
 	}
