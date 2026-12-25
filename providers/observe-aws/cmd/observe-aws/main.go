@@ -154,7 +154,9 @@ func run() error {
 	}
 	lk := &collector.EvidenceLookups{Src: ev, ScopeEnv: map[string]string{fc.Account: fc.ScopeEnv}}
 	rec := &collector.Reconciler{Settle: dur(fc.Settle, 15*time.Minute)}
-	col := &collector.Collector{Cfg: collector.Config{Accounts: []string{fc.Account}, Version: version}, Pipe: pipeline.New(rs, lk, vocab.Vocabulary{}),
+	pipe := pipeline.New(rs, lk, vocab.Vocabulary{})
+	pipe.OnScopeError = func(s pipeline.ScopeError) { log.Error("observe rules: "+s.String(), "scope", fc.Account) }
+	col := &collector.Collector{Cfg: collector.Config{Accounts: []string{fc.Account}, Version: version}, Pipe: pipe,
 		Filter: &scope.Filter{DataBuckets: fc.DataBuckets, MaxWave: map[bool]int{false: 1, true: 2}[fc.SecondWave]}, Rec: rec, Core: cc, Lookups: lk, Log: log}
 	hl := &collector.Health{Cfg: healthConfig(&fc), Ctl: src.control(&fc), Trail: trail, Col: col, Core: cc}
 	hl.Start()

@@ -924,7 +924,14 @@ func (c *Core) wire(ctx context.Context) error {
 		} else if err != nil {
 			return err
 		}
-		ld.OnChange = c.recordDirectory
+		c.warnEmailOnly(ctx, snap)
+		ld.OnChange = func(ctx context.Context, s *dirfile.Snapshot, publish func()) error {
+			if err := c.recordDirectory(ctx, s, publish); err != nil {
+				return err
+			}
+			c.warnEmailOnly(ctx, s)
+			return nil
+		}
 		c.Directory = ld
 		g.Directory, g.Owners = ld.Dir, ld.Dir
 	} else {
@@ -1050,6 +1057,16 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 	c.Server = srv
 	return nil
+}
+
+// warnEmailOnly says how many people of the directory file the rule against clearing one's own change cannot compare with
+// a login. The number only: `clearance doctor directory` names them, on the operator's terminal.
+func (c *Core) warnEmailOnly(ctx context.Context, s *dirfile.Snapshot) {
+	if n := len(s.EmailOnly(vocab.Get())); n > 0 {
+		c.log.WarnContext(ctx, "gate: people in the directory file have an email address and no login, so the rule against clearing one's own change "+
+			"cannot compare them with a proposer named by a login (as GitHub Actions names one); add approver aliases, or sign people in with "+
+			"their login; clearance doctor directory names them", "people", n, "of", s.People())
+	}
 }
 
 // recordDirectory writes the config record of a directory file taking effect: the file's hash, so the chain shows

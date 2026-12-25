@@ -42,9 +42,18 @@ version and your values from Git, and how to check it, upgrade it and roll it ba
 
 ```shell
 kubectl create namespace clearance
-# The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
-kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
+```
 
+The core's DSN is a Secret that you manage, with the key `uri` (or turn on `cnpg.enabled` and skip this). Run this line by itself, then
+paste `postgres://<user>:<password>@<host>:5432/<database>`; it is not shown.
+
+```shell
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+Then install, and verify the chain:
+
+```shell
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
@@ -105,11 +114,12 @@ A witness cosigns the ledger's checkpoints, so the core can prove its log was no
 `clearance-witness`, and should run outside the core's failure domain (its own namespace at least, ideally another cluster).
 One replica only. The names below are examples.
 
-1. Make the keys, on a machine you trust. The secret keys go to files (mode 0600) and only the public keys are printed:
+1. Make the keys, on a machine you trust. The secret keys go to files (mode 0600) and only the public keys are printed, first the
+   witness's and then the log's:
 
    ```shell
-   clearance ledger keygen --witness --name example-witness --out witness.key   # prints the witness's public vkey
-   clearance ledger keygen --name example-log --out ledger.key                  # prints the log's public vkey
+   clearance ledger keygen --witness --name example-witness --out witness.key
+   clearance ledger keygen --name example-log --out ledger.key
    ```
 
 2. Create the two Secrets from those files. The chart never creates them:
@@ -289,6 +299,65 @@ helm test clearance -n clearance --logs
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
   nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+
+## Removing the release keeps the database
+
+With `cnpg.enabled` the chart's CloudNativePG `Cluster` holds the evidence chain, which cannot be rebuilt. No change to the
+release deletes it: it stays, with its volumes and the operator's Secret `<fullname>-pg-app`, after `helm uninstall`, after
+`cnpg.enabled` goes back to `false`, and [under Argo CD](https://docs.clearancehq.dev/install/argocd.md#2-the-core-and-the-read-api) after the same steps.
+
+- **Upgrade first, as a step of its own.** The protection is two annotations on the `Cluster`. An install from a release
+  before they were added gets them from an upgrade that leaves `cnpg.enabled` on. If the same upgrade also sets it to
+  `false`, the new chart does not render the `Cluster`, nothing puts the annotations on it, and Helm deletes it with the
+  evidence. So upgrade with `cnpg.enabled` unchanged, check that the annotations are there, and only then turn it off or
+  uninstall. The volume claims of the ledger, the witness and the Kubernetes observer are the same under Argo CD: do not, for
+  example, set `ledger.enabled: false` in that upgrade.
+
+    ```shell
+    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
+    ```
+
+- **Deleting the namespace deletes the database**, with or without the annotations.
+- **Installing again** with the same release name, namespace and values takes the kept `Cluster` over, and the core
+  continues the chain in it.
+- **With `cnpg.enabled: false`** the core needs a DSN: set `database.existingSecret` to `<fullname>-pg-app` to stay on the
+  kept database, and admit its pods in `networkPolicy.postgres.to` (`podSelector`, label
+  `cnpg.io/cluster: <fullname>-pg`).
+- **Changed `cnpg.*` values** do nothing while the `Cluster` is only kept. They take effect at the next install, except those
+  that create the database (`cnpg.database`, `cnpg.owner`, the reader's grants): `bootstrap` never runs twice.
+- **The kept database has no NetworkPolicy.** The chart's policy for the instances goes with the release: after an uninstall,
+  after the Application is deleted, and with `cnpg.enabled: false`. Until the next install, any pod that can reach the
+  namespace can reach the database's port, and only the password protects it. If you leave it so for longer, apply this
+  (release `clearance`), and delete it after the next install:
+
+    ```yaml
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: clearance-pg-kept, namespace: clearance}
+    spec:
+      podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:   # the core and the api, if they still run on it, and the instances themselves
+            - podSelector:
+                matchLabels: {app.kubernetes.io/instance: clearance}
+                matchExpressions: [{key: app.kubernetes.io/component, operator: In, values: [core, api]}]
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 5432}]
+        - from:   # the CloudNativePG operator and the instances: the status port
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 8000}]
+    ```
+
+- **To delete the database on purpose**, take the backup you must keep ([backup.md](https://docs.clearancehq.dev/backup.md)), then delete it by name.
+  The operator deletes its volumes with it:
+
+    ```shell
+    kubectl -n clearance delete cluster.postgresql.cnpg.io clearance-pg
+    ```
+
+A database outside the chart (`database.existingSecret`) is never the chart's to delete.
 
 ## Detecting tampering
 

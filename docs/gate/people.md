@@ -123,8 +123,10 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   aliases. It works only when the two are the same name: the source system's login (a GitHub login) equals the sign-in
   name, or an alias maps them. A sign-in whose name is an email address never matches a login
   (`user:erin@example.com` is not `erin`); with such a deployment set the user claim to a login-shaped claim, or aliases,
-  or the rule excludes no one. And the rule follows *trees*: the people behind a tree are behind every change for that
-  tree. The Argo CD plugin registers the tree Argo CD syncs, which is the pull request's tree only when the merge commit
+  or the rule excludes no one. The core says so in its log at start (how many people of the directory file have only an email
+  address) and at each such clear (the change, no names), and counts it in `clearance_gate_clears_total`
+  ([metrics](../core/configuration.md#metrics)); `clearance doctor directory` names the people. And the
+  rule follows *trees*: the people behind a tree are behind every change for that tree. The Argo CD plugin registers the tree Argo CD syncs, which is the pull request's tree only when the merge commit
   renders to the same manifests. When it does not (another change for the app and environment merged first, or the
   registration carried a placeholder tree), a change with no people of its own (its tree's record holds nobody but its
   own proposer, or its tree is a placeholder's) is also behind **every person in the people records of the same target

@@ -40,6 +40,9 @@ jobs:
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/jwks-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/keysets-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/otel-values.yaml
+      # The docs' two files to copy (docs/install/settings.md): the base alone, and the base with the production file (DOC-17).
+      - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml
+      - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml -f docs/examples/argocd/values/clearance-production-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/optin-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/cluster-values.yaml
@@ -57,6 +60,10 @@ jobs:
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-openshift-forwarder.yaml
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml --set metricsListen=:9102 --set alerts.enabled=true --set alerts.exceptionSurge.enabled=true --set alerts.auditDetail.enabled=true
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
+      - name: the docs' list of settings has the chart's defaults (tools/docs/settings_ref.py rendered)
+        run: |
+          pip install pyyaml
+          python3 tools/docs/settings_ref.py rendered
       - name: promtool (the core alert rules' unit tests in the render tests)
         run: go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
       - name: render tests
@@ -71,6 +78,9 @@ jobs:
             echo "== $f"
             helm template clearance charts/clearance -n clearance -f "$f" | tools/kubeconform.sh
           done
+          echo "== the docs' base and production values"
+          helm template clearance charts/clearance -n clearance -f docs/examples/argocd/values/clearance-values.yaml \
+            -f docs/examples/argocd/values/clearance-production-values.yaml | tools/kubeconform.sh
           # The agent chart too: its grant-expiry webhook, cert-manager objects and Prometheus Operator objects (I-44).
           for f in charts/clearance-argocd-agent/ci/*-values.yaml; do
             echo "== $f"
@@ -248,3 +258,44 @@ jobs:
           KIND_CLUSTER: clearance
           ARGOCD_CHART_CACHE: ${{ runner.temp }}/argocd-charts
         run: tools/chart-install-test/argocd.sh
+
+  # Issue 682: the chart's CloudNativePG database, with its volume and data, outlives an uninstall, cnpg.enabled set back to
+  # false and the deletion of its Argo CD Application, and the next install takes it over
+  # (tools/chart-install-test/keep-database.sh, which first shows that the unprotected chart loses it).
+  keep-database:
+    runs-on: ubuntu-latest
+    needs: render
+    timeout-minutes: 45
+    env:
+      CNPG_VERSION: 1.31.0
+      CNPG_SHA256: 8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520
+      ARGOCD_VERSION: v3.6.2
+      ARGOCD_SHA256: 7d39e823fa236666a512bdd294f307360a59f7865e6936fed49fd7b57d348a3f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: docker build --build-arg VERSION=ci -t clearance:ci .
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: the operators' manifests (sha256 pinned, download retried)
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry curl -fsSL -o "$RUNNER_TEMP/cnpg.yaml" "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml"
+          retry curl -fsSL -o "$RUNNER_TEMP/argocd.yaml" "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          printf '%s  %s\n' "$CNPG_SHA256" "$RUNNER_TEMP/cnpg.yaml" "$ARGOCD_SHA256" "$RUNNER_TEMP/argocd.yaml" | sha256sum -c -
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - run: kind load docker-image clearance:ci --name clearance
+      - name: the database is kept
+        env:
+          IMAGE_REPO: clearance
+          IMAGE_TAG: ci
+          CNPG_MANIFEST: ${{ runner.temp }}/cnpg.yaml
+          ARGOCD_MANIFEST: ${{ runner.temp }}/argocd.yaml
+        run: tools/chart-install-test/keep-database.sh

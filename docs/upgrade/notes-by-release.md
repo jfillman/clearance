@@ -375,6 +375,24 @@ change.
 - **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
   meanwhile.
 
+## 0.78.0: the chart's database outlives the release
+
+This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD
+prune and the deletion of the Argo CD Application leave the database in place
+([chart.md](../install/chart.md#removing-the-release-keeps-the-database)). Before, each of them deleted it with the evidence.
+
+- **Upgrade with `cnpg.enabled` unchanged.** An upgrade that also turns it off still deletes the database, because the new
+  chart then does not render it and cannot protect it. Turn it off, or uninstall, only after the upgrade, when this command
+  shows `helm.sh/resource-policy`:
+
+    ```shell
+    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
+    ```
+
+- **Under Argo CD the same holds for three volume claims**: the ledger's, the witness's and the Kubernetes observer's. Do not
+  turn one off in the sync that brings 0.78.0.
+- An uninstall now leaves the database behind. If you do not want it, delete it by name.
+
 ## 0.78.0: a running version keeps its clearance
 
 Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant

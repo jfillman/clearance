@@ -5,6 +5,7 @@
 Full copies of the docs pages an install, an upgrade and troubleshooting need.
 
 - `install-argocd.md`: Installing with Argo CD
+- `install-settings.md`: Which settings matter, and when
 - `install.md`: Chart install, sizing and operation
 - `install-values.md`: Chart values for image, callers, identities and database
 - `install-values-workloads.md`: Chart values for workloads, ledger, network and routes
