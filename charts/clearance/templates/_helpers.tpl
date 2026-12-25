@@ -1057,3 +1057,28 @@ clearance.wholeNumber renders a size from values as a whole number. Helm reads a
 {{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.otelExport.image.tag) -}}
 {{- end -}}
 {{- end -}}
+
+{{/* OC-3: the business_ref HMAC key, for the core (which hashes) and the api (which hashes a looked-up value). */}}
+{{- define "clearance.correlationKeyEnv" -}}
+{{- with .Values.core.correlation }}{{- with .hmacKey }}{{- if .existingSecret }}
+- name: CLEARANCE_CORRELATION_HMAC_KEY_FILE
+  value: /etc/clearance/correlation/{{ .key }}
+{{- end }}{{- end }}{{- end }}
+{{- end }}
+{{- define "clearance.correlationKeyMount" -}}
+{{- with .Values.core.correlation }}{{- with .hmacKey }}{{- if .existingSecret }}
+- name: correlation-hmac
+  mountPath: /etc/clearance/correlation
+  readOnly: true
+{{- end }}{{- end }}{{- end }}
+{{- end }}
+{{- define "clearance.correlationKeyVolume" -}}
+{{- with .Values.core.correlation }}{{- with .hmacKey }}{{- if .existingSecret }}
+- name: correlation-hmac
+  secret:
+    secretName: {{ .existingSecret | quote }}
+    defaultMode: 0400
+    items:
+      - {key: {{ .key | quote }}, path: {{ .key | quote }}}
+{{- end }}{{- end }}{{- end }}
+{{- end }}

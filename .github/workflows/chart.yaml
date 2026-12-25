@@ -60,11 +60,13 @@ jobs:
       - name: kubeconform (Kubernetes schemas, and the CRDs catalog for CNPG, ESO, Gateway API, cert-manager and the Prometheus Operator)
         run: |
           set -euo pipefail
+          tools/kubeconform_test.sh
           go install "github.com/yannh/kubeconform/cmd/kubeconform@${KUBECONFORM_VERSION}"
+          export KUBECONFORM="$(go env GOPATH)/bin/kubeconform" KUBECONFORM_CACHE="$RUNNER_TEMP/kubeconform-schemas"
           for f in charts/clearance/ci/*-values.yaml; do
             echo "== $f"
             helm template clearance charts/clearance -n clearance -f "$f" |
-              "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+              tools/kubeconform.sh \
                 -schema-location default \
                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                 -ignore-missing-schemas
@@ -73,7 +75,7 @@ jobs:
           for f in charts/clearance-argocd-agent/ci/*-values.yaml; do
             echo "== $f"
             helm template t charts/clearance-argocd-agent -n clearance-system -f "$f" |
-              "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+              tools/kubeconform.sh \
                 -schema-location default \
                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                 -ignore-missing-schemas
@@ -82,14 +84,14 @@ jobs:
           # from the Route CRD of github.com/openshift/api), and every chart in platform-ID mode.
           echo "== openshift overlay"
           helm template clearance charts/clearance -n clearance -f charts/clearance/ci/verify-values.yaml -f charts/clearance/ci/overlay-openshift.yaml > "$RUNNER_TEMP/openshift.yaml"
-          "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+          tools/kubeconform.sh \
             -schema-location default \
             -schema-location "$PWD/tools/schemas/openshift/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-            "$RUNNER_TEMP/openshift.yaml"   # no -ignore-missing-schemas: a Route with no schema would fail, not be skipped
+            < "$RUNNER_TEMP/openshift.yaml"   # no -ignore-missing-schemas: a Route with no schema would fail, not be skipped
           for c in clearance-argocd-agent clearance-observe-aws clearance-observe-k8s clearance-witness; do
             echo "== $c platform ids"
             helm template t "charts/$c" -n clearance-system -f "charts/$c/ci/minimal-values.yaml" -f "charts/$c/ci/overlay-platform.yaml" |
-              "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+              tools/kubeconform.sh \
                 -schema-location default \
                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                 -ignore-missing-schemas
@@ -98,7 +100,7 @@ jobs:
           # The collector's opt-in alerts: its PodMonitor and PrometheusRule against the Prometheus Operator's CRD schema.
           echo "== observe-k8s alerts"
           helm template t charts/clearance-observe-k8s -n clearance-system -f charts/clearance-observe-k8s/ci/minimal-values.yaml --set metricsListen=:9102 --set alerts.enabled=true --set alerts.exceptionSurge.enabled=true --set alerts.auditDetail.enabled=true |
-            "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+            tools/kubeconform.sh \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
               -ignore-missing-schemas
@@ -155,7 +157,10 @@ jobs:
 
   # SEP-5: a second install, with the admission policy on and the gate enforcing: a protected namespace holds an app's
   # write that no clearance covers, then admits it once the change is cleared and the agent has written its grant
-  # (tools/chart-install-test/gate.sh).
+  # (tools/chart-install-test/gate.sh). SDK-19: the same core then clears a Terraform plan, and `clearance release
+  # --require-token` refuses it with a wrong pinned key and releases it with the core's key pinned; `clearance gate` does
+  # the same for a change of a kind pack signed here with cosign.
+  # The agent, given a trusted key, writes a grant only when the key is the core's.
   gate:
     runs-on: ubuntu-latest
     needs: render
@@ -178,6 +183,11 @@ jobs:
           . tools/retry.sh
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
       - run: kind load docker-image clearance:ci clearance-argocd-agent:ci --name clearance
+      - name: install cosign (tools/install-cosign.sh pins the release and its sha256)
+        run: |
+          set -euo pipefail
+          tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+          echo "$RUNNER_TEMP/cosign" >> "$GITHUB_PATH"
       - name: gate test
         env:
           CHART: charts/clearance

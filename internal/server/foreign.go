@@ -10,6 +10,7 @@ import (
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/profile"
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -44,12 +45,19 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 	now := s.opt.Clock().UTC()
 	fr, err := decide.DecodeForeign(r.Body)
 	if err != nil {
-		msg := "the request is not an AuthZEN 1.0 access evaluation"
-		if errors.Is(err, decide.ErrTooLarge) {
+		msg, hint := "the request is not an AuthZEN 1.0 access evaluation",
+			"Send {subject: {type, id}, action: {name}, resource: {type, id}}; id and name are required."
+		var long *evidence.IdentifierError
+		switch {
+		case errors.Is(err, decide.ErrTooLarge):
 			msg = "the request is too large"
+		case errors.As(err, &long): // the field and its length; the value is in no record, answer or log line
+			msg, hint = long.Error(), "Send the identifier the agent or the tool is registered by."
 		}
-		s.foreignRefuse(w, r, eng, p, prov, nil, nil, now, foreignRefusal{decide.ReasonUnparsable, msg,
-			"Send {subject: {type, id}, action: {name}, resource: {type, id}}; id and name are required."})
+		if fr != nil { // only resource.id is over its cap: the record keeps the subject, and names no tool
+			fr.Resource.ID = unparsableTool
+		}
+		s.foreignRefuse(w, r, eng, p, prov, fr, nil, now, foreignRefusal{decide.ReasonUnparsable, msg, hint})
 		return
 	}
 	if fr.IsProtocolMethod() {
@@ -117,10 +125,13 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 	s.foreignAnswer(w, r, eng, p, prov, ev, fr, now, reason, resp)
 }
 
+// unparsableTool is the record's tool when the request names none the core will write.
+const unparsableTool = "foreign.unparsable"
+
 // foreignRefuse answers and records a refusal the foreign profile made before the policy ran.
 func (s *Server) foreignRefuse(w http.ResponseWriter, r *http.Request, eng decide.Snapshot, p authn.Principal, prov *Provider, fr *decide.ForeignRequest,
 	def *profile.AgentDefinition, now time.Time, ref foreignRefusal) {
-	tool, principal, agent := "foreign.unparsable", any(nil), any(nil)
+	tool, principal, agent := unparsableTool, any(nil), any(nil)
 	var args json.RawMessage
 	if fr != nil {
 		tool, principal, args = fr.Resource.ID, fr.Subject.ID, fr.Args

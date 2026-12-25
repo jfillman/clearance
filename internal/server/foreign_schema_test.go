@@ -74,6 +74,11 @@ func foreignWith(action, resource string) string {
 // and the case is about the foreign branch alone.
 func closed(body string) string { return strings.TrimSuffix(body, "}") + `,"native_unknown":1}` }
 
+// longID is body with n times c in place of the identifier id.
+func longID(body, id, c string, n int) string {
+	return strings.Replace(body, `"id":"`+id+`"`, `"id":"`+strings.Repeat(c, n)+`"`, 1)
+}
+
 var evalCases = []struct {
 	name            string
 	body            string
@@ -151,6 +156,12 @@ var evalCases = []struct {
 	{"a number", `1`, false, false, ""},
 	{"null", `null`, false, false, ""},
 
+	// identifiers at their caps, in bytes
+	{"native: resource.id at the cap", longID(nativeValid, "catalog.read", "a", 512), true, true, ""},
+	{"native: subject.id at the cap", longID(nativeValid, "user:a", "a", 2048), true, true, ""},
+	{"foreign: resource.id at the cap", longID(foreignDoc, "catalog.read", "a", 512), false, true, ""},
+	{"foreign: subject.id at the cap", longID(foreignDoc, "spiffe://example.org/ns/agents/sa/bot", "é", 1024), false, true, ""},
+
 	// Known gaps, pinned: where the schema and a parser differ, and why. Nothing else may differ.
 	{"gap: the native schema is shape only: {}", `{}`, false, false,
 		"DecodeEvaluation's validate() (a principal subject, a known action, context.now) is semantic: the native schema, unchanged by GW-8, takes {}"},
@@ -160,6 +171,8 @@ var evalCases = []struct {
 		"encoding/json matches a member name in any case, JSON Schema in one"},
 	{"gap: args in two places", `{"subject":{"id":"a"},"action":{"name":"tools/call","properties":{"args":{"a":1}}},"resource":{"id":"t"},"context":{"args":"x"}}`, false, true,
 		"DecodeForeign reads context.args only when action.properties.args is empty, so a bad context.args is ignored behind a good one; the schema checks both"},
+	{"gap: an identifier over its cap", longID(nativeValid, "catalog.read", "a", 513), false, false,
+		"the parsers cap identifiers in bytes; the schema says so in each field's description, since maxLength counts characters"},
 }
 
 func TestForeignSchemaAgreesWithTheParsers(t *testing.T) {
@@ -194,8 +207,8 @@ func TestForeignSchemaAgreesWithTheParsers(t *testing.T) {
 			}
 		})
 	}
-	if gaps != 4 {
-		t.Fatalf("%d known gaps, want 4: a new one needs its reason in the table and in docs/consumers.md", gaps)
+	if gaps != 5 {
+		t.Fatalf("%d known gaps, want 5: a new one needs its reason in the table and in docs/consumers.md", gaps)
 	}
 	if len(evalCases) < 50 {
 		t.Fatal("the table has been emptied")

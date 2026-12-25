@@ -30,7 +30,8 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
 
 1. A release PR changes only `VERSION`, `clients/python/src/clearance_client/_version.py`, `CHANGELOG.md` and
    `changes/`: `go run ./tools/changelog -release X.Y.Z` writes the version's section from the entries waiting in
-   `changes/` and deletes them. Merged pull requests add those entries ([changes/README.md](https://github.com/jfillman/clearance/blob/main/changes/README.md)).
+   `changes/` and deletes them. Merged pull requests add those entries ([changes/README.md](https://github.com/jfillman/clearance/blob/main/changes/README.md)),
+   and put what an upgrader has to know in [the upgrade notes by release](upgrade/notes-by-release.md).
 2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag.
 3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
    and that the commit is on `main`. The

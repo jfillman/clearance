@@ -20,7 +20,7 @@ The span is made from the record, so it cannot disagree with it.
 ## It can read all evidence
 
 **The exporter's service account can read every evidence record, which names people and what they did.**
-`otelExport.enabled` adds it to `CLEARANCE_API_RECORD_READERS` (the [record-reader role](../clearance-api.md#the-record-reader-role-beta),
+`otelExport.enabled` adds it to `CLEARANCE_API_RECORD_READERS` (the [record-reader role](../record-reader.md),
 beta), beside your own `api.recordReaders` entries. Whoever can use that account's projected token, create a pod that
 runs as it, or change the image it runs, can read every record. Guard the namespace, the account and the image
 accordingly.

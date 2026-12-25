@@ -59,11 +59,23 @@ tokenAudience: clearance
 argocd:
   namespace: argocd
   projects: []
-  # Argo CD's application controller, <namespace>/<name> of its ServiceAccount: the one identity the admission policy
-  # (admission.enabled) lets write a protected namespace, and the identity the grant-expiry webhook matches. Required
+  # Argo CD's application controller, <namespace>/<name> of its ServiceAccount: the gated controller, whose writes to a protected
+  # namespace the admission policy (admission.enabled) and the grant-expiry webhook hold to the cleared grants. Required
   # with admission.enabled (the render fails, naming this value). Empty without it: the default account in `namespace`
   # for the webhook. OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller.
   applicationControllerServiceAccount: ""
+  # The cluster's other Argo CD application controllers (CF-46), for the admission policy; needs admission.enabled. One not
+  # listed here is matched by no policy. Each entry: {serviceAccount: <namespace>/<name>, requireGrant: false}.
+  #   every entry         clearance-argocd-limits: it may not delete a protected Namespace or take its label off, nor write a
+  #                       subresource, Endpoints or EndpointSlices in a protected namespace.
+  #   requireGrant: true  also clearance-protected-writes and the grant-expiry webhook: its creates and updates there need
+  #                       the plugin's stamp and the grant, as the gated controller's do. Default false: a platform instance
+  #                       often owns quotas or RBAC in the same namespace, which no grant lists.
+  #                       With grantExpiry.enabled it needs the agent image of 0.77.0 or later. The render refuses an
+  #                       image.tag that is an older version. It cannot check a tag that is not a version, or one with a
+  #                       digest: those render, and the image must be 0.77.0 or later.
+  # A listed controller is limited, not gated: its Applications are not registered or cleared. docs/install-argocd-plugin/sidecar.md.
+  additionalApplicationControllers: []
   # The glob matcher the plugin uses for a Directory source's include and exclude (CF-5): "3.5" (default) is the one in
   # Argo CD 3.2 to 3.5, "3.6" the one in Argo CD 3.6. Set "3.6" when the plugin runs under Argo CD 3.6. Rendered into the
   # plugin sidecar's CLEARANCE_ARGOCD_GLOB (NOTES); any other value is refused. docs/install-argocd-plugin.md says why.
@@ -138,6 +150,20 @@ waitJob:
 tls:
   caConfigMap: ""
   caKey: ca.crt
+
+# The keys the grant feed and every clearance token in it must be signed by (docs/gate/trust-model.md): the core's public
+# signing keys (`clearance keys thumbprint --out`) in a ConfigMap in this namespace, under `key`, or their RFC 7638
+# thumbprints. Empty: any key clearance-api serves, which proves nothing about who answered. Pin the old and the new key
+# while the core's key is replaced: with a wrong pin no grant is written, and the ones there are run out.
+trustedKeys:
+  configMap: ""
+  key: core-keys.pem
+  thumbprints: []
+
+# host:port of a separate plain http listener for the agent's own /metrics (docs/gate/argo-agent.md, "The agent's metrics"), for
+# example ":9103": how many keys are trusted, and what became of each read of the grant feed. Empty: off. The port must be a
+# number. Unauthenticated; it names no app and no person. Set, the container declares that port (metrics).
+metricsListen: ""
 
 grantInterval: 30s
 scanInterval: 1m
@@ -214,7 +240,7 @@ gate:
 # The admission policy and its two bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
 # default): nothing renders, and an installer that renders the policy itself is unchanged. true: ValidatingAdmissionPolicy
 # and binding clearance-protected-writes, clearance-argocd-limits and clearance-grant-writer, named from productDomain (.<domain>
-# appended, with domainMigration.step 3 only; with the legacy domain the names as they are), writing as argocd.applicationControllerServiceAccount (required) and the agent's own service account; Warn
+# appended, with domainMigration.step 3 only; with the legacy domain the names as they are), for argocd.applicationControllerServiceAccount (required), argocd.additionalApplicationControllers and the agent's own service account; Warn
 # while gate.enforce is false, Deny when true. The wait Job's pins come from waitJob.* (empty waitJob.image: no exemption).
 # Apply the policy in a LATER Argo CD sync wave than grantExpiry's webhook (see grantExpiry.syncWaves): its Deny may only
 # follow an enforcing webhook.
@@ -241,8 +267,9 @@ grantExpiry:
   replicas: 2
   # A grant entry stays live this long past its expiresAt (clock-skew allowance). 0s: none.
   skew: 0s
-  # Argo CD's application controller, as the admission policy's matchConditions name it. Empty:
-  # system:serviceaccount:<argocd.namespace>:argocd-application-controller.
+  # The gated controller's username, when it is not the one argocd.applicationControllerServiceAccount names. Empty: that one,
+  # or without it system:serviceaccount:<argocd.namespace>:argocd-application-controller. One name, no commas; it does not
+  # replace argocd.additionalApplicationControllers, whose requireGrant entries the webhook checks too.
   argocdUser: ""
   # The webhook's call timeout. 3 s; a lookup is an in-memory read.
   timeoutSeconds: 3

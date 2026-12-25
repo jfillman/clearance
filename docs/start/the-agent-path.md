@@ -70,8 +70,8 @@ with a `hint`.
     2. **Retrying around a deny.** A deny is deliberate, and carries the rule: for example
        [R006](../e/R006.md) (tool not permitted) or [R009](../e/R009.md) (tool-call budget spent). An agent corrects
        itself from the hint. [R000](../e/R000.md) means the policy could not be evaluated and failed closed.
-    3. **A request the core cannot read.** Decoding is strict: an unknown field, a wrong type or a body over 8 MiB is
-       a `400`, and `context.now` must be within 5 minutes of the core's clock. A caller no provider matches is a
+    3. **A request the core cannot read.** Decoding is strict: an unknown field, a wrong type, a body over 8 MiB or
+       an [identifier over its cap](../agent-path.md) is a `400`, and `context.now` must be within 5 minutes of the core's clock. A caller no provider matches is a
        `403`; a `Clearance-Provider` version the core refuses is `412`.
 
 ## Go deeper

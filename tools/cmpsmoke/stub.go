@@ -8,6 +8,8 @@
 //   - -deny APPS: a register call for one of these apps (comma-separated) answers a denied change;
 //   - -garble APPS: one for these apps answers 200 with a body that is not a change (a plugin fault on the plugin's side);
 //   - -token "": any non-empty bearer token is accepted (the in-cluster plugin sends a projected service-account token);
+//   - -sign: cleared changes carry a clearance token, and -unsigned, -other-key, -other-tree and -hold name the apps answered
+//     otherwise (sign.go);
 //   - -git-root DIR: the bare repositories under DIR are served read-only over git's smart HTTP protocol at /git/.
 package main
 
@@ -45,6 +47,11 @@ func main() {
 	denyApps := flag.String("deny", "", "apps (comma-separated) whose register call answers a denied change")
 	garbleApps := flag.String("garble", "", "apps (comma-separated) whose register call answers 200 with a body that is not a change")
 	gitRoot := flag.String("git-root", "", "a directory of bare git repositories to serve read-only over smart HTTP at /git/")
+	sign := flag.Bool("sign", false, "sign clearance tokens with a key made at the start; GET /pin is its thumbprint")
+	unsigned := flag.String("unsigned", "", "with -sign, apps (comma-separated) answered as cleared with no token")
+	otherKey := flag.String("other-key", "", "with -sign, apps whose token another key signs, which GET /v1/keys serves too")
+	otherTree := flag.String("other-tree", "", "with -sign, apps whose token is for another tree")
+	holdApps := flag.String("hold", "", "with -sign, apps whose change is held until POST /release/{app}")
 	flag.Parse()
 	if *logPath == "" || *portFile == "" {
 		fmt.Fprintln(os.Stderr, "cmpsmoke-stub: -log and -port-file are required")
@@ -63,6 +70,13 @@ func main() {
 		return h == "Bearer "+*token
 	}
 	deny, garble := set(*denyApps), set(*garbleApps)
+	var signs *signing
+	if *sign {
+		if signs, err = newSigning(*unsigned, *otherKey, *otherTree, *holdApps); err != nil {
+			fmt.Fprintln(os.Stderr, "cmpsmoke-stub:", err)
+			os.Exit(1)
+		}
+	}
 	var mu sync.Mutex
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/clearances", func(w http.ResponseWriter, r *http.Request) {
@@ -89,11 +103,17 @@ func main() {
 		}
 		ch := map[string]any{
 			"id": "chg-smoke", "app": req["app"], "env": req["env"], "cluster": req["cluster"], "repo": req["repo"],
-			"head": req["head"], "tree_digest": req["tree_digest"], "state": "cleared", "tier": 1,
+			"head": req["head"], "tree_digest": req["treeDigest"], "state": "cleared", "tier": 1,
 			"outage": "allow-and-record", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 		}
 		if deny[app] {
 			ch["id"], ch["state"], ch["deny_reason"] = "chg-denied", "denied", "denied by the test double"
+		}
+		if signs != nil {
+			if err := signs.answer(r.Context(), ch); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		}
 		json.NewEncoder(w).Encode(ch)
 	})
@@ -110,9 +130,18 @@ func main() {
 			w.Write([]byte(`{"error":"a bearer token is required"}`))
 			return
 		}
+		if signs != nil {
+			if ch := signs.read(r.PathValue("id")); ch != nil {
+				json.NewEncoder(w).Encode(ch)
+				return
+			}
+		}
 		w.WriteHeader(http.StatusNotFound)
 		w.Write([]byte(`{"error":"no such change"}`))
 	})
+	if signs != nil {
+		signs.routes(mux, authorized)
+	}
 	if *gitRoot != "" {
 		git, err := exec.LookPath("git")
 		if err != nil {

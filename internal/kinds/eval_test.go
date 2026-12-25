@@ -141,14 +141,25 @@ func TestConsistencyAndBindingRefuse(t *testing.T) {
 	}
 }
 
+// manifest-tree's tiers are still the core's Go; terraform-plan's are its rules (SDK-6), and its fixtures pass.
 func TestBuiltinKindsAreTheCoresCode(t *testing.T) {
-	for n := range BuiltinNames {
-		c, err := Builtin(n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Evaluate(&describe.Description{}); !errors.Is(err, ErrBuiltin) {
-			t.Fatalf("%s: %v", n, err)
+	c, err := Builtin(ManifestTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Evaluate(&describe.Description{}); !errors.Is(err, ErrBuiltin) {
+		t.Fatalf("%s: %v", ManifestTree, err)
+	}
+	tf, err := Builtin(TerraformPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tf.Builtin || len(tf.ItemRules) == 0 || len(tf.Tests) == 0 {
+		t.Fatalf("terraform-plan is a kind with rules and fixtures: %+v", tf.Kind)
+	}
+	for _, r := range tf.RunTests() {
+		if !r.OK() {
+			t.Errorf("terraform-plan fixture %s: %s", r.Name, r.Problem)
 		}
 	}
 }

@@ -15,24 +15,16 @@ import (
 // exceptionsSection builds one row per exception, in classes. Gate records (deploy.exception, deploy.degraded,
 // break-glass, deploy.revoke) and observations seen and not cleared both land here. The empty-list sentence is
 // decided last, and only the coverage statement's WindowVerified lets it print.
-func (b *builder) exceptionsSection(pk *Packet) {
-	var rows []Exception
-	bgClose := map[string]Record{} // break-glass id -> its close record
-	for _, r := range b.c.records {
-		if str(r, "tool") == gate.ToolBreakglassClose {
-			bgClose[str(obj(r, "breakglass"), "id")] = r
-		}
-	}
-	laterClear := func(change string, after int64) string {
-		for _, r := range b.c.records[after+1:] {
-			if str(r, "tool") == "deploy.clear" && changeKey(r) == change && str(obj(r, "change"), "id") != "" {
-				b.extra[seqOf(r)] = true
-				return fmt.Sprintf("re-cleared at seq %d", seqOf(r))
-			}
+func (b *builder) exceptionsSection() section {
+	var rows, observed []Exception // the gate's, then the observations'
+	laterClear := func(seq int64) string {
+		if at, ok := b.c.recleared[seq]; ok {
+			return fmt.Sprintf("re-cleared at seq %d", at)
 		}
 		return ""
 	}
-	for _, r := range b.sel {
+	add := func(r Record) {
+		observed = b.observationRows(observed, r)
 		tool, seq := str(r, "tool"), seqOf(r)
 		cluster, env := place(r)
 		subj := strings.Trim(str(r, "app")+" "+env, " ")
@@ -63,7 +55,7 @@ func (b *builder) exceptionsSection(pk *Packet) {
 					row.Resolution += " (" + w + ")"
 				}
 				rows = append(rows, row)
-				continue
+				return
 			}
 			switch kind {
 			case gate.KindAttemptedRefused:
@@ -77,8 +69,8 @@ func (b *builder) exceptionsSection(pk *Packet) {
 			switch {
 			case row.Window != "":
 				row.Resolution = "inside break-glass window " + row.Window
-			case laterClear(changeKey(r), seq) != "":
-				row.Resolution = laterClear(changeKey(r), seq)
+			case laterClear(seq) != "":
+				row.Resolution = laterClear(seq)
 			default:
 				row.Resolution = "none recorded"
 			}
@@ -86,14 +78,18 @@ func (b *builder) exceptionsSection(pk *Packet) {
 			// read as an observation row's is: the newest record about the seq wins, with its cause and who set it. It
 			// takes precedence over "none recorded" and over a later re-clear; a break-glass window still shows in
 			// row.Window.
-			if rr, ok := b.resolved[seq]; ok && (row.Class == ClassOutOfBand) {
+			if row.Class != ClassOutOfBand {
+				rows = append(rows, row)
+				return
+			}
+			if rr, ok := b.about(b.c.resolved, seq); ok {
 				s := obj(rr, "resolution")
 				row.Resolution = str(s, "state")
 				row.Cause = str(s, "cause")
 				row.ResolutionSeq = ptr(seqOf(rr))
 				row.ResolvedBy = orDefault(str(s, "by"), str(obj(rr, "provider"), "name"))
 				row.ResolutionNote = str(s, "note")
-				b.extra[seqOf(rr)] = true
+				b.c.extra[seqOf(rr)] = true
 			}
 			rows = append(rows, row)
 		case gate.KindDegraded:
@@ -110,14 +106,14 @@ func (b *builder) exceptionsSection(pk *Packet) {
 			id := str(bg, "id")
 			res := "open at the end of the window, not yet reconciled"
 			detail := short(r["reason"], 200)
-			if cl, ok := bgClose[id]; ok {
-				res = fmt.Sprintf("closed (%s) at seq %d: %v changes reported in the window", str(obj(cl, "breakglass"), "closed_by"), seqOf(cl), cl["reported"])
+			if cl, ok := b.c.closes[id]; ok {
+				res = fmt.Sprintf("closed (%s) at seq %d: %v changes reported in the window", cl.by, cl.seq, cl.reported)
 			}
 			rows = append(rows, Exception{Class: ClassBreakGlass, Seq: seq, TS: b.ts(r), Kind: "window", Source: "gate", Subject: str(r, "target"),
 				Actor: str(r, "principal"), Diff: "until " + str(bg, "expires_at"), Resolution: res, Detail: detail, Window: id, Coverage: str(r, "coverage"), OperationalClass: opClass(r)})
 		case "deploy.revoke":
 			rows = append(rows, Exception{Class: ClassTokens, Seq: seq, TS: b.ts(r), Kind: "token-revoked", Source: "gate", Subject: changeKey(r),
-				Detail: short(r["result"], 200), Resolution: orDefault(laterClear(changeKey(r), seq), "token revoked; no later clearance in the window"), OperationalClass: opClass(r)})
+				Detail: short(r["result"], 200), Resolution: orDefault(laterClear(seq), "token revoked; no later clearance in the window"), OperationalClass: opClass(r)})
 		default:
 			if str(r, "coverage") == coverageUnavailable && !isObserved(tool) && tool != gate.KindDegraded && tool != gate.KindException {
 				rows = append(rows, Exception{Class: ClassDegraded, Seq: seq, TS: b.ts(r), Kind: "outage-read", Source: "runtime", Subject: str(r, "tool"),
@@ -135,7 +131,11 @@ func (b *builder) exceptionsSection(pk *Packet) {
 			}
 		}
 	}
-	rows = foldSameChange(append(rows, b.observationRows()...))
+	return section{add, func(pk *Packet) { b.exceptions(pk, append(rows, observed...)) }}
+}
+
+func (b *builder) exceptions(pk *Packet, rows []Exception) {
+	rows = foldSameChange(rows)
 	sort.SliceStable(rows, func(i, j int) bool {
 		ci, cj := classIndex(rows[i].Class), classIndex(rows[j].Class)
 		if ci != cj {
@@ -220,71 +220,68 @@ func exceptionDiff(x map[string]any) string {
 	return strings.Join(parts, "; ")
 }
 
-// observationRows are the observations seen and not cleared in the window and scope, and the observations whose
-// correlation did not clear them.
-func (b *builder) observationRows() []Exception {
-	var rows []Exception
-	for _, r := range b.sel {
-		if str(r, "tool") != evidence.KindObservation {
-			continue
-		}
-		seq := seqOf(r)
-		cov := "unassessed"
-		if a, ok := b.assessed[seq]; ok {
-			cov = str(a, "coverage")
-		}
-		monitoring := false
-		if t, ok := num(r["tier"]); ok && t == 3 && verifiedField(r, "tier") {
-			monitoring = true
-		}
-		if cov == evidence.CoverageAuthorizedAndVerified && !monitoring {
-			continue
-		}
-		ac, rs, act := obj(r, "action"), obj(r, "resource"), obj(r, "actor")
-		res := str(rs, "kind")
-		if n := orDefault(str(rs, "name"), str(rs, "id")); n != "" {
-			res += "/" + n
-		}
-		row := Exception{Seq: seq, TS: b.ts(r), Source: "observation", Scope: str(r, "scope"), Subject: res, Actor: str(act, "subject"),
-			Kind: cov, Coverage: cov, OperationalClass: opClass(r)}
-		row.Diff = strings.TrimSpace(str(ac, "api") + " " + short(r["state_change"], 160))
-		row.key = observe.KubeObjectKey(str(r, "scope"), str(rs, "kind"), str(rs, "namespace"), orDefault(str(rs, "name"), str(rs, "id")))
-		if ok, has := ac["succeeded"].(bool); has && !ok {
-			row.Detail = "the operation did not succeed: " + str(ac, "refused_reason")
-		}
-		switch {
-		case monitoring:
-			row.Class = ClassMonitoring
-		case cov == evidence.CoverageBreakGlass:
-			row.Class = ClassBreakGlass
-		case cov == evidence.CoverageAttemptedRefused:
-			row.Class = ClassRefused
-		default:
-			row.Class = ClassOutOfBand
-		}
-		row.Resolution = "none recorded"
-		if rr, ok := b.resolved[seq]; ok {
-			s := obj(rr, "resolution")
-			row.Resolution = str(s, "state")
-			row.Cause = str(s, "cause")
-			row.ResolutionSeq = ptr(seqOf(rr))
-			row.ResolvedBy = orDefault(str(s, "by"), str(obj(rr, "provider"), "name"))
-			row.ResolutionNote = str(s, "note")
-		}
-		if selfVerified(r) {
-			row.SourceVerified, row.VerifiedBy = true, "self"
-		} else if _, ok := b.verified[seq]; ok {
-			row.SourceVerified, row.VerifiedBy = true, "later"
-		}
-		rows = append(rows, row)
-		// A provider that named what an operation belongs to (a grant, a plan, a task, a run) and still left it
-		// uncleared failed to correlate it: the claim did not hold.
-		if c := obj(r, "correlation"); len(c) > 0 && cov != evidence.CoverageAuthorizedAndVerified {
-			cr := row
-			cr.Class, cr.Kind = ClassCorrelation, "correlation-not-corroborated"
-			cr.Detail = "correlation claimed " + short(c, 160) + ", the assessment is " + cov
-			rows = append(rows, cr)
-		}
+// observationRows adds the row of an observation seen and not cleared, and a second one when its correlation did not
+// clear it.
+func (b *builder) observationRows(rows []Exception, r Record) []Exception {
+	if str(r, "tool") != evidence.KindObservation {
+		return rows
+	}
+	seq := seqOf(r)
+	cov := "unassessed"
+	if a, ok := b.about(b.c.assessed, seq); ok {
+		cov = str(a, "coverage")
+	}
+	monitoring := false
+	if t, ok := num(r["tier"]); ok && t == 3 && verifiedField(r, "tier") {
+		monitoring = true
+	}
+	if cov == evidence.CoverageAuthorizedAndVerified && !monitoring {
+		return rows
+	}
+	ac, rs, act := obj(r, "action"), obj(r, "resource"), obj(r, "actor")
+	res := str(rs, "kind")
+	if n := orDefault(str(rs, "name"), str(rs, "id")); n != "" {
+		res += "/" + n
+	}
+	row := Exception{Seq: seq, TS: b.ts(r), Source: "observation", Scope: str(r, "scope"), Subject: res, Actor: str(act, "subject"),
+		Kind: cov, Coverage: cov, OperationalClass: opClass(r)}
+	row.Diff = strings.TrimSpace(str(ac, "api") + " " + short(r["state_change"], 160))
+	row.key = observe.KubeObjectKey(str(r, "scope"), str(rs, "kind"), str(rs, "namespace"), orDefault(str(rs, "name"), str(rs, "id")))
+	if ok, has := ac["succeeded"].(bool); has && !ok {
+		row.Detail = "the operation did not succeed: " + str(ac, "refused_reason")
+	}
+	switch {
+	case monitoring:
+		row.Class = ClassMonitoring
+	case cov == evidence.CoverageBreakGlass:
+		row.Class = ClassBreakGlass
+	case cov == evidence.CoverageAttemptedRefused:
+		row.Class = ClassRefused
+	default:
+		row.Class = ClassOutOfBand
+	}
+	row.Resolution = "none recorded"
+	if rr, ok := b.about(b.c.resolved, seq); ok {
+		s := obj(rr, "resolution")
+		row.Resolution = str(s, "state")
+		row.Cause = str(s, "cause")
+		row.ResolutionSeq = ptr(seqOf(rr))
+		row.ResolvedBy = orDefault(str(s, "by"), str(obj(rr, "provider"), "name"))
+		row.ResolutionNote = str(s, "note")
+	}
+	if selfVerified(r) {
+		row.SourceVerified, row.VerifiedBy = true, "self"
+	} else if _, ok := b.c.verified[seq]; ok {
+		row.SourceVerified, row.VerifiedBy = true, "later"
+	}
+	rows = append(rows, row)
+	// A provider that named what an operation belongs to (a grant, a plan, a task, a run) and still left it
+	// uncleared failed to correlate it: the claim did not hold.
+	if c := obj(r, "correlation"); len(c) > 0 && cov != evidence.CoverageAuthorizedAndVerified {
+		cr := row
+		cr.Class, cr.Kind = ClassCorrelation, "correlation-not-corroborated"
+		cr.Detail = "correlation claimed " + short(c, 160) + ", the assessment is " + cov
+		rows = append(rows, cr)
 	}
 	return rows
 }
@@ -357,19 +354,19 @@ func selfVerified(r Record) bool {
 // observedSection is the freeze and incident views' observed changes: every observation in the window and scopes, in
 // time order, with how each was assessed and resolved and whether its source was verified. The packet view leaves it
 // out (its exceptions section lists what was not cleared).
-func (b *builder) observedSection(pk *Packet) {
+func (b *builder) observedSection() section {
 	if b.p.View != ViewFreeze && b.p.View != ViewIncident {
-		return
+		return section{done: func(*Packet) {}}
 	}
 	oc := &ObservedChanges{Rows: []ObservedChange{}}
-	for _, r := range b.sel {
+	add := func(r Record) {
 		if str(r, "tool") != evidence.KindObservation {
-			continue
+			return
 		}
 		oc.Count++
 		if len(oc.Rows) >= MaxObservedChanges {
 			oc.Truncated = true
-			continue
+			return
 		}
 		seq := seqOf(r)
 		ac, rs, act := obj(r, "action"), obj(r, "resource"), obj(r, "actor")
@@ -383,10 +380,10 @@ func (b *builder) observedSection(pk *Packet) {
 		if ok, has := ac["succeeded"].(bool); has {
 			row.Succeeded = &ok
 		}
-		if a, ok := b.assessed[seq]; ok {
+		if a, ok := b.about(b.c.assessed, seq); ok {
 			row.Coverage = str(a, "coverage")
 		}
-		if rr, ok := b.resolved[seq]; ok {
+		if rr, ok := b.about(b.c.resolved, seq); ok {
 			s := obj(rr, "resolution")
 			row.Resolution, row.Cause = str(s, "state"), str(s, "cause")
 			row.ResolvedBy = orDefault(str(s, "by"), str(obj(rr, "provider"), "name"))
@@ -394,10 +391,10 @@ func (b *builder) observedSection(pk *Packet) {
 		}
 		if selfVerified(r) {
 			row.SourceVerified, row.VerifiedBy = true, "self"
-		} else if _, ok := b.verified[seq]; ok {
+		} else if _, ok := b.c.verified[seq]; ok {
 			row.SourceVerified, row.VerifiedBy = true, "later"
 		}
 		oc.Rows = append(oc.Rows, row)
 	}
-	pk.Observed = oc
+	return section{add, func(pk *Packet) { pk.Observed = oc }}
 }

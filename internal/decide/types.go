@@ -44,8 +44,8 @@ type EvaluationRequest struct {
 
 // Subject is the authenticated caller.
 type Subject struct {
-	Type       string            `json:"type"` // "principal"
-	ID         string            `json:"id"`   // the principal id records name
+	Type       string            `json:"type"`               // "principal"
+	ID         string            `json:"id" maxbytes:"2048"` // the principal id records name
 	Properties SubjectProperties `json:"properties"`
 }
 
@@ -71,7 +71,7 @@ type ActionProperties struct {
 	// session.open: the requested limits exactly as sent (absent or null: none).
 	Limits json.RawMessage `json:"limits,omitempty"`
 	// session.open: the task id asked for.
-	TaskID string `json:"task_id,omitempty"`
+	TaskID string `json:"task_id,omitempty" maxbytes:"256"`
 	// session.open: set when a trigger (schedule, event) opens the session; the subject is then "trigger:<name>".
 	Trigger string `json:"trigger,omitempty"`
 	// session.open: a person's run (Gateway.run_agent: a portal's Run, or the person's own token), opened as the
@@ -86,7 +86,7 @@ type ActionProperties struct {
 // definition's name (session.open).
 type Resource struct {
 	Type string `json:"type"`
-	ID   string `json:"id"`
+	ID   string `json:"id" maxbytes:"512"`
 }
 
 // Context is the state the decision reads. The gateway holds it; the engine reads only this.
@@ -94,7 +94,7 @@ type Context struct {
 	// Now is the decision's clock; the engine never reads one.
 	Now time.Time `json:"now"`
 	// SessionID is the session the caller named (tool.call, model.call, session.spawn).
-	SessionID string `json:"session_id,omitempty"`
+	SessionID string `json:"session_id,omitempty" maxbytes:"256"`
 	// Session is that session's state (for session.spawn, the parent's). Absent: no such session.
 	Session *SessionState `json:"session,omitempty"`
 	// Scope is what the session's definition allows (tool.call, session.spawn).
@@ -102,7 +102,7 @@ type Context struct {
 	// Agent is the definition asked for: session.open's, or session.spawn's child. Absent: no such definition.
 	Agent *AgentDef `json:"agent,omitempty"`
 	// NewSessionID is the id the caller gives the session this opens (session.open, session.spawn).
-	NewSessionID string `json:"new_session_id,omitempty"`
+	NewSessionID string `json:"new_session_id,omitempty" maxbytes:"256"`
 	// Hold is the active hold on the agent's triggers (a triggered session.open).
 	Hold *Hold `json:"hold,omitempty"`
 	// Live is the live top-level session of this agent and task id, which a triggered session.open dedupes onto.
@@ -113,11 +113,11 @@ type Context struct {
 
 // SessionState is a session as the gateway holds it (session.Session.to_record's fields that decisions read).
 type SessionState struct {
-	ID        string    `json:"id"`
-	Principal string    `json:"principal"`
-	Agent     string    `json:"agent"`
-	TaskID    string    `json:"task_id"`
-	ParentID  *string   `json:"parent_id"`
+	ID        string    `json:"id" maxbytes:"256"`
+	Principal string    `json:"principal" maxbytes:"2048"`
+	Agent     string    `json:"agent" maxbytes:"512"`
+	TaskID    string    `json:"task_id" maxbytes:"256"`
+	ParentID  *string   `json:"parent_id" maxbytes:"256"`
 	Depth     int       `json:"depth"`
 	Limits    Limits    `json:"limits"`
 	Used      Budgets   `json:"used"`
@@ -167,18 +167,18 @@ type Scope struct {
 
 // AgentDef is the part of an agent definition a session.open or session.spawn reads.
 type AgentDef struct {
-	Name           string  `json:"name"`
+	Name           string  `json:"name" maxbytes:"512"`
 	Kind           string  `json:"kind"`
 	IdentityType   string  `json:"identity_type"` // delegated or workload
-	ServiceAccount *string `json:"service_account"`
+	ServiceAccount *string `json:"service_account" maxbytes:"2048"`
 	Limits         Limits  `json:"limits"`
 }
 
 // Hold is an active hold on an agent's triggers (control.Hold).
 type Hold struct {
-	By     string    `json:"by"`
+	By     string    `json:"by" maxbytes:"2048"`
 	Until  time.Time `json:"until"`
-	Reason string    `json:"reason"`
+	Reason string    `json:"reason" maxbytes:"4096"`
 }
 
 // Models is the deployment's model routing.

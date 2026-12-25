@@ -73,6 +73,12 @@ jobs:
           set -euo pipefail
           go test -count=1 -v -run '^TestPerEventPathUnderOneMillisecond$' ./internal/observe/pipeline | tee "$RUNNER_TEMP/per-event.log"
           grep -E '^--- PASS: TestPerEventPathUnderOneMillisecond ' "$RUNNER_TEMP/per-event.log"
+      # The heap a packet of 100,000 records needs (SC-14). The race detector changes it, so the test skips above; its PASS
+      # line is required here.
+      - run: |
+          set -euo pipefail
+          go test -count=1 -v -run '^TestPacketHeapIsBounded$' ./cmd/clearance | tee "$RUNNER_TEMP/packet-heap.log"
+          grep -E '^--- PASS: TestPacketHeapIsBounded ' "$RUNNER_TEMP/packet-heap.log"
       # A change row stored by 0.73.0 is redacted on read through a real Postgres (jsonb rewrites the row's text). The test skips
       # without a database, so its PASS line is required here.
       - run: |

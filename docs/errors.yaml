@@ -7,6 +7,13 @@
 # that carries the code), meaning, cause, fix, source.
 codes:
   # ---- DG: the deployment gate (internal/gate, internal/kinds) --------------------------------------------------
+  - code: DG-APPLY-PATH
+    component: gate
+    where: HTTP 403 on registering a change
+    meaning: "The target requires a verified apply path at tier 2 and above, and the change does not show one."
+    cause: "The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today."
+    fix: "Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path)."
+    source: internal/gate/applypath.go
   - code: DG-APPROVER-AUTOMATION
     component: gate
     where: HTTP 403 on clear
@@ -457,232 +464,246 @@ codes:
     cause: "It was issued for another packet, or for a part of the packet other than the one asked for."
     fix: "Use the credential for this packet and part, or ask for a delivery that covers it."
     source: internal/server/assurance.go
-  # ---- CMP: the Argo CD plugin (providers/argocd/cmp/errors.go; meaning and fix from the generated table in docs/install-argocd-plugin.md) ----
+  # ---- CMP: the Argo CD plugin (providers/argocd/cmp/errors.go; meaning and fix from the generated table in docs/install-argocd-plugin/troubleshooting.md) ----
   - code: CMP-FAULT-BUSY
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-BUSY: <summary>"
     meaning: "Every render slot (`CLEARANCE_CMP_MAX_RENDERS`) stayed busy for the render's whole wall time."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Raise `CLEARANCE_CMP_MAX_RENDERS` or the repo-server's resources; check for slow renders."
-    source: providers/argocd/cmp/errors.go (CodeFaultBusy) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultBusy) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-CONFIG
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-CONFIG: <summary>"
     meaning: "A sidecar setting is missing or malformed (including `CLEARANCE_CHART_REPOS` unset)."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Run `doctor`; fix the named setting."
-    source: providers/argocd/cmp/errors.go (CodeFaultConfig) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultConfig) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-CORE-RESPONSE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-CORE-RESPONSE: <summary>"
     meaning: "The core answered something the plugin cannot read."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Check `CLEARANCE_URL` points at the core, not a proxy page."
-    source: providers/argocd/cmp/errors.go (CodeFaultCoreResponse) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultCoreResponse) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-INTERNAL
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-INTERNAL: <summary>"
     meaning: "The plugin's own failure with no more specific code: its scratch files, writing the output, an unexpected error."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Check the pod's `/tmp` (full, read-only); report it if it persists."
-    source: providers/argocd/cmp/errors.go (CodeFaultInternal) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultInternal) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-PANIC
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-PANIC: <summary>"
     meaning: "The plugin panicked (a bug); it was recovered."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Report it with the detail line."
-    source: providers/argocd/cmp/errors.go (CodeFaultPanic) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultPanic) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-SANDBOX
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-SANDBOX: <summary>"
     meaning: "`CLEARANCE_CMP_NETNS=require` and the private network namespace cannot be created, or `CLEARANCE_CMP_FS_SANDBOX=require` and Landlock is unavailable, or (at start) the render steps' processes cannot be contained (`PR_SET_CHILD_SUBREAPER` refused, `/proc` unreadable)."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Fix the seccomp profile or the kernel, or set `try`."
-    source: providers/argocd/cmp/errors.go (CodeFaultSandbox) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultSandbox) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-TIMEOUT
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TIMEOUT: <summary>"
     meaning: "The render ran out of time: its wall time (`CLEARANCE_CMP_RENDER_TIMEOUT`), or the time left before the core's reserved call."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Check egress to the chart repository; see `CLEARANCE_CMP_RENDER_TIMEOUT` and `CLEARANCE_CMP_CALL_TIMEOUT`."
-    source: providers/argocd/cmp/errors.go (CodeFaultTimeout) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultTimeout) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-TOKEN
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOKEN: <summary>"
     meaning: "The token file could not be read; nothing was sent."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Check the projected token volume; `doctor` `token`."
-    source: providers/argocd/cmp/errors.go (CodeFaultToken) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultToken) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-TOOL
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>"
     meaning: "`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory)."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Check the image and the container's memory limit."
-    source: providers/argocd/cmp/errors.go (CodeFaultTool) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultTool) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-WAIT-IMAGE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-WAIT-IMAGE: <summary>"
     meaning: "A change is held for people but `CLEARANCE_WAIT_IMAGE` is not set, so no wait Job."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
     fix: "Set `CLEARANCE_WAIT_IMAGE`; the `hold:` line links the change."
-    source: providers/argocd/cmp/errors.go (CodeFaultWaitImage) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeFaultWaitImage) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-DEP-CHART-FETCH
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-FETCH: <summary>"
     meaning: "The chart's tag resolved on the remote but the fetch then failed."
     cause: "Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render."
     fix: "Check the chart host; retry."
-    source: providers/argocd/cmp/errors.go (CodeDepChartFetch) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeDepChartFetch) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-DEP-CHART-UNREACHABLE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-UNREACHABLE: <summary>"
     meaning: "`git` or the chart's host could not be reached to resolve the tag, and the fetch failed."
     cause: "Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render."
     fix: "Check the chart host and egress."
-    source: providers/argocd/cmp/errors.go (CodeDepChartUnreachable) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeDepChartUnreachable) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-FETCH
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-FETCH: <summary>"
     meaning: "The chart's tag does not exist on its repository (or no lookup ran and the clone failed)."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Check `chartRevision`; the sidecar has no git credential."
-    source: providers/argocd/cmp/errors.go (CodeRenderFetch) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderFetch) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-HELM
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-HELM: <summary>"
     meaning: "`helm template` failed on the chart and values."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the chart or values; vendor dependencies under `charts/`."
-    source: providers/argocd/cmp/errors.go (CodeRenderHelm) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderHelm) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-KUSTOMIZE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-KUSTOMIZE: <summary>"
     meaning: "`kustomize build` failed."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the kustomization; keep bases in the repository."
-    source: providers/argocd/cmp/errors.go (CodeRenderKustomize) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderKustomize) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-LIMIT-CPU
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-CPU: <summary>"
     meaning: "A render step used more CPU time than `CLEARANCE_CMP_RENDER_MAX_CPU`."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix a runaway template, or raise the setting."
-    source: providers/argocd/cmp/errors.go (CodeRenderLimitCPU) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitCPU) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-LIMIT-MEMORY
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-MEMORY: <summary>"
     meaning: "A render step needed more memory than `CLEARANCE_CMP_RENDER_MAX_MEMORY`."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Raise the setting (and the container's memory limit), or shrink the render."
-    source: providers/argocd/cmp/errors.go (CodeRenderLimitMemory) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitMemory) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-LIMIT-OUTPUT
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-OUTPUT: <summary>"
     meaning: "A step's output, or the rendered manifests, went over `CLEARANCE_CMP_RENDER_MAX_OUTPUT`."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Shrink the render, or raise the setting."
-    source: providers/argocd/cmp/errors.go (CodeRenderLimitOutput) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitOutput) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-LIMIT-TEMP
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-TEMP: <summary>"
     meaning: "The render's scratch space, or one file in it, went over `CLEARANCE_CMP_RENDER_MAX_TEMP`."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Shrink the chart repository's checkout, or raise the setting."
-    source: providers/argocd/cmp/errors.go (CodeRenderLimitTemp) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitTemp) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-PARAMS
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-PARAMS: <summary>"
     meaning: "A plugin parameter (`PARAM_*`) or Argo CD variable is missing or malformed."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the Application's `plugin.parameters`."
-    source: providers/argocd/cmp/errors.go (CodeRenderParams) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderParams) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-REFUSED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-REFUSED: <summary>"
     meaning: "A source the platform does not allow, or a symlink or path that leaves its repository."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the source or list it in `CLEARANCE_CHART_REPOS`."
-    source: providers/argocd/cmp/errors.go (CodeRenderRefused) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderRefused) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-REVISION
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-REVISION: <summary>"
     meaning: "`ARGOCD_APP_REVISION` is not a full commit, or the source repository has no owner/name."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Refresh the Application."
-    source: providers/argocd/cmp/errors.go (CodeRenderRevision) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderRevision) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-SOURCES
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-SOURCES: <summary>"
     meaning: "Generic mode: the Application's sources do not render, or use a feature the plugin refuses. Generic mode does not tell an unreachable host from a bad source."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the source, or leave the app ungated."
-    source: providers/argocd/cmp/errors.go (CodeRenderSources) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderSources) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-RENDER-TREE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-TREE: <summary>"
     meaning: "The render cannot be hashed: no objects, too many, a duplicate, an ambiguous YAML scalar."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the render; quote the scalar."
-    source: providers/argocd/cmp/errors.go (CodeRenderTree) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderTree) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
+  - code: CMP-REFUSED-ANSWER
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-ANSWER: <summary>"
+    meaning: "The core answered about another app, environment, cluster, repository or tree than the plugin asked about."
+    cause: "Something other than your core answers at CLEARANCE_URL, or a proxy in between mixes up its answers. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check that `CLEARANCE_URL` is your core."
+    source: providers/argocd/cmp/errors.go (CodeRefusedAnswer) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-BY-CORE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
     meaning: "The core refused the registration (4xx): the token's audience, not a verifier, a bad request."
     cause: "The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is, or the plugin stayed over the core's rate limit (429) past its retries. A refusal is never worked around, so the plugin never falls back."
     fix: "See the messages below; `doctor` `core-auth`."
-    source: providers/argocd/cmp/errors.go (CodeRefusedByCore) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedByCore) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-DEGRADED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: <summary>"
     meaning: "The change is in degraded mode, not cleared."
     cause: "Clearance has the change in degraded mode and has not cleared it. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
-    source: providers/argocd/cmp/errors.go (CodeRefusedDegraded) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedDegraded) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-DENIED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: <summary>"
     meaning: "The change is denied."
     cause: "Clearance decided the change and denied it. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
-    source: providers/argocd/cmp/errors.go (CodeRefusedDenied) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedDenied) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-EXCEPTION
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: <summary>"
     meaning: "The change is under a deploy exception, not cleared."
     cause: "The change is under a deploy exception and has not been cleared. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
-    source: providers/argocd/cmp/errors.go (CodeRefusedException) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedException) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-EXPIRED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: <summary>"
     meaning: "The change's clearance expired."
     cause: "The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link; clear it again."
-    source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-OUTAGE-HOLD
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"
     meaning: "The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered."
     cause: "Nothing said no: the plugin could not reach the core, and it remembers no unexpired cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once a call to the core succeeds; a 5xx such as 503 still counts as unreachable."
     fix: "Restore the core; `doctor` `core`."
-    source: providers/argocd/cmp/errors.go (CodeRefusedOutageHold) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedOutageHold) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-STATE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: <summary>"
     meaning: "The change is in another state that does not sync."
     cause: "The change is in a state that does not sync and has no code of its own; the `hold:` link shows which. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
-    source: providers/argocd/cmp/errors.go (CodeRefusedState) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedState) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-SUPERSEDED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>"
     meaning: "A newer change replaced it."
     cause: "A newer head registered a change that replaced this one, which was still holding or cleared: a new head on the same pull request, or, for a pushed commit, one for the same app, environment and cluster. A superseded change is never cleared. A decision is never worked around, so the plugin never falls back."
     fix: "Sync the newer commit."
-    source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   # ---- R: the decide engine's rule ids, a denied call's context.rule (internal/decide/core.json and sessions.go; R021 and later belong to policy packs that are not in this repository) ----
+  - code: CMP-REFUSED-TOKEN
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-TOKEN: <summary>"
+    meaning: "The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository."
+    cause: "The core's signing key was replaced and the plugin's trusted key was not, the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token."
+    source: providers/argocd/cmp/errors.go (CodeRefusedToken) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: R000
     component: agent-path
     where: "a denied call: context.rule in the decision, and the rule in the evidence record"

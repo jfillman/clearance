@@ -9,7 +9,9 @@
 //   - verifying the clearance token against the core's keys (GET /v1/keys, cached and refetched once for an unknown
 //     key id) and verifying a signed grant feed with the same keys;
 //   - workload sign-in: a projected Kubernetes service-account token, GitHub Actions OIDC, GitLab CI OIDC;
-//   - the outage rule: the client's outage policy, then the gate's action for a known tier and hold for an unknown one;
+//   - the outage rule: the client's outage policy, then the gate's action for a known tier and hold for an unknown one,
+//     or for every tier when the gate pins the core's key or requires a token, unless it already holds a valid signed
+//     token for that exact change;
 //   - a durable outbox for the gate's reports (deploy.exception, deploy.degraded): one fsynced file per report,
 //     replayed in order, never disabled.
 //
@@ -35,7 +37,8 @@
 // terraform-plan is registered through those kinds' own request shapes; a description of any other kind (one the
 // core loads from a signed pack, SDK-2) is registered as the description itself. Outcome reports what an apply did
 // (deploy.outcome, through the outbox). docs/gate-sdk.md is the guide; `clearance gate` (docs/cli-gate.md) is a gate
-// built on this package.
+// built on this package. Config.TrustedKeys and TrustedThumbprints pin the core's token key
+// (docs/gate/trust-model.md).
 //
 // Stability: Beta (docs/consumers.md): usable and kept working, but the exported API may change in a minor release
 // with a CHANGELOG entry and no deprecation period.

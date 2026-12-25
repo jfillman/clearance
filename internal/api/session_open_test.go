@@ -4,7 +4,6 @@ package api
 // instead of first building the list of every task's first open, whose cost grows with every session ever opened.
 
 import (
-	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
@@ -111,16 +109,20 @@ func recordSeqs(rs []Record) []any {
 	return out
 }
 
-// 100 000 opened tasks. The statement timeout is a third of what building the list of their first opens takes on this
-// machine, so the list is cancelled by it, and the reads that look up task by task, which do not build it, are not.
+// 10 000 opened tasks. A read that builds the list of their first opens reads all 10 000 session.open records; one that
+// looks up task by task reads a few dozen. Postgres's own tuple counts say which (rows its scans returned or fetched,
+// filtered out ones too), for the statement each method of the store really sends, on any machine.
 func TestScopedReadsDoNotReadEveryOpen(t *testing.T) {
-	const tasks = 100000
+	const tasks = 10000
 	dsn := newDB(t)
 	st, err := pg.Open(bg, dsn, pg.Options{Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	if err := st.BuildIndexes(bg); err != nil { // on the empty table, so no build adds to the counts below
+		t.Fatal(err)
+	}
+	st.Close()
 	conn, err := pgx.Connect(bg, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -132,82 +134,96 @@ func TestScopedReadsDoNotReadEveryOpen(t *testing.T) {
 	    jsonb_build_object('session', 's-' || i/2, 'task_id', 't-' || i/2, 'agent', 'helper', 'seq', i, 'ts', '2026-11-01T00:00:00Z',
 	      'tool', CASE WHEN i % 2 = 0 THEN 'session.open' ELSE 'catalog.read' END,
 	      'principal', CASE WHEN (i/2) % 2 = 0 THEN 'user:ann' ELSE 'user:bob' END,
-	      'caller', jsonb_build_object('principal', CASE WHEN (i/2) % 2 = 0 THEN 'gateways/one' ELSE 'gateways/two' END),
-	      'detail', CASE WHEN i % 2 = 0 THEN repeat(md5(i::text), 100) ELSE '' END),
+	      'caller', jsonb_build_object('principal', CASE WHEN (i/2) % 2 = 0 THEN 'gateways/one' ELSE 'gateways/two' END)),
 	    now()
 	  FROM generate_series(0, $1::int - 1) i`, 2*tasks); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.BuildIndexes(bg); err != nil { // waits for, or does, the build Open started
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(bg, "ANALYZE clearance_evidence"); err != nil {
 		t.Fatal(err)
 	}
-	task := "t-" + strconv.Itoa(tasks-2) // even: ann's and gateways/one's
-	list := func(rd *PG, v *Viewer) error {
-		sql, args := evidenceSQL(EvidenceFilter{Task: task, Outcomes: OutcomesInclude}, v, 10, nil, false)
-		_, err := rd.records(bg, sql, args)
-		return err
+	read := func() (n int64) {
+		if err := conn.QueryRow(bg, "SELECT seq_tup_read + COALESCE(idx_tup_fetch, 0) FROM pg_stat_user_tables WHERE relname = 'clearance_evidence'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
-	last := int64(2*tasks - 3) // the call of the last even task, which ann and gateways/one own
+	// counted runs one read on its own reader and returns the records Postgres read for it (a backend reports its counts
+	// when its session ends). Every read here reads some record, so a count that never arrives fails.
+	counted := func(t *testing.T, fn func(rd *PG)) int64 {
+		t.Helper()
+		rdr, err := pg.OpenReader(bg, dsn, pg.Options{MaxConns: 1, Logger: quiet})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rdr.Close()
+		before := read()
+		fn(&PG{R: rdr})
+		rdr.Close()
+		for i := 0; i < 50; i++ {
+			if after := read(); after > before {
+				return after - before
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatal("Postgres reported no record read")
+		return 0
+	}
+	task := "t-" + strconv.Itoa(tasks-2) // even: ann's and gateways/one's
+	last := int64(2*tasks - 3)           // the call of that task
 	for _, c := range []struct {
 		v     *Viewer
 		index string
 	}{{&Viewer{Person: "user:ann"}, SessionOpenIndex}, {&Viewer{Role: RoleSessionReader, Person: "gateways/one"}, SessionOpenCallerIndex}} {
 		v, index := c.v, c.index
 		t.Run(v.Person, func(t *testing.T) {
-			untimed := openReader(t, dsn)
-			if err := list(untimed, v); err != nil { // once to fill the cache
-				t.Fatal(err)
+			// the reference: the statement with the list reads every open, so the counts can tell the two apart
+			n := counted(t, func(rd *PG) {
+				sql, args := evidenceSQL(EvidenceFilter{Task: task, Outcomes: OutcomesInclude}, v, 10, nil, false)
+				if rs, err := rd.records(bg, sql, args); err != nil || len(rs) != 2 {
+					t.Fatalf("with the list: %d records, %v", len(rs), err)
+				}
+			})
+			t.Logf("with the list: %d records read", n)
+			if n < tasks {
+				t.Fatalf("the list of %d first opens read %d records: the counts do not tell the two apart", tasks, n)
 			}
-			start := time.Now()
-			if err := list(untimed, v); err != nil {
-				t.Fatal(err)
-			}
-			took := time.Since(start)
-			t.Logf("with the list: %s", took)
-			if took < 150*time.Millisecond {
-				t.Fatalf("the list of %d first opens took %s: the chain is too small to tell the two apart", tasks, took)
-			}
-			rdr, err := pg.OpenReader(bg, dsn, pg.Options{MaxConns: 1, StatementTimeout: took / 3, Logger: quiet})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer rdr.Close()
-			rd := &PG{R: rdr}
-			err = list(rd, v)
-			var pe *pgconn.PgError
-			if !errors.As(err, &pe) || pe.Code != "57014" {
-				t.Fatalf("the list of %d first opens should be cancelled by a statement timeout of %s, got %v", tasks, took/3, err)
-			}
-			for name, read := range map[string]func() (int, error){
-				"page": func() (int, error) {
+			for _, r := range []struct {
+				name string
+				want int
+				read func(rd *PG) (int, error)
+			}{
+				{"page", 10, func(rd *PG) (int, error) {
 					rs, err := rd.Evidence(bg, EvidenceFilter{Outcomes: OutcomesInclude}, v, 10, nil)
 					return len(rs), err
-				},
-				"task": func() (int, error) {
+				}},
+				{"task", 2, func(rd *PG) (int, error) {
 					rs, err := rd.Evidence(bg, EvidenceFilter{Task: task, Outcomes: OutcomesInclude}, v, 10, nil)
-					return 5 * len(rs), err // its two records, counted to 10 with the others
-				},
-				"one": func() (int, error) {
+					return len(rs), err
+				}},
+				{"one", 1, func(rd *PG) (int, error) {
 					r, err := rd.EvidenceOne(bg, last, v)
 					if r == nil {
 						return 0, err
 					}
-					return 10, err
-				},
-				"count of a task": func() (int, error) {
+					return 1, err
+				}},
+				{"count of a task", 2, func(rd *PG) (int, error) { // its two tools
 					cs, err := rd.Counts(bg, EvidenceFilter{Task: task, Outcomes: OutcomesInclude}, v, "tool")
-					return 5 * len(cs), err
-				},
+					return len(cs), err
+				}},
 			} {
-				start := time.Now()
-				n, err := read()
-				if err != nil || n != 10 {
-					t.Errorf("%s: %d, %v", name, n, err)
-				}
-				t.Logf("%s: %s", name, time.Since(start))
+				t.Run(r.name, func(t *testing.T) {
+					n := counted(t, func(rd *PG) {
+						if got, err := r.read(rd); err != nil || got != r.want {
+							t.Fatalf("%d, %v; want %d", got, err, r.want)
+						}
+					})
+					t.Logf("%d records read", n)
+					if n > 100 {
+						t.Errorf("read %d records of %d: it must not read every session.open", n, 2*tasks)
+					}
+				})
 			}
 			sql, args := evidenceSQL(EvidenceFilter{Outcomes: OutcomesInclude}, v, 10, nil, true)
 			rows, err := conn.Query(bg, "EXPLAIN "+sql, args...)

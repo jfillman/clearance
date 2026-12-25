@@ -167,6 +167,9 @@ gate:
   # A change to any other environment is cleared at tier 0 (reason unprotected) and recorded. Empty: EVERY
   # environment is protected (fail closed): list them to let the rest through.
   protectedEnvironments: []
+  # Reserved (SDK-10, experimental): the targets that will require a verified apply path at tier 2 and above. The core
+  # records no apply path as verified yet, so the chart refuses to render with a value here. Leave it empty.
+  requireVerifiedApplyPath: []
   # CLEARANCE_KIND_PACKS: signed kind packs (clearance.kind/v1) the core loads on top of its built-in kinds, comma-separated.
   # Each entry is a path to a pack file mounted in the core pod (core.extraVolumes / core.extraVolumeMounts) with its Sigstore
   # bundle beside it at <file>.sigstore.json, or source:<name>, a source configured in policy.sources (CLEARANCE_BUNDLE_SOURCES;
@@ -594,9 +597,15 @@ core:
   maxClockSkew: ""
   correlation:
     # CLEARANCE_CORRELATION_BUSINESS_KEY (OC-1): the one W3C baggage key whose value a decision's record keeps as the claimed
-    # business_ref (its SHA-256, or the value itself for a caller whose provider has intent_capture full). "": no baggage is
-    # read. The W3C traceparent header is always read into the claimed trace_id and span_id.
+    # business_ref (its HMAC-SHA-256, or the value itself for a caller whose provider has intent_capture full). "": no
+    # baggage is read. The W3C traceparent header is always read into the claimed trace_id and span_id.
     businessKey: ""
+    # CLEARANCE_CORRELATION_HMAC_KEY_FILE (OC-3): an existing Secret holding at least 32 random bytes, the key of that
+    # HMAC, mounted read-only for the core and the api at /etc/clearance/correlation/<key>. The chart never creates it.
+    # Required with businessKey.
+    hmacKey:
+      existingSecret: ""
+      key: hmac-key
   # CLEARANCE_VERIFY_INTERVAL: the wait between two background passes that re-verify the whole evidence chain (it starts when
   # a pass ends), a Go duration of at least 1h ("": 24h). The core starts from a signed verified checkpoint and verifies only the records after it, so this pass
   # is what finds a record edited in place: after it the core refuses every write (503) and /readyz names the bad record. A
@@ -937,6 +946,11 @@ extauthz:
   # How long one decision may take, as a Go duration. The adapter denies when the core has not answered by then; set the
   # gateway filter's own timeout a little above it, and its failure_mode_allow false.
   timeout: 2s
+  # How many Check calls one pod holds at once, over all connections. A call over it is refused before its message is
+  # read (gRPC RESOURCE_EXHAUSTED: the gateway denies it; nothing is recorded) and logged. The default comes from the
+  # memory limit below: a worst-case call is counted as 4 MiB, and half of 128Mi is 64 MiB, so 16. To raise it, raise
+  # resources.limits.memory too, by about 8Mi for each call more.
+  maxCallsInFlight: 16
   # Where the adapter reads the agent's identity, in order: the ext_authz context extension of that name (set by the
   # gateway's own route configuration, so a client cannot), the downstream certificate's principal (attributes.source.principal),
   # and, only when agentHeader is set, that request header (set it only where the gateway sets the header from a token it verified).

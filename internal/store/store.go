@@ -60,6 +60,17 @@ type SuspectGuard interface {
 // ErrNotFound is returned by single-row reads.
 var ErrNotFound = errors.New("store: not found")
 
+// IDTooLongError is an append the database refused because an identifier is too long for the index over it. Nothing
+// was written. It names the record's field, "" when the database does not say which, and never holds the value.
+type IDTooLongError struct{ Field string }
+
+func (e *IDTooLongError) Error() string {
+	if e.Field == "" {
+		return "an identifier is too long to index"
+	}
+	return e.Field + " is too long to index"
+}
+
 // ServingObject names one serving object (an InferenceService) of a target across API versions: its API group (the
 // part of apiVersion before the "/", "" for the core group), kind, namespace and name. store.Reader.LatestModel
 // matches it against a registration record's serving_models entries (CF-43).
@@ -73,6 +84,16 @@ type ServingObject struct{ Group, Kind, Namespace, Name string }
 // reason then says "model is" as it does for a first registration, which is the fail-safe outcome. The hold does not
 // depend on the read, and naming a model from further back would risk naming one long since replaced.
 const LatestModelWindow = 500
+
+// StateCleared is the state of a cleared change (gate.StateCleared; the store cannot import the gate).
+//
+// A change once written in it is ever cleared (CF-45), whatever state follows: cleared to superseded or exception is
+// final, so the state alone cannot tell. The store keeps that beside the change (on Postgres the
+// clearance_changes.ever_cleared column, set by PutChange and, for rows written before the column existed,
+// backfilled in the background from the chain's deploy.clear records whose change state is cleared). Until a row is
+// backfilled, and for a change with no row, the same chain records answer. A row whose state is
+// cleared counts whatever the column says (a core that does not know the column may have cleared it). LatestModel reads it.
+const StateCleared = "cleared"
 
 // APIGroup is the API group of an apiVersion: the part before the "/", or "" when there is none.
 func APIGroup(apiVersion string) string {
@@ -292,12 +313,14 @@ type Reader interface {
 	// LatestConfig is the newest deploy.config record the principal wrote (the last enforcement mode recorded for it).
 	// ErrNotFound when there is none.
 	LatestConfig(ctx context.Context, principal string) (Record, error)
-	// LatestModel is the newest admitted registration record of a pushed commit (pr 0) of the target (its change's app,
-	// env and cluster) whose serving_models names object: a deploy.request whose change was not denied, or a
-	// record-only deploy.recorded (record-only is never refused). A pull request's check registration and a denied one
-	// are skipped, and so are the records of change except (a re-registration of a change, or a refresh of the same
-	// commit, does not read itself). Only the target's newest LatestModelWindow records with serving_models are
-	// looked at: an object named only further back reads as ErrNotFound. ErrNotFound when there is none.
+	// LatestModel is the newest registration record of a pushed commit (pr 0) of the target (its change's app, env and
+	// cluster) whose serving_models names object and whose model ran: a deploy.request whose change was ever cleared
+	// (see StateCleared), or a record-only deploy.recorded (record-only is never refused). A change held and then denied,
+	// expired or superseded never ran, so its registration is skipped (CF-45); one cleared and then superseded ran,
+	// and counts. A pull request's check registration and a registration denied at once are skipped, and so are the
+	// records of change except (a re-registration of a change, or a refresh of the same commit, does not read itself).
+	// Only the target's newest LatestModelWindow records with serving_models are looked at: an object named only
+	// further back reads as ErrNotFound. ErrNotFound when there is none.
 	LatestModel(ctx context.Context, app, env, cluster string, object ServingObject, except string) (Record, error)
 	// HasOutcome is whether any record names the decision at seq as its outcome_of.seq: the one-outcome-per-decision
 	// check, answered by the outcome index on a Postgres store and by a scan in memory.

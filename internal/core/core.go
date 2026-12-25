@@ -37,6 +37,10 @@
 //	                              comma-separated <cluster glob>/<env glob> entries: the environments the gate
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
+//	CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
+//	                              reserved (SDK-10, experimental): the targets that will require a verified apply path at
+//	                              tier 2 and above. The core records no apply path as verified yet, so it refuses to start
+//	                              with a value. Leave it unset
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
@@ -51,8 +55,11 @@
 //	                              names as the policy decision point; unset, that route is 404. Never taken from a
 //	                              request (ParseAuthzenPublicURL)
 //	CLEARANCE_CORRELATION_BUSINESS_KEY  the one W3C baggage key whose value an evaluation's record keeps as business_ref
-//	                              (a SHA-256 of it unless the caller's provider has intent_capture full); unset: no
+//	                              (its HMAC-SHA-256 unless the caller's provider has intent_capture full); unset: no
 //	                              baggage is read
+//	CLEARANCE_CORRELATION_HMAC_KEY_FILE
+//	                              a file of at least 32 random bytes, the key of that HMAC. The core does not start
+//	                              with the business key set and this unset
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -143,6 +150,7 @@ import (
 	"github.com/jfillman/clearance/internal/attestor"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/bundles"
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/deprecation"
@@ -204,6 +212,8 @@ type Config struct {
 	AuthzenPublicURL string
 	// CorrelationBusinessKey is server.Options.CorrelationBusinessKey (CLEARANCE_CORRELATION_BUSINESS_KEY).
 	CorrelationBusinessKey string
+	// CorrelationHMACKey is server.Options.CorrelationHMACKey, read from CLEARANCE_CORRELATION_HMAC_KEY_FILE.
+	CorrelationHMACKey []byte
 	// PacketReadsPerHour is server.Options.PacketReadsPerHour (CLEARANCE_PACKET_READS_PER_HOUR): 0 the default (60),
 	// negative unlimited.
 	PacketReadsPerHour int
@@ -325,6 +335,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.Gate.Protected, err = gate.ParseProtected(list(get("CLEARANCE_PROTECTED_ENVIRONMENTS", ""))); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_PROTECTED_ENVIRONMENTS: %w", err)
 	}
+	if v := list(get("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", "")); len(v) > 0 {
+		// Nothing is recorded verified yet, so a listed target would refuse every change at tier 2 and above: say so
+		// now, not at someone's hold.
+		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set (%s), and this version cannot meet it: the core records "+
+			"every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would "+
+			"be refused. Unset it (chart: gate.requireVerifiedApplyPath; docs/cli-gate.md, The apply path)", strings.Join(v, ","))
+	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < gate.MinBreakglassTTL || d > gate.MaxBreakglassTTL {
@@ -385,6 +402,14 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.CorrelationBusinessKey, err = ParseCorrelationBusinessKey(get("CLEARANCE_CORRELATION_BUSINESS_KEY", "")); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_CORRELATION_BUSINESS_KEY: %w", err)
+	}
+	if path := get(correlation.EnvHMACKeyFile, ""); path != "" {
+		if cfg.CorrelationHMACKey, err = correlation.ReadKey(path); err != nil {
+			return cfg, fmt.Errorf("%s: %w", correlation.EnvHMACKeyFile, err)
+		}
+	}
+	if cfg.CorrelationBusinessKey != "" && len(cfg.CorrelationHMACKey) == 0 {
+		return cfg, correlation.ErrNoKey
 	}
 	if cfg.MaxClockSkew, err = ParseMaxClockSkew(get("CLEARANCE_MAX_CLOCK_SKEW", "")); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_MAX_CLOCK_SKEW: %w", err)
@@ -977,6 +1002,7 @@ func (c *Core) wire(ctx context.Context) error {
 		}
 		c.App = app
 		g.OnAnswered = append(g.OnAnswered, app.Poke)
+		g.ApplyPathRules, g.ApplyPathAppID = app, app.AppID() // the github-environment apply path (SDK-10)
 	}
 	if cfg.HCPRunTask != nil {
 		c.RunTask = &hcprun.Service{Config: cfg.HCPRunTask, Gate: g, Log: c.log}
@@ -1014,7 +1040,7 @@ func (c *Core) wire(ctx context.Context) error {
 		dirStatus = c.Directory
 	}
 	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, TokenSigning: tokenSigning, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
-		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
+		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, CorrelationHMACKey: cfg.CorrelationHMACKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		RecordsLimit: cfg.RecordsLimit, RecordsInflight: cfg.RecordsInflight,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

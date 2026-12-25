@@ -11,8 +11,8 @@ import (
 
 //go:generate go test -run TestErrorCodeTableIsGenerated -update-docs .
 
-// updateDocs rewrites the error codes table in docs/install-argocd-plugin.md from Codes and codeDocs.
-var updateDocs = flag.Bool("update-docs", false, "rewrite the error codes table in docs/install-argocd-plugin.md")
+// updateDocs rewrites the error codes table in docs/install-argocd-plugin/troubleshooting.md from Codes and codeDocs.
+var updateDocs = flag.Bool("update-docs", false, "rewrite the error codes table in docs/install-argocd-plugin/troubleshooting.md")
 
 // codeDoc is the guide's text for one code: what it means and what to do. The code and the class in a row come from
 // Codes (errors.go), so a new code must be added there and here, and the table follows.
@@ -147,6 +147,14 @@ var codeDocs = map[string]codeDoc{
 		`The core refused the registration (4xx): the token's audience, not a verifier, a bad request.`,
 		"See the messages below; `doctor` `core-auth`.",
 	},
+	CodeRefusedToken: {
+		`The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository.`,
+		"Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token.",
+	},
+	CodeRefusedAnswer: {
+		`The core answered about another app, environment, cluster, repository or tree than the plugin asked about.`,
+		"Check that `CLEARANCE_URL` is your core.",
+	},
 }
 
 const (
@@ -192,7 +200,7 @@ func TestErrorCodeTableIsGenerated(t *testing.T) {
 			t.Errorf("codeDocs has %s, which is not a code", code)
 		}
 	}
-	path := filepath.Join("..", "..", "..", "docs", "install-argocd-plugin.md")
+	path := filepath.Join("..", "..", "..", "docs", "install-argocd-plugin", "troubleshooting.md")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -212,5 +220,5 @@ func TestErrorCodeTableIsGenerated(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("the error codes table in docs/install-argocd-plugin.md is out of date: run `go generate ./providers/argocd/cmp`")
+	t.Fatal("the error codes table in docs/install-argocd-plugin/troubleshooting.md is out of date: run `go generate ./providers/argocd/cmp`")
 }

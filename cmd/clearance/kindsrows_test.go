@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -280,8 +281,89 @@ func TestKindsLintWarnsOnARaisingFieldsUnderRow(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "warning           row db:replicas raises to tier 3 with fieldsUnder") {
 		t.Fatalf("%d %q", code, out)
 	}
-	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1}}
+	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1, "class": []any{"availability"}}}
 	if code, out, _ := runCLI("kinds", "lint", writeJSON(t, "nowarn.json", p)); code != 0 || strings.Contains(out, "warning") {
 		t.Fatalf("a lowering row: %d %q", code, out)
+	}
+}
+
+// Samples whose names meet, one of them another's name with a number, each get a fixture of their own.
+func TestGateInitNamesEveryFixtureOnce(t *testing.T) {
+	dir := t.TempDir()
+	args := []string{"gate", "init", "--tool", "x", "--out", filepath.Join(dir, "out")}
+	for i, name := range []string{"first/a-3.json", "first/a.json", "second/a.json"} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`[{"type": "t", "id": "id-%d", "action": "create"}]`, i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--sample", path)
+	}
+	if code, out, errw := runCLI(args...); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "out", "fixtures"))
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%v %v", files, err)
+	}
+}
+
+// A number is one type to gate init and to the gate, however the tool writes it: the pack init writes has the row.
+func TestGateInitReadsNumbersAsTheGateDoes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.json")
+	if err := os.WriteFile(path, []byte(`[{"type": 1.0, "id": "x", "action": "create"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pack.json"))
+	var k kinds.Kind
+	if err != nil || json.Unmarshal(raw, &k) != nil {
+		t.Fatal(err)
+	}
+	if len(k.Rows) != 1 || !slices.Equal(k.Rows[0].When.Type, []string{"1"}) {
+		t.Fatalf("%+v", k.Rows)
+	}
+}
+
+// Rule names that are the same up to the limit stay apart, and within it.
+func TestGateInitKeepsRuleNamesWithinTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.json")
+	long := strings.Repeat("a", 70)
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(`[{"type": "%s1", "id": "x", "action": "create"}, {"type": "%s2", "id": "y", "action": "create"}]`, long, long)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pack.json"))
+	var k kinds.Kind
+	if err != nil || json.Unmarshal(raw, &k) != nil || len(k.Rows) != 2 {
+		t.Fatal(err, string(raw))
+	}
+	if a, b := k.Rows[0].Name, k.Rows[1].Name; a == b || len(a) > 60 || len(b) > 60 {
+		t.Fatalf("%q and %q", a, b)
+	}
+}
+
+// The items expression gate init writes compiles for a list under any member name, CEL's own words too.
+func TestGateInitWritesAnItemsExpressionThatCompiles(t *testing.T) {
+	for _, member := range []string{"true", "false", "null", "in", "as", "for", "changes", "a-b"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "s.json")
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`{%q: [{"type": "t", "id": "x", "action": "create"}]}`, member)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+			t.Fatalf("%s: %d %q %q", member, code, out, errw)
+		}
+		if _, err := generic.Load(filepath.Join(dir, "gate.yaml")); err != nil {
+			t.Errorf("%s: %v", member, err)
+		}
 	}
 }

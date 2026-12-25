@@ -19,7 +19,13 @@ type CacheEntry struct {
 	Outage    string    `json:"outage"` // allow-and-record or hold: what to do with this tree while the core is unreachable
 	Tree      string    `json:"tree"`
 	CachedAt  time.Time `json:"cachedAt"`
-	ExpiresAt time.Time `json:"expiresAt"` // the clearance's own expiry: never served after it
+	ExpiresAt time.Time `json:"expiresAt"` // the clearance's own expiry, and its token's when one is required: never served after it
+	// Token is the clearance token (its DSSE envelope) and Keys the JWKS of the keys it names, when the plugin requires a
+	// token (trust.go): checked again on every use, so an entry somebody wrote into the directory is not believed.
+	Token json.RawMessage `json:"token,omitempty"`
+	// Render is the signed render statement of a cleared change that has no live token any more; Token is then empty.
+	Render json.RawMessage `json:"render,omitempty"`
+	Keys   json.RawMessage `json:"keys,omitempty"`
 }
 
 // Cache is a directory of entries, one file per (app, env, cluster, tree). Only a cleared change is cached.

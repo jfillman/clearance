@@ -123,6 +123,29 @@ func TestExtauthzRefusesWithoutSubjects(t *testing.T) {
 	}
 }
 
+func TestExtauthzMaxCallsInFlight(t *testing.T) {
+	const name = "CLEARANCE_EXTAUTHZ_MAX_CALLS"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "16"},
+		{[]string{"--set", "extauthz.maxCallsInFlight=1"}, "1"},
+		{[]string{"--set", "extauthz.maxCallsInFlight=10000"}, "10000"},
+	} {
+		objs := render(t, append([]string{"-f", valuesFile("extauthz-values.yaml")}, tc.args...)...)
+		if got := env(container(t, find(objs, "Deployment", "t-clearance-extauthz")))[name]; got != tc.want {
+			t.Errorf("%v: %s = %q, want %q", tc.args, name, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "10001", "many"} {
+		out, err := helm(t, "-f", valuesFile("extauthz-values.yaml"), "--set", "extauthz.maxCallsInFlight="+bad)
+		if err == nil || !strings.Contains(out+err.Error(), "extauthz.maxCallsInFlight") {
+			t.Errorf("%s: want a refusal naming extauthz.maxCallsInFlight; got %v %q", bad, err, out)
+		}
+	}
+}
+
 func TestExtauthzNetworkPolicy(t *testing.T) {
 	objs := render(t, "-f", valuesFile("extauthz-values.yaml"))
 	np := find(objs, "NetworkPolicy", "t-clearance-extauthz")

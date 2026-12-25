@@ -314,6 +314,9 @@ func (e *Env) ExceptionsResolve(ctx context.Context, args []string) int {
 		fs.BoolVar(&plan, "plan", false, "print the requests that would be sent and send nothing (needs no core URL)")
 		fs.BoolVar(&yes, "yes", false, "do not ask for confirmation")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("scope", "kind", "tool", "app", "since", "until")
+	}
 	if ee != nil {
 		return e.finish("exceptions resolve", ee)
 	}
@@ -614,6 +617,9 @@ func (e *Env) BreakglassList(ctx context.Context, args []string) int {
 	s, pos, ee := e.begin("breakglass list", "[--cluster C]", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&cluster, "cluster", "", "only this cluster")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("cluster")
+	}
 	if ee != nil {
 		return e.finish("breakglass list", ee)
 	}

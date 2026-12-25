@@ -265,7 +265,8 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 256
                           },
                           "description": "Resource types whose tag-only update stays tier 2."
                         }
@@ -279,7 +280,8 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 256
                           },
                           "description": "More tier-3 resource types."
                         }

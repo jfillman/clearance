@@ -61,10 +61,10 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 
 | api.py operation | Path | Go `clearance api` |
 |---|---|---|
-| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400) |
+| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` (OC-1) and `business` (a raw business value, matched by its keyed hash: [evidence.md](evidence.md#trace-and-business-correlation-oc-1)) |
 | getEvidence | `GET /v1/evidence/{seq}` | **ported** |
 | verifyEvidence | `GET /v1/evidence/verify` | **ported** (auditors) |
-| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter, adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
+| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter but `business` (a 400), adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
 | getPolicy | `GET /v1/policy` | **ported** |
 | explainPolicy | `GET /v1/policy/explain` | **ported** (`decide.(*Engine).Trace`) |
 | listReceipts | `GET /v1/receipts` | **ported**; adds `installation` (C-10) |
@@ -414,7 +414,7 @@ gateway, never by the App), the receipts of pull requests that installation chec
   viewer may read (`changeVisible`, on the change as stored). A **feed reader** gets clearance events of its clusters
   only (a cue to re-read its signed feed sooner than its interval; the feed stays the authority), and
   `types=records` is 403 for it (and for a `notifier`). A **record reader** (beta) gets every record and asks for
-  `types=records` ([below](#the-record-reader-role-beta)).
+  `types=records` ([below](record-reader.md)).
 - Cost and bounds: one poller per replica reads the chain's head every second while any stream is open (an indexed
   `ORDER BY seq DESC LIMIT 1`) and wakes the streams only when it moves; each stream then reads what is new for its
   viewer in batches of 200 by `seq`. At most 64 streams per replica and 8 per caller (503 with `Retry-After`), a
@@ -485,7 +485,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
   to `outcomes=exclude`, one per decision or event, and say so in the answer (`"outcomes": "exclude"`); `include`
   counts both, `only` the outcomes. The list defaults to `include` (every record; `exclude` and `only` filter).
   v0-draft rows have no outcomes, so every count over them is unchanged.
-- **Counts take every list filter** (`task`, `session`, `principal`, `rule` too). api.py ignored them, so a portal's
+- **Counts take every list filter but `business`**, which is a 400 (`task`, `session`, `principal`, `rule` too). api.py ignored them, so a portal's
   Evidence page total with a rule filter counted every rule; now it counts what the list shows.
 - **Strict queries**: an unknown or repeated parameter is 400; `since`/`until` on evidence must be ISO times; `/v1/clearances` and `/v1/clearances/counts` both refuse an unknown `state` or a non-ISO `since` (api.py counted them as nothing).
   Comparison is still as text against the record's `ts`, as api.py, so a `ts` with no fraction sorts after every
@@ -653,7 +653,7 @@ All list endpoints are cursor-paginated (`limit`, max 200; `after`), newest firs
 | `GET /v1/evidence` | records filtered by `task`, `session`, `agent`, `tool`, `principal`, `decision`, `rule`, `app`, `since`, `until`; cursor is `seq` |
 | `GET /v1/evidence/{seq}` | one record, with its hash and assurance state; every served record is in the clearance.evidence/v1 shape, a v0-draft row with the `provider` and `subject` the api derived named in `projected` ([evidence.md](evidence.md)) |
 | `GET /v1/evidence/verify` | the chain checked from genesis (or `from`/`to`): `ok`, `count`, `head`, first bad `seq` |
-| `GET /v1/evidence/counts` | records you may see counted by `by` (rule, tool, agent, app, decision, coverage), same filters as the list: the 7-day hits on the Policy page. `by=cost` sums what runs cost instead, `per` task tree (default), session, agent or principal ([cost counts](#cost-counts-bycost)) |
+| `GET /v1/evidence/counts` | records you may see counted by `by` (rule, tool, agent, app, decision, coverage), same filters as the list but `business`: the 7-day hits on the Policy page. `by=cost` sums what runs cost instead, `per` task tree (default), session, agent or principal ([cost counts](#cost-counts-bycost)) |
 | `GET /v1/policy` | the policy in force: deny rules in evaluation order (id, name, CEL, message, hint, and the bundle it came from as `pack`), the tool registry with tiers, `core` plus the loaded bundles as `packs` |
 | `GET /v1/policy/explain` | "would this be allowed?": `agent`, `tool`, `args` (JSON); the real policy on a fresh session of that definition, the decision and every rule's verdict in order (the path). Records nothing, spends nothing |
 | `GET /v1/receipts` | PR receipts (`repo`, `pr`): what Clearance's agents opened, the commit, the paths |
@@ -811,7 +811,7 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
 | `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
-| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([below](#the-record-reader-role-beta)) |
+| `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([below](record-reader.md)) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
@@ -875,31 +875,9 @@ visibility starts with the release that records `app` (v0.13.0); the owner and t
 "Agent activity" view (`GET /v1/evidence?app=<app>`). Reads are not themselves recorded as evidence (they change nothing); they are logged
 and counted.
 
-### The record-reader role (beta)
-
-A program that copies the evidence chain elsewhere follows the record stream; [clearance-otel](core/otel.md) is one, and
-the chart's `otelExport.enabled` adds its service account. An `auditor` credential would do it, but
-an auditor also reads every change with its clearance token. `CLEARANCE_API_RECORD_READERS` (chart:
-`api.recordReaders`, empty by default) lists principal globs of service accounts that may:
-
-- **read `GET /v1/stream?types=records`**: every record, as stored, with no viewer scoping. Records only: no clearance
-  event, change, token or grant feed. Records name people and what they did, so give the role only where that may go;
-- **nothing else.** Any other `types`, or none, is a 403, as is every other route, `whoami` included. The routes that
-  ask no token (the contract and the public keys) answer it as they answer anyone. It may not name a person in the
-  on-behalf-of header. It reads a mirrored stream only if that stream's registration names it, as any caller would
-  ([sync.md](sync.md#reading-a-stream)).
-
-Start with `after=-1` to copy the whole chain, or with no cursor to follow from the head, which the stream names first.
-
-**Give the reader its own service account.** Name that account in the setting: a glob that covers a whole namespace or
-cluster gives every service account there the whole evidence chain, and the start-up check refuses only globs with no
-literal character. A route takes the first role it admits, so a principal that is also a `notifier` or a `feed` reader
-is that on the stream and is refused records. One that is also an `auditor` keeps the auditor's read. A person is never
-a record reader. A glob of `*`, or one with no literal character, is refused at start-up (and at render).
-
 ## The contract
 
-`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.2.0), generated from the Go
+`contract/clearance-api.json` is an **OpenAPI 3.1** document since C-10 (info.version 1.6.0), generated from the Go
 route table and answer types (`go generate ./internal/api`, `tools/contract -api`; `TestTheCommittedContractIsCurrent`
 fails when it drifts, and checks that every route is in it with its roles and query parameters and that every
 `$ref` resolves). The route table stays the source. Each operation carries `x-clearance-roles` (the roles that may

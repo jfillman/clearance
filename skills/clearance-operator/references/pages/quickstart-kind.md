@@ -45,7 +45,7 @@ values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STAT
 It installs the **latest published release** of Clearance (the chart `oci://ghcr.io/jfillman/charts/clearance` and the
 images `ghcr.io/jfillman/clearance-cmp` and `clearance-wait`). Pin another with `CLEARANCE_VERSION=v0.68.0`. The Argo
 CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, see
-[the guide's prerequisites](https://docs.clearancehq.dev/install-argocd-plugin.md#prerequisites)).
+[the guide's prerequisites](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#prerequisites)).
 
 ## What happens
 
@@ -65,7 +65,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
    `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
-   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin.md#run-doctor-first)).
+   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
@@ -102,7 +102,7 @@ change, and that change is cleared. `hack/quickstart-kind.sh cleanup` and a new 
 - The plugin does not stop a sync by itself; the admission policy and the Argo CD agent do
   ([the guide](https://docs.clearancehq.dev/install-argocd-plugin.md)). The quickstart installs the plugin only.
 - It renders a public example repository over the internet; a failed `git` fetch from `github.com` shows as
-  `CMP-DEP-*` or `CMP-RENDER-FETCH` ([error codes](https://docs.clearancehq.dev/install-argocd-plugin.md#error-codes)).
+  `CMP-DEP-*` or `CMP-RENDER-FETCH` ([error codes](https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md#error-codes)).
 
 ## If it fails
 
@@ -113,4 +113,4 @@ kind v0.32.0 (its template syntax changed); the script does not use it, and kind
 Common causes: the container runtime has too little memory (Argo CD's repo-server pod stays `Pending` or restarts);
 an image pull is rate limited (rerun); `github.com` is not reachable from the cluster. A refused or failed render shows
 its stable code in the Application's `ComparisonError`: look it up in the
-[error codes table](https://docs.clearancehq.dev/install-argocd-plugin.md#error-codes).
+[error codes table](https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md#error-codes).

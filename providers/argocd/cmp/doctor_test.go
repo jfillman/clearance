@@ -21,6 +21,7 @@ type doctorStubCore struct {
 	srv    *httptest.Server
 	nonGet int
 	want   string // the bearer it accepts; "" accepts any
+	signs  string // tokenSigning in GET /readyz ("": the core does not say)
 	status int    // /v1/clearances/ status for an accepted token (default 404)
 }
 
@@ -35,6 +36,8 @@ func newDoctorStubCore(t *testing.T, want string) *doctorStubCore {
 		switch {
 		case r.URL.Path == "/healthz":
 			w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/readyz" && f.signs != "":
+			w.Write([]byte(`{"ready":true,"tokenSigning":` + f.signs + `}`))
 		case strings.HasPrefix(r.URL.Path, "/v1/clearances/"):
 			if f.want != "" && r.Header.Get("Authorization") != "Bearer "+f.want {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -168,6 +171,8 @@ func rewrite(p, content string) {
 
 func TestDoctorAllGood(t *testing.T) {
 	f := newDoctorFixture(t)
+	f.env["CLEARANCE_TRUSTED_KEY_THUMBPRINTS"] = pinnedByDoctor
+	f.core.signs = `{"enabled":true,"keyId":"` + pinnedByDoctor + `"}`
 	cs, out, code := f.run(t)
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
@@ -188,6 +193,35 @@ func TestDoctorAllGood(t *testing.T) {
 	}
 	if !strings.HasSuffix(strings.TrimSpace(out), "doctor: 12 ok, 0 warn, 0 fail") && !strings.Contains(out, "0 warn, 0 fail") {
 		t.Errorf("summary line: %s", out)
+	}
+}
+
+// pinnedByDoctor has the shape of a thumbprint; no key has it.
+var pinnedByDoctor = strings.Repeat("A", 43)
+
+// The trusted-key check: a warning with no pin, a failure when the core signs with another key, signs nothing, or
+// serves no trusted key.
+func TestDoctorTrustedKey(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pin, signs, level, says string
+	}{
+		"no pin":               {"", "", levelWarn, "no trusted key is set"},
+		"another key":          {pinnedByDoctor, `{"enabled":true,"keyId":"` + strings.Repeat("B", 43) + `"}`, levelFail, "is not a trusted key"},
+		"the core signs none":  {pinnedByDoctor, `{"enabled":false}`, levelFail, "signs no clearance token"},
+		"no trusted key found": {pinnedByDoctor, "", levelFail, "key"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDoctorFixture(t)
+			if tc.pin != "" {
+				f.env["CLEARANCE_TRUSTED_KEY_THUMBPRINTS"] = tc.pin
+			}
+			f.core.signs = tc.signs
+			cs, _, code := f.run(t)
+			doctorWant(t, cs, "trusted-key", tc.level, tc.says)
+			if (code == 1) != (tc.level == levelFail) {
+				t.Errorf("exit %d", code)
+			}
+		})
 	}
 }
 
@@ -687,5 +721,25 @@ func TestReadArgoVersionDoesNotRun(t *testing.T) {
 	}
 	if _, err := ReadArgoVersion(os.DevNull); err == nil {
 		t.Error("a non-binary gave a version")
+	}
+}
+
+// Each trust setting that is wrong names itself and says what to write.
+func TestDoctorTrustSettingFixes(t *testing.T) {
+	for name, tc := range map[string]struct{ value, fix string }{
+		"CLEARANCE_REQUIRE_TOKEN":           {"maybe", "is true or false"},
+		"CLEARANCE_TRUSTED_KEY_THUMBPRINTS": {"abc", "comma-separated list"},
+		"CLEARANCE_TRUSTED_KEY_FILE":        {"/no/such/file", "PEM or JWKS"},
+	} {
+		f := newDoctorFixture(t)
+		f.env[name] = tc.value
+		cs, _, code := f.run(t)
+		found := false
+		for _, c := range cs {
+			found = found || (c.Level == levelFail && strings.Contains(c.Msg, name) && strings.Contains(c.Fix, tc.fix))
+		}
+		if !found || code != 1 {
+			t.Errorf("%s: exit %d, %+v", name, code, cs)
+		}
 	}
 }

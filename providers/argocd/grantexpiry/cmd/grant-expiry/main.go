@@ -59,7 +59,7 @@ func run() error {
 	fs := flag.NewFlagSet("grant-expiry", flag.ContinueOnError)
 	var (
 		mode          = fs.String("mode", env("CLEARANCE_GRANT_EXPIRY_MODE", "audit"), "audit (always allow; warn and annotate what enforce would refuse) or enforce (refuse)")
-		argoUser      = fs.String("argocd-user", env("CLEARANCE_ARGOCD_USER", "system:serviceaccount:argocd:argocd-application-controller"), "the Argo CD application controller's username, as the admission policy's matchConditions name it")
+		argoUser      = fs.String("argocd-user", env("CLEARANCE_ARGOCD_USER", "system:serviceaccount:argocd:argocd-application-controller"), "the Argo CD application controller's username, or several separated by commas, as the clearance-protected-writes policy's matchConditions name them")
 		skew          = fs.Duration("skew", 0, "a grant entry stays live this long past its expiresAt (clock-skew allowance; default 0, none)")
 		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain from step 2 the domain's group is read, at this version)")
 		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md); the legacy domain by name: the legacy names. Required unless --grant-api names a group of its own")
@@ -94,6 +94,10 @@ func run() error {
 		return nil
 	}
 	m, err := grantexpiry.ParseMode(*mode)
+	if err != nil {
+		return err
+	}
+	users, err := grantexpiry.ParseUsers(*argoUser)
 	if err != nil {
 		return err
 	}
@@ -150,7 +154,7 @@ func run() error {
 	cache := grantexpiry.NewCache(kube, *maxAge, nil, log)
 	metrics := grantexpiry.NewMetrics(cache.All, m)
 	metrics.SetSynced(cache.Synced)
-	h, err := grantexpiry.NewHandler(grantexpiry.Config{Mode: m, ArgoCDUser: *argoUser, Skew: *skew,
+	h, err := grantexpiry.NewHandler(grantexpiry.Config{Mode: m, ArgoCDUsers: users, Skew: *skew,
 		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform", Product: pm},
 			PreviousURL: *waitPrev}, Product: pm}, cache, metrics, log)
 	if err != nil {

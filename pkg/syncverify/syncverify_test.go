@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -870,5 +871,58 @@ func TestARecordHashIsTheLedgersEntry(t *testing.T) {
 	}
 	if !sv.IsHash(h) || sv.IsHash(strings.ToUpper(h)) || sv.IsHash(h[:63]) {
 		t.Fatal("IsHash")
+	}
+}
+
+// The lines to match are not made here: those of the packet a v0.74.0 core made, and two sealed records with a large
+// integer, a non-ASCII string and a nested object (testdata/sealed-records.jsonl, copied from
+// internal/evidence/testdata/go-extended.jsonl: a Python core sealed the first and the Go core the second).
+func TestRecordBytesAreTheStoredLine(t *testing.T) {
+	var lines []string
+	for file, n := range map[string]int{"testdata/sealed-records.jsonl": 2, "../../testdata/packets/v0.74.0/packet/evidence/records.jsonl": 12} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") // not strings.Lines: a value may hold U+2028
+		if len(got) != n {
+			t.Fatalf("%s: %d records, want %d", file, len(got), n)
+		}
+		if n == 2 {
+			for i, line := range got {
+				if !strings.Contains(line, "123456789012345678901234567890") || !strings.Contains(line, `:{"`) ||
+					!strings.ContainsFunc(line, func(r rune) bool { return r > 127 }) {
+					t.Fatalf("%s: record %d lacks a large integer, a nested object or a non-ASCII string", file, i)
+				}
+			}
+		}
+		lines = append(lines, got...)
+	}
+	for i, line := range lines {
+		rec, f := sv.ParseRecord(i, []byte(line), sv.Limits{})
+		if f != nil {
+			t.Fatal(f)
+		}
+		got, err := sv.RecordBytes(rec)
+		if err != nil || string(got) != line {
+			t.Fatalf("record %d: %v\n got %s\nwant %s", i, err, got, line)
+		}
+		if after, err := canon.Canonical(rec); err != nil || string(after) != line {
+			t.Errorf("record %d: the map was changed: %v", i, err)
+		}
+		for name, change := range map[string]func(map[string]any){
+			"a changed value":        func(m map[string]any) { m["ts"] = "2026-11-02T10:00:09Z" },
+			"the route's assurance":  func(m map[string]any) { m["assurance"] = "verified" },
+			"another hash":           func(m map[string]any) { m["hash"] = strings.Repeat("0", 64) },
+			"no hash":                func(m map[string]any) { delete(m, "hash") },
+			"a hash that is no text": func(m map[string]any) { m["hash"] = nil },
+			"a value with no form":   func(m map[string]any) { m["ts"] = func() {} },
+		} {
+			m := clone(t, rec)
+			change(m)
+			if b, err := sv.RecordBytes(m); err == nil || b != nil {
+				t.Errorf("record %d, %s: %s, %v", i, name, b, err)
+			}
+		}
 	}
 }

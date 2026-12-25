@@ -2,8 +2,6 @@ package server_test
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/server"
 )
 
@@ -59,13 +58,11 @@ func correlationFixture(t *testing.T, key, capture string) *fixture {
 	}
 	cfg := config(t, "")
 	cfg.Providers, cfg.AgentsDir, cfg.CorrelationBusinessKey = ps, dir, key
+	cfg.CorrelationHMACKey = hmacKeyA
 	return newFixture(t, cfg)
 }
 
-func hash256(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
+var hmacKeyA, hmacKeyB = bytes.Repeat([]byte("a"), 32), bytes.Repeat([]byte("b"), 32)
 
 func claimedNotVerified(t *testing.T, r map[string]any, fields ...string) {
 	t.Helper()
@@ -171,14 +168,20 @@ func TestABusinessIDIsHashedByDefaultAndKeptUnderFull(t *testing.T) {
 
 	def := correlationFixture(t, "ticket", "redacted")
 	r := call(def, hdr)
-	if r["business_ref"] != hash256("JIRA-4521") {
-		t.Fatalf("default capture: %v", r["business_ref"])
+	if r["business_ref"] != correlation.Ref(hmacKeyA, "JIRA-4521") || r["business_ref_key"] != correlation.KeyID(hmacKeyA) {
+		t.Fatalf("default capture: %v %v", r["business_ref"], r["business_ref_key"])
 	}
 	claimedNotVerified(t, r, "business_ref")
+	if !slices.Contains(anyStrings(r["verified"]), "business_ref_key") {
+		t.Errorf("the key id is the core's own: %v", r["verified"])
+	}
 
 	full := correlationFixture(t, "ticket", "full")
 	if r := call(full, hdr); r["business_ref"] != "JIRA-4521" {
 		t.Fatalf("full capture: %v", r["business_ref"])
+	}
+	if _, ok := lastForeign(t, full)["business_ref_key"]; ok {
+		t.Fatal("a kept value carries a key id")
 	}
 
 	// No key configured: the baggage is not read.

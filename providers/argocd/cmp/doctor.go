@@ -12,11 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 // `clearance-cmp doctor` is the install preflight (docs/install-argocd-plugin.md, "Run doctor first"): it reads the
@@ -188,6 +190,12 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 			blank["CLEARANCE_CMP_RENDER_CACHE_TTL"] = true
 		}
 	}
+	if _, err := trust.FromEnv(env.Get); err != nil {
+		bad("setting", err.Error(), settingFix(err.Error()))
+		for _, n := range []string{trust.EnvKeyFile, trust.EnvThumbprints, trust.EnvRequire, trust.EnvIssuer} {
+			blank[n] = true
+		}
+	}
 	get := func(k string) string {
 		if blank[k] {
 			return ""
@@ -212,6 +220,10 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 	if cfg.WaitImage == "" {
 		add(levelWarn, "wait-image", "CLEARANCE_WAIT_IMAGE is not set: a change held for people cannot get its PreSync wait Job", "set CLEARANCE_WAIT_IMAGE to the clearance-wait image")
 	}
+	if cfg.Trust.Pin == nil && !blank[trust.EnvKeyFile] {
+		add(levelWarn, "trusted-key", "no trusted key is set: whoever can answer in the core's place can clear a change",
+			"run clearance keys thumbprint against the core and set "+trust.EnvKeyFile+" or "+trust.EnvThumbprints+" (docs/gate/trust-model.md)")
+	}
 	return cfg
 }
 
@@ -229,6 +241,14 @@ func settingFix(msg string) string {
 		return "write it ip=host[,host], or remove it"
 	case strings.Contains(msg, "CLEARANCE_CMP_LINK_BASE"):
 		return "CLEARANCE_CMP_LINK_BASE is the web UI's base URL (https://clearance.example.test), or remove it to link the core's record"
+	case strings.HasPrefix(msg, trust.EnvKeyFile):
+		return trust.EnvKeyFile + " is a file of the core's public keys, PEM or JWKS (clearance keys thumbprint --out), mounted in the sidecar"
+	case strings.HasPrefix(msg, trust.EnvRequire):
+		return trust.EnvRequire + " is true or false; remove it when a trusted key is set, which already requires a token"
+	case strings.HasPrefix(msg, trust.EnvIssuer):
+		return trust.EnvIssuer + " is the core's own CLEARANCE_TOKEN_ISSUER; remove it when the core sets none"
+	case strings.HasPrefix(msg, trust.EnvThumbprints):
+		return trust.EnvThumbprints + " is a comma-separated list of RFC 7638 thumbprints (clearance keys thumbprint)"
 	case strings.Contains(msg, "CLEARANCE_WAIT_IMAGE"):
 		return "give an image reference such as registry.example.test/clearance-wait:v1"
 	}
@@ -349,6 +369,9 @@ func doctorCore(ctx context.Context, env DoctorEnv, cfg Config, tokenOK bool, ad
 		return
 	}
 	add(levelOK, name, shown+" is reachable (GET /healthz)", "")
+	if cfg.Trust.Pin != nil {
+		doctorTrust(ctx, env, cfg, anon, add)
+	}
 	if !tokenOK {
 		add(levelFail, "core-auth", "not checked: there is no usable token file (see the token check)", "fix the token first")
 		return
@@ -371,6 +394,39 @@ func doctorCore(ctx context.Context, env DoctorEnv, cfg Config, tokenOK bool, ad
 	default:
 		add(levelWarn, "core-auth", "the core answered 200 for a change that should not exist", "check CLEARANCE_URL points at a real core")
 	}
+}
+
+// doctorTrust checks that a pinned key is one the core signs with. Both reads need no token. A core that is not ready, or
+// too old to name its signing key, is judged by its key set alone, which also lists keys it no longer signs with.
+func doctorTrust(ctx context.Context, env DoctorEnv, cfg Config, anon *client.Client, add func(level, name, msg, fix string)) {
+	const name = "trusted-key"
+	pinned := cfg.Trust.Pin.Thumbprints()
+	fix := "check that CLEARANCE_URL is your core; if it is, its key was replaced: run clearance keys thumbprint and pin the new key beside the old one"
+	kctx, cancel := context.WithTimeout(ctx, env.Timeout)
+	defer cancel()
+	if rd, err := anon.Readyz(kctx); err == nil && rd.TokenSigning != nil {
+		switch ts := rd.TokenSigning; {
+		case !ts.Enabled:
+			add(levelFail, name, "the core signs no clearance token, so with a trusted key every change is refused", "turn on the core's token signing key, or remove the trusted key")
+		case !slices.Contains(pinned, ts.KeyID):
+			add(levelFail, name, fmt.Sprintf("the core signs with key %q, which is not a trusted key: every change is refused", ts.KeyID), fix)
+		default:
+			add(levelOK, name, "the core signs with the trusted key "+ts.KeyID, "")
+		}
+		return
+	}
+	set, err := anon.Keys(kctx)
+	if err != nil {
+		add(levelFail, name, "the core's keys could not be read: "+err.Error(), "the core must answer GET /v1/keys")
+		return
+	}
+	for _, k := range set.Keys {
+		if slices.Contains(pinned, k.Kid) {
+			add(levelOK, name, "the core serves the trusted key "+k.Kid+" (it did not say which key it signs with)", "")
+			return
+		}
+	}
+	add(levelFail, name, "the core serves no trusted key: every change is refused", fix)
 }
 
 func validCoreURL(s string) bool {

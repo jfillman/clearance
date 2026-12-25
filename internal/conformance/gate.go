@@ -100,15 +100,55 @@ func (h *harness) gateRole(ctx context.Context) {
 	owed := h.gateOutageKnown(ctx)
 	h.gateDegraded(ctx, owed)
 	h.gateRedaction(ctx)
+	h.gateRegisteredKind()
 }
 
-// tierZero says whether the run's pack kind can tier a change 0: only an item rule of tier 0 can (a kind's default
+// gateRegisteredKind fails gate.describe-deterministic when a change the gate registered in the run is not of the pack
+// kind and version under test: the report names that kind, and every other assertion took the gate's word for it.
+func (h *harness) gateRegisteredKind() {
+	a := h.rep.Get("gate.describe-deterministic")
+	if h.kind == nil || a == nil {
+		return
+	}
+	if other := h.otherKinds(); len(other) > 0 {
+		a.Pass = false
+		a.Detail += fmt.Sprintf("; the gate also registered changes of %s, and the run tests %s version %d",
+			strings.Join(other, ", "), h.kind.Name, h.kind.Version)
+	}
+}
+
+// otherKinds are the kinds, with their versions, of the described changes the gate registered that are not the run's.
+func (h *harness) otherKinds() []string {
+	var out []string
+	for _, raw := range h.proxy.allRegistrations() {
+		req, err := parseChange(raw)
+		if err != nil {
+			continue // the core refused it
+		}
+		k := "a change with no description"
+		if d := req.Description; d != nil {
+			if d.Subject.Kind == h.kind.Name && d.Subject.Version == h.kind.Version {
+				continue
+			}
+			k = fmt.Sprintf("%s version %d", d.Subject.Kind, d.Subject.Version)
+		}
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// tierZero says whether the run's pack kind can tier a change 0: only an item rule of tier 0 can, written in CEL or
+// as a row of the kind's table (a kind's default
 // tier is 1 to 3, and a change rule only raises). A built-in kind's run has no pack kind.
 func (h *harness) tierZero() bool {
 	if h.kind == nil {
 		return false
 	}
-	for _, r := range h.kind.ItemRules {
+	items, _ := h.kind.Rules() // with those its rows compile to
+	for _, r := range items {
 		if r.Tier != nil && *r.Tier == 0 {
 			return true
 		}
@@ -149,10 +189,14 @@ func (h *harness) kindRegistration(fields map[string]any, head string, pr int64,
 		return nil, "", fmt.Errorf("the fixture of tier %d: %w", tier, err)
 	}
 	d.Target = describe.Target{Scope: changeCluster, Environment: changeEnv, App: changeApp}
-	d.Source = describe.Source{Repo: changeRepo, Commit: head, PR: pr}
+	d.Source.Repo, d.Source.Commit, d.Source.PR = changeRepo, head, pr // its base stays: a check may read it
 	d.DescribedBy = describe.DescribedBy{Provider: h.info.Name, Version: h.info.Version}
 	if d.Subject.Root, err = describe.Merkle1(d.Items, d.Subject.Facts); err != nil {
 		return nil, "", fmt.Errorf("the fixture of tier %d: %w", tier, err)
+	}
+	if _, err := h.kind.Evaluate(d); err != nil {
+		// The pack's fault or the harness's, never the gate's: a check that reads the repository, say.
+		return nil, "", fmt.Errorf("the fixture of tier %d, put on the harness's own target and source, is refused by the kind: %w", tier, err)
 	}
 	body := map[string]any{"description": d}
 	for _, k := range []string{"proposer", "proposerKind", "owner", "checks"} {
@@ -443,9 +487,9 @@ func (h *harness) gateOutcomeMismatch(ctx context.Context) {
 	h.rep.add(id, title, pass, detail)
 }
 
-// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A built-in kind's tiers are the core's Go, so its
-// definition carries none. A kind of a pack is the one the harness loaded from the pack (kinds.ParsePack, after its
-// signature), the same document the core loaded.
+// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A kind of a pack is the one the harness loaded from the
+// pack (kinds.ParsePack, after its signature), the same document the core loaded; terraform-plan is the embedded kind,
+// whose tiers are its rules (SDK-6). A kind whose tiers are the core's Go (builtin: manifest-tree) carries none.
 func (h *harness) gateFixtures() {
 	const id, title = "gate.kind-fixtures", "the kind's fixture tests pass"
 	var k *kinds.Compiled

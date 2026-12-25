@@ -639,6 +639,21 @@
               "type": "string",
               "description": "CLEARANCE_CORRELATION_BUSINESS_KEY: the one W3C baggage key kept as business_ref. \"\": none.",
               "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{0,64}$"
+            },
+            "hmacKey": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string",
+                  "description": "An existing Secret holding at least 32 random bytes, the business_ref HMAC key. Required with businessKey."
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[-._a-zA-Z0-9]+$"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false

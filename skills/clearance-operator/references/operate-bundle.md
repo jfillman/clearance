@@ -45,7 +45,7 @@ values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STAT
 It installs the **latest published release** of Clearance (the chart `oci://ghcr.io/jfillman/charts/clearance` and the
 images `ghcr.io/jfillman/clearance-cmp` and `clearance-wait`). Pin another with `CLEARANCE_VERSION=v0.68.0`. The Argo
 CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, see
-[the guide's prerequisites](https://docs.clearancehq.dev/install-argocd-plugin.md#prerequisites)).
+[the guide's prerequisites](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#prerequisites)).
 
 ## What happens
 
@@ -65,7 +65,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
    `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
-   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin.md#run-doctor-first)).
+   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
@@ -102,7 +102,7 @@ change, and that change is cleared. `hack/quickstart-kind.sh cleanup` and a new 
 - The plugin does not stop a sync by itself; the admission policy and the Argo CD agent do
   ([the guide](https://docs.clearancehq.dev/install-argocd-plugin.md)). The quickstart installs the plugin only.
 - It renders a public example repository over the internet; a failed `git` fetch from `github.com` shows as
-  `CMP-DEP-*` or `CMP-RENDER-FETCH` ([error codes](https://docs.clearancehq.dev/install-argocd-plugin.md#error-codes)).
+  `CMP-DEP-*` or `CMP-RENDER-FETCH` ([error codes](https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md#error-codes)).
 
 ## If it fails
 
@@ -113,7 +113,7 @@ kind v0.32.0 (its template syntax changed); the script does not use it, and kind
 Common causes: the container runtime has too little memory (Argo CD's repo-server pod stays `Pending` or restarts);
 an image pull is rate limited (rerun); `github.com` is not reachable from the cluster. A refused or failed render shows
 its stable code in the Application's `ComparisonError`: look it up in the
-[error codes table](https://docs.clearancehq.dev/install-argocd-plugin.md#error-codes).
+[error codes table](https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md#error-codes).
 
 ---
 
@@ -130,8 +130,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 ## What it is
 
 Two charts-worth of parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
-(always one replica, holding Postgres's writer lock) and **clearance-api** (two replicas, read-only). The Argo CD plugin
-and the OpenShift variant are separate guides.
+(always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
+read-only). The Argo CD plugin and the OpenShift variant are separate guides.
 
 ## When you need it
 
@@ -241,7 +241,7 @@ seconds in between; `/readyz` is 503 while it verifies the chain.
        `upgrade check` and the release's section in [the upgrade page](https://docs.clearancehq.dev/upgrade.md) say which.
     3. **No product domain.** From 0.75.0 `helm upgrade` fails, changing nothing, until you add `productDomain`. An
        existing install names its legacy domain and keeps its names until it migrates
-       ([the migration steps](https://docs.clearancehq.dev/upgrade.md#0750-name-the-product-domain-on-every-install)).
+       ([the migration steps](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
 ## Go deeper
 
@@ -378,6 +378,9 @@ namespaced CA (a self-signed Issuer, a CA Certificate and a CA Issuer, so it nee
 Secret (`grantExpiry.tls.existingSecret`) and its CA (`grantExpiry.tls.caBundle`). The certificate is re-read when it changes.
 
 ## Client side
+
+TLS says which server answered. It does not say that the core's signing key signed a clearance: for that, give the gates the
+core's key ([gate/trust-model.md](https://docs.clearancehq.dev/gate/trust-model.md)). Use both.
 
 Every client takes an optional CA file (`CLEARANCE_CA_FILE`, or `--ca-file`): extra roots trusted **besides** the system roots,
 for a private CA. The server is always verified; there is no skip setting. A missing or empty CA file stops the client at start.
@@ -910,16 +913,18 @@ R5. Secrets stay out of sight. Never put a password, private key, token or DSN w
     The secret's value is never echoed; say only that it was created.
 R6. On a failure, stop. Show the error. If it carries a code (such as DG-UNBOUND or CMP-RENDER-FETCH), fetch
     https://docs.clearancehq.dev/e/<CODE>/; if that page does not exist (404), use the page the error names
-    or, for a CMP- code, install-argocd-plugin.md#error-codes. Propose a fix; do not improvise around it.
+    or, for a CMP- code, install-argocd-plugin/troubleshooting.md#error-codes. Propose a fix; do not improvise around it.
 R7. Images and charts that are not Clearance's (Postgres, nginx, Argo CD) are not covered by Clearance's
     signatures. Before you apply one, show me its image references and pins and say they are not verified.
 
 STEPS
 1. Read the docs. Read https://docs.clearancehq.dev/llms/operate.txt (the operate bundle). It carries long
    pages as a summary only, so also read the full Markdown copies of
-   https://docs.clearancehq.dev/install.md, https://docs.clearancehq.dev/verify-images.md,
+   https://docs.clearancehq.dev/install/chart.md, https://docs.clearancehq.dev/install/values.md,
+   https://docs.clearancehq.dev/install/values-workloads.md, https://docs.clearancehq.dev/verify-images.md,
    https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
-   for shape A, https://docs.clearancehq.dev/install-argocd-plugin.md. For shape A also read, at the release
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md and
+   https://docs.clearancehq.dev/install-argocd-plugin/settings.md. For shape A also read, at the release
    tag, https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/hack/quickstart-kind.sh and
    https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
    If you cannot fetch something, ask me for the file. Then ask me which shape:
@@ -981,7 +986,7 @@ STEPS
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
        --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
        --create-namespace --wait --timeout 8m.
-       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin.md shows): it must end "0 fail".
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/sidecar.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
    4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
@@ -1040,7 +1045,7 @@ Each step follows a page of these docs or the quickstart script at the release t
 | Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install.md) |
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](https://docs.clearancehq.dev/quickstart-kind.md) and `hack/quickstart-kind.sh` |
-| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install.md)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
@@ -1078,7 +1083,7 @@ then the prompt, then your questions:
 | Checking evidence | [`/llms/audit.txt`](https://docs.clearancehq.dev/llms/audit.txt) |
 
 A bundle holds its audience's short pages in full and long reference pages as a summary and a link. For a question
-about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install.md`).
+about a reference page, attach that page's Markdown copy as well (its address with `.md`, such as `/install/chart.md`).
 
 ## The prompt
 
@@ -1178,13 +1183,43 @@ Full page: https://docs.clearancehq.dev/consumers.md
 
 ---
 
-# Installing with the image and Helm chart
+# Installing with the chart, overview
 
 Source: https://docs.clearancehq.dev/install.md (depth 3)
 
-How to install the Clearance core and read API from the image and Helm chart on Kubernetes 1.27 or newer, with every value and sizing.
+Installing Clearance with the image and Helm chart, in pages: the install itself and two pages of chart values.
 
 Full page: https://docs.clearancehq.dev/install.md
+
+---
+
+# Chart install, sizing and operation
+
+Source: https://docs.clearancehq.dev/install/chart.md (depth 3)
+
+Installing the Clearance core and read API with the Helm chart on Kubernetes 1.27 or newer: install, witness, sizing and operation.
+
+Full page: https://docs.clearancehq.dev/install/chart.md
+
+---
+
+# Chart values for image, callers, identities and database
+
+Source: https://docs.clearancehq.dev/install/values.md (depth 3)
+
+The Clearance chart values for the image, callers and policy, people and other identities, the database and External Secrets Operator.
+
+Full page: https://docs.clearancehq.dev/install/values.md
+
+---
+
+# Chart values for workloads, ledger, network and routes
+
+Source: https://docs.clearancehq.dev/install/values-workloads.md (depth 3)
+
+The Clearance chart values for workloads, the evidence ledger, NetworkPolicy, the other charts' egress to the core, and routes.
+
+Full page: https://docs.clearancehq.dev/install/values-workloads.md
 
 ---
 
@@ -1198,23 +1233,103 @@ Full page: https://docs.clearancehq.dev/install-openshift.md
 
 ---
 
-# Installing the Argo CD plugin
+# The Argo CD plugin guide, overview
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin.md (depth 3)
 
-How to install and configure clearance-cmp, the Argo CD sidecar plugin that renders, hashes and checks each Application against Clearance. Argo CD 3.4 to 3.6.
+The Argo CD plugin's guide in pages: the sidecar and doctor, every setting, operating it, and troubleshooting.
 
 Full page: https://docs.clearancehq.dev/install-argocd-plugin.md
 
 ---
 
-# Upgrading, rolling back and version skew
+# Argo CD plugin prerequisites, sidecar and doctor
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md (depth 3)
+
+Prerequisites for the clearance-cmp Argo CD plugin, adding its sidecar to the repo-server, and checking it with doctor.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md
+
+---
+
+# Argo CD plugin settings and render limits
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/settings.md (depth 3)
+
+Every environment variable of the Argo CD plugin sidecar, the optional last-known-good fallback, render limits and the filesystem sandbox.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/settings.md
+
+---
+
+# Argo CD plugin metrics, gating and upgrades
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/operating.md (depth 3)
+
+Running the Argo CD plugin: metrics and alerts, gating an Application, turning it off, verifying, upgrade and rollback, and limits.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/operating.md
+
+---
+
+# Argo CD plugin troubleshooting and error codes
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md (depth 3)
+
+The Argo CD plugin's failure messages: the stable CMP error codes and the common messages, each with what to do.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/troubleshooting.md
+
+---
+
+# The upgrade guide, overview
 
 Source: https://docs.clearancehq.dev/upgrade.md (depth 3)
 
-The rules and commands for upgrading Clearance, rolling back and version skew: versioned schema, the version guard, the compatibility table and per-release notes.
+Upgrading Clearance, in pages: how upgrades work, renamed settings, restore and recovery, and notes for each release.
 
 Full page: https://docs.clearancehq.dev/upgrade.md
+
+---
+
+# How upgrades work
+
+Source: https://docs.clearancehq.dev/upgrade/how-upgrades-work.md (depth 3)
+
+How Clearance upgrades work: the versioned schema, the version guard, expand then contract, compatibility and upgrade check.
+
+Full page: https://docs.clearancehq.dev/upgrade/how-upgrades-work.md
+
+---
+
+# Renamed values and vocabulary settings
+
+Source: https://docs.clearancehq.dev/upgrade/settings-and-names.md (depth 3)
+
+Upgrade steps for renamed chart values, the schema migrations described with them, and the Argo CD provider's three vocabulary settings.
+
+Full page: https://docs.clearancehq.dev/upgrade/settings-and-names.md
+
+---
+
+# Restore and chain-suspect recovery
+
+Source: https://docs.clearancehq.dev/upgrade/restore-and-recover.md (depth 3)
+
+Restoring Clearance from a backup, what a chain that disagrees with a checkpoint does, and recovering from chain-suspect.
+
+Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
+
+---
+
+# Upgrade notes for each release
+
+Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
+
+What each Clearance release from 0.69.1 changes for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
 
 ---
 
@@ -1278,13 +1393,43 @@ Full page: https://docs.clearancehq.dev/observe-pipeline.md
 
 ---
 
-# The Kubernetes audit collector
+# The audit collector reference, overview
 
 Source: https://docs.clearancehq.dev/observe-k8s.md (depth 3)
 
-The Kubernetes audit collector takes the API server's audit webhook, sees who changed what, and reports to the evidence chain. Built, not yet rolled out.
+The Kubernetes audit collector, in pages: what it does and how to run it, its design choices, and OpenShift.
 
 Full page: https://docs.clearancehq.dev/observe-k8s.md
+
+---
+
+# Running the Kubernetes audit collector
+
+Source: https://docs.clearancehq.dev/observe-k8s/collector.md (depth 3)
+
+The Kubernetes audit collector takes the API server's audit webhook and reports who changed what to the evidence chain.
+
+Full page: https://docs.clearancehq.dev/observe-k8s/collector.md
+
+---
+
+# Audit collector design choices
+
+Source: https://docs.clearancehq.dev/observe-k8s/design.md (depth 3)
+
+The Kubernetes audit collector's design choices: the durable queue, authentication, attribution, noise rules and counting.
+
+Full page: https://docs.clearancehq.dev/observe-k8s/design.md
+
+---
+
+# The audit collector on OpenShift
+
+Source: https://docs.clearancehq.dev/observe-k8s/openshift.md (depth 3)
+
+Feeding the audit collector on OpenShift through the cluster log forwarder. Built, not verified on a cluster.
+
+Full page: https://docs.clearancehq.dev/observe-k8s/openshift.md
 
 ---
 
@@ -1448,6 +1593,16 @@ Full page: https://docs.clearancehq.dev/terraform-gate.md
 
 ---
 
+# What a gate trusts, the pinned key and the required token
+
+Source: https://docs.clearancehq.dev/gate/trust-model.md (depth 3)
+
+What a gate trusts when it acts on a cleared change, and how pinning the core's key and requiring a verified token narrow it.
+
+Full page: https://docs.clearancehq.dev/gate/trust-model.md
+
+---
+
 # The provenance GitHub App
 
 Source: https://docs.clearancehq.dev/provenance-app.md (depth 3)
@@ -1595,6 +1750,16 @@ Source: https://docs.clearancehq.dev/clearance-api.md (depth 3)
 Reference for clearance-api, the read-only HTTP API: routes, roles, coverage, the Map, attestations and the stream. Later sections are the older Python-era design.
 
 Full page: https://docs.clearancehq.dev/clearance-api.md
+
+---
+
+# The record-reader role
+
+Source: https://docs.clearancehq.dev/record-reader.md (depth 3)
+
+The record-reader role of clearance-api (beta): a service account that reads every evidence record from the stream, and nothing else.
+
+Full page: https://docs.clearancehq.dev/record-reader.md
 
 ---
 
@@ -1778,6 +1943,16 @@ Full page: https://docs.clearancehq.dev/e/CMP-FAULT-WAIT-IMAGE.md
 
 ---
 
+# CMP-REFUSED-ANSWER
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-ANSWER.md (depth 3)
+
+The core answered about another app, environment, cluster, repository or tree than the plugin asked about.
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-ANSWER.md
+
+---
+
 # CMP-REFUSED-BY-CORE
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-BY-CORE.md (depth 3)
@@ -1855,6 +2030,16 @@ Source: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED.md (depth 3)
 A newer change replaced it.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED.md
+
+---
+
+# CMP-REFUSED-TOKEN
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN.md (depth 3)
+
+The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, ...
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN.md
 
 ---
 
@@ -2095,6 +2280,16 @@ Source: https://docs.clearancehq.dev/e/DF-TRIPWIRE.md (depth 3)
 The definition lists a tripwire tool.
 
 Full page: https://docs.clearancehq.dev/e/DF-TRIPWIRE.md
+
+---
+
+# DG-APPLY-PATH
+
+Source: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md (depth 3)
+
+The target requires a verified apply path at tier 2 and above, and the change does not show one.
+
+Full page: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md
 
 ---
 

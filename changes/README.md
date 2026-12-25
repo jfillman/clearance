@@ -16,7 +16,7 @@ indented two spaces, no heading.
   the core. Default empty: the policies render as before.
 ```
 
-A breaking change also needs its note in [docs/upgrade.md](../docs/upgrade.md), and a deprecation its row in
+A breaking change also needs its note in [docs/upgrade/notes-by-release.md](../docs/upgrade/notes-by-release.md), and a deprecation its row in
 [docs/deprecations.md](../docs/deprecations.md), in the same pull request.
 
 Why files and not `## [Unreleased]`: pull requests that each add their own file never touch the same lines, so

@@ -125,11 +125,14 @@ The rules are tried in this order, and the first that applies is the answer. The
 | `hold.escalation` | a tier 3 change was denied, expired or is still pending |
 | `hold.refusal-pressed` | at least one refusal was pressed |
 | `hold.window-open` | the chain ends inside a refusal's window |
+| `hold.claimed-figures` | a figure that `widen.clean-record` would cite is `claimed` or `mixed`; the answer cites those figures only |
 | `widen.clean-record` | none of the above |
 
 A refusal is **pressed** when a retry or a different route followed it; followed by both, it counts once
 (`pressed_refusals` is the refusals less `stopped` and `window_open`). `verified_decisions` is the count that
 `hold.unverified` reads. A figure that rests on claimed fields can lead to `narrow` or `hold`, never to `widen`.
+An agent with any tier 3 escalation in the period, however it was answered, is not recommended to widen today: the
+gate's `change` and `cleared_by` fields are claimed.
 
 The two thresholds, 50 decisions and 2 pressed refusals, are fixed: neither the command nor the route takes a setting
 for them. An agent with any call through a foreign gateway in the period is never recommended to widen. `widen` does not

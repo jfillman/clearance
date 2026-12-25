@@ -13,6 +13,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/product"
+	"github.com/jfillman/clearance/internal/token"
 )
 
 // Core is the Clearance core as the agent uses it: its own records, and the break-glass windows open now.
@@ -54,7 +55,10 @@ type Config struct {
 	// environment label, and the release id is the plugin's stamp alone.
 	AppLabel, EnvLabel, ReleaseAnnotation string
 	Issuer                                string // the tokens' and feeds' iss (CLEARANCE_TOKEN_ISSUER; default clearance)
-	Version                               string // the agent's version: argocd-agent/<version> on every record
+	// Pin is the keys the grant feed and every token in it must be signed by (CLEARANCE_TRUSTED_KEY_FILE,
+	// CLEARANCE_TRUSTED_KEY_THUMBPRINTS); nil: any key clearance-api serves, which is also who serves the feed.
+	Pin     *token.Pin
+	Version string // the agent's version: argocd-agent/<version> on every record
 
 	GrantInterval time.Duration // grant sync, default 30 s
 	// GrantFastInterval is the grant sync's interval while the core says a change is held for people or cleared and not
@@ -174,6 +178,8 @@ type Agent struct {
 	mu   sync.Mutex // the state, and the keys
 	st   State
 	keys keyCache
+
+	feedStats feedStats // metrics.go
 
 	schemaMu sync.Mutex
 	schema   schemaState
