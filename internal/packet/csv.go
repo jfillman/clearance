@@ -89,6 +89,31 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 	}
 	do(put("changes.csv", []string{"change", "app", "env", "place", "subject_kind", "subject_sha256", "git_commit", "tier", "operational_class", "state",
 		"request_seq", "clear_seq", "cleared_by", "applied", "matched", "reported_by", "conformance", "rollback", "failed", "exception_seqs"}, rows))
+	// Written only when a change has values to speak of, so that a packet with none has the files it had.
+	rows = nil
+	has := false
+	for _, c := range pk.Changes {
+		if !c.hasValues() {
+			continue
+		}
+		has = true
+		seq, by := "", ""
+		if c.Readback != nil {
+			seq, by = fmt.Sprint(c.Readback.Seq), c.Readback.Reporter.Name
+		}
+		for _, v := range c.Values {
+			rows = append(rows, []string{c.ID, v.Type, v.ID, v.Pointer, v.Line, seq, by})
+		}
+		if c.ValuesOmitted > 0 {
+			rows = append(rows, []string{c.ID, "", "", "", OmittedLine(c), seq, by})
+		}
+		if c.ValuesNote != "" {
+			rows = append(rows, []string{c.ID, "", "", "", c.ValuesNote, seq, by})
+		}
+	}
+	if has {
+		do(put("values.csv", []string{"change", "type", "id", "pointer", "result", "readback_seq", "readback_reported_by"}, rows))
+	}
 	rows = nil
 	for _, h := range pk.HumanCleared {
 		for _, a := range h.Approvers {
