@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sort"
 
-	gocel "github.com/google/cel-go/cel"
+	gocel "cel.dev/cel-go/cel"
 
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/pycompat"

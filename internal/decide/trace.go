@@ -3,7 +3,7 @@ package decide
 import (
 	"context"
 
-	"github.com/google/cel-go/common/types"
+	"cel.dev/cel-go/common/types"
 )
 
 // RuleVerdict is one rule's verdict on a call (policy.py Policy.trace): whether its expression matched, or failed to

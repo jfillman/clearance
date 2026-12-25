@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"os/exec"
 
+	"cel.dev/cel-go/cel"
 	"fmt"
-	"github.com/google/cel-go/cel"
 	"slices"
 	"strings"
 	"testing"
