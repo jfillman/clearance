@@ -102,6 +102,10 @@ func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, error) {
 // description's, compared without case, as the core keeps it in lower case). The trusted keys are the pinned ones when
 // Config pins any (a token from another key is ErrUnpinnedKey), else the core's (GET /v1/keys). No token is
 // ErrNoToken. Any error means: do not act on this change.
+//
+// The commit is not compared for a manifest tree described without a pull request (Source.PR 0): a pushed merge commit
+// answers with the change that cleared the same tree on its pull request, whose token names that request's head
+// (clearedByTree in internal/gate, which looks up by app, environment, cluster, repository and tree: all compared here).
 func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Description, tv *TokenView) (*Claims, error) {
 	if tv == nil {
 		return nil, ErrNoToken
@@ -120,6 +124,9 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 		exp.PlanDigest = d.Subject.Root
 	case KindManifestTree:
 	default: // a kind loaded from a pack: the token's tree_root is the description's root
+	}
+	if d.Subject.Kind == KindManifestTree && d.Source.PR == 0 && !token.Placeholder(d.Subject.Root) {
+		exp.Commit = ""
 	}
 	opts := token.Options{Issuer: r.issuer, Now: r.now, Expect: exp, Nonces: liveNonce(tv.Nonce)}
 	var c *Claims

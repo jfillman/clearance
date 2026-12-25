@@ -309,6 +309,23 @@ nothing is served more than 24 hours after the core last confirmed it. **An inst
 If you generate a client from `contract/clearance-core.json`: the answer of `POST /v1/clearances` has a new type name,
 `GateRegisteredChange`. It has every field of `GateChange`, unchanged, and more optional ones.
 
+## 0.77.0: calls from remote parts
+
+For an install that lets only listed paths through to the core, such as an allow-list in a proxy. **With no trusted key and no
+required token, the agent, the plugin, the wait Job, the grant-expiry webhook and the observers make no call that 0.76.0's did
+not make.** What an option adds:
+
+| Part | When | It also calls on the core |
+|---|---|---|
+| The Argo CD plugin | a trusted thumbprint, or a required token without a trusted key | `GET /v1/keys`; not when it holds the signing key in a file |
+| The wait Job | the plugin has a trusted key, also one in a file | `GET /v1/keys` |
+| `clearance-cmp doctor` | a trusted key | `GET /readyz`, and `GET /v1/keys` when the core does not name its signing key there |
+| `clearance hold`, `release` and `register` | a trusted key or a required token | `GET /v1/keys`, unless the key is in a file; `hold` and `register` also `GET /v1/clearances/{id}` |
+| `clearance gate drift`, and `gate report` with a `readback` block | always | `GET /v1/clearances` |
+
+From 0.75 or older: 0.76.0 added `PUT /v1/grant-reports/{cluster}` on the core, which the agent calls. Where that path is
+not let through, the agent's report fails, and the wait Job waits until its time limit for a grant that is already there.
+
 ## 0.77.0: `core.correlation.businessKey` needs an HMAC key
 
 Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`
@@ -325,6 +342,16 @@ and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A prog
 `CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
 already written keep their unsalted SHA-256, and `?business=` does not find them
 ([evidence.md](../evidence.md#trace-and-business-correlation-oc-1)).
+
+## 0.77.0: clearance-extauthz bounds the calls of a pod
+
+Only an install with `extauthz.enabled` has to look at this. A pod now holds at most 16 calls at once over all its
+connections, and takes at most 128 connections. Before, only each connection was bounded, to 16 calls. **A gateway that opens
+several busy connections to one pod can now get denials it did not get before.** They are not recorded: the adapter logs
+`denied: the limit of calls in flight is reached`.
+
+If the log shows them under ordinary load, raise `extauthz.maxCallsInFlight`, and `extauthz.resources.limits.memory` by about
+`8Mi` for each call more ([extauthz.md](../core/extauthz.md)).
 
 ## 0.77.0: mirrored streams are indexed after the first start
 
