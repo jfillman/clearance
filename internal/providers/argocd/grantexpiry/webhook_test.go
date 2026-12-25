@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func (f fakeLookup) Active(ns string) ([]agent.Grant, bool) {
 
 func handler(t *testing.T, mode Mode, l Lookup) *Handler {
 	t.Helper()
-	h, err := NewHandler(Config{Mode: mode, ArgoCDUser: argo, Now: func() time.Time { return now }}, l, nil, nil)
+	h, err := NewHandler(Config{Mode: mode, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now }}, l, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,10 +216,11 @@ func TestServeHTTPRefusesWhatIsNotAReview(t *testing.T) {
 
 func TestNewHandlerRefusesABadConfig(t *testing.T) {
 	for name, cfg := range map[string]Config{
-		"no mode":       {ArgoCDUser: argo},
-		"a bad mode":    {Mode: "warn", ArgoCDUser: argo},
+		"no mode":       {ArgoCDUsers: []string{argo}},
+		"a bad mode":    {Mode: "warn", ArgoCDUsers: []string{argo}},
 		"no Argo user":  {Mode: Audit},
-		"negative skew": {Mode: Enforce, ArgoCDUser: argo, Skew: -time.Second},
+		"an empty user": {Mode: Enforce, ArgoCDUsers: []string{argo, ""}},
+		"negative skew": {Mode: Enforce, ArgoCDUsers: []string{argo}, Skew: -time.Second},
 	} {
 		if _, err := NewHandler(cfg, liveOnly, nil, nil); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -255,7 +257,7 @@ func TestMetricsExposeTheGrantTimesAndDecisions(t *testing.T) {
 	g.CheckedAt = past
 	m := NewMetrics(func() []agent.Grant { return []agent.Grant{g} }, Enforce)
 	m.SetSynced(func() bool { return true })
-	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUser: argo, Now: func() time.Time { return now }}, expiredOnly, m, nil)
+	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now }}, expiredOnly, m, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,3 +282,41 @@ func TestMetricsExposeTheGrantTimesAndDecisions(t *testing.T) {
 }
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// CF-46: --argocd-user names one controller, or several separated by commas. An empty element is refused, not dropped.
+func TestParseUsers(t *testing.T) {
+	const second = "system:serviceaccount:second-argocd:argocd-application-controller"
+	for in, want := range map[string][]string{
+		argo:                 {argo},
+		argo + "," + second:  {argo, second},
+		argo + ", " + second: {argo, second},
+	} {
+		if got, err := ParseUsers(in); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q: %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", " ", ",", argo + ",", "," + argo, argo + ",," + second, argo + ", ," + second} {
+		if got, err := ParseUsers(in); err == nil {
+			t.Errorf("%q: accepted as %v", in, got)
+		}
+	}
+}
+
+// Every listed controller is held to the clock; a writer that only resembles one is not in scope.
+func TestEveryListedControllerIsInScope(t *testing.T) {
+	const second = "system:serviceaccount:second-argocd:argocd-application-controller"
+	users, err := ParseUsers(argo + "," + second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUsers: users, Now: func() time.Time { return now }}, expiredOnly, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, allowed := range map[string]bool{argo: false, second: false, argo + "," + second: true, second + "x": true, "": true} {
+		r := post(t, h, reqFor(cmDoc("app-cm", h1), func(r map[string]any) { r["userInfo"] = map[string]any{"username": user} }))
+		if r.Allowed != allowed {
+			t.Errorf("%q: allowed %v, want %v", user, r.Allowed, allowed)
+		}
+	}
+}

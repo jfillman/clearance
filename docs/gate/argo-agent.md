@@ -302,11 +302,12 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
-  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only, no subresource, and not the resources
+  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, and not the resources
   the policy excludes (`clearancegrants`, core `events` and `endpoints`, `events.k8s.io` events, `endpointslices`, `leases`), so the agent can
   bootstrap and the control plane keeps writing. A ValidatingWebhookConfiguration has no `excludeResourceRules`, hence the conditions. Every
   expression is `has()`-guarded (a CEL error in a match condition refuses under `Fail`); each guard and each exclusion has a test, in CEL and
-  on a real API server. Blast radius: Argo CD's controller writing to a protected namespace. Nobody else, no other namespace.
+  on a real API server. Blast radius: Argo CD's controller, and any listed with `requireGrant: true`, writing to a protected namespace. Nobody else, no
+  other namespace.
 - **Fail closed, narrowly, at enforce.** `failurePolicy: Fail`, `timeoutSeconds: 3`, `sideEffects: None`, `matchPolicy: Equivalent`. A dead
   webhook closes the gate for protected namespaces, which is what "no active grant" already does under Deny: no new kind of outage. A pod
   whose grant cache has not synced, or has not heard from the API server for `maxCacheAge` (10 min), is not Ready, and refuses in enforce.
@@ -348,7 +349,8 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `grantExpiry.replicas` | `2` | At least 2 to enforce |
 | `grantExpiry.timeoutSeconds` | `3` | The API server's call timeout (1 to 30) |
 | `grantExpiry.skew` | `0s` | Clock-skew allowance |
-| `grantExpiry.argocdUser` | `system:serviceaccount:<argocd.namespace>:argocd-application-controller` | The writer it checks, as the policy names it |
+| `argocd.additionalApplicationControllers` | `[]` | The cluster's other Argo CD controllers, `{serviceAccount: <namespace>/<name>, requireGrant: false}` (below). Needs `admission.enabled` |
+| `grantExpiry.argocdUser` | `argocd.applicationControllerServiceAccount`'s, or `system:serviceaccount:<argocd.namespace>:argocd-application-controller` | The gated controller's username (one) |
 | `grantExpiry.maxCacheAge` | `10m` | Not Ready (and refusing in enforce) after this long without word from the API server; one unit, above 330 s (a quiet watch's length) |
 | `grantExpiry.syncWaves` | `{certificate: "0", deployment: "1", webhook: "2"}` | Must ascend |
 | `grantExpiry.tls.*` | cert-manager, own CA | As the core's `tls.certManager.*`; or `existingSecret` and `caBundle` |
@@ -359,8 +361,12 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
 | `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
+| `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
-The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
+**Further Argo CD controllers (CF-46).** An unlisted Argo CD controller is neither gated nor limited. What listing one does:
+[sidecar.md](../install-argocd-plugin/sidecar.md), "More than one Argo CD on the cluster".
+
+The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user` (`CLEARANCE_ARGOCD_USER`; comma-separated from 0.77.0, an empty element is a start error), `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
 `--probe-listen` (`:8080`: `/healthz`, `/readyz`, `/metrics`), `--tls-cert-file`, `--tls-key-file`, `--max-cache-age`, `--wait-image`,
 `--wait-url`, `--wait-previous-url`, `--wait-previous-image`, `--wait-host-alias`, `--wait-ca-configmap`, `--wait-pod-ids` (set from `podSecurity.ids`), `--shutdown-delay`. `--wait-previous-image`
 (`CLEARANCE_WAIT_PREVIOUS_IMAGE`, empty by default; the agent has it too, from the same `waitJob.previousImage`) is the one image beyond `--wait-image` the webhook's exemption and the agent's exception scan accept; the policy's exemption is rendered with the same two images. `--wait-previous-url` (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default) is the same for the core URL, on the webhook and the agent, from `waitJob.previousURL`. The agent's new flags: `--leader-elect`,

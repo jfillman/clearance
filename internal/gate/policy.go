@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -178,7 +179,7 @@ func DefaultPolicy() Policy {
 		Approvers:          map[int]Approvers{2: {1, 0}, 3: {1, 1}},
 		Outage:             DefaultOutage,
 		TFTier3Types:       DefaultTerraformTier3(),
-		TFTagFields:        append([]string(nil), DefaultTagFields...),
+		TFTagFields:        DefaultTagFields(),
 		PlanTTLDays:        DefaultPlanTTLDays,
 	}
 }
@@ -543,6 +544,12 @@ func (p Policy) tightenWorkspaces(v any) (Policy, error) {
 			l, err := strList(spec["types"], "workspaces.tiers."+t+".types")
 			if err != nil {
 				return p, err
+			}
+			for _, g := range l {
+				// The globs become rules of the terraform-plan kind (planKind), whose item types have this bound.
+				if pycompat.Len(g) > describe.MaxTypeLen {
+					return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: workspaces.tiers.%s.types: a glob is at most %d characters", t, describe.MaxTypeLen), "", 400)
+				}
 			}
 			if t == "3" {
 				out.TFTier3Types = append(out.TFTier3Types, TypeRule{"clearance.yaml", l})

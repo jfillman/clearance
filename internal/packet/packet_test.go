@@ -315,11 +315,11 @@ func TestPacketWithoutALedgerSaysNotCheckpointed(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := res.Packet.Verification
-	if v.Ledger.State != "no-checkpoint" || !strings.HasPrefix(v.Statement, "NOT CHECKPOINTED") || len(res.Proofs) != 0 || v.Proofs != "" || v.Ledger.Checkpointed != 0 {
+	if v.Ledger.State != "no-checkpoint" || !strings.HasPrefix(v.Statement, "NOT CHECKPOINTED") || len(proofsOf(t, res)) != 0 || v.Proofs != "" || v.Ledger.Checkpointed != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if res.Packet.Header.Chain.Carried != len(res.Records) || len(res.Records) < res.Packet.Header.Chain.Window {
-		t.Fatalf("carried %d records", len(res.Records))
+	if n := len(recordsOf(t, res)); res.Packet.Header.Chain.Carried != n || n < res.Packet.Header.Chain.Window {
+		t.Fatalf("carried %d records", n)
 	}
 }
 

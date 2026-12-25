@@ -379,6 +379,9 @@ Secret (`grantExpiry.tls.existingSecret`) and its CA (`grantExpiry.tls.caBundle`
 
 ## Client side
 
+TLS says which server answered. It does not say that the core's signing key signed a clearance: for that, give the gates the
+core's key ([gate/trust-model.md](https://docs.clearancehq.dev/gate/trust-model.md)). Use both.
+
 Every client takes an optional CA file (`CLEARANCE_CA_FILE`, or `--ca-file`): extra roots trusted **besides** the system roots,
 for a private CA. The server is always verified; there is no skip setting. A missing or empty CA file stops the client at start.
 
@@ -1589,6 +1592,16 @@ Full page: https://docs.clearancehq.dev/terraform-gate.md
 
 ---
 
+# What a gate trusts, the pinned key and the required token
+
+Source: https://docs.clearancehq.dev/gate/trust-model.md (depth 3)
+
+What a gate trusts when it acts on a cleared change, and how pinning the core's key and requiring a verified token narrow it.
+
+Full page: https://docs.clearancehq.dev/gate/trust-model.md
+
+---
+
 # The provenance GitHub App
 
 Source: https://docs.clearancehq.dev/provenance-app.md (depth 3)
@@ -1909,6 +1922,16 @@ Full page: https://docs.clearancehq.dev/e/CMP-FAULT-WAIT-IMAGE.md
 
 ---
 
+# CMP-REFUSED-ANSWER
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-ANSWER.md (depth 3)
+
+The core answered about another app, environment, cluster, repository or tree than the plugin asked about.
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-ANSWER.md
+
+---
+
 # CMP-REFUSED-BY-CORE
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-BY-CORE.md (depth 3)
@@ -1986,6 +2009,16 @@ Source: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED.md (depth 3)
 A newer change replaced it.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED.md
+
+---
+
+# CMP-REFUSED-TOKEN
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN.md (depth 3)
+
+The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, ...
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN.md
 
 ---
 
@@ -2226,6 +2259,16 @@ Source: https://docs.clearancehq.dev/e/DF-TRIPWIRE.md (depth 3)
 The definition lists a tripwire tool.
 
 Full page: https://docs.clearancehq.dev/e/DF-TRIPWIRE.md
+
+---
+
+# DG-APPLY-PATH
+
+Source: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md (depth 3)
+
+The target requires a verified apply path at tier 2 and above, and the change does not show one.
+
+Full page: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md
 
 ---
 

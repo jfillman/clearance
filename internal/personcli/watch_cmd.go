@@ -64,6 +64,9 @@ func (e *Env) Watch(ctx context.Context, args []string) int {
 		fs.IntVar(&count, "count", 0, "stop after this many events (default: until interrupted)")
 		fs.StringVar(&after, "after", "", "resume after this seq (default: from now)")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("types", "app", "change", "tool")
+	}
 	if ee != nil {
 		return e.finish("watch", ee)
 	}

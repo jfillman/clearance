@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,18 @@ func ParseMode(s string) (Mode, error) {
 		return Mode(s), nil
 	}
 	return "", fmt.Errorf("grantexpiry: mode must be audit or enforce, not %q", s)
+}
+
+// ParseUsers reads --argocd-user: one username, or several separated by commas. Space around a name is dropped. An empty
+// element is an error, not skipped: the list is what the webhook checks, and a hole in it is a controller left out.
+func ParseUsers(s string) ([]string, error) {
+	users := strings.Split(s, ",")
+	for i, u := range users {
+		if users[i] = strings.TrimSpace(u); users[i] == "" {
+			return nil, fmt.Errorf("grantexpiry: --argocd-user %q has an empty username (want one, or several separated by commas)", s)
+		}
+	}
+	return users, nil
 }
 
 // AuditKey is the audit annotation's key in the response. The API server prefixes it with the webhook's name
@@ -64,11 +77,12 @@ type Lookup interface {
 // Config is the handler's settings.
 type Config struct {
 	Mode Mode
-	// ArgoCDUser is the Argo CD application controller's username (the policy's matchConditions user).
-	ArgoCDUser string
-	Skew       time.Duration // an entry is live until its expiry plus Skew (default 0, never negative)
-	Pins       Pins
-	Now        func() time.Time
+	// ArgoCDUsers are the usernames of the Argo CD application controllers whose writes need a live grant: the ones the
+	// clearance-protected-writes policy's matchConditions name (the gated one, and since CF-46 any the operator adds).
+	ArgoCDUsers []string
+	Skew        time.Duration // an entry is live until its expiry plus Skew (default 0, never negative)
+	Pins        Pins
+	Now         func() time.Time
 	// Product is the product-domain migration (N-7): the stamp is read under either prefix, the primary's first, and
 	// the product domain's grants are excluded as the legacy ones are. The zero value is the legacy names only.
 	Product product.Migration
@@ -87,7 +101,8 @@ func NewHandler(cfg Config, lookup Lookup, metrics *Metrics, log *slog.Logger) (
 	if _, err := ParseMode(string(cfg.Mode)); err != nil {
 		return nil, err
 	}
-	if cfg.ArgoCDUser == "" {
+	// An empty name matches no writer: a controller the operator meant to list would be allowed without a check.
+	if len(cfg.ArgoCDUsers) == 0 || slices.Contains(cfg.ArgoCDUsers, "") {
 		return nil, fmt.Errorf("grantexpiry: the Argo CD controller's username is required")
 	}
 	if cfg.Skew < 0 {
@@ -146,11 +161,11 @@ type status struct {
 	Message string `json:"message"`
 }
 
-// inScope mirrors the configuration's matchConditions (and the policy's): Argo CD's controller, a main resource
+// inScope mirrors the configuration's matchConditions (and the policy's): a named Argo CD controller, a main resource
 // (no subresource), CREATE or UPDATE of a namespaced object, not an excluded resource. The API server calls the webhook
 // only for these; a request outside them is allowed without a decision.
 func (h *Handler) inScope(r *request) bool {
-	if r.UserInfo == nil || r.UserInfo.Username != h.cfg.ArgoCDUser || r.SubResource != "" || r.Namespace == "" {
+	if r.UserInfo == nil || !slices.Contains(h.cfg.ArgoCDUsers, r.UserInfo.Username) || r.SubResource != "" || r.Namespace == "" {
 		return false
 	}
 	if r.Operation != "CREATE" && r.Operation != "UPDATE" {

@@ -169,7 +169,7 @@ func TestLedgerPacketCarriesWhatAnOfflineVerifierNeeds(t *testing.T) {
 		prevSeq, prevHash = n, claimed
 		hashes[n] = claimed
 	}
-	if len(hashes) != len(res.Records) {
+	if len(hashes) != len(recordsOf(t, res)) {
 		t.Fatal("duplicate seqs in records.jsonl")
 	}
 	// 2. The checkpoint verifies under the carried keys and policy.

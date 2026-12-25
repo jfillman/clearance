@@ -265,7 +265,7 @@ var routeTable = []Route{
 			"treeDigest, objects, definition and subject; app, env, cluster, repo, pr, head and base default to its target and " +
 			"source and must match them; a kind no pack in force has, or an item it does not list, is DG-UNBOUND); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides " +
 			"protection from CLEARANCE_PROTECTED_ENVIRONMENTS, and clears a change elsewhere at tier 0 (unprotected)",
-		Responses: append([]Response{{200, "the change as recorded", gate.Change{}}}, gateErrs...),
+		Responses: append([]Response{{200, "the change as recorded and, while it is cleared, its live clearance token (as getClearance answers it); render is there instead for a cleared manifest tree with no live token, past its horizon: a signed statement that the tree may be rendered, for the Argo CD plugin only, and never a clearance token", gate.RegisteredChange{}}}, gateErrs...),
 	},
 	{
 		Method: "GET", Path: "/v1/clearances/{change_id}", OperationID: "getClearance", Auth: AuthBearer,

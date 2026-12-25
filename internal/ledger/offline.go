@@ -49,37 +49,47 @@ func ParseCheckpointNote(raw []byte, logKeys []note.Verifier, policy []byte) (Ch
 
 // Tree is the Merkle tree of chain record hashes, held in memory, from which inclusion proofs are built.
 type Tree struct {
-	leaves [][]byte // RFC 6962 leaf hashes
-	memo   map[[2]uint64][]byte
+	// levels[k] is the hashes of the complete subtrees of 2^k entries, in order and without gaps: levels[0] is the RFC
+	// 6962 leaf hashes. That is about 64 bytes an entry in all, and every node a proof of any size reads.
+	levels [][]byte
 }
 
 // NewTree builds the tree over entries: entries[i] is the 32-byte hash of chain record i.
 func NewTree(entries [][]byte) *Tree {
-	t := &Tree{leaves: make([][]byte, len(entries)), memo: map[[2]uint64][]byte{}}
-	for i, e := range entries {
-		t.leaves[i] = rfc6962.DefaultHasher.HashLeaf(e)
+	return NewTreeOf(int64(len(entries)), func(i int64) []byte { return entries[i] })
+}
+
+// NewTreeOf builds the tree over n entries, for a caller that does not hold them as a slice of slices. It keeps no
+// reference to what entry returns.
+func NewTreeOf(n int64, entry func(i int64) []byte) *Tree {
+	h := rfc6962.DefaultHasher
+	level := make([]byte, 0, n*hashSize)
+	for i := range n {
+		level = append(level, h.HashLeaf(entry(i))...)
+	}
+	t := &Tree{levels: [][]byte{level}}
+	for n /= 2; n > 0; n /= 2 {
+		next := make([]byte, 0, n*hashSize)
+		for i := range n {
+			next = append(next, h.HashChildren(hashAt(level, 2*i), hashAt(level, 2*i+1))...)
+		}
+		t.levels = append(t.levels, next)
+		level = next
 	}
 	return t
 }
 
+const hashSize = 32
+
+func hashAt(level []byte, i int64) []byte {
+	return level[i*hashSize : (i+1)*hashSize : (i+1)*hashSize]
+}
+
 // Size is the number of entries.
-func (t *Tree) Size() int64 { return int64(len(t.leaves)) }
+func (t *Tree) Size() int64 { return int64(len(t.levels[0]) / hashSize) }
 
 // LeafHash is the RFC 6962 leaf hash of entry seq.
-func (t *Tree) LeafHash(seq int64) []byte { return t.leaves[seq] }
-
-func (t *Tree) node(level uint, index uint64) []byte {
-	if level == 0 {
-		return t.leaves[index]
-	}
-	k := [2]uint64{uint64(level), index}
-	if h, ok := t.memo[k]; ok {
-		return h
-	}
-	h := rfc6962.DefaultHasher.HashChildren(t.node(level-1, 2*index), t.node(level-1, 2*index+1))
-	t.memo[k] = h
-	return h
-}
+func (t *Tree) LeafHash(seq int64) []byte { return hashAt(t.levels[0], seq) }
 
 // Root is the tree's root over its first size entries.
 func (t *Tree) Root(size int64) ([]byte, error) {
@@ -92,7 +102,7 @@ func (t *Tree) Root(size int64) ([]byte, error) {
 	rf := compact.RangeFactory{Hash: rfc6962.DefaultHasher.HashChildren}
 	rng := rf.NewEmptyRange(0)
 	for i := int64(0); i < size; i++ {
-		if err := rng.Append(t.leaves[i], nil); err != nil {
+		if err := rng.Append(t.LeafHash(i), nil); err != nil {
 			return nil, err
 		}
 	}
@@ -111,7 +121,7 @@ func (t *Tree) Prove(seq, size int64) ([][]byte, error) {
 	}
 	hs := make([][]byte, len(nodes.IDs))
 	for i, id := range nodes.IDs {
-		hs[i] = t.node(id.Level, id.Index)
+		hs[i] = hashAt(t.levels[id.Level], int64(id.Index))
 	}
 	return nodes.Rehash(hs, rfc6962.DefaultHasher.HashChildren)
 }

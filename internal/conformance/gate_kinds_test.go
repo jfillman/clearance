@@ -168,6 +168,35 @@ func TestKindRegistration(t *testing.T) {
 	}
 }
 
+// TestTierZero: a pack kind has a tier 0 when an item rule gives one, written in CEL or as a row of the rule table.
+func TestTierZero(t *testing.T) {
+	none := func(map[string]any) {}
+	rule := func(m map[string]any) {
+		m["itemRules"] = append(m["itemRules"].([]any), map[string]any{"name": "helm:config", "types": []any{"ConfigMap"}, "when": "true", "tier": 0})
+	}
+	row := func(m map[string]any) {
+		m["rows"] = []any{map[string]any{"name": "helm:config", "when": map[string]any{"type": []any{"ConfigMap"}}, "tier": 0}}
+	}
+	for _, c := range []struct {
+		name string
+		edit func(map[string]any)
+		want bool
+	}{{"no tier 0", none, false}, {"an item rule", rule, true}, {"a row", row, true}} {
+		opt := Options{Role: RoleGate, Kind: helmKind, KindPacks: helmPack(t, c.edit)}
+		opt.defaults()
+		k, err := loadPackKind(context.Background(), opt)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := (&harness{opt: opt, kind: k}).tierZero(); got != c.want {
+			t.Errorf("%s: tierZero %v", c.name, got)
+		}
+	}
+	if (&harness{}).tierZero() {
+		t.Error("a built-in kind's run has no pack kind")
+	}
+}
+
 // packHarness is a gate-role harness of the Helm example's kind, its pack changed by edit.
 func packHarness(t *testing.T, edit func(map[string]any)) *harness {
 	t.Helper()

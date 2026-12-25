@@ -108,6 +108,54 @@ func TestTheCoreServesAClearanceAndItsToken(t *testing.T) {
 	}
 }
 
+// The registration's answer carries the change's live token while it is cleared, also when the caller is not the one
+// that registered the change: a pushed commit answered with the change that cleared the same tree. A held change, and
+// a decided one that is not cleared, has none.
+func TestARegistrationAnswersTheToken(t *testing.T) {
+	f, _ := tokenFixture(t)
+	ks := f.keySet(t)
+	root := strings.Repeat("0123456789abcdef", 4) // a digest of one repeated character is no tree, and nothing matches it
+	change := func(ci string) map[string]any {
+		c := change(ci)
+		c["treeDigest"] = root
+		return c
+	}
+	verify := func(body map[string]any) *token.Claims {
+		t.Helper()
+		tok, ok := body["token"].(map[string]any)
+		if !ok {
+			t.Fatalf("no token: %v", body)
+		}
+		env, _ := json.Marshal(tok["dsse"])
+		c, err := token.Verify(context.Background(), env, ks, token.Options{Issuer: "clearance",
+			Expect: token.Expect{ClearanceID: body["id"].(string), TreeRoot: root}, Nonces: f.core.Gate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first := f.do("POST", "/v1/clearances", ci, change("pass")).want(t, 200, "").body
+	nonce := verify(first).Nonce
+	if again := f.do("POST", "/v1/clearances", ci, change("pass")).want(t, 200, "").body; verify(again).Nonce != nonce {
+		t.Fatal("registered again: another nonce")
+	}
+	merged := change("pending")
+	merged["pr"], merged["head"] = 0, strings.Repeat("d", 40)
+	m := f.do("POST", "/v1/clearances", ci, merged).want(t, 200, "").body
+	if m["id"] != first["id"] {
+		t.Fatalf("the merge commit is change %v, not %v", m["id"], first["id"])
+	}
+	if c := verify(m); c.Subjects.Commit == strings.Repeat("d", 40) {
+		t.Fatal("the token names the pushed commit, not the one the change was cleared at")
+	}
+	held := change("pending")
+	held["head"], held["treeDigest"] = strings.Repeat("e", 40), strings.Repeat("fedcba9876543210", 4)
+	h := f.do("POST", "/v1/clearances", ci, held).want(t, 200, "").body
+	if _, ok := h["token"]; ok || h["state"] != "holding" {
+		t.Fatalf("a held change: %v", h)
+	}
+}
+
 func TestACoreWithoutAKeyIssuesNoTokens(t *testing.T) {
 	f := memFixture(t)
 	id := f.do("POST", "/v1/clearances", ci, change("pass")).want(t, 200, "").body["id"].(string)

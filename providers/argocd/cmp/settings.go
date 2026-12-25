@@ -11,7 +11,10 @@ package main
 // test changed, on purpose, with the reason in the release notes.
 
 // SettingRule is what a setting does when it is not set.
-import "github.com/jfillman/clearance/internal/product"
+import (
+	"github.com/jfillman/clearance/internal/product"
+	"github.com/jfillman/clearance/internal/token/trust"
+)
 
 type SettingRule string
 
@@ -36,6 +39,10 @@ var Settings = []Setting{
 	{Name: "CLEARANCE_WAIT_IMAGE", Rule: RulePreflight},
 	{Name: "CLEARANCE_TOKEN_FILE", Rule: RuleDefault, Default: "/var/run/secrets/tokens/clearance"},
 	{Name: "CLEARANCE_CA_FILE", Rule: RuleOptional},
+	{Name: trust.EnvKeyFile, Rule: RuleOptional},
+	{Name: trust.EnvThumbprints, Rule: RuleOptional},
+	{Name: trust.EnvRequire, Rule: RuleDefault, Default: "false"},
+	{Name: trust.EnvIssuer, Rule: RuleDefault, Default: trust.DefaultIssuer},
 	{Name: "CLEARANCE_WAIT_HOST_ALIAS", Rule: RuleOptional},
 	{Name: "CLEARANCE_WAIT_CA_CONFIGMAP", Rule: RuleOptional},
 	{Name: "CLEARANCE_STATUS_URL", Rule: RuleOptional},
