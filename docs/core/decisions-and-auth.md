@@ -175,8 +175,10 @@ The token mechanism is the `TokenSource` interface in `internal/store/pg/iamauth
 - **`aws-rds`**: a SigV4-presigned `connect` request (a 15-minute token) from the AWS SDK's RDS token builder and its
   default credential chain, which includes pod-level role bindings. The region comes from `CLEARANCE_DB_IAM_REGION`, else
   from the endpoint host name. The role the token maps to should own only its database.
-  Credentials that are still valid go on being used when a refresh fails. No token is signed with expired ones: the
-  connection fails with `the AWS credentials expired at <time> and could not be refreshed`, and the log has the reason.
+  Credentials that are still valid go on being used when their source cannot be reached. No token is signed with expired
+  ones: the connection fails with `the AWS credentials expired at <time> and could not be refreshed`, and the log has the
+  reason. When AWS STS refuses the role itself, for example with `AccessDenied`, the connection fails with that error at
+  the first refresh, also while the old credentials are still valid.
 
 `iamauth` is the only package that imports the AWS SDK (a test fails if another does), and the SDK is reached only when
 `CLEARANCE_DB_AUTH=iam`. Another provider is another `TokenSource`; the pool code does not change.
