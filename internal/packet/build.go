@@ -29,20 +29,39 @@ type ProofEntry struct {
 	TreeSize int64    `json:"tree_size"`
 }
 
-// Result is a packet and everything beside it that goes in the directory.
+// Result is a packet and everything beside it that goes in the directory. The records and the bundles are in temporary
+// files: Close it when it is no longer needed. Until then it can be written any number of times.
 type Result struct {
 	Packet *Packet
-	// Records are the stored records the packet carries in full, in seq order (no assurance: the bytes that were
-	// hashed, plus "hash"), and Carried says why each is there.
-	Records []Record
-	Window  map[int64]bool
-	// Proofs is one inclusion proof for each carried record under the checkpoint.
-	Proofs []ProofEntry
 	// Checkpoint, LogKeys and WitnessPolicy are the ledger material copied into the packet ("" when none).
 	Checkpoint, LogKeys, WitnessPolicy []byte
-	// Bundles are the Sigstore bundles of the changes' attestations by change id.
-	Bundles  map[string][]byte
-	Mappings []Mapping
+	Mappings                           []Mapping
+
+	c       *chain
+	ls      *ledgerState
+	parts   []part // the records carried, in seq order
+	bundles []heldBundle
+}
+
+// part is a run of carried records with no seq left out, as they are in one of the chain's temporary files.
+type part struct {
+	first, count int64
+	f            *tempFile
+	at           span
+}
+
+// heldBundle is the Sigstore bundle of a change's attestation, in the chain's temporary file.
+type heldBundle struct {
+	change string
+	at     span
+}
+
+// Close removes what the result holds on disk.
+func (res *Result) Close() error {
+	if res == nil || res.c == nil {
+		return nil
+	}
+	return res.c.close()
 }
 
 // ErrNoMapping is returned for a mapping the build does not carry.
@@ -84,8 +103,15 @@ var sectionsByView = map[string][]string{
 	ViewIncident: {"header", "coverage_statement", "changes", "observed_changes", "ai_identities", "exceptions", "policy_changes", "acceptances", "verification"},
 }
 
-// Build reads the chain through r and makes the packet p asks for.
-func Build(ctx context.Context, r store.Reader, p Params) (*Result, error) {
+// Source is what a packet is made from: a store, or a dump. One that also keeps the ledger's checkpoint
+// (LedgerCheckpoint) is asked for it. Records is asked for each record once, in seq order.
+type Source interface {
+	Records(ctx context.Context, from int64, limit int) ([]store.Record, error)
+	Attestation(ctx context.Context, changeID string) (store.Attestation, error)
+}
+
+// Build reads the chain through r once and makes the packet p asks for. The caller closes the result.
+func Build(ctx context.Context, r Source, p Params) (*Result, error) {
 	if err := p.normalize(); err != nil {
 		return nil, err
 	}
@@ -93,52 +119,51 @@ func Build(ctx context.Context, r store.Reader, p Params) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := readChain(ctx, r)
+	c, err := readChain(ctx, r, p)
 	if err != nil {
 		return nil, err
 	}
-	if p.Filtered == nil {
-		p.Filtered = chainFiltered(c.records, p)
+	b := &builder{p: p, c: c, r: r}
+	if b.ls, err = readLedger(ctx, r, c, p); err != nil {
+		return nil, errors.Join(err, c.close())
 	}
-	ls, err := readLedger(ctx, r, c, p)
-	if err != nil {
-		return nil, err
-	}
-	b := &builder{p: p, c: c, ls: ls, r: r}
 	return b.build(ctx, maps)
 }
 
+// builder makes the packet from a chain that was read. The sections see the selected records one at a time, in a
+// second pass over the temporary file (section), and hold what they print.
 type builder struct {
 	p  Params
 	c  *chain
 	ls *ledgerState
 	// r is the store the chain was read from; nil for a mirrored stream's packet, whose records are another install's.
-	r      store.Reader
+	r      Source
 	stream *StreamRef
+	scopes []string
+	err    error // the first failure to read a record back
+}
 
-	from, to string // ISO bounds, compared with a record's ts as text, as the api does
-	inWin    map[int64]bool
-	sel      []Record // the records the sections speak for: in the window, in the filter
-	scopes   []string
+// section builds one part of the packet from the records it speaks for: those in the window and in the filter.
+type section struct {
+	add  func(r Record) // nil: the part reads no records
+	done func(pk *Packet)
+}
 
-	// assessments and resolutions by the seq they are about, latest wins
-	assessed, resolved map[int64]Record
-	// verified is the seq of the earliest observation.verification record about an observation seq.
-	verified   map[int64]int64
-	changes    []Change
-	byChange   map[string]*Change
-	exceptions []Exception
-	statements []ScopeState
-	extra      map[int64]bool // records outside the window's range the sections read
-	proofErr   error
+// about reads the record that is newest (or earliest) about seq in one of the chain's maps.
+func (b *builder) about(m map[int64]int64, seq int64) (Record, bool) {
+	at, ok := m[seq]
+	if !ok {
+		return nil, false
+	}
+	r, err := b.c.record(at)
+	if err != nil {
+		b.err = errors.Join(b.err, err)
+		return nil, false
+	}
+	return r, true
 }
 
 func (b *builder) ts(r Record) string { return str(r, "ts") }
-
-func (b *builder) inWindow(r Record) bool {
-	t := b.ts(r)
-	return t >= b.from && t < b.to
-}
 
 func isObserved(tool string) bool {
 	for _, k := range evidence.ObservedKinds {
@@ -177,8 +202,7 @@ func place(r Record) (cluster, env string) {
 
 // gateMatch applies the view's app, env and cluster scoping to a gate record. A runtime record (no app, no
 // destination) never matches a scoped view: it is not about that place.
-func (b *builder) gateMatch(r Record) bool {
-	f := b.p
+func (f Params) gateMatch(r Record) bool {
 	if f.App == "" && f.Env == "" && f.Cluster == "" {
 		return true
 	}
@@ -199,103 +223,74 @@ func (b *builder) gateMatch(r Record) bool {
 	return true
 }
 
-func (b *builder) scopeWanted(sc string) bool {
-	if len(b.p.Scopes) == 0 {
-		return true
+func (p Params) scopeWanted(sc string) bool { return len(p.Scopes) == 0 || contains(p.Scopes, sc) }
+
+// selects says whether a record of the window is in the packet's counts: observation kinds by scope, the rest by place.
+func (p Params) selects(r Record) bool {
+	if isObserved(str(r, "tool")) {
+		return p.scopeWanted(str(r, "scope"))
 	}
-	for _, s := range b.p.Scopes {
-		if s == sc {
-			return true
-		}
-	}
-	return false
+	return p.gateMatch(r)
 }
 
-func (b *builder) build(ctx context.Context, maps []Mapping) (*Result, error) {
-	p := b.p
-	b.from, b.to = evidence.ISO(p.From), evidence.ISO(p.To)
-	b.inWin, b.extra = map[int64]bool{}, map[int64]bool{}
-	b.assessed, b.resolved, b.verified = map[int64]Record{}, map[int64]Record{}, map[int64]int64{}
-	scopeSeen := map[string]bool{}
-	lo, hi := int64(-1), int64(-1)
-	for _, r := range b.c.records {
-		seq := seqOf(r)
-		tool := str(r, "tool")
-		if isObserved(tool) {
-			if sc := str(r, "scope"); sc != "" && b.ts(r) < b.to {
-				scopeSeen[sc] = true
-			}
-			if a, ok := observe.About(r); ok {
-				m := b.assessed
-				if tool == evidence.KindResolution {
-					m = b.resolved
-				}
-				if tool == evidence.KindVerification {
-					if _, have := b.verified[a]; !have {
-						b.verified[a] = seq
-					}
-				}
-				if tool == evidence.KindAssessment || tool == evidence.KindResolution {
-					if old, have := m[a]; !have || seqOf(old) < seq {
-						m[a] = r
-					}
-				}
-			}
+// build makes the result of the chain b holds, and closes the chain when it cannot.
+func (b *builder) build(ctx context.Context, maps []Mapping) (res *Result, err error) {
+	defer func() {
+		if err != nil {
+			res, err = nil, errors.Join(err, b.c.close())
 		}
-		if !b.inWindow(r) {
-			continue
-		}
-		b.inWin[seq] = true
-		if lo < 0 {
-			lo = seq
-		}
-		hi = seq
-		// A record is in the packet's counts when it is in the filter: observation kinds by scope, the rest by place.
-		if isObserved(tool) {
-			if !b.scopeWanted(str(r, "scope")) {
-				continue
-			}
-		} else if !b.gateMatch(r) {
-			continue
-		}
-		b.sel = append(b.sel, r)
-	}
-	if len(p.Scopes) > 0 {
-		b.scopes = append(b.scopes, p.Scopes...)
+	}()
+	if len(b.p.Scopes) > 0 {
+		b.scopes = append(b.scopes, b.p.Scopes...)
 	} else {
-		b.scopes = sortedKeys(scopeSeen)
+		b.scopes = sortedKeys(b.c.scopes)
 	}
 	sort.Strings(b.scopes)
 
 	pk := &Packet{Schema: Schema}
-	b.header(pk, lo, hi, maps)
-	b.coverage(pk)
-	b.changesSection(pk)
-	b.humanCleared(pk)
-	b.aiIdentities(pk)
-	b.exceptionsSection(pk)
-	b.observedSection(pk)
-	b.policySection(pk)
-	b.acceptances(pk)
-	res := &Result{Packet: pk, Window: b.inWin, Mappings: maps, Bundles: map[string][]byte{}}
+	b.header(pk, maps)
+	parts := []section{b.filtered(), b.coverage(), b.changesSection(), b.humanCleared(), b.aiIdentities(), b.exceptionsSection(),
+		b.observedSection(), b.policySection(), b.timeline(), {done: b.acceptances}}
+	n := 0
+	if err := b.c.each(flagSelect, func(r Record) error {
+		if n++; n%pageSize == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		for _, s := range parts {
+			if s.add != nil {
+				s.add(r)
+			}
+		}
+		return b.err
+	}); err != nil {
+		return nil, err
+	}
+	probe(ctx, "replayed")
+	for _, s := range parts {
+		s.done(pk)
+	}
+	res = &Result{Packet: pk, Mappings: maps, c: b.c, ls: b.ls}
 	pk.Assertions = b.evaluate(pk, maps)
 	b.senderSigned(pk.Assertions)
-	b.carry(ctx, res, lo, hi)
-	b.verification(ctx, pk, res)
-	b.trim(pk)
-	if b.proofErr != nil {
-		return nil, fmt.Errorf("packet: an inclusion proof does not verify: %w", b.proofErr)
+	if err := b.carry(res); err != nil {
+		return nil, err
 	}
+	if err := b.verification(ctx, pk, res); err != nil {
+		return nil, err
+	}
+	trim(pk)
+	b.c.release()
+	probe(ctx, "built")
 	return res, nil
 }
 
-func (b *builder) header(pk *Packet, lo, hi int64, maps []Mapping) {
+func (b *builder) header(pk *Packet, maps []Mapping) {
 	p := b.p
 	h := Header{View: p.View, Title: p.Title, GeneratedAt: evidence.ISO(p.Now), Producer: "clearance " + p.Version,
-		From: b.from, To: b.to, Scopes: b.scopes, ScopesNamed: len(p.Scopes) > 0, Filter: Filter{App: p.App, Env: p.Env, Cluster: p.Cluster},
+		From: b.c.from, To: b.c.to, Scopes: b.scopes, ScopesNamed: len(p.Scopes) > 0, Filter: Filter{App: p.App, Env: p.Env, Cluster: p.Cluster},
 		Sections:        sectionsByView[p.View],
-		Chain:           ChainRef{Count: b.c.head.Count, Head: b.c.head.Head, Verified: true, FirstSeq: lo, LastSeq: hi, Window: len(b.inWin), Stream: b.stream},
-		MirroredNotRead: mirroredStreams(b.c.records)}
+		Chain:           ChainRef{Count: b.c.head.Count, Head: b.c.head.Head, Verified: true, FirstSeq: b.c.lo, LastSeq: b.c.hi, Window: b.c.window, Stream: b.stream},
+		MirroredNotRead: b.c.mirrored.streams()}
 	if h.Scopes == nil {
 		h.Scopes = []string{}
 	}
@@ -308,13 +303,16 @@ func (b *builder) header(pk *Packet, lo, hi int64, maps []Mapping) {
 // assurance of a record as the packet counts it.
 func (b *builder) assurance(r Record) string { return b.ls.assurance(seqOf(r)) }
 
-func (b *builder) coverage(pk *Packet) {
-	cv := Coverage{Total: len(b.sel)}
+func (b *builder) coverage() section {
+	cv := Coverage{}
 	by := map[string]int{}
 	ass := map[string]int{}
 	mx := map[string]*MatrixRow{}
 	order := append([]string(nil), evidence.Coverage...)
-	for _, r := range b.sel {
+	var degraded []Degraded
+	add := func(r Record) {
+		cv.Total++
+		degraded = degradedRecord(degraded, r)
 		cov := str(r, "coverage")
 		if cov == "" {
 			cov = evidence.CoverageAuthorizedAndVerified
@@ -340,77 +338,52 @@ func (b *builder) coverage(pk *Packet) {
 			row.NotRecorded++
 		}
 	}
-	// Every coverage state and every assurance state is listed, at zero too: a state left out would read as "none".
-	for _, s := range order {
-		cv.ByCoverage = append(cv.ByCoverage, Count{s, by[s]})
-		if mx[s] == nil {
-			mx[s] = &MatrixRow{Coverage: s}
-		}
-		cv.Matrix = append(cv.Matrix, *mx[s])
-	}
-	for _, s := range evidence.Assurance {
-		cv.ByAssurance = append(cv.ByAssurance, Count{s, ass[s]})
-	}
-	// Observation scopes.
-	cv.Scopes = []ScopeState{}
-	for _, sc := range b.scopes {
-		in := observe.Input{Scope: sc, Window: observe.Window{From: b.p.From, To: b.p.To}}
-		for _, r := range b.c.records {
-			if str(r, "scope") != sc || !isObserved(str(r, "tool")) {
-				continue
+	done := func(pk *Packet) {
+		// Every coverage state and every assurance state is listed, at zero too: a state left out would read as "none".
+		for _, s := range order {
+			cv.ByCoverage = append(cv.ByCoverage, Count{s, by[s]})
+			if mx[s] == nil {
+				mx[s] = &MatrixRow{Coverage: s}
 			}
-			t := b.ts(r)
-			switch str(r, "tool") {
-			case evidence.KindObservation:
-				if t >= b.from && t < b.to {
-					in.Observations = append(in.Observations, r)
-				}
-			case evidence.KindAssessment:
-				in.Assessments = append(in.Assessments, r)
-			case evidence.KindResolution:
-				in.Resolutions = append(in.Resolutions, r)
-			case evidence.KindVerification:
-				in.Verifications = append(in.Verifications, r)
-			case evidence.KindHealth:
-				if t < b.to {
-					in.Health = append(in.Health, r)
-				}
-			case evidence.KindAuditGap:
-				if t >= b.from && t < b.to {
-					in.Gaps = append(in.Gaps, r)
-				}
+			cv.Matrix = append(cv.Matrix, *mx[s])
+		}
+		for _, s := range evidence.Assurance {
+			cv.ByAssurance = append(cv.ByAssurance, Count{s, ass[s]})
+		}
+		// Observation scopes.
+		cv.Scopes = []ScopeState{}
+		for _, sc := range b.scopes {
+			st := b.c.health.Statement(sc)
+			ss := ScopeState{Scope: sc, Collector: len(st.Health.Sources) > 0, Statement: st, Text: st.Text}
+			if !ss.Collector {
+				ss.Text = fmt.Sprintf("Scope %s, %s to %s: blind. No collector has reported health for this scope, so nothing seen or unseen in it can be stated; "+
+					"an empty list for it is not a clean one.", sc, st.From, st.To)
+			}
+			cv.Scopes = append(cv.Scopes, ss)
+			si := st.Integrity
+			cv.Integrity.Observations += si.Observations
+			cv.Integrity.Verified += si.Verified
+			cv.Integrity.Own += si.Own
+			cv.Integrity.Later += si.Later
+			cv.Integrity.Unverified += si.Unverified
+		}
+		cv.WindowVerified = len(cv.Scopes) > 0
+		for _, s := range cv.Scopes {
+			if !s.Collector || s.Statement.State != observe.Healthy || s.Statement.Truncated {
+				cv.WindowVerified = false
 			}
 		}
-		st := observe.Build(in, b.p.Now)
-		ss := ScopeState{Scope: sc, Collector: len(st.Health.Sources) > 0, Statement: st, Text: st.Text}
-		if !ss.Collector {
-			ss.Text = fmt.Sprintf("Scope %s, %s to %s: blind. No collector has reported health for this scope, so nothing seen or unseen in it can be stated; "+
-				"an empty list for it is not a clean one.", sc, st.From, st.To)
+		cv.Degraded = degradedScopes(degraded, cv.Scopes)
+		cv.Text = coverageWords(cv)
+		if n := MirroredNotice(pk.Header.MirroredNotRead); n != "" {
+			cv.Text += " " + n
 		}
-		cv.Scopes = append(cv.Scopes, ss)
-		si := st.Integrity
-		cv.Integrity.Observations += si.Observations
-		cv.Integrity.Verified += si.Verified
-		cv.Integrity.Own += si.Own
-		cv.Integrity.Later += si.Later
-		cv.Integrity.Unverified += si.Unverified
-	}
-	b.statements = cv.Scopes
-	cv.WindowVerified = len(cv.Scopes) > 0
-	for _, s := range cv.Scopes {
-		if !s.Collector || s.Statement.State != observe.Healthy || s.Statement.Truncated {
-			cv.WindowVerified = false
+		if b.stream != nil {
+			cv.Text += " " + b.streamHeldWords()
 		}
+		pk.Coverage = cv
 	}
-	cv.Degraded = b.degraded(cv.Scopes)
-	cv.Text = coverageWords(cv, b)
-	if n := MirroredNotice(pk.Header.MirroredNotRead); n != "" {
-		cv.Text += " " + n
-	}
-	if b.stream != nil {
-		cv.Text += " " + b.streamHeldWords()
-	}
-	pk.Coverage = cv
+	return section{add, done}
 }
 
 func contains(l []string, s string) bool {
@@ -422,32 +395,38 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-func (b *builder) degraded(scopes []ScopeState) []Degraded {
-	out := []Degraded{}
-	for _, r := range b.sel {
-		switch str(r, "tool") {
-		case gate.KindDegraded:
-			o := obj(r, "outage")
-			from, to := str(o, "from"), str(o, "to")
-			d := Degraded{Kind: "core-outage", From: from, To: to, Seq: ptr(seqOf(r)), Reason: "a provider reported what it did while the core was unreachable"}
-			if f, e1 := time.Parse(time.RFC3339, from); e1 == nil {
-				if t, e2 := time.Parse(time.RFC3339, to); e2 == nil {
-					d.Seconds = int64(t.Sub(f).Seconds())
-				}
+// degradedRecord adds the outage or break-glass window r tells of.
+func degradedRecord(out []Degraded, r Record) []Degraded {
+	switch str(r, "tool") {
+	case gate.KindDegraded:
+		o := obj(r, "outage")
+		from, to := str(o, "from"), str(o, "to")
+		d := Degraded{Kind: "core-outage", From: from, To: to, Seq: ptr(seqOf(r)), Reason: "a provider reported what it did while the core was unreachable"}
+		if f, e1 := time.Parse(time.RFC3339, from); e1 == nil {
+			if t, e2 := time.Parse(time.RFC3339, to); e2 == nil {
+				d.Seconds = int64(t.Sub(f).Seconds())
 			}
-			out = append(out, d)
-		case gate.ToolBreakglassClose:
-			w := obj(r, "window")
-			bg := obj(r, "breakglass")
-			d := Degraded{Kind: "break-glass", From: str(w, "from"), To: str(w, "to"), Seq: ptr(seqOf(r)),
-				Reason: "break-glass " + str(bg, "id") + " on " + str(r, "target") + ": changes in it were not cleared first"}
-			if f, e1 := time.Parse(time.RFC3339, d.From); e1 == nil {
-				if t, e2 := time.Parse(time.RFC3339, d.To); e2 == nil {
-					d.Seconds = int64(t.Sub(f).Seconds())
-				}
-			}
-			out = append(out, d)
 		}
+		out = append(out, d)
+	case gate.ToolBreakglassClose:
+		w := obj(r, "window")
+		bg := obj(r, "breakglass")
+		d := Degraded{Kind: "break-glass", From: str(w, "from"), To: str(w, "to"), Seq: ptr(seqOf(r)),
+			Reason: "break-glass " + str(bg, "id") + " on " + str(r, "target") + ": changes in it were not cleared first"}
+		if f, e1 := time.Parse(time.RFC3339, d.From); e1 == nil {
+			if t, e2 := time.Parse(time.RFC3339, d.To); e2 == nil {
+				d.Seconds = int64(t.Sub(f).Seconds())
+			}
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// degradedScopes adds the scopes' stretches that were not healthy.
+func degradedScopes(out []Degraded, scopes []ScopeState) []Degraded {
+	if out == nil {
+		out = []Degraded{}
 	}
 	for _, s := range scopes {
 		for _, g := range s.Statement.Blind.Segments {
@@ -462,7 +441,7 @@ func (b *builder) degraded(scopes []ScopeState) []Degraded {
 	return out
 }
 
-func coverageWords(cv Coverage, b *builder) string {
+func coverageWords(cv Coverage) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%d records in the window", cv.Total)
 	for _, c := range cv.ByCoverage {
@@ -540,19 +519,19 @@ func healthOf(v any) string {
 	return ""
 }
 
-func (b *builder) changesSection(pk *Packet) {
-	b.byChange = map[string]*Change{}
-	var order []string
-	for _, r := range b.sel {
+func (b *builder) changesSection() section {
+	byChange := map[string]*Change{}
+	var order []*Change
+	add := func(r Record) {
 		tool := str(r, "tool")
 		if !changeTools[tool] || str(r, "boundary") != "deployment" {
-			continue
+			return
 		}
 		if (tool == gate.KindException || tool == gate.KindDegraded) && str(obj(r, "change"), "id") == "" {
-			continue // a report about no registered change is an exception row, not a change
+			return // a report about no registered change is an exception row, not a change
 		}
 		key := changeKey(r)
-		c := b.byChange[key]
+		c := byChange[key]
 		if c == nil {
 			cluster, env := place(r)
 			ch := obj(r, "change")
@@ -563,8 +542,8 @@ func (b *builder) changesSection(pk *Packet) {
 			if c.App == "" {
 				c.App = str(ch, "app")
 			}
-			b.byChange[key] = c
-			order = append(order, key)
+			byChange[key] = c
+			order = append(order, c)
 		}
 		c.Seqs = append(c.Seqs, seqOf(r))
 		if c.Subject == nil {
@@ -625,14 +604,12 @@ func (b *builder) changesSection(pk *Packet) {
 			c.Attestation = &Attestation{Seq: seqOf(r), Digest: str(at, "digest"), Backend: str(at, "backend"), RekorLogIndex: i64p(at["rekor_log_index"])}
 		}
 	}
-	pk.Changes = []Change{}
-	for _, k := range order {
-		pk.Changes = append(pk.Changes, *b.byChange[k])
-		b.changes = append(b.changes, *b.byChange[k])
-	}
-	for i := range pk.Changes {
-		b.byChange[pk.Changes[i].ID] = &pk.Changes[i]
-	}
+	return section{add, func(pk *Packet) {
+		pk.Changes = make([]Change, 0, len(order))
+		for _, c := range order {
+			pk.Changes = append(pk.Changes, *c)
+		}
+	}}
 }
 
 func failedHealth(h string) bool {
@@ -674,15 +651,15 @@ func (b *builder) outcomeOf(r Record) *Outcome {
 
 // ---- human-cleared ---------------------------------------------------------------------------------------------
 
-func (b *builder) humanCleared(pk *Packet) {
-	pk.HumanCleared = []HumanChange{}
-	for _, r := range b.sel {
+func (b *builder) humanCleared() section {
+	out := []HumanChange{}
+	add := func(r Record) {
 		if str(r, "tool") != "deploy.clear" {
-			continue
+			return
 		}
 		l, _ := r["approvals"].([]any)
 		if len(l) == 0 {
-			continue
+			return
 		}
 		hc := HumanChange{Change: changeKey(r), App: str(r, "app"), Env: str(obj(r, "change"), "env"), Tier: i64p(obj(r, "change")["tier"]), ClearSeq: seqOf(r)}
 		var as []token.Approval
@@ -698,28 +675,26 @@ func (b *builder) humanCleared(pk *Packet) {
 		if hc.Printed == "" {
 			hc.Printed = "approvers: not provable from the records (an approval has no recorded kind, or two share a subject)"
 		}
-		pk.HumanCleared = append(pk.HumanCleared, hc)
+		out = append(out, hc)
 	}
+	return section{add, func(pk *Packet) { pk.HumanCleared = out }}
 }
 
 // ---- AI identities ---------------------------------------------------------------------------------------------
 
-func (b *builder) aiIdentities(pk *Packet) {
-	type acc struct {
-		AIIdentity
-	}
-	m := map[string]*acc{}
-	for _, r := range b.sel {
+func (b *builder) aiIdentities() section {
+	m := map[string]*AIIdentity{}
+	add := func(r Record) {
 		ag := str(r, "agent")
 		if ag == "" || isObserved(str(r, "tool")) {
-			continue
+			return
 		}
 		if t := str(r, "tool"); t == "deploy.refuse" || t == "deploy.people" {
-			continue // about a person clearing, not the agent: no denied count, no principal, no record of its own
+			return // about a person clearing, not the agent: no denied count, no principal, no record of its own
 		}
 		a := m[ag]
 		if a == nil {
-			a = &acc{AIIdentity{Agent: ag, FirstTS: b.ts(r), LastTS: b.ts(r)}}
+			a = &AIIdentity{Agent: ag, FirstTS: b.ts(r), LastTS: b.ts(r)}
 			m[ag] = a
 		}
 		a.Records++
@@ -741,44 +716,47 @@ func (b *builder) aiIdentities(pk *Packet) {
 			a.LastTS = t
 		}
 	}
-	pk.AIIdentities = []AIIdentity{}
-	for _, k := range sortedKeys(m) {
-		pk.AIIdentities = append(pk.AIIdentities, m[k].AIIdentity)
-	}
+	return section{add, func(pk *Packet) {
+		pk.AIIdentities = []AIIdentity{}
+		for _, k := range sortedKeys(m) {
+			pk.AIIdentities = append(pk.AIIdentities, *m[k])
+		}
+	}}
 }
 
 // ---- policy ----------------------------------------------------------------------------------------------------
 
-func (b *builder) policySection(pk *Packet) {
-	pk.Policy = []PolicyEvent{}
+func (b *builder) policySection() section {
+	out := []PolicyEvent{}
 	lastRef, lastVer := "", ""
-	for _, r := range b.sel {
+	add := func(r Record) {
 		tool := str(r, "tool")
 		switch {
 		case tool == "deploy.config":
 			if str(r, "enforcement") == "" {
-				continue // the core always sets it; a record without it is not a mode change
+				return // the core always sets it; a record without it is not a mode change
 			}
-			pk.Policy = append(pk.Policy, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: tool, Name: str(r, "principal"),
+			out = append(out, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: tool, Name: str(r, "principal"),
 				Detail: short(r["result"], 160)})
 		case strings.HasPrefix(tool, "definition."):
-			pk.Policy = append(pk.Policy, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: tool, Name: str(obj(r, "subject"), "name"),
+			out = append(out, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: tool, Name: str(obj(r, "subject"), "name"),
 				Digest: str(obj(r, "subject"), "sha256"), Detail: short(r["result"], 160)})
 		case str(r, "boundary") == "deployment":
 			pol := obj(r, "policy")
 			if pol == nil {
-				continue
+				return
 			}
 			ref, ver := str(pol, "ref"), str(pol, "version")
 			if ref == "" && ver == "" || ref == lastRef && ver == lastVer {
-				continue
+				return
 			}
 			k := "policy-in-force"
-			pk.Policy = append(pk.Policy, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: k, Ref: ref, Version: ver,
+			out = append(out, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: k, Ref: ref, Version: ver,
 				Detail: "first record under this policy in the window"})
 			lastRef, lastVer = ref, ver
 		}
 	}
+	return section{add, func(pk *Packet) { pk.Policy = out }}
 }
 
 // ---- acceptances -----------------------------------------------------------------------------------------------
@@ -792,23 +770,12 @@ const ToolReceipt = "packet.receipt"
 
 // acceptances carries every receipt the chain holds, in record order, each exactly as the core recorded it. A receipt
 // whose record cannot be read back (a hand-edited store) is left out: the verifier would fail it, and the chain
-// verification that opened this job already refused a chain whose records do not hash.
+// verification that opened this job already refused a chain whose records do not hash. The key revocations are those of
+// the keys the receipts were signed with, in record order, the first of a key only (the core records a key's revocation
+// once). Both kinds of record are carried too, so they are bound by the chain checks and the proofs.
 func (b *builder) acceptances(pk *Packet) {
-	pk.Acceptances = Acceptances{Status: "none-recorded", Statement: NoReceipts, Receipts: []Receipt{}}
-	seen := map[string]bool{}
-	for _, r := range b.c.records {
-		if str(r, "tool") != ToolReceipt {
-			continue
-		}
-		rc, ok := receiptOf(r)
-		if !ok || seen[rc.PayloadSHA256] {
-			continue
-		}
-		seen[rc.PayloadSHA256] = true
-		pk.Acceptances.Receipts = append(pk.Acceptances.Receipts, rc)
-		b.extra[rc.Seq] = true
-	}
-	pk.Acceptances.KeyRevocations = b.keyRevocations(pk.Acceptances.Receipts)
+	pk.Acceptances = Acceptances{Status: "none-recorded", Statement: NoReceipts, Receipts: append([]Receipt{}, b.c.receipts...),
+		KeyRevocations: b.c.revocations}
 	if n := len(pk.Acceptances.Receipts); n > 0 {
 		pk.Acceptances.Status = "recorded"
 		pk.Acceptances.Statement = fmt.Sprintf("%d acceptance receipt(s) recorded for earlier packets, each signed by the recipient's own key and recorded in the chain; "+
@@ -819,34 +786,18 @@ func (b *builder) acceptances(pk *Packet) {
 // ToolKeyRevoke is the chain record the core writes when an admin revokes a key a recipient registered.
 const ToolKeyRevoke = "assurance.key.revoke"
 
-// keyRevocations carries the revocations of the keys the receipts were signed with, in record order, the first revocation of a key
-// only (the core records a key's revocation once). Only records the core wrote itself count (its provider, boundary deployment, the tool
-// and the revocation marked as fields it verified). The records are carried too, so they are bound by the chain checks and the proofs.
-func (b *builder) keyRevocations(rcs []Receipt) []KeyRevocation {
-	used := map[string]bool{}
-	for _, r := range rcs {
-		used[r.Recipient+"\x00"+r.KeyID] = true
+// keyRevocation reads the revocation of a recipient's key. The record is one coreRevocation says the core wrote.
+func keyRevocation(r Record) (KeyRevocation, bool) {
+	rv := obj(r, "revocation")
+	asOf := str(rv, "as_of")
+	if str(rv, "kind") != "recipient-key" || asOf == "" {
+		return KeyRevocation{}, false
 	}
-	var out []KeyRevocation
-	seen := map[string]bool{}
-	for _, r := range b.c.records {
-		if str(r, "tool") != ToolKeyRevoke || str(r, "decision") != "allow" || !coreRevocation(r) {
-			continue
-		}
-		rv := obj(r, "revocation")
-		rc, kid, asOf := str(rv, "recipient"), str(rv, "key_id"), str(rv, "as_of")
-		k := rc + "\x00" + kid
-		if str(rv, "kind") != "recipient-key" || !used[k] || seen[k] || asOf == "" {
-			continue
-		}
-		if _, err := time.Parse(time.RFC3339, asOf); err != nil {
-			continue
-		}
-		seen[k] = true
-		out = append(out, KeyRevocation{Seq: seqOf(r), RecordHash: str(r, "hash"), Recipient: rc, KeyID: kid, AsOf: asOf, RevokedAt: str(r, "ts")})
-		b.extra[seqOf(r)] = true
+	if _, err := time.Parse(time.RFC3339, asOf); err != nil {
+		return KeyRevocation{}, false
 	}
-	return out
+	return KeyRevocation{Seq: seqOf(r), RecordHash: str(r, "hash"), Recipient: str(rv, "recipient"), KeyID: str(rv, "key_id"), AsOf: asOf,
+		RevokedAt: str(r, "ts")}, true
 }
 
 // coreRevocation is true for a record the core wrote as a revocation record (see server.coreRecordWith).
@@ -899,35 +850,39 @@ func receiptOf(r Record) (Receipt, bool) {
 	return out, true
 }
 
-// trim drops the sections a view does not carry (the coverage statement and the verification never go).
-func (b *builder) timeline(pk *Packet) {
-	if pk.Header.View != ViewIncident {
-		return
+// timeline is the incident view's: its records in time order.
+func (b *builder) timeline() section {
+	if b.p.View != ViewIncident {
+		return section{done: func(*Packet) {}}
 	}
-	for _, r := range b.sel {
+	var out []TimelineEntry
+	add := func(r Record) {
 		tool := str(r, "tool")
 		if !changeTools[tool] && !strings.HasPrefix(tool, "breakglass.") && !isObserved(tool) {
-			continue
+			return
 		}
 		if tool == evidence.KindHealth {
-			continue
+			return
 		}
 		d := short(r["result"], 120)
 		if d == "" {
 			d = strings.TrimSpace(str(r, "app") + " " + str(r, "target"))
 		}
-		pk.Timeline = append(pk.Timeline, TimelineEntry{TS: b.ts(r), Seq: seqOf(r), Kind: tool, Detail: d})
+		out = append(out, TimelineEntry{TS: b.ts(r), Seq: seqOf(r), Kind: tool, Detail: d})
 	}
-	sort.SliceStable(pk.Timeline, func(i, j int) bool {
-		if pk.Timeline[i].TS != pk.Timeline[j].TS {
-			return pk.Timeline[i].TS < pk.Timeline[j].TS
-		}
-		return pk.Timeline[i].Seq < pk.Timeline[j].Seq
-	})
+	return section{add, func(pk *Packet) {
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].TS != out[j].TS {
+				return out[i].TS < out[j].TS
+			}
+			return out[i].Seq < out[j].Seq
+		})
+		pk.Timeline = out
+	}}
 }
 
-func (b *builder) trim(pk *Packet) {
-	b.timeline(pk)
+// trim drops the sections a view does not carry (the coverage statement and the verification never go).
+func trim(pk *Packet) {
 	keep := map[string]bool{}
 	for _, s := range pk.Header.Sections {
 		keep[s] = true
@@ -946,26 +901,20 @@ func (b *builder) trim(pk *Packet) {
 	}
 }
 
-var _ = json.Number("")
-
-// chainFiltered sums the noise-filtered checks of the collectors' health records that fall in the window (and, when
+// filtered sums the noise-filtered checks of the collectors' health records that fall in the window (and, when
 // scopes are named, in those scopes): the per-rule counts of events the observation pipeline's noise rules dropped.
-// A caller that has its own counts passes them in Params.Filtered and this is not consulted. Rules of different rule
-// sets are different rows: a count belongs to the rule set it was made under.
-func chainFiltered(recs []Record, p Params) []FilteredRule {
-	from, to := evidence.ISO(p.From), evidence.ISO(p.To)
+// A caller that has its own counts passes them in Params.Filtered and the records are not consulted. Rules of different
+// rule sets are different rows: a count belongs to the rule set it was made under.
+func (b *builder) filtered() section {
+	if b.p.Filtered != nil {
+		return section{done: func(*Packet) {}}
+	}
 	type key struct{ rule, set string }
 	counts := map[key]*FilteredRule{}
-	var order []key
-	for _, r := range recs {
+	var order []*FilteredRule
+	add := func(r Record) {
 		if str(r, "tool") != evidence.KindHealth {
-			continue
-		}
-		if t := str(r, "ts"); t < from || t >= to {
-			continue
-		}
-		if len(p.Scopes) > 0 && !contains(p.Scopes, str(r, "scope")) {
-			continue
+			return
 		}
 		checks, _ := obj(r, "health")["checks"].([]any)
 		for _, c := range checks {
@@ -981,15 +930,15 @@ func chainFiltered(recs []Record, p Params) []FilteredRule {
 				k := key{fr.Rule, f.RuleSet}
 				if counts[k] == nil {
 					counts[k] = &FilteredRule{Rule: fr.Rule, RuleSet: f.RuleSet, Why: fr.Why}
-					order = append(order, k)
+					order = append(order, counts[k])
 				}
 				counts[k].Count += fr.Count
 			}
 		}
 	}
-	var out []FilteredRule
-	for _, k := range order {
-		out = append(out, *counts[k])
-	}
-	return out
+	return section{add, func(*Packet) {
+		for _, f := range order {
+			b.p.Filtered = append(b.p.Filtered, *f)
+		}
+	}}
 }

@@ -53,7 +53,7 @@ clearance packet --dsn "$CLEARANCE_DSN" --out ./packet-2026-10 \
 
 It opens the database read-only, reads the chain from genesis (**verifying it as it goes**: a chain that does not
 verify makes no packet), and writes the directory, which must not exist or be empty. `--file chain.jsonl` reads a dump
-instead of a database (the lab, the tests). `--stream <id>` makes [the packet of a mirrored
+instead of a database (the lab, the tests); it is read once, so it may be a pipe. `--stream <id>` makes [the packet of a mirrored
 stream](#a-packet-of-a-mirrored-stream). Flags:
 
 | Flag | Meaning |
@@ -71,6 +71,34 @@ stream](#a-packet-of-a-mirrored-stream). Flags:
 
 `clearance packet oscal --out <dir> [--signing-key <pem>]` writes the control mappings alone, as the published
 component definition.
+
+### Memory and disk
+
+The job reads the chain once and does not hold it. Give it disk instead, in two places:
+
+- **Temporary files** in `$TMPDIR` (`/tmp` when unset): about the size of the records from the window's first one to
+  the end of the chain, those written after the window included. They hold evidence: their mode is 0600, and they
+  lose their names as soon as they are open, so `ls` does not show them and nothing is left however the job ends. In a
+  pod, mount an `emptyDir` there, one not backed by memory. The chart renders no such job.
+- **The output's file system** gets the packet once. The job writes it in a hidden directory beside `--out`, named
+  `.clearance-packet-*`, and renames that at the end, so the directory you named is a whole packet or is not there. When
+  the directory exists and is empty, a volume mounted there for example, the hidden one is made inside it and the files
+  are moved up, `MANIFEST.json` last.
+
+A job that fails, or is told to end by an interrupt, `SIGTERM` or a hangup, removes what it made. One that is killed
+(`SIGKILL`, out of memory) cannot: it leaves the hidden directory. Delete it. While it is inside `--out`, that directory is
+not empty and the next run refuses it, with the hidden directory's name in the error. No run deletes it: another job may
+be writing there.
+
+What memory still grows with:
+
+- **The chain**: 32 bytes a record, and about 64 more for each record a checkpoint covers.
+- **The window**: about 9 bytes for each record from its first on, a few small entries for each observation and each
+  exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
+  CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
+
+Measured on 2026-12-24, Linux on amd64, 100,000 records of about 1 KB, all in the window: the process had 173 MiB at most from
+a file, and 169 MiB from PostgreSQL with a checkpoint.
 
 ## The directory
 
