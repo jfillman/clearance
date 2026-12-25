@@ -25,9 +25,9 @@ production. For the real install, go on to [the production prompt](../ai/product
 files, and to [what to set before production](../install/settings.md#level-2-before-production).
 In step 6 you approve a change that you pushed yourself. In production the author of a change must be refused, and that works only
 when [the names match](../install/settings.md#names-that-match).
-Step 7 turns protection on. On a cluster you keep, stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is
-fixed in the release you run: an app that is still running loses its grant seven days after its change was cleared, and its namespace can then
-refuse writes.
+Step 7 turns protection on. On a cluster you keep, stay in warn mode with a core before 0.78.0: there, an app that is still running loses
+its grant seven days after its change was cleared, and its namespace can then refuse writes
+([issue 691](https://github.com/jfillman/clearance/issues/691)).
 
 Start in a new folder:
 
