@@ -109,7 +109,7 @@ def report(base, head, text_of_the_request):
         return "", []
     failures = []
     if unlevelled:
-        failures.append(("No level", unlevelled, 'put a line "# @docs level=N feature=F" directly above the key in '
+        failures.append(("No level", unlevelled, 'put a line `# @docs level=N feature=F` directly above the key in '
                          "charts/clearance/values.yaml (CONTRIBUTING.md)."))
     new_tops = sorted({top(n) for n in added} - {top(n) for n in base})
     note = ""
