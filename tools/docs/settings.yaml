@@ -192,8 +192,8 @@ features:
   - id: cnpg
     group: platform
     name: CloudNativePG
-    does: "Makes the Postgres database for you. Not for an install you keep: removing the release, or turning this off, [deletes the evidence](https://github.com/jfillman/clearance/issues/682)."
-    sign: "You are trying Clearance out, and have the CloudNativePG operator and no database yet."
+    does: "Makes the Postgres database for you. It [stays when the release is removed](chart.md#removing-the-release-keeps-the-database), or when you turn this off."
+    sign: "You have the CloudNativePG operator and no database yet."
     switch: [cnpg.enabled]
     more: values.md#database
   - id: dbiam
@@ -652,7 +652,7 @@ pages:
         see: "[Database](../values.md#database)"
         settings:
           - set: cnpg.enabled
-            text: "Makes a Postgres cluster. The CloudNativePG operator must be there. Turning it off again deletes the cluster and the evidence."
+            text: "Makes a Postgres cluster. The CloudNativePG operator must be there. Turning it off again leaves the cluster and the evidence there."
           - set: cnpg.instances
             text: "How many Postgres instances."
           - set: cnpg.imageName

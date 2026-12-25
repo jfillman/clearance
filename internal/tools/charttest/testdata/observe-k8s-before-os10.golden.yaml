@@ -517,7 +517,9 @@ metadata:
     app.kubernetes.io/managed-by: Helm
   annotations:
     # Helm must never delete the queue with the release: what is in it was acknowledged to the API server.
+    # A prune by Argo CD does not look at Helm's annotation, only at its own.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   resources:
