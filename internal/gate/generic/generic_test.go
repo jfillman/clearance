@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	gocel "cel.dev/cel-go/cel"
+
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
 )
@@ -170,6 +172,27 @@ func TestTheHelmExampleReadsAYAMLStream(t *testing.T) {
 	}
 	if tier := bindsTo(t, dir, d); tier != 2 {
 		t.Fatalf("tier %d, want 2 (a Deployment)", tier)
+	}
+}
+
+// A mapping expression cut off at its cost limit describes nothing: the gate has no change to send, so nothing is granted.
+func TestAMappingOverItsCostLimitDescribesNothing(t *testing.T) {
+	dir := copyExample(t, "helm")
+	g := load(t, dir)
+	env, err := gocel.NewEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast, iss := env.Compile("[1, 2, 3].map(x, x + 1)")
+	if iss.Err() != nil {
+		t.Fatal(iss.Err())
+	}
+	if g.items, err = env.Program(ast, gocel.CostLimit(1)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := g.Describe(context.Background(), sample(filepath.Join(dir, "helm-template.sample.yaml")), in(), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "cost limit exceeded") || res != nil {
+		t.Fatalf("%+v %v", res, err)
 	}
 }
 

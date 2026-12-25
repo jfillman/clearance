@@ -29,6 +29,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/jfillman/clearance/internal/vocab"
 )
 
 // APIVersion is the schema's apiVersion.
@@ -259,6 +261,23 @@ func parseApps(n *yaml.Node, s *Snapshot, bad func(string, ...any)) {
 
 // Warning is something doctor names: legal, and a way for a change to be uncleared.
 type Warning struct{ Kind, Subject, Message string }
+
+// EmailOnly are the members, sorted, who are known by an email address and by no login: neither a member name nor an
+// approver alias of theirs is one. A change whose proposer is named by a login (GitHub Actions' actor) cannot be compared
+// with them, so they could clear their own.
+func (s *Snapshot) EmailOnly(v vocab.Vocabulary) []string {
+	out := []string{}
+	for m := range s.byPerson {
+		if email, login := v.NameForms(m); email && !login {
+			out = append(out, m)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// People is how many people the file names.
+func (s *Snapshot) People() int { return len(s.byPerson) }
 
 // Warnings are the file's soft problems: an owner group with no members (a change nobody can clear), a group that
 // owns no app, and each of gatedApps (the apps the install gates, if the caller knows them) that the file does not

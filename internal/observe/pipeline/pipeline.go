@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 
 	"github.com/jfillman/clearance/internal/gate/render"
 	"github.com/jfillman/clearance/internal/observe"
@@ -118,6 +118,12 @@ type Pipeline struct {
 	// OnAlert is called, under the pipeline's lock and before Process returns, for each operation on monitoring.
 	OnAlert func(Alert)
 
+	// OnScopeError is called, under the pipeline's lock, when the condition of a scope.governed entry errors: for an entry's
+	// first error, then at most once per scopeErrorEvery with the number of events since the last call.
+	OnScopeError func(ScopeError)
+	scopeErrs    map[int]*scopeErrs // by the entry's index in scope.governed
+	now          func() time.Time
+
 	holdUnknown bool
 	holdIndex   bool
 	owners      ownerIndex
@@ -134,6 +140,7 @@ func New(rs *RuleSet, lk Lookups, v vocab.Vocabulary) *Pipeline {
 		lk = StaticLookups{}
 	}
 	return &Pipeline{rs: rs, lk: lk, vocab: v, health: map[string]string{}, corr: newCorrelator(rs),
+		scopeErrs: map[int]*scopeErrs{}, now: time.Now,
 		stats: Stats{Filtered: map[string]int{}, OutOfScope: map[string]int{}}}
 }
 
@@ -352,8 +359,46 @@ func (p *Pipeline) exempt(e *Event) string {
 
 // ---- scope ------------------------------------------------------------------------------------------------------
 
+// ScopeError is a scope.governed condition that could not be evaluated.
+type ScopeError struct {
+	Entry  int   // the entry's index in scope.governed
+	Events int   // the events it could not be evaluated for since the last ScopeError of the entry, this one included
+	Err    error // the latest event's error
+}
+
+// String is the line an operator reads.
+func (s ScopeError) String() string {
+	return fmt.Sprintf("the condition (when) of scope.governed[%d] could not be evaluated for %d event(s), which count as in scope: %v",
+		s.Entry, s.Events, s.Err)
+}
+
+const scopeErrorEvery = time.Hour
+
+type scopeErrs struct {
+	events int
+	told   time.Time
+}
+
+// scopeError counts an error of entry i's condition and tells OnScopeError when it is due.
+func (p *Pipeline) scopeError(i int, err error) {
+	s := p.scopeErrs[i]
+	if s == nil {
+		s = &scopeErrs{}
+		p.scopeErrs[i] = s
+	}
+	s.events++
+	now := p.now()
+	if p.OnScopeError == nil || !s.told.IsZero() && now.Sub(s.told) < scopeErrorEvery {
+		return
+	}
+	p.OnScopeError(ScopeError{Entry: i, Events: s.events, Err: err})
+	s.events, s.told = 0, now
+}
+
+// inScope says whether an entry of scope.governed covers e. An entry whose condition errors (a key the event does not
+// have, the cost limit) covers it: a write is counted out of scope only when the rule set says so.
 func (p *Pipeline) inScope(e *Event) bool {
-	for _, g := range p.rs.governed {
+	for i, g := range p.rs.governed {
 		if g.Provider != e.Provider || !pycompat.MatchAny(e.Scope, g.Scopes) {
 			continue
 		}
@@ -364,7 +409,10 @@ func (p *Pipeline) inScope(e *Event) bool {
 			continue
 		}
 		if g.when != nil {
-			if ok, err := evalBool(g.when, e, nil); err != nil || !ok {
+			ok, err := evalBool(g.when, e, nil)
+			if err != nil {
+				p.scopeError(i, err)
+			} else if !ok {
 				continue
 			}
 		}
@@ -398,7 +446,7 @@ func (p *Pipeline) noise(e *Event) string {
 			continue
 		}
 		if r.when != nil {
-			if ok, err := evalBool(r.when, e, nil); err != nil || !ok {
+			if ok, err := evalBool(r.when, e, nil); err != nil || !ok { // an error drops nothing
 				continue
 			}
 		}

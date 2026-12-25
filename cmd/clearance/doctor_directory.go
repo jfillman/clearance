@@ -10,6 +10,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/cli"
 	dirfile "github.com/jfillman/clearance/internal/directory/file"
+	"github.com/jfillman/clearance/internal/vocab"
 )
 
 // `clearance doctor directory` (OS-13, docs/directory.md): validates the group directory file and names what would
@@ -19,6 +20,12 @@ func init() {
 }
 
 func doctorDirectory(_ context.Context, args []string, stdout, stderr io.Writer) int {
+	return directoryChecks(args, stdout, stderr, true)
+}
+
+// directoryChecks are the directory's checks. people says whether to name people: on the operator's terminal it does, in
+// a support bundle, which leaves the machine, it gives their number.
+func directoryChecks(args []string, stdout, stderr io.Writer, people bool) int {
 	fs := flag.NewFlagSet("doctor directory", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	path := fs.String("file", os.Getenv("CLEARANCE_DIRECTORY_FILE"), "the directory file (default $CLEARANCE_DIRECTORY_FILE)")
@@ -51,6 +58,21 @@ func doctorDirectory(_ context.Context, args []string, stdout, stderr io.Writer)
 	}
 	for _, w := range s.Warnings(gated) {
 		fmt.Fprintf(stdout, "  warning [%s]: %s\n", w.Kind, w.Message)
+	}
+	v, err := vocab.FromEnv(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, "doctor directory: the approver aliases are not checked:", err)
+		return 0
+	}
+	const cannot = "the rule against clearing your own change cannot compare them with a proposer named by a login (docs/gate/people.md)"
+	switch only := s.EmailOnly(v); {
+	case len(only) == 0:
+	case !people:
+		fmt.Fprintf(stdout, "  warning [email-only]: %d of %d people have an email address and no login: %s\n", len(only), s.People(), cannot)
+	default:
+		for _, m := range only {
+			fmt.Fprintf(stdout, "  warning [email-only]: user:%s has no login, itself or in CLEARANCE_APPROVER_ALIASES: %s\n", m, cannot)
+		}
 	}
 	return 0
 }

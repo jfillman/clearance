@@ -71,7 +71,9 @@ func observeReplay(_ context.Context, args []string, stdout, stderr io.Writer) i
 		defer f.Close()
 		in = f
 	}
-	rep, err := pipeline.Replay(in, pipeline.New(rs, lk, vocab.Get()))
+	p := pipeline.New(rs, lk, vocab.Get())
+	p.OnScopeError = func(s pipeline.ScopeError) { fmt.Fprintln(stderr, "observe replay:", s) }
+	rep, err := pipeline.Replay(in, p)
 	if err != nil {
 		fmt.Fprintln(stderr, "observe replay:", err)
 		return 1
