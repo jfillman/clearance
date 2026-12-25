@@ -249,8 +249,8 @@ const markWait = 20 * time.Second
 
 // target is where the gate applies: the configuration's target and the flags over it. It is worked out as the
 // description's target is (generic.Gate.Describe), from the same configuration and flags: nothing a describe step prints
-// can set it, and the scope's letters stay as they are in both. So hold's mark and its description name one target, and
-// report, which reads both from the files of that hold, lists by the description's, whatever its own flags say.
+// can set it, and the scope's letters stay as they are in both. So hold's mark, its inventory and its description name one
+// target. report lists by the description's, whatever its own flags say, and compares the inventory's with it (readBack).
 func (c *gateCtx) target() generic.Target {
 	t := c.g.Config.Target
 	for _, o := range []struct {
