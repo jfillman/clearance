@@ -502,7 +502,8 @@ created by a first write.
 - **`principals`** are the globs of the callers that may write and read the stream (1 to 32).
 - **`readers`** (optional, **beta**) are the globs of the callers that may read the stream and never write it (0 to 32, under the
   rules of `principals`; `null` is `400`). A caller in both lists writes, by `principals`. A receiver from before this field
-  answers it `400`: upgrade the receiver before you send it.
+  answers it `400`: upgrade the receiver before you send it. **`["*"]` gives every signed-in caller the whole stream**,
+  unredacted: the only caller it leaves out is a delegate acting for a person.
 - **`binding`** is `checkpoint` or `none` ([above](#binding-a-continuation-to-its-sender)).
 - **`anchor`** (optional) is where the stream starts, `{count, hash, frontier}` ([above](#the-anchor-and-its-frontier)); absent,
   from genesis. An anchor above 0 without its frontier is `400`, and so is a frontier that is not the compact range of `count`
@@ -529,7 +530,10 @@ deletes a stream.
 
 Four additive tables (migration 3, expand-only, [upgrade.md](upgrade.md)): `clearance_sync_streams`, `clearance_sync_records`,
 `clearance_sync_checkpoints` and `clearance_sync_attestations`. Migration 7 adds one nullable column, `clearance_sync_streams.readers` (NULL: no readers); a
-table-level grant covers it.
+table-level grant covers it. Migration 9 adds two tables that are **derived** from the records, for
+[search and coverage](sync/search.md): `clearance_sync_index` (one narrow row per record) and
+`clearance_sync_index_state` (per stream, how far the index has got). The core's role needs `INSERT` and `SELECT` on the index and
+`INSERT`, `SELECT` and `UPDATE` on its state; the read role of clearance-api needs `SELECT` on both.
 
 - **Records** are the sender's canonical bytes, verbatim, one row per `(stream, seq)`; a mirrored record is **not** appended to the
   receiver's chain (its hash covers its own `seq` and `prev_hash`), so the copy verifies as the source does.
@@ -671,7 +675,7 @@ stream, after the same checks.
 
 ### What is not in this release
 
-`unknown_kinds` (always empty: the receiver holds a record of any kind
+Counts, receipts, the Map, the behaviour report and events over a mirrored stream; a verify route; `unknown_kinds` (always empty: the receiver holds a record of any kind
 as claimed data and keeps no per-kind schema for mirrored records); `lag_hint`; a `/metrics` listener (the counters of the three
 routes are in `/readyz` under `sync_receive`); a route to delete or to re-anchor a stream (a diverged stream is replaced by registering a
 new id from a new anchor); and a separate read-only role grant in the chart (the grants above are the operator's).

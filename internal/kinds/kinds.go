@@ -101,7 +101,32 @@ type ItemType struct {
 	Description string         `json:"description,omitempty"`
 	Ops         []string       `json:"ops,omitempty"` // empty: all four
 	Attrs       map[string]any `json:"attrs,omitempty"`
+	// Values are the fields whose after-values matter (SDK-11): a description's item of the type may carry
+	// valueDigests for these pointers only, a sensitive one as describe.ValuePresent. A readback compares them.
+	Values []ValueField `json:"values,omitempty"`
 }
+
+// ValueField is one field whose after-value matters: a JSON pointer into the item, and whether it is compared by
+// presence only (sensitive: a digest of a low-entropy secret can be brute-forced).
+type ValueField struct {
+	Pointer   string `json:"pointer"`
+	Sensitive bool   `json:"sensitive,omitempty"`
+}
+
+// MaxValueFields bounds an item type's values (describe.MaxValueDigests).
+const MaxValueFields = describe.MaxValueDigests
+
+// Value is the declared value field at pointer p, if the type declares one.
+func (t ItemType) Value(p string) (ValueField, bool) {
+	for _, v := range t.Values {
+		if v.Pointer == p {
+			return v, true
+		}
+	}
+	return ValueField{}, false
+}
+
+var valuePointerRx = regexp.MustCompile(`^/([^~]|~[01])*\z`)
 
 // ItemRule tiers one item: when its CEL (over item and change) is true, the item is at least tier. An item's tier
 // is the highest firing rule's, or defaultTier when none fires. Types limits the rule to item types (globs).
@@ -361,6 +386,19 @@ func compile(k Kind) (*Compiled, error) {
 			if !slices.Contains(describe.Ops, op) {
 				return nil, malformed("%s.ops are create, update, delete, replace", where)
 			}
+		}
+		if len(it.Values) > MaxValueFields {
+			return nil, malformed("%s.values lists at most %d fields", where, MaxValueFields)
+		}
+		ptrs := map[string]bool{}
+		for vi, v := range it.Values {
+			if !valuePointerRx.MatchString(v.Pointer) || pycompat.Len(v.Pointer) > describe.MaxFieldLen {
+				return nil, malformed("%s.values[%d].pointer is a JSON pointer", where, vi)
+			}
+			if ptrs[v.Pointer] {
+				return nil, malformed("%s.values: %s is listed twice", where, v.Pointer)
+			}
+			ptrs[v.Pointer] = true
 		}
 		if it.Attrs != nil {
 			s, err := objectSchema(it.Attrs, where+".attrs")
@@ -685,6 +723,17 @@ func (c *Compiled) Bind(d *describe.Description) error {
 		t := c.ItemTypes[j]
 		if len(t.Ops) > 0 && !slices.Contains(t.Ops, it.Op) {
 			return unbound("items[%d]: a %s is never %s", i, it.Type, it.Op)
+		}
+		for p, v := range it.ValueDigests {
+			f, declared := t.Value(p)
+			switch {
+			case !declared:
+				return unbound("items[%d].valueDigests: %s declares no value field %s for %s", i, c.Name, pycompat.Repr(p), t.Type)
+			case f.Sensitive && v != describe.ValuePresent:
+				return unbound("items[%d].valueDigests[%s] is sensitive in %s: it is %q (presence only), never a digest", i, pycompat.Repr(p), c.Name, describe.ValuePresent)
+			case !f.Sensitive && v == describe.ValuePresent:
+				return unbound("items[%d].valueDigests[%s] is a digest: %s compares it by value", i, pycompat.Repr(p), c.Name)
+			}
 		}
 		switch {
 		case c.attrs[j] != nil:

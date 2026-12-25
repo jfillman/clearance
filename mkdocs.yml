@@ -78,6 +78,7 @@ nav:
       - The evidence chain and packets in five minutes: start/evidence-and-packets.md
       - The evidence record: evidence.md
       - The sync protocol and its verifier: sync.md
+      - Search and coverage over a mirrored stream: sync/search.md
       - The evidence packet: packet.md
       - Verifying a packet offline: verify.md
       - The self-gate, Clearance on its own pull requests: self-gate.md
@@ -102,6 +103,7 @@ nav:
           - Key rotation, the witness and sync: core/ledger-keys.md
           - Decisions, policy bundles and authentication: core/decisions-and-auth.md
           - The ext_authz adapter: core/extauthz.md
+          - The OpenTelemetry exporter: core/otel.md
           - The store, building and testing: core/store.md
       - The read API and the write path: clearance-api.md
       - The record-reader role: clearance-api/record-reader.md

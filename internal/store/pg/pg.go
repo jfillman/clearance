@@ -369,6 +369,9 @@ type Store struct {
 	// mark is MarkCheckpointed's cursor (internal/store/pg/ledger.go).
 	mark markCursor
 
+	// syncFill fills the index of the mirrored streams in the background (syncindex.go).
+	syncFill syncFill
+
 	written store.Written // the records appended since Open, by kind and source
 }
 
@@ -403,6 +406,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		opt.everClearedOff = true
 		s.Reader.opt.everClearedOff = true
 	}
+	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
 	if err := s.migrate(ctx, list, opt.CoreVersion); err != nil {
 		s.conn.Close(context.Background())
 		return nil, err
@@ -439,6 +443,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.Close()
 		return nil, err
 	}
+	s.startSyncFill()
 	// Only the process that holds the writer advisory lock (s.lock, above) starts this build, and only after it has
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
 	// each other's in-progress (INVALID) index and fight over it.
@@ -472,6 +477,7 @@ func (s *Store) lock(ctx context.Context) error {
 
 // Close releases the lock (by closing its connection) and the pool.
 func (s *Store) Close() {
+	s.stopSyncFill() // before s.mu: the fill may be waiting for it
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -674,6 +680,7 @@ func (s *Store) ensureWriter(ctx context.Context) error {
 			return err
 		}
 		s.stale = true
+		s.syncFill.nudge() // the core that held the lock meanwhile may have been one that does not write the stream index
 	}
 	if !s.stale {
 		return nil
@@ -1156,6 +1163,16 @@ func (t *tx) ChangesCleared(ctx context.Context, app, env string) ([]store.Chang
 	return changes(ctx, q, t.s.opt, "app = $1 AND env = $2 AND state = 'cleared'", nil, app, env)
 }
 
+func (t *tx) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return changesApplied(ctx, q, t.s.opt, cluster, env, since, until, limit)
+}
+
 func (t *tx) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
@@ -1282,6 +1299,33 @@ func (r *Reader) ChangesForHead(ctx context.Context, repo, head string) ([]store
 
 func (r *Reader) ChangesCleared(ctx context.Context, app, env string) ([]store.Change, error) {
 	return changes(ctx, r.pool, r.opt, "app = $1 AND env = $2 AND state = 'cleared'", nil, app, env)
+}
+
+func (r *Reader) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	return changesApplied(ctx, r.pool, r.opt, cluster, env, since, until, limit)
+}
+
+// appliedWhere is ChangesApplied's predicate, spelled as clearance_changes_applied (MapIndexes) is, so the read is a
+// range scan of that index: env, cluster and the outcome's time on the index tuple, applied in its WHERE.
+const appliedWhere = `env = $1 AND record->>'cluster' = $2 AND record->'outcome'->>'applied' = 'true' AND ` +
+	`(record->'outcome'->>'at') COLLATE "C" >= $3 AND (record->'outcome'->>'at') COLLATE "C" < $4`
+
+// appliedOrder reads the window in the order of clearance_changes_applied, so the scan stops at the limit ($5; null is
+// no limit) and a full window costs no more than the rows returned.
+const appliedOrder = `(record->'outcome'->>'at') COLLATE "C" LIMIT $5`
+
+// changesApplied reads at most limit rows of the window and orders them by outcome seq in Go (store.KeepApplied).
+func changesApplied(ctx context.Context, q querier, opt Options, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	var most any
+	if limit > 0 {
+		most = limit
+	}
+	rows, err := changesBy(ctx, q, opt, appliedWhere, appliedOrder, nil, env, cluster, since.UTC().Format(store.AppliedTime),
+		until.UTC().Format(store.AppliedTime), most)
+	if err != nil {
+		return nil, err
+	}
+	return store.KeepApplied(rows, cluster, env, since, until, limit), nil
 }
 
 func (r *Reader) ChangesHolding(ctx context.Context) ([]store.Change, error) {
@@ -1784,9 +1828,14 @@ func change(ctx context.Context, q querier, opt Options, id string) (store.Chang
 
 // changes reads clearance_changes rows matching where, in pg.py's order (record->>'created_at'), id breaking ties.
 func changes(ctx context.Context, q querier, opt Options, where string, keep func(store.Change) bool, args ...any) ([]store.Change, error) {
+	return changesBy(ctx, q, opt, where, `record->>'created_at' COLLATE "C", id COLLATE "C"`, keep, args...)
+}
+
+// changesBy is changes in another order; order may end in a LIMIT.
+func changesBy(ctx context.Context, q querier, opt Options, where, order string, keep func(store.Change) bool, args ...any) ([]store.Change, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, changeCols+" WHERE "+where+` ORDER BY record->>'created_at' COLLATE "C", id COLLATE "C"`, args...)
+	rows, err := q.Query(ctx, changeCols+" WHERE "+where+" ORDER BY "+order, args...)
 	if err != nil {
 		return nil, fmt.Errorf("pg: %w", err)
 	}

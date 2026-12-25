@@ -77,20 +77,24 @@ type Described struct {
 	Files map[string]string
 	// Output is the digest of the redacted output, when bind.output is set.
 	Output string
+	// Before is the described items' state before the change (describe.map.before), for readback.inventory dryRun;
+	// nil otherwise.
+	Before Snapshot
 }
 
 // Describe runs the describe step and builds the change description: items and facts from the output, the bind
 // fact, the merkle/1 root.
 func (g *Gate) Describe(ctx context.Context, run Runner, in Inputs, stderr io.Writer) (*Described, error) {
-	raw, err := g.output(ctx, run, stderr)
+	d0 := g.Config.Describe
+	raw, err := g.output(ctx, run, stderr, d0.Command, d0.Input, "describe.input")
 	if err != nil {
 		return nil, err
 	}
-	out, err := g.parseOutput(raw)
+	out, err := g.parseOutput(raw, d0.Format)
 	if err != nil {
 		return nil, err
 	}
-	items, err := g.mapItems(out)
+	items, before, err := g.mapItems(out)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +106,7 @@ func (g *Gate) Describe(ctx context.Context, run Runner, in Inputs, stderr io.Wr
 		}
 		facts[name] = v
 	}
-	res := &Described{}
+	res := &Described{Before: before}
 	if b := g.Config.Bind; b != nil {
 		bind := map[string]any{}
 		if len(b.Files) > 0 {
@@ -167,17 +171,16 @@ func (g *Gate) Describe(ctx context.Context, run Runner, in Inputs, stderr io.Wr
 	return res, nil
 }
 
-func (g *Gate) output(ctx context.Context, run Runner, stderr io.Writer) ([]byte, error) {
-	d := g.Config.Describe
-	if len(d.Command) > 0 {
+func (g *Gate) output(ctx context.Context, run Runner, stderr io.Writer, command []string, input, where string) ([]byte, error) {
+	if len(command) > 0 {
 		if run == nil {
 			run = Exec
 		}
-		return run(ctx, g.Dir, d.Command, stderr)
+		return run(ctx, g.Dir, command, stderr)
 	}
-	f, err := os.Open(g.path(d.Input))
+	f, err := os.Open(g.path(input))
 	if err != nil {
-		return nil, fmt.Errorf("describe.input: %w", err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, MaxOutput+1))
@@ -185,7 +188,7 @@ func (g *Gate) output(ctx context.Context, run Runner, stderr io.Writer) ([]byte
 		return nil, err
 	}
 	if len(raw) > MaxOutput {
-		return nil, fmt.Errorf("describe.input is over %d bytes", MaxOutput)
+		return nil, fmt.Errorf("%s is over %d bytes", where, MaxOutput)
 	}
 	return raw, nil
 }
@@ -199,8 +202,8 @@ func (g *Gate) path(p string) string {
 
 // parseOutput reads the output as JSON (one document) or YAML (a stream: always the list of its documents), numbers
 // kept exact.
-func (g *Gate) parseOutput(raw []byte) (any, error) {
-	if g.Config.Describe.Format == "yaml" {
+func (g *Gate) parseOutput(raw []byte, format string) (any, error) {
+	if format == "yaml" {
 		dec := yaml.NewDecoder(bytes.NewReader(raw))
 		var docs []any
 		for {
@@ -238,27 +241,31 @@ func (g *Gate) parseOutput(raw []byte) (any, error) {
 	return presets.Normalize(v)
 }
 
-func (g *Gate) mapItems(out any) ([]describe.Item, error) {
+func (g *Gate) mapItems(out any) ([]describe.Item, Snapshot, error) {
 	list, err := eval(g.items, map[string]any{"output": out})
 	if err != nil {
-		return nil, fmt.Errorf("describe.items: %w", err)
+		return nil, nil, fmt.Errorf("describe.items: %w", err)
 	}
 	entries, ok := list.([]any)
 	if !ok {
-		return nil, fmt.Errorf("describe.items is a list, not %T", list)
+		return nil, nil, fmt.Errorf("describe.items is a list, not %T", list)
 	}
 	if len(entries) > describe.MaxItems {
-		return nil, fmt.Errorf("describe.items gives %d items: a description has at most %d", len(entries), describe.MaxItems)
+		return nil, nil, fmt.Errorf("describe.items gives %d items: a description has at most %d", len(entries), describe.MaxItems)
+	}
+	var before Snapshot
+	if g.before != nil {
+		before = Snapshot{}
 	}
 	if p := g.Config.Describe.Map.Preset; p != nil {
 		items, err := p.Items(entries)
 		if err != nil {
-			return nil, fmt.Errorf("describe.map (preset %s): %w", p.Preset, err)
+			return nil, nil, fmt.Errorf("describe.map (preset %s): %w", p.Preset, err)
 		}
 		if items == nil {
 			items = []describe.Item{}
 		}
-		return items, nil
+		return items, before, nil
 	}
 	items := make([]describe.Item, 0, len(entries))
 	for i, e := range entries {
@@ -276,32 +283,32 @@ func (g *Gate) mapItems(out any) ([]describe.Item, error) {
 		}
 		var it describe.Item
 		if it.Type, err = str(g.typ, "type"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if it.ID, err = str(g.id, "id"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if it.Op, err = str(g.op, "op"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if g.hash != nil {
 			if it.Hash, err = str(g.hash, "hash"); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		if g.fields != nil {
 			v, err := eval(g.fields, vars)
 			if err != nil {
-				return nil, fmt.Errorf("describe.map.fields of entry %d: %w", i, err)
+				return nil, nil, fmt.Errorf("describe.map.fields of entry %d: %w", i, err)
 			}
 			l, ok := v.([]any)
 			if !ok {
-				return nil, fmt.Errorf("describe.map.fields of entry %d is a list of strings", i)
+				return nil, nil, fmt.Errorf("describe.map.fields of entry %d is a list of strings", i)
 			}
 			for _, f := range l {
 				s, ok := f.(string)
 				if !ok {
-					return nil, fmt.Errorf("describe.map.fields of entry %d is a list of strings", i)
+					return nil, nil, fmt.Errorf("describe.map.fields of entry %d is a list of strings", i)
 				}
 				it.Fields = append(it.Fields, s)
 			}
@@ -309,19 +316,152 @@ func (g *Gate) mapItems(out any) ([]describe.Item, error) {
 		if g.attrs != nil {
 			v, err := eval(g.attrs, vars)
 			if err != nil {
-				return nil, fmt.Errorf("describe.map.attrs of entry %d: %w", i, err)
+				return nil, nil, fmt.Errorf("describe.map.attrs of entry %d: %w", i, err)
 			}
 			m, ok := v.(map[string]any)
 			if !ok {
-				return nil, fmt.Errorf("describe.map.attrs of entry %d is a map, not %T", i, v)
+				return nil, nil, fmt.Errorf("describe.map.attrs of entry %d is a map, not %T", i, v)
 			}
 			if len(m) > 0 {
 				it.Attrs = m
 			}
 		}
+		if g.values != nil {
+			if it.ValueDigests, err = valuesOf(g.values, vars, fmt.Sprintf("describe.map.values of entry %d", i), g.Config.Sensitive); err != nil {
+				return nil, nil, err
+			}
+		}
+		if g.before != nil {
+			vd, err := valuesOf(g.before, vars, fmt.Sprintf("describe.map.before of entry %d", i), g.Config.Sensitive)
+			if err != nil {
+				return nil, nil, err
+			}
+			if vd != nil || it.Op != describe.OpCreate { // an item a create brings has no state before it
+				if vd == nil {
+					vd = map[string]string{}
+				}
+				before[ItemKey{it.Type, it.ID}] = vd
+			}
+		}
 		items = append(items, it)
 	}
-	return items, nil
+	return items, before, nil
+}
+
+// valuesOf evaluates a values map (JSON pointer to value) and hashes it: each value is the sha256 of its canonical
+// JSON, the string describe.ValuePresent passes as itself (a sensitive field), a null value is an absent field. nil
+// when nothing is left.
+func valuesOf(p gocel.Program, vars map[string]any, where string, sensitive []string) (map[string]string, error) {
+	v, err := eval(p, vars)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s is a map of JSON pointer to value, not %T", where, v)
+	}
+	if len(m) > describe.MaxValueDigests {
+		return nil, fmt.Errorf("%s has %d fields: at most %d", where, len(m), describe.MaxValueDigests)
+	}
+	out := map[string]string{}
+	for ptr, x := range m {
+		if !strings.HasPrefix(ptr, "/") {
+			return nil, fmt.Errorf("%s: %q is not a JSON pointer", where, ptr)
+		}
+		// The message names the pointers, never the value.
+		if m := marked(ptr, sensitive); m != "" && x != nil && x != describe.ValuePresent {
+			return nil, fmt.Errorf("%s: %q holds %q, which sensitive marks: map it to %q or null, never to its value; nothing is sent",
+				where, ptr, m, describe.ValuePresent)
+		}
+		switch x {
+		case nil:
+			continue
+		case describe.ValuePresent:
+			out[ptr] = describe.ValuePresent
+			continue
+		}
+		c, err := canon.Canonical(x)
+		if err != nil {
+			return nil, fmt.Errorf("%s %s: %w", where, ptr, err)
+		}
+		out[ptr] = canon.SHA256Hex(c)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// marked is the sensitive pointer that the field at ptr is, lies under or contains, or "": a digest of an object
+// with a secret in it is a digest of the secret.
+func marked(ptr string, sensitive []string) string {
+	for _, m := range sensitive {
+		if ptr == m || strings.HasPrefix(ptr, m+"/") || strings.HasPrefix(m, ptr+"/") {
+			return m
+		}
+	}
+	return ""
+}
+
+// Readback runs the readback step (readback.command or readback.input) and maps its items to a snapshot: each read
+// item by key, with its values hashed as describe.map.values hashes after-values. Values never leave the runner;
+// only the digests are returned.
+func (g *Gate) Readback(ctx context.Context, run Runner, stderr io.Writer) (Snapshot, error) {
+	rb := g.Config.Readback
+	if rb == nil {
+		return nil, errors.New("the configuration has no readback")
+	}
+	raw, err := g.output(ctx, run, stderr, rb.Command, rb.Input, "readback.input")
+	if err != nil {
+		return nil, fmt.Errorf("readback: %w", err)
+	}
+	out, err := g.parseOutput(raw, rb.Format)
+	if err != nil {
+		return nil, fmt.Errorf("readback: %w", err)
+	}
+	list, err := eval(g.rbItems, map[string]any{"output": out})
+	if err != nil {
+		return nil, fmt.Errorf("readback.items: %w", err)
+	}
+	entries, ok := list.([]any)
+	if !ok {
+		return nil, fmt.Errorf("readback.items is a list, not %T", list)
+	}
+	if len(entries) > MaxReadbackItems {
+		return nil, fmt.Errorf("readback.items gives %d items: at most %d", len(entries), MaxReadbackItems)
+	}
+	snap := Snapshot{}
+	for i, e := range entries {
+		vars := map[string]any{"output": out, "entry": e}
+		var key [2]string
+		for j, p := range []gocel.Program{g.rbType, g.rbID} {
+			v, err := eval(p, vars)
+			if err != nil {
+				return nil, fmt.Errorf("readback.map of entry %d: %w", i, err)
+			}
+			s, ok := v.(string)
+			if !ok || s == "" {
+				return nil, fmt.Errorf("readback.map.%s of entry %d is a string", []string{"type", "id"}[j], i)
+			}
+			key[j] = s
+		}
+		k := ItemKey{key[0], key[1]}
+		if _, dup := snap[k]; dup {
+			return nil, fmt.Errorf("readback.items lists %s twice", k)
+		}
+		vd := map[string]string{}
+		if g.rbValues != nil {
+			m, err := valuesOf(g.rbValues, vars, fmt.Sprintf("readback.map.values of entry %d", i), g.Config.Sensitive)
+			if err != nil {
+				return nil, err
+			}
+			if m != nil {
+				vd = m
+			}
+		}
+		snap[k] = vd
+	}
+	return snap, nil
 }
 
 // eval runs a program and gives its result as JSON's values.

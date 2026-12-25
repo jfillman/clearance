@@ -198,18 +198,29 @@ func (s *Server) getCoverage(w http.ResponseWriter, r *http.Request, v *Viewer) 
 		}
 	}
 	now := s.opt.Clock().UTC()
-	to, from := now, time.Time{}
+	from, to, aerr := coverageWindow(q, now)
+	if aerr != nil {
+		aerr.write(w)
+		return
+	}
+	s.serveCoverage(w, r, covKey{scope: scope, names: q["names"], from: q["from"], to: q["to"]}, now, func(ctx context.Context) (any, error) {
+		return s.coverageAnswer(ctx, v, q, scope, from, to, now)
+	})
+}
+
+// coverageWindow is a coverage read's window, from its from and to: the last 24 hours by default, at most 92 days, and
+// never past now.
+func coverageWindow(q map[string]string, now time.Time) (from, to time.Time, aerr *apiError) {
+	to = now
 	var err error
 	if x := q["to"]; x != "" {
 		if to, err = time.Parse(time.RFC3339, x); err != nil {
-			writeError(w, 400, "to is an RFC 3339 time")
-			return
+			return from, to, errorf(400, "to is an RFC 3339 time")
 		}
 	}
 	if x := q["from"]; x != "" {
 		if from, err = time.Parse(time.RFC3339, x); err != nil {
-			writeError(w, 400, "from is an RFC 3339 time")
-			return
+			return from, to, errorf(400, "from is an RFC 3339 time")
 		}
 	} else {
 		from = to.Add(-DefaultCoverageWindow)
@@ -217,21 +228,21 @@ func (s *Server) getCoverage(w http.ResponseWriter, r *http.Request, v *Viewer) 
 	to, from = to.UTC(), from.UTC()
 	switch {
 	case !from.Before(to):
-		writeError(w, 400, "from is before to")
-		return
+		return from, to, errorf(400, "from is before to")
 	case to.Sub(from) > MaxCoverageWindow:
-		writeError(w, 400, "the window is at most 92 days")
-		return
+		return from, to, errorf(400, "the window is at most 92 days")
 	}
 	if to.After(now) {
 		to = now // a statement cannot speak for the future
 		if !from.Before(to) {
-			writeError(w, 400, "from is before now")
-			return
+			return from, to, errorf(400, "from is before now")
 		}
 	}
-	ctx := r.Context()
-	key := covKey{scope: scope, names: q["names"], from: q["from"], to: q["to"]}
+	return from, to, nil
+}
+
+// serveCoverage answers a coverage read: from the cache, or computed under one of the coverage slots.
+func (s *Server) serveCoverage(w http.ResponseWriter, r *http.Request, key covKey, now time.Time, compute func(context.Context) (any, error)) {
 	if e, ok := s.covC.get(key, now); ok {
 		age := now.Sub(e.at)
 		w.Header().Set("Age", strconv.Itoa(int(age/time.Second)))
@@ -245,7 +256,7 @@ func (s *Server) getCoverage(w http.ResponseWriter, r *http.Request, v *Viewer) 
 		return
 	}
 	defer s.releaseCoverage()
-	out, err := s.coverageAnswer(ctx, v, q, scope, from, to, now)
+	out, err := compute(r.Context())
 	if err != nil {
 		s.readFailed(w, r, err)
 		return
@@ -277,11 +288,7 @@ func (s *Server) coverageAnswer(ctx context.Context, v *Viewer, q map[string]str
 		if len(scopes) > MaxScopeNames { // scopesIn read one past the cap only to learn it was cut
 			scopes = scopes[:MaxScopeNames]
 		}
-		names := ScopeNames{From: evidence.ISO(from), To: evidence.ISO(to), Scopes: []ScopeName{}, Truncated: cut, NamesOnly: true}
-		for _, sc := range scopes {
-			names.Scopes = append(names.Scopes, ScopeName{Scope: sc})
-		}
-		return names, nil
+		return scopeNames(scopes, cut, from, to), nil
 	}
 	out := ScopeStatements{From: evidence.ISO(from), To: evidence.ISO(to), Scopes: []observe.Statement{}, Truncated: cut}
 	if len(scopes) > MaxCoverageScopes {
@@ -302,6 +309,14 @@ func (s *Server) coverageAnswer(ctx context.Context, v *Viewer, q map[string]str
 		out.Scopes = append(out.Scopes, st)
 	}
 	return out, nil
+}
+
+func scopeNames(scopes []string, cut bool, from, to time.Time) ScopeNames {
+	names := ScopeNames{From: evidence.ISO(from), To: evidence.ISO(to), Scopes: []ScopeName{}, Truncated: cut, NamesOnly: true}
+	for _, sc := range scopes {
+		names.Scopes = append(names.Scopes, ScopeName{Scope: sc})
+	}
+	return names
 }
 
 // MaxScopeNames caps the scope names one unscoped coverage answer reads; past it the answer says truncated.
@@ -340,39 +355,66 @@ func (s *Server) statement(ctx context.Context, v *Viewer, scope string, from, t
 // records with ts >= from, and the ceiling those that end at to (an assessment, a resolution or a verification may come
 // later). HealthBefore reads the time before the window, bounded above by its own seq ceiling at from (see there).
 func (s *Server) statementWithin(ctx context.Context, v *Viewer, scope string, from, to, now time.Time, seq *SeqBounds) (observe.Statement, error) {
+	return buildStatement(ctx, chainCoverage{s: s, v: v, seq: seq}, scope, from, to, now)
+}
+
+// coverageReader is where a statement's records come from: the core's own chain, or one mirrored stream (syncsearch.go).
+type coverageReader interface {
+	// window is the scope's records of one kind with since <= ts < until (no end when until is ""), at most
+	// MaxCoverageRecords; cut says there were more.
+	window(ctx context.Context, scope, kind, since, until string) (rs []Record, cut bool, err error)
+	// healthBefore is what observe.Build needs of the time before the window (Store.HealthBefore).
+	healthBefore(ctx context.Context, scope, before string) (rs []Record, cut bool, err error)
+}
+
+// chainCoverage reads the core's own chain, as an auditor whoever asks (readerOf).
+type chainCoverage struct {
+	s   *Server
+	v   *Viewer
+	seq *SeqBounds
+}
+
+func (c chainCoverage) window(ctx context.Context, scope, kind, since, until string) ([]Record, bool, error) {
+	return c.s.collect(ctx, EvidenceFilter{Scope: scope, Outcomes: OutcomesInclude, Seq: c.seq, Slim: true, Tools: []string{kind},
+		Since: since, Until: until}, c.v, MaxCoverageRecords)
+}
+
+func (c chainCoverage) healthBefore(ctx context.Context, scope, before string) ([]Record, bool, error) {
+	rs, err := c.s.opt.Store.HealthBefore(ctx, readerOf(c.v), scope, before)
+	return rs, false, err
+}
+
+// buildStatement reads what a scope's statement is made of from rd, and builds it.
+func buildStatement(ctx context.Context, rd coverageReader, scope string, from, to, now time.Time) (observe.Statement, error) {
 	var err error
-	base := EvidenceFilter{Scope: scope, Outcomes: OutcomesInclude, Seq: seq}
 	input := observe.Input{Scope: scope, Window: observe.Window{From: from, To: to}}
-	read := func(tools []string, since, until string) []Record {
+	read := func(kind, since, until string) []Record {
 		if err != nil {
 			return nil
 		}
-		f := base
-		f.Slim = true
-		f.Tools, f.Since, f.Until = tools, since, until
 		var rs []Record
 		var cut bool
-		if rs, cut, err = s.collect(ctx, f, v, MaxCoverageRecords); err == nil && cut {
+		if rs, cut, err = rd.window(ctx, scope, kind, since, until); err == nil && cut {
 			input.Truncated = true
 		}
 		return rs
 	}
 	f, t := evidence.ISO(from), evidence.ISO(to)
-	input.Observations = read([]string{evidence.KindObservation}, f, t)
-	input.Assessments = read([]string{evidence.KindAssessment}, f, "")
-	input.Resolutions = read([]string{evidence.KindResolution}, f, "")
-	input.Verifications = read([]string{evidence.KindVerification}, f, "")
-	input.Health = read([]string{evidence.KindHealth}, f, t)
-	input.Gaps = read([]string{evidence.KindAuditGap}, f, t)
-	if err == nil {
-		var before []Record
-		if before, err = s.opt.Store.HealthBefore(ctx, readerOf(v), scope, f); err == nil {
-			input.Health = append(before, input.Health...)
-		}
-	}
+	input.Observations = read(evidence.KindObservation, f, t)
+	input.Assessments = read(evidence.KindAssessment, f, "")
+	input.Resolutions = read(evidence.KindResolution, f, "")
+	input.Verifications = read(evidence.KindVerification, f, "")
+	input.Health = read(evidence.KindHealth, f, t)
+	input.Gaps = read(evidence.KindAuditGap, f, t)
 	if err != nil {
 		return observe.Statement{}, err
 	}
+	before, cut, err := rd.healthBefore(ctx, scope, f)
+	if err != nil {
+		return observe.Statement{}, err
+	}
+	input.Health = append(before, input.Health...)
+	input.Truncated = input.Truncated || cut
 	return observe.Build(input, now), nil
 }
 

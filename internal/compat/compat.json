@@ -64,7 +64,7 @@
     },
     {
       "core": "0.77.0",
-      "schema_version": 8,
+      "schema_version": 9,
       "min_core": "0.0.0",
       "no_rollback": false,
       "providers": {

@@ -201,6 +201,65 @@ jobs:
           set -euo pipefail
           grep -q 'go-control-plane' "$RUNNER_TEMP/extauthz.spdx.json"
           grep -q 'google.golang.org/grpc' "$RUNNER_TEMP/extauthz.spdx.json"
+  # The OpenTelemetry exporter (otelexport/, D-2): its own Go module, so the core's go.mod takes no OpenTelemetry SDK or
+  # OTLP dependency. Built, vetted and tested here; the image is built (never pushed) and its SPDX SBOM must list the OTLP
+  # exporter. The license check is a test in the module (TestEveryDependencyHasAnAllowedLicense).
+  otelexport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The base of a pull request's merge commit, for the check below.
+          fetch-depth: 2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - run: test -z "$(gofmt -l otelexport)"
+      - run: cd otelexport && go vet ./... && go test -race -count=1 ./...
+      - run: cd otelexport && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      # A pull request that changes the exporter leaves the core's go.mod and go.sum alone: what the exporter needs goes
+      # in otelexport/go.mod. (A pull request's checkout is its merge into the base branch, so HEAD^1 is that base.)
+      - if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD^1 -- otelexport; then
+            if ! git diff --exit-code HEAD^1 -- go.mod go.sum; then
+              echo "this pull request changes otelexport/ and the core's go.mod or go.sum" >&2; exit 1
+            fi
+          fi
+      # On every run: the core requires no OpenTelemetry SDK or OTLP module, and none of its packages links one.
+      - run: |
+          set -euo pipefail
+          banned='go\.opentelemetry\.io/(otel/sdk|otel/exporters|proto/otlp)|otlp'
+          # Not `! grep`: under `set -e` a negated command never fails the step.
+          if grep -E "$banned" go.mod; then
+            echo "the core's go.mod requires an exporter dependency" >&2; exit 1
+          fi
+          deps=$(go list -deps ./...)
+          if grep -E "$banned" <<<"$deps"; then
+            echo "a package of the core links an exporter dependency" >&2; exit 1
+          fi
+      - run: docker build -f otelexport/Dockerfile --build-arg VERSION=v0.0.0-ci -t clearance-otel:ci .
+        env:
+          DOCKER_BUILDKIT: "1"
+      - run: test "$(docker run --rm clearance-otel:ci --version)" = "clearance-otel v0.0.0-ci"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: clearance-otel:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/otel.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - run: |
+          set -euo pipefail
+          grep -q 'go.opentelemetry.io/otel/sdk' "$RUNNER_TEMP/otel.spdx.json"
+          grep -q 'otlptracehttp' "$RUNNER_TEMP/otel.spdx.json"
+      # The release builds the image for both platforms (release.yaml), so arm64 is built before a tag too. Nothing is pushed.
+      # Last, because buildx becomes the default builder here and the steps above read the image from docker.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: >-
+          docker buildx build -f otelexport/Dockerfile --platform linux/amd64,linux/arm64 --build-arg VERSION=v0.0.0-ci
+          --output type=cacheonly .
   # The Python client (clients/python): generated from the contract, tested against a real `clearance core --memory`.
   python-client:
     runs-on: ubuntu-latest

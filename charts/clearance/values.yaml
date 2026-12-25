@@ -704,7 +704,7 @@ api:
   sessionReaders: []
   # CLEARANCE_API_RECORD_READERS (beta): principal globs of service accounts (an exporter) that read every evidence
   # record by `GET /v1/stream?types=records`, and nothing else. `*` and any glob with no literal character are refused
-  # (by this chart's schema and by the api at start-up).
+  # (by this chart's schema and by the api at start-up). otelExport.enabled adds clearance-otel's account beside these.
   recordReaders: []
   # CLEARANCE_API_FEED_READERS: who reads a cluster's grant feed (GET /v1/clearances?cluster=<c>&state=cleared, the
   # cleared changes with their tokens), each {principal: <glob>, cluster: <name or "*">}: a protected cluster's
@@ -986,6 +986,44 @@ extauthz:
   tolerations: []
   affinity: {}
   extraEnv: []
+
+# -- clearance-otel (optional; docs/core/otel.md) ---------------------------------------------------------------
+# Beta. An OpenTelemetry span for each runtime decision, sent over OTLP/HTTP. A separate Deployment and image (built
+# from its own Go module, so the core takes no OpenTelemetry SDK dependency), one replica, that reads clearance-api's
+# record stream. It never writes to Clearance and no decision waits for it. Off by default.
+#
+# IT CAN READ EVERY EVIDENCE RECORD, which names people and what they did. Turning it on adds its service account to
+# CLEARANCE_API_RECORD_READERS, beside api.recordReaders: whoever can use that account's token, or change its image,
+# can read every record. It can read no clearance token, change or anything else. What it sends to the collector is an
+# allowlist of attributes (never reason, intent, business_ref, principal, or arguments or their digest), but the
+# collector still learns tool and agent names and every verdict.
+otelExport:
+  enabled: false
+  # The OTLP/HTTP receiver's base URL (OTEL_EXPORTER_OTLP_ENDPOINT): spans go to <endpoint>/v1/traces. Required with
+  # enabled. Example: http://otel-collector.observability.svc:4318. With networkPolicy.enabled the exporter may open
+  # connections to this URL's port, so it must be the port the collector's pods listen on.
+  endpoint: ""
+  # The name of a Secret in this namespace whose key `headers` holds OTEL_EXPORTER_OTLP_HEADERS (name=value pairs,
+  # comma-separated), for a receiver that wants a credential. Empty: no extra header.
+  headersSecret: ""
+  # The OTLP receiver's CA, not Clearance's own (which is what a caConfigMap under `tls` names): a ConfigMap in this
+  # namespace whose key `ca.crt` holds the CA that signed the receiver's certificate. Empty: the system's roots.
+  caConfigMap: ""
+  image:
+    # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-otel. A value here is used as written.
+    repository: ""
+    # Default: "v" + the chart's appVersion.
+    tag: ""
+    digest: ""
+  # The volume that keeps the position: the seq of the last record the receiver accepted.
+  persistence:
+    size: 1Gi
+    storageClass: ""
+    # One replica: ReadWriteOnce.
+    accessMode: ReadWriteOnce
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}
+    limits: {memory: 128Mi}
 
 # -- clearance-grc (optional; docs/grc-push.md) -----------------------------------------------------------------
 # The GRC push (P-4): a summary of each cleared change of grc.envs, and a daily coverage report, pushed to a GRC hub (Vanta)

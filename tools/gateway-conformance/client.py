@@ -197,6 +197,25 @@ def recovered():
     check_record("core back", h.get("clearance-record"), tool="catalog.read", decision="allow")
 
 
+def adapter_back():
+    """After the adapter returns, the gateway may still deny a call (an old connection or endpoint). Wait, for at most
+    30 s, until 10 calls in a row are allowed; from then on every call must be. Only an allowed call with its record and
+    the gateway's own denial are expected here: any other answer fails at once."""
+    session, denied, row = session_id(), 0, 0
+    end = time.monotonic() + 30
+    while row < 10 and time.monotonic() < end:
+        status, h, body = call("catalog.read", session)
+        if status == 200 and "clearance-record" in h:
+            row += 1
+        elif status == 403 and body == "authorization failed" and "clearance-record" not in h:
+            denied, row = denied + 1, 0
+            time.sleep(0.2)
+        else:
+            check("adapter back: a call is allowed with its record, or denied by the gateway", False, (status, h, body))
+            return
+    check("adapter back: 10 calls in a row are allowed within 30 s", row == 10, f"{denied} calls denied before")
+
+
 def verify():
     out = api("/v1/evidence/verify")
     check("the whole chain verifies", out.get("ok") is True, out)
@@ -266,7 +285,7 @@ def latency(mode=""):
 
 
 PHASES = {f.__name__.replace("_", "-"): f
-          for f in (handshake, allowed, refused, core_down, adapter_down, recovered, verify, latency)}
+          for f in (handshake, allowed, refused, core_down, adapter_down, adapter_back, recovered, verify, latency)}
 
 if __name__ == "__main__":
     try:

@@ -86,6 +86,9 @@ const DefaultServiceAccountTokenPath = "/var/run/secrets/tokens/clearance"
     DefaultServiceAccountTokenPath is where a projected, audience-bound
     service-account token is mounted by convention.
 
+const MaxAddresses = 4000
+    MaxAddresses is the core's bound on an exception's addresses.
+
 
 VARIABLES
 
@@ -154,6 +157,10 @@ func VerifyItem(root string, it Item, inc Inclusion) error
 
 
 TYPES
+
+type AppliedChanges = client.AppliedChanges
+    AppliedChanges are a target's changes recorded applied in a window (SDK-11,
+    experimental).
 
 type Applier interface {
 	Apply(ctx context.Context, g Grant) error
@@ -350,6 +357,10 @@ type Report struct {
 	ChangeID    string
 	Detail      string
 	DetectedAt  time.Time
+	// Addresses name what the exception is about where it has no Kubernetes objects: Terraform addresses, or a
+	// readback's items (type/id, type/id#pointer). Sent as exception.addresses on DigestMismatch and UntracedApply
+	// (Drift takes its own); at most MaxAddresses.
+	Addresses []string
 }
     Report is what every exception carries: who made the change (Principal),
     what it touched (Target, free text such as an object's path), what happened
@@ -381,6 +392,13 @@ func New(cfg Config) (*Runner, error)
     New checks cfg, opens the outbox and builds the client. It makes no call
     to the core: call Flush (Run does) to send what a previous run left in the
     outbox.
+
+func (r *Runner) AppliedChanges(ctx context.Context, scope, env, kind string, since, until time.Time) (*AppliedChanges, error)
+    AppliedChanges lists the changes on the target scope/env recorded applied
+    with the outcome's time in [since, until), in outcome order, of the kind
+    when one is given: what a readback folds (GET /v1/clearances?applied=true).
+    The core answers a principal its provider's protection entries name for the
+    scope.
 
 func (r *Runner) Clearance(ctx context.Context, changeID string) (*ClearanceAnswer, error)
     Clearance reads a change's state and its live token from the core (GET
@@ -530,6 +548,18 @@ type Workspace struct {
 	Backend, Key, Name string
 }
     Workspace is a Terraform workspace: backend type, state key, workspace name.
+
+
+==== github.com/jfillman/clearance/client.AppliedChanges
+package client // import "github.com/jfillman/clearance/client"
+
+type AppliedChanges struct {
+	Items    []Change `json:"items"`
+	Complete bool     `json:"complete"`
+}
+    AppliedChanges is GET /v1/clearances?applied=true's answer (SDK-11, D-12):
+    a target's changes recorded applied in a window, in the order of their
+    outcome records, and whether that is all of them.
 
 
 ==== github.com/jfillman/clearance/client.Change
@@ -830,6 +860,12 @@ type Item struct {
 	Fields []string       `json:"fields,omitempty"`
 	Attrs  map[string]any `json:"attrs,omitempty"`
 	Hash   string         `json:"hash,omitempty"`
+	// ValueDigests are the after-values of the fields the kind declares for the type (itemTypes[].values, SDK-11):
+	// JSON pointer to the bare lowercase hex sha256 of the field's canonical after-value, or ValuePresent for a field
+	// the kind marks sensitive (compared by presence only). A declared field absent after the change has no entry.
+	// Inside the item's merkle/1 digest when non-empty, so the token binds them; a readback compares the target
+	// with them (docs/cli-gate.md).
+	ValueDigests map[string]string `json:"valueDigests,omitempty"`
 }
     Item is one thing the change creates, updates, deletes or replaces:
     its type (as the kind's itemTypes name it), its id (unique per type in the
