@@ -409,8 +409,6 @@ Check with the new release before you upgrade:
   Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
   `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
   the rules are checked all the same.
-
-  This check was tried with the `clearance` program itself, not yet with the image.
 - **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
   A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
   is held for a person; it is never let through.
