@@ -240,6 +240,29 @@ label, and so admission's refusal, still waits for the merged grant: only the re
 - To keep that first batch short, clear one change for each opted-in namespace before the upgrade, and list the platform
   controllers that write there in `exceptions.ignoreManagers`.
 
+## 0.76.1: request fields have a fixed size
+
+The core holds these request fields to a size, counted in bytes of UTF-8. No setting, chart value or schema version changes.
+
+| Field | At most |
+|---|---|
+| `resource.id` and an agent's name on `POST /access/v1/evaluation` | 512 bytes |
+| `subject.id` and other principals there | 2048 bytes |
+| `context.hold.reason` | 4096 bytes |
+| session and task ids | 256 bytes |
+| `repo` on `POST /v1/clearances` and `POST /v1/provenance`, `effect.repo` on `POST /v1/decisions/{id}/outcome` | 512 bytes |
+| `owner` on `POST /v1/clearances` | 200 bytes |
+
+- **What a caller sees.** A longer value is a `400` that names the field and the limit, and nothing is recorded. From a
+  `foreign` provider it is a deny, recorded with the rule `unparsable-request`.
+- **A session that is already open with a session or task id over 256 bytes** has its later calls refused. Open a new session
+  with a shorter id.
+- **A long message is cut, not refused.** A decision's message or a record's `result` over 8192 bytes ends with a mark that
+  says so.
+- Records written before the upgrade are not changed: they are read, verified and exported as before.
+
+([agent-path.md](../agent-path.md))
+
 ## 0.77.0: each registering principal gets a config record at its first registration
 
 The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change
