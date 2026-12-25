@@ -325,6 +325,7 @@ release asset.
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-core.json` | 1.3.0 | v0.76.1 |
 | `clearance-core.json` | 1.5.0 | v0.77.0 |
+| `clearance-core.json` | 1.7.0 | v0.78.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.8.0 | v0.77.0 |
