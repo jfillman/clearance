@@ -37,6 +37,19 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.
 
+## The docs site after a release
+
+The published site names the release that GitHub marks as **latest**, in the install and upgrade commands and in the
+links to `contract/` and `schemas/`. `docs-release.yaml` compares the two when the release workflow ends and once an
+hour, and publishes the site again when they differ. To do it at once, run it by hand:
+`gh workflow run docs-release.yaml`. The release the site names is in
+[release.txt](https://docs.clearancehq.dev/release.txt).
+
+- A patch release from a line is not marked latest by the workflow. If it should be what a new user installs, mark it
+  latest on GitHub, and the site follows.
+- Only the version comes from the release. The text comes from `main`, so a page can describe something that the
+  latest release does not have yet.
+
 ## A patch release line
 
 A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor version `X.Y` after `main` has moved on.

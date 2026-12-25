@@ -35,7 +35,8 @@ tools/dco/check.sh origin/main HEAD
 
 Docker and kind jobs (`tools/chart-install-test/run.sh`, `tools/upgrade-test/run.sh`, the `cmp-*` scripts) run in CI;
 run them locally only when your change touches charts, upgrades or the CMP plugin. Required checks on `main`: `go`,
-`web-ui`, `render`, `install`, `dco`.
+`web-ui`, `changelog-frozen`, `render`, `install`, `agentgateway-conformance`, `docs`, `dco`, `actions-pinned`
+(`.github/required-checks.txt`). No other job may have one of these names.
 
 ## Generated files: regenerate in the same PR
 

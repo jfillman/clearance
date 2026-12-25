@@ -65,6 +65,23 @@ class CheckPages(unittest.TestCase):
         text = GOOD.replace("A short brief that", " ".join(["word"] * 151))
         self.assertIn("brief is", check_pages.check_page("p.md", text)[0])
 
+    def test_a_fixed_version_in_a_command_fails(self):
+        for cmd in ("helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance",
+                    "helm upgrade clearance --version=0.75.0 oci://ghcr.io/jfillman/charts/clearance",
+                    "helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance \\\n  --version 0.75.0",
+                    "clearance upgrade check --url https://c.example.com \\\n  --to v0.75.0"):
+            f = check_pages.check_versions("docs/p.md", "p.md", GOOD + "\n" + cmd + "\n")
+            self.assertEqual(len(f), 1, (cmd, f))
+            self.assertIn("docs/p.md:%d: a fixed Clearance version" % (GOOD.count("\n") + 2), f[0])
+
+    def test_a_version_from_the_build_or_in_prose_passes(self):
+        text = ("helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }}\n"
+                "clearance upgrade check --to {{ clearance_tag }} --provider argocd-agent=0.74.0\n"
+                "Since 0.75.0 the chart refuses to render without `productDomain`.\n")
+        self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text), [])
+        note = "helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.76.1\n"
+        self.assertEqual(check_pages.check_versions("docs/n.md", "upgrade/notes-by-release.md", note), [])
+
     def test_missing_field_fails(self):
         for key in check_pages.REQUIRED:
             f = check_pages.check_page("p.md", page(**{key: None}))

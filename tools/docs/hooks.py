@@ -20,7 +20,8 @@ TechDocs portal gets none of them.
 A "Copy as Markdown" button (overrides/partials/content.html, javascripts/copy-markdown.js) copies the same text; the
 page carries it in a hidden textarea, so the button needs no request.
 
-The release tag the contract/ and schemas/ links point at: $CLEARANCE_RELEASE_TAG if set (a release build sets it),
+The release tag the contract/ and schemas/ links point at: $CLEARANCE_RELEASE_TAG if set (docs.yaml sets it to the
+latest GitHub release for a site it publishes; the site says which in /release.txt),
 else "v" + the VERSION file at the repo root (the version the tree is cut as), else "main".
 $CLEARANCE_BUNDLE_TOKEN_LIMIT overrides the 40,000 limit (the negative test in the PR uses it).
 
@@ -330,6 +331,7 @@ def on_post_build(config=None, **kwargs):
         dest.write_text(p["copy"], encoding="utf-8")
     (site_dir / "llms.txt").write_text(
         build_llms_txt(pages, site_url, config.get("site_description") or "", tag), encoding="utf-8")
+    (site_dir / "release.txt").write_text(tag + "\n", encoding="utf-8")  # docs-release.yaml compares it
 
     max_tokens = limit()
     (site_dir / "llms").mkdir(exist_ok=True)

@@ -7,8 +7,9 @@ Clearance is maintained by James Fillman (`jfillman`), who decides what is merge
 Every change, including the maintainer's, goes through a pull request. `main` cannot be force-pushed or deleted. A
 pull request merges only when the required checks pass:
 
-- build and tests (`go`, `web-ui`);
+- build and tests (`go`, `web-ui`, `agentgateway-conformance`);
 - chart rendering and installation (`render`, `install`);
+- the documentation (`docs`), and no change to a released changelog section (`changelog-frozen`);
 - sign-off of every commit under the Developer Certificate of Origin (`dco`);
 - GitHub Actions pinned by commit SHA (`actions-pinned`).
 

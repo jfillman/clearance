@@ -23,7 +23,7 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
       ports: [{port: 443, protocol: TCP}]
     - to:
-        - ipBlock: {cidr: 192.168.1.72/32}
+        - ipBlock: {cidr: 192.0.2.10/32}
       ports:
         - {port: 80, protocol: TCP}
         - {port: 443, protocol: TCP}
@@ -52,7 +52,7 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
       ports: [{port: 443, protocol: TCP}]
     - to:
-        - ipBlock: {cidr: 192.168.1.72/32}
+        - ipBlock: {cidr: 192.0.2.10/32}
       ports:
         - {port: 80, protocol: TCP}
         - {port: 443, protocol: TCP}

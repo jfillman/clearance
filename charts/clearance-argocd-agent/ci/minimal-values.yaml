@@ -4,16 +4,16 @@ productDomain: clearancehq.dev
 domainMigration:
   step: 3
 cluster: hangar-prod
-apiURL: http://clearance-api.hangar-dev.local
-coreURL: http://clearance.hangar-dev.local
+apiURL: http://clearance-api.example.com
+coreURL: http://clearance.example.com
 argocd:
   namespace: argocd-apps
   projects: [tenants]
 protectedNamespaces: [app-gate-api-prod]
 hostAliases:
-  - ip: 192.168.1.72
-    hostnames: [clearance.hangar-dev.local, clearance-api.hangar-dev.local]
+  - ip: 192.0.2.10
+    hostnames: [clearance.example.com, clearance-api.example.com]
 networkPolicy:
   enabled: true
   apiServerCIDRs: [10.96.0.1/32]
-  clearanceCIDRs: [192.168.1.72/32]
+  clearanceCIDRs: [192.0.2.10/32]

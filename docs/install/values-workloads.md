@@ -34,6 +34,7 @@ component: install
 | `api.coverageConcurrency`, `api.coverageWaitSeconds`, `api.coverageCacheSeconds` | 2, 3, 0 (off) | `CLEARANCE_API_COVERAGE_CONCURRENCY`, `CLEARANCE_API_COVERAGE_WAIT_SECONDS`, `CLEARANCE_API_COVERAGE_CACHE_SECONDS`: how many coverage reads compute at once (the rest get 503 with `Retry-After`), and how long an answer is reused (it carries `Age`). |
 | `api.resources`, `api.serviceAccount.*`, `api.topologySpreadConstraints` and the same pod settings as the core | | |
 | `api.sessionReaders` | | `CLEARANCE_API_SESSION_READERS`: principal globs of gateways that read the evidence of the tasks they opened, nothing else (GW-6); `*` is refused. |
+| `api.recordReaders` | | `CLEARANCE_API_RECORD_READERS` (beta): principal globs of service accounts that read every evidence record by `GET /v1/stream?types=records`, nothing else; `*` is refused ([record readers](../clearance-api/record-reader.md)). |
 | `slack.enabled` | false | clearance-slack ([slack.md](../slack.md)): a separate Deployment and image; adds its service account to `delegates`, `api.notifiers` and `api.observationReaders` and opens the core's and api's ingress to it. |
 | `slack.existingSecret`, `slack.publicUrl`, `slack.slackClientId`, `slack.idpClientId` | | Required with it on: the Secret (keys `bot-token`, `app-token`, `signing-secret`, `client-secret`, `idp-client-secret`, `dsn`), the https URL of the link pages, Sign in with Slack's client id, the IdP client id. The issuer, claim and allowlist are `oidc.*`. |
 | `slack.transport`, `slack.webUrl`, `slack.clearMaxTier`, `slack.forwardAuthTime`, `slack.routes.*` | socket, "", 2, true | See slack.md. |
@@ -58,7 +59,7 @@ component: install
 | `auth.workload.mode`, `auth.workload.issuer`, `auth.workload.maxTokenAge`, `auth.workload.keyRefresh`, `auth.workload.keyMaxStale` | `tokenreview`, none, `1h`, `5m`, `1h` | `jwks` verifies callers' tokens locally against the cluster's own issuer keys, so the chart renders **no cluster-scoped object** and a namespace-scoped install authenticates callers. It needs `issuer` (this cluster's service-account issuer, exactly as in its tokens). The cost: a deleted pod's token is not refused until it expires, so tokens longer-lived than `maxTokenAge` are refused; an install that needs instant revocation stays on `tokenreview` ([core.md](../core/decisions-and-auth.md#workload-authentication)). The cluster's signing keys are fetched again every `keyRefresh` by a timer (no traffic needed) and trusted at most `keyMaxStale` after the last successful fetch, then no workload token is accepted until a fetch succeeds ([core.md](../core/decisions-and-auth.md#signing-key-refresh)). |
 
 The api is also given `CLEARANCE_CORE_URL` (the core's Service, where writes go) and the shared identity, Backstage,
-pack and definition variables [above](values.md).
+pack and definition variables on [the values page](values.md).
 
 ## Evidence ledger
 

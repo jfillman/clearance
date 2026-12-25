@@ -286,7 +286,7 @@ argoIndexTimeout: 5m
 
 # A cluster that reaches the core over plain HTTP through a host alias to another cluster's ingress.
 hostAliases: []
-#  - ip: 192.168.1.72
+#  - ip: 192.0.2.10
 #    hostnames: [clearance.example.com]
 
 # Ingress from the control plane (where the API server runs) and egress for DNS, the kube-apiserver and the core. Off by

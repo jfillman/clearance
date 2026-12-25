@@ -133,7 +133,7 @@ func TestClearancePeersRenderIntoTheClearanceRule(t *testing.T) {
 				if len(to) != 3 {
 					t.Fatalf("the clearance rule has %d peers, want the ipBlock and the two selectors: %v", len(to), to)
 				}
-				if get(to[0], "ipBlock", "cidr") != "192.168.1.72/32" {
+				if get(to[0], "ipBlock", "cidr") != "192.0.2.10/32" {
 					t.Errorf("the ipBlock entry is not first: %v", to[0])
 				}
 				want0 := map[string]any{
