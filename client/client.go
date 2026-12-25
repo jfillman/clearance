@@ -384,6 +384,27 @@ func (c *Client) Clearance(ctx context.Context, changeID string) (*ClearanceAnsw
 	return &out, nil
 }
 
+// AppliedChanges lists the changes on a target (scope and environment) recorded applied with the outcome's time in
+// [since, until), in outcome order, of the kind when one is given (GET /v1/clearances?applied=true, SDK-11,
+// experimental). For a provider whose protection entries name the caller for the scope. A read: retried as an
+// evaluation is. Complete false in the answer means the window holds more than one answer carries.
+func (c *Client) AppliedChanges(ctx context.Context, scope, env, kind string, since, until time.Time) (*AppliedChanges, error) {
+	q := url.Values{}
+	q.Set("target", scope+"/"+env)
+	q.Set("applied", "true")
+	q.Set("since", since.UTC().Format(time.RFC3339))
+	q.Set("until", until.UTC().Format(time.RFC3339))
+	if kind != "" {
+		q.Set("kind", kind)
+	}
+	var out AppliedChanges
+	if err := c.call(ctx, call{op: "listAppliedChanges", method: "GET", path: "/v1/clearances?" + q.Encode(),
+		retry: retryAny}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // MaxWait is the longest a Wait holds (the core's bound).
 const MaxWait = 60 * time.Second
 

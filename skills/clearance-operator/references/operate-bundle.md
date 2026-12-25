@@ -359,7 +359,7 @@ This page is about install, which puts Clearance in place with charts, images, u
 else is off, or has a default that works.
 
 
-> Diagram: ![What is on after a base install, and what is off until you turn it on](https://docs.clearancehq.dev/visuals/settings-features.svg) After a base install three things are on. Everything else waits until you turn it on. The diagram in words On after a base install: the core, which decides and records each decision in the evidence chain; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.
+> Diagram: ![What is on after a base install, and what is off until you turn it on](https://docs.clearancehq.dev/visuals/settings-features.svg) After a base install three things are on. Everything else waits until you turn it on. The diagram in words On after a base install: the core, which decides and records each decision in the evidence chain; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, OpenTelemetry, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.
 
 
 ## Level 1: the base, for everyone
@@ -438,6 +438,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | Feature | What it does | The sign that you need it | Turn it on with |
 |---|---|---|---|
 | [GRC push](https://docs.clearancehq.dev/grc-push.md) | Sends a summary of each cleared change to Vanta. | Someone copies evidence into your GRC tool by hand. | `grc.enabled` |
+| [OpenTelemetry](https://docs.clearancehq.dev/core/otel.md) | Sends a span for each runtime decision to your collector. Its account can read every record. Beta. | You want agent decisions next to your traces. | `otelExport.enabled` |
 | [Sync](https://docs.clearancehq.dev/sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
 | [Collectors](https://docs.clearancehq.dev/observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
 | [Attestations](https://docs.clearancehq.dev/core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
@@ -577,7 +578,8 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while
-   clearance-grc or an HTTPRoute is enabled (the chart wires each of them to the core over plain http): the chart refuses it.
+   clearance-grc, clearance-otel (`otelExport.enabled`) or an HTTPRoute is enabled (the chart wires each of them over plain
+   http): the chart refuses it.
    clearance-slack and the web UI are supported but stay on plain http while `tls.plainHttp` is true; in that same final update, set
    `web.tls.caConfigMap` and `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
    `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves each to https URLs (and its NetworkPolicy
@@ -1938,6 +1940,16 @@ Source: https://docs.clearancehq.dev/core/extauthz.md (depth 3)
 clearance-extauthz, the Envoy ext_authz adapter: it maps each check to the foreign AuthZEN profile and every failure is a deny.
 
 Full page: https://docs.clearancehq.dev/core/extauthz.md
+
+---
+
+# The OpenTelemetry exporter
+
+Source: https://docs.clearancehq.dev/core/otel.md (depth 3)
+
+clearance-otel sends an OpenTelemetry span for each runtime decision, built from an allowlist of the record's fields.
+
+Full page: https://docs.clearancehq.dev/core/otel.md
 
 ---
 

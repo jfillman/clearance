@@ -180,6 +180,26 @@
             }
           ],
           "description": "The item's content hash, when the gate has one."
+        },
+        "valueDigests": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 1024,
+            "pattern": "^/([^~]|~[01])*$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/sha256"
+              },
+              {
+                "const": "present"
+              }
+            ]
+          },
+          "description": "SDK-11: JSON pointer to the sha256 of the canonical after-value of each field the kind declares for the type (itemTypes[].values); \"present\" for a field the kind marks sensitive. Inside the item's merkle/1 digest when non-empty."
         }
       }
     },

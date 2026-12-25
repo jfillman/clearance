@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: callers, policy and the gate
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 93 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 96 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -33,9 +33,9 @@ More: [Image](../values.md#image).
 | `global.imageRegistry` | text | `""`, then `ghcr.io` | 3, Image mirror | One registry for every Clearance image, in place of `ghcr.io`. |
 | `global.imagePullSecrets`<br>`imagePullSecrets` | list | `[]`, not used until you set it | 3, Image mirror | Secrets for pulling images, each `{name: x}`. The two lists are added together. |
 | `image.repository` | text | `""`, then `ghcr.io/jfillman/clearance` | 4 | The core's and the API's image, without a tag. It wins over `global.imageRegistry`. |
-| `slack.image.repository`<br>`extauthz.image.repository`<br>`grc.image.repository` | text | `""`, then `ghcr.io/jfillman/clearance-` and the service's name | 3 with Slack, ext_authz adapter, GRC push | The same for this service: its image, without a tag. |
-| `image.tag`<br>`slack.image.tag`<br>`extauthz.image.tag`<br>`grc.image.tag` | text | `""`, then `v` and the chart's version | 4; 3 with Slack, ext_authz adapter, GRC push | The image's tag. |
-| `image.digest`<br>`slack.image.digest`<br>`extauthz.image.digest`<br>`grc.image.digest` | text | `""`, not used until you set it | 4; 3 with Slack, ext_authz adapter, GRC push | The image's `sha256:` digest. It wins over the tag, so nobody can change what runs. |
+| `slack.image.repository`<br>`extauthz.image.repository`<br>`grc.image.repository`<br>`otelExport.image.repository` | text | `""`, then `ghcr.io/jfillman/clearance-` and the service's name | 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The same for this service: its image, without a tag. |
+| `image.tag`<br>`slack.image.tag`<br>`extauthz.image.tag`<br>`grc.image.tag`<br>`otelExport.image.tag` | text | `""`, then `v` and the chart's version | 4; 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The image's tag. |
+| `image.digest`<br>`slack.image.digest`<br>`extauthz.image.digest`<br>`grc.image.digest`<br>`otelExport.image.digest` | text | `""`, not used until you set it | 4; 3 with Slack, ext_authz adapter, GRC push, OpenTelemetry | The image's `sha256:` digest. It wins over the tag, so nobody can change what runs. |
 | `image.pullPolicy` | text | `IfNotPresent` | 4 | Kubernetes' pull policy, for every image. |
 | `nameOverride` | text | `""`, then `clearance` | 4 | The chart's part of each object's name. |
 | `fullnameOverride` | text | `""`, then the release's name, with `-clearance` added when the name does not contain it | 4 | The whole prefix of each object's name. |

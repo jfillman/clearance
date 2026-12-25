@@ -116,6 +116,13 @@ features:
     sign: "Someone copies evidence into your GRC tool by hand."
     switch: [grc.enabled]
     more: ../grc-push.md
+  - id: otel
+    group: evidence
+    name: OpenTelemetry
+    does: "Sends a span for each runtime decision to your collector. Its account can read every record. Beta."
+    sign: "You want agent decisions next to your traces."
+    switch: [otelExport.enabled]
+    more: ../core/otel.md
   - id: sync
     group: evidence
     name: Sync
@@ -267,13 +274,13 @@ pages:
           - set: image.repository
             text: "The core's and the API's image, without a tag. It wins over `global.imageRegistry`."
             empty: {default: ghcr.io/jfillman/clearance, from: 'charts/clearance/templates/_helpers.tpl: "repo" .Values.image.repository "name" "clearance"'}
-          - set: "{slack,extauthz,grc}.image.repository"
+          - set: "{slack,extauthz,grc,otelExport}.image.repository"
             text: "The same for this service: its image, without a tag."
-            empty: {default: "`ghcr.io/jfillman/clearance-` and the service's name", from: ['charts/clearance/templates/_helpers.tpl: "repo" .Values.slack.image.repository "name" "clearance-slack"', 'charts/clearance/templates/_helpers.tpl: "repo" .Values.grc.image.repository "name" "clearance-grc"', 'charts/clearance/templates/_helpers.tpl: "repo" .Values.extauthz.image.repository "name" "clearance-extauthz"']}
-          - set: ["image.tag", "{slack,extauthz,grc}.image.tag"]
+            empty: {default: "`ghcr.io/jfillman/clearance-` and the service's name", from: ['charts/clearance/templates/_helpers.tpl: "repo" .Values.slack.image.repository "name" "clearance-slack"', 'charts/clearance/templates/_helpers.tpl: "repo" .Values.grc.image.repository "name" "clearance-grc"', 'charts/clearance/templates/_helpers.tpl: "repo" .Values.extauthz.image.repository "name" "clearance-extauthz"', 'charts/clearance/templates/_helpers.tpl: "repo" .Values.otelExport.image.repository "name" "clearance-otel"']}
+          - set: ["image.tag", "{slack,extauthz,grc,otelExport}.image.tag"]
             text: "The image's tag."
-            empty: {default: "`v` and the chart's version", from: ['charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.slack.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.grc.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.extauthz.image.tag)']}
-          - set: ["image.digest", "{slack,extauthz,grc}.image.digest"]
+            empty: {default: "`v` and the chart's version", from: ['charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.slack.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.grc.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.extauthz.image.tag)', 'charts/clearance/templates/_helpers.tpl: (default (printf "v%s" .Chart.AppVersion) .Values.otelExport.image.tag)']}
+          - set: ["image.digest", "{slack,extauthz,grc,otelExport}.image.digest"]
             text: "The image's `sha256:` digest. It wins over the tag, so nobody can change what runs."
             empty: unused
           - set: image.pullPolicy
@@ -1057,6 +1064,29 @@ pages:
             text: "Lets a push replace the set with a much smaller one. Leave it false."
           - set: grc.useProxy
             text: "Uses the pod's HTTP proxy variables for calls to Vanta."
+      - title: OpenTelemetry
+        see: "[The OpenTelemetry exporter](../../core/otel.md)"
+        settings:
+          - set: otelExport.enabled
+            text: "Runs the exporter. Its service account can then read every evidence record."
+          - set: otelExport.endpoint
+            text: "Your collector's OTLP/HTTP address, with the port its pods listen on. Spans go to `/v1/traces` under it."
+            empty: {required: otelExport.enabled}
+          - set: otelExport.headersSecret
+            text: "Your Secret with the headers the collector asks for, under the key `headers`."
+            empty: {means: "no extra header is sent"}
+          - set: otelExport.caConfigMap
+            text: "Your ConfigMap with the CA of the collector's certificate, under the key `ca.crt`."
+            empty: {means: "the system's own CAs"}
+          - set: otelExport.persistence.size
+            text: "The size of the volume that keeps the exporter's place in the records."
+          - set: otelExport.persistence.storageClass
+            text: "The volume's storage class."
+            empty: {means: "the cluster's default class"}
+          - set: otelExport.persistence.accessMode
+            text: "The volume's access mode. There is one replica."
+          - set: otelExport.resources
+            text: "CPU and memory requests and limits."
       - title: Settings every pod has
         see: "[Workloads](../values-workloads.md#workloads)"
         settings:

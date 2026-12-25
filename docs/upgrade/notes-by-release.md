@@ -325,3 +325,18 @@ and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A prog
 `CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
 already written keep their unsalted SHA-256, and `?business=` does not find them
 ([evidence.md](../evidence.md#trace-and-business-correlation-oc-1)).
+
+## 0.77.0: mirrored streams are indexed after the first start
+
+Migration 9 (`sync-index`, expand) adds `clearance_sync_index` and `clearance_sync_index_state`, for
+[search and coverage over a mirrored stream](../sync/search.md). An install with no stream sees no
+change.
+
+- **With streams**, the core indexes the records it holds in the background after it starts. It serves and takes batches
+  meanwhile; search and coverage of a stream answer `503` with `Retry-After` until that stream is done.
+- **If you manage the database grants yourself**, add the two tables: the core's role needs `INSERT` and `SELECT` on the index
+  and `INSERT`, `SELECT` and `UPDATE` on its state, and clearance-api's role `SELECT` on both.
+- **Upgrade the core before clearance-api**: a newer api on an older schema has no index to read and answers `503` for a
+  stream that holds records.
+- **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
+  meanwhile.

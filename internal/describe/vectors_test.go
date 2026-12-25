@@ -89,6 +89,8 @@ func merkleCases() []merkleVector {
 		{"three items (an unbalanced tree)", vectorItems(3), nil},
 		{"five items", vectorItems(5), map[string]any{"tool": map[string]any{"name": "flyway", "version": "10.0.0"}}},
 		{"eight items (a full tree)", vectorItems(8), nil},
+		{"one item with value digests (SDK-11)", []Item{{Type: "table", ID: "public.accounts", Op: OpCreate,
+			ValueDigests: map[string]string{"/checksum": Plan1([]byte("-1034786745")), "/password": ValuePresent}}}, nil},
 	}
 	out := make([]merkleVector, 0, len(cases))
 	for _, c := range cases {

@@ -243,7 +243,7 @@ var recorderSafe = map[string]bool{"healthz": true, "getVersion": true, "readyz"
 	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "publishPacket": true, "deliverPacket": true,
 	"revokeDelivery": true, "revokeRecipientKey": true, "listStatements": true,
 	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true, "reportGranted": true,
-	"getProtection": true}
+	"getProtection": true, "listAppliedChanges": true}
 
 func TestEveryRouteIsClassifiedForTheRecorder(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))

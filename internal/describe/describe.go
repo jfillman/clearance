@@ -107,7 +107,20 @@ type Item struct {
 	Fields []string       `json:"fields,omitempty"`
 	Attrs  map[string]any `json:"attrs,omitempty"`
 	Hash   string         `json:"hash,omitempty"`
+	// ValueDigests are the after-values of the fields the kind declares for the type (itemTypes[].values, SDK-11):
+	// JSON pointer to the bare lowercase hex sha256 of the field's canonical after-value, or ValuePresent for a field
+	// the kind marks sensitive (compared by presence only). A declared field absent after the change has no entry.
+	// Inside the item's merkle/1 digest when non-empty, so the token binds them; a readback compares the target
+	// with them (docs/cli-gate.md).
+	ValueDigests map[string]string `json:"valueDigests,omitempty"`
 }
+
+// ValuePresent is a sensitive field's valueDigests entry: the field exists after the change. Its value is never
+// hashed (a digest of a low-entropy secret can be brute-forced).
+const ValuePresent = "present"
+
+// MaxValueDigests bounds an item's valueDigests.
+const MaxValueDigests = 64
 
 // Source is where the change came from: the repository, the commit, the base it is compared with, and the pull
 // request (0 or absent: a pushed commit).
@@ -190,7 +203,7 @@ var (
 	descriptionKeys = keys("subject", "target", "items", "source", "describedBy")
 	subjectKeys     = keys("kind", "version", "rootFn", "root", "facts")
 	targetKeys      = keys("scope", "environment", "app")
-	itemKeys        = keys("type", "id", "op", "fields", "attrs", "hash")
+	itemKeys        = keys("type", "id", "op", "fields", "attrs", "hash", "valueDigests")
 	sourceKeys      = keys("repo", "commit", "base", "pr")
 	describedByKeys = keys("provider", "version")
 )
@@ -370,6 +383,20 @@ func parseItem(raw any, i int) (Item, error) {
 		}
 		it.Attrs = am
 	}
+	if v, present := o["valueDigests"]; present {
+		vm, isMap := v.(map[string]any)
+		if !isMap {
+			return it, bad("%s.valueDigests is an object of JSON pointer to sha256 or %q", where, ValuePresent)
+		}
+		it.ValueDigests = make(map[string]string, len(vm))
+		for k, x := range vm {
+			sv, isStr := x.(string)
+			if !isStr {
+				return it, bad("%s.valueDigests is an object of JSON pointer to sha256 or %q", where, ValuePresent)
+			}
+			it.ValueDigests[k] = sv
+		}
+	}
 	return it, nil
 }
 
@@ -450,6 +477,20 @@ func (d *Description) Validate() error {
 		}
 		if it.Hash != "" && !IsSHA256(it.Hash) {
 			return bad("%s.hash is a bare lowercase hex sha256", where)
+		}
+		if len(it.ValueDigests) > MaxValueDigests {
+			return bad("%s.valueDigests has at most %d fields", where, MaxValueDigests)
+		}
+		for p, v := range it.ValueDigests {
+			if !pointerRx.MatchString(p) || !printable(p, MaxFieldLen) {
+				return bad("%s.valueDigests: %s is not a JSON pointer", where, pycompat.Repr(p))
+			}
+			if v != ValuePresent && !IsSHA256(v) {
+				return bad("%s.valueDigests[%s] is a bare lowercase hex sha256 or %q", where, pycompat.Repr(p), ValuePresent)
+			}
+		}
+		if it.ValueDigests != nil && len(it.ValueDigests) == 0 {
+			return bad("%s.valueDigests is absent or names at least one field", where)
 		}
 	}
 	if !repoRx.MatchString(d.Source.Repo) {

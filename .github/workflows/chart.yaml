@@ -39,6 +39,7 @@ jobs:
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/iam-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/jwks-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/keysets-values.yaml
+      - run: helm lint charts/clearance --strict -f charts/clearance/ci/otel-values.yaml
       # The docs' two files to copy (docs/install/settings.md): the base alone, and the base with the production file (DOC-17).
       - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml
       - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml -f docs/examples/argocd/values/clearance-production-values.yaml

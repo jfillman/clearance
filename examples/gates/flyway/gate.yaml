@@ -20,6 +20,8 @@ describe:
     id: "entry.category == 'Repeatable' ? entry.description : entry.version"
     op: "entry.category == 'Repeatable' ? 'update' : 'create'"
     attrs: "{'description': entry.description}"
+    # The after-values a readback checks (the pack's itemTypes[].values): hashed here, only digests leave the runner.
+    values: "{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null}"
 # Only the migrations' list is bound: the connection details Flyway prints (url, user) are redacted before the output
 # is hashed, and nothing but the mapped members above leaves the runner.
 redact:
@@ -32,3 +34,14 @@ apply:
 report:
   applied: exitCode == 0
 applyPath: none
+# Readback (SDK-11, experimental): hold lists the applied migrations before registering (the inventory); report lists
+# them again after the apply. A migration applied by hand is an untraced-apply; one of this change's whose declared
+# fields differ from what the dry run said is a digest-mismatch.
+readback:
+  command: [flyway, info, -outputType=json, -locations=filesystem:migrations]
+  items: output.migrations.filter(m, m.state == 'Success')
+  map:
+    type: "entry.category == 'Repeatable' ? 'repeatable' : 'versioned'"
+    id: "entry.category == 'Repeatable' ? entry.description : entry.version"
+    values: "{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null}"
+  inventory: hold

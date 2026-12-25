@@ -1,0 +1,365 @@
+package main
+
+// Readback and drift for the CLI gate (SDK-11, experimental; docs/cli-gate.md "Readback and drift"): hold keeps the
+// pre-apply inventory beside the held description, report reads the target back after the apply and files what the
+// cleared changes do not explain, and `clearance gate drift` compares the target with its last baseline on a
+// schedule. Only digests are kept, compared or sent: values never leave the runner.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jfillman/clearance/internal/cli"
+	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/gate/generic"
+	"github.com/jfillman/clearance/sdk/gate"
+)
+
+func init() {
+	cli.Register(cli.Command{Name: "gate drift",
+		Summary: "experimental: read the target back and record drift from its last baseline (scheduled): --config gate.yaml",
+		Run: func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+			return gateDrift(ctx, args, gateDeps{env: environ()}, stdout, stderr)
+		}})
+}
+
+// snapshotFile is a snapshot on disk: when it was taken, whether it covers the whole target, and each item's digests.
+type snapshotFile struct {
+	At    string         `json:"at"`
+	Whole bool           `json:"whole"`
+	Items []snapshotItem `json:"items"`
+}
+
+type snapshotItem struct {
+	Type   string            `json:"type"`
+	ID     string            `json:"id"`
+	Values map[string]string `json:"values,omitempty"`
+}
+
+func toFile(at time.Time, whole bool, s generic.Snapshot) snapshotFile {
+	f := snapshotFile{At: at.UTC().Format(time.RFC3339), Whole: whole, Items: []snapshotItem{}}
+	for k, v := range s {
+		f.Items = append(f.Items, snapshotItem{k.Type, k.ID, v})
+	}
+	sort.Slice(f.Items, func(i, j int) bool {
+		if f.Items[i].Type != f.Items[j].Type {
+			return f.Items[i].Type < f.Items[j].Type
+		}
+		return f.Items[i].ID < f.Items[j].ID
+	})
+	return f
+}
+
+func (f snapshotFile) snapshot() (time.Time, generic.Snapshot, error) {
+	at, err := time.Parse(time.RFC3339, f.At)
+	if err != nil {
+		return time.Time{}, nil, fmt.Errorf("the snapshot's time: %w", err)
+	}
+	s := generic.Snapshot{}
+	for _, it := range f.Items {
+		v := it.Values
+		if v == nil {
+			v = map[string]string{}
+		}
+		s[generic.ItemKey{Type: it.Type, ID: it.ID}] = v
+	}
+	return at, s, nil
+}
+
+func writeJSONFile(p string, v any) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func readSnapshot(p string) (snapshotFile, error) {
+	var f snapshotFile
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return f, err
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return f, fmt.Errorf("%s: %w", p, err)
+	}
+	return f, nil
+}
+
+func inventoryFile(dir, id string) (string, error) {
+	p, err := changeFile(dir, id)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(p, ".json") + ".inventory.json", nil
+}
+
+// inventory is the pre-apply state hold keeps (nil when the configuration has no readback): a readback run now
+// (inventory hold, the whole target) or the dry run's before values (inventory dryRun, the described items). Its time
+// starts the window of changes the readback folds; it is taken before the change is registered.
+func (c *gateCtx) inventory(ctx context.Context, deps gateDeps, res *generic.Described, stderr io.Writer) (*snapshotFile, error) {
+	rb := c.g.Config.Readback
+	if rb == nil {
+		return nil, nil
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	if rb.Inventory == generic.InventoryDryRun {
+		f := toFile(at, false, res.Before)
+		return &f, nil
+	}
+	snap, err := c.g.Readback(ctx, deps.describe, stderr)
+	if err != nil {
+		return nil, err
+	}
+	f := toFile(at, true, snap)
+	return &f, nil
+}
+
+// chainOf is the applied changes as the fold takes them, this change among them: when its outcome is not on the
+// chain yet (it waits in the outbox) it is folded last, as the latest apply.
+func chainOf(ans *gate.AppliedChanges, self string, d *describe.Description) []generic.AppliedChange {
+	var chain []generic.AppliedChange
+	var last int64
+	seen := false
+	for _, c := range ans.Items {
+		if c.Outcome == nil || !c.Outcome.Applied || c.Description == nil {
+			continue
+		}
+		ac := generic.AppliedChange{ID: c.ID, Seq: c.Outcome.Seq}
+		for _, it := range c.Description.Items {
+			ac.Items = append(ac.Items, generic.AppliedItem{Type: it.Type, ID: it.ID, Op: it.Op, ValueDigests: it.ValueDigests})
+		}
+		chain = append(chain, ac)
+		last = max(last, c.Outcome.Seq)
+		seen = seen || c.ID == self
+	}
+	if !seen && d != nil {
+		ac := generic.AppliedChange{ID: self, Seq: last + 1}
+		for _, it := range d.Items {
+			ac.Items = append(ac.Items, generic.AppliedItem{Type: it.Type, ID: it.ID, Op: it.Op, ValueDigests: it.ValueDigests})
+		}
+		chain = append(chain, ac)
+	}
+	return chain
+}
+
+// applied reads the target's applied changes of the gate's kind in [since, now], refusing a partial answer.
+func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target, since time.Time) (*gate.AppliedChanges, error) {
+	until := time.Now().UTC().Truncate(time.Second).Add(2 * time.Second)
+	if !since.Before(until) {
+		since = until.Add(-time.Second)
+	}
+	ans, err := r.AppliedChanges(ctx, d.Scope, d.Environment, c.g.Config.Kind.Name, since, until)
+	if err != nil {
+		return nil, fmt.Errorf("reading the target's applied changes: %w", err)
+	}
+	if !ans.Complete {
+		return nil, errors.New("the core listed only part of the target's applied changes in the window: nothing is compared (fail closed)")
+	}
+	return ans, nil
+}
+
+// readbackAfter is report's readback: after an applied outcome, read the target back, fold the inventory and the
+// applied changes, and file this change's own differences as digest-mismatch and those no cleared change explains as
+// untraced-apply. It returns whether anything was filed; an error is a readback that could not be made.
+func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runner, id string, d *describe.Description, stdout, stderr io.Writer) (bool, error) {
+	ip, err := inventoryFile(c.f.dir, id)
+	if err != nil {
+		return false, err
+	}
+	inv, err := readSnapshot(ip)
+	if err != nil {
+		return false, fmt.Errorf("the inventory hold kept: %w (run `clearance gate hold` in this job first, with the same --dir)", err)
+	}
+	since, invSnap, err := inv.snapshot()
+	if err != nil {
+		return false, err
+	}
+	got, err := c.g.Readback(ctx, deps.describe, stderr)
+	if err != nil {
+		return false, err
+	}
+	ans, err := c.applied(ctx, r, d.Target, since)
+	if err != nil {
+		return false, err
+	}
+	exp, err := generic.Fold(invSnap, chainOf(ans, id, d))
+	if err != nil {
+		return false, err
+	}
+	f := generic.Compare(id, exp, got, generic.Scope{Whole: inv.Whole})
+	if f.Clean() {
+		fmt.Fprintf(stdout, "%s readback matched: %d item(s) read back\n", id, len(got))
+		return false, nil
+	}
+	dest := gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}
+	target := d.Subject.Kind + ":" + d.Subject.Root
+	if len(f.Mismatch) > 0 {
+		b, err := generic.Body("digest-mismatch", f.Mismatch)
+		if err != nil {
+			return false, err
+		}
+		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest, ChangeID: id,
+			Result: "readback after the apply: the target is not what this change was cleared to make it", Detail: b.Detail,
+			Addresses: b.Addresses, DetectedAt: time.Now()}
+		if err := r.DigestMismatch(ctx, rep, b.Expected, b.Observed); err != nil {
+			return true, err
+		}
+		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) in this change's own items: recorded a digest-mismatch exception (%s)\n",
+			len(f.Mismatch), strings.Join(b.Addresses, ", "))
+	}
+	if len(f.Untraced) > 0 {
+		b, err := generic.Body("untraced-apply", f.Untraced)
+		if err != nil {
+			return true, err
+		}
+		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest,
+			Result: "readback after the apply: a difference no cleared change explains", Detail: b.Detail + " (the writer is unknown: a readback cannot see who wrote)",
+			Addresses: b.Addresses, DetectedAt: time.Now()}
+		if err := r.UntracedApply(ctx, rep, "unknown"); err != nil {
+			return true, err
+		}
+		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) no cleared change explains: recorded an untraced-apply exception (%s)\n",
+			len(f.Untraced), strings.Join(b.Addresses, ", "))
+	}
+	return true, r.Flush(ctx)
+}
+
+// ---- drift ----
+
+// appliedFrom is the changes of ans whose outcome is at or after t (a whole second, as outcome.at is).
+func appliedFrom(ans *gate.AppliedChanges, t time.Time) *gate.AppliedChanges {
+	from := t.UTC().Format(time.RFC3339)
+	out := &gate.AppliedChanges{Complete: ans.Complete}
+	for _, c := range ans.Items {
+		if c.Outcome != nil && c.Outcome.At >= from {
+			out.Items = append(out.Items, c)
+		}
+	}
+	return out
+}
+
+func driftFile(dir string) string { return filepath.Join(dir, "drift", "baseline.json") }
+
+func gateDrift(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
+	const name = "gate drift"
+	var f gateFlags
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	f.bind(fs, deps.env)
+	if _, code, ok := parseGateFlags(name, &f, fs, argv, stderr, false); !ok {
+		return code
+	}
+	c, err := f.load(name, deps.env)
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	return c.drift(ctx, deps, stdout, stderr)
+}
+
+// drift reads the target back and compares it with the last baseline folded with every change applied since: every
+// difference is drift, recorded once, naming the applied change that set the expectation if one did (that change's own
+// readback may have reported it already; one made after that readback is reported only here). The readback then becomes
+// the baseline, so no later run counts the same difference. What a change applied during the readback set is left to
+// the next run, whose window starts where this readback did (generic.Drift).
+// The first run only records the baseline. Exit 0 no drift (or a first baseline), 1 drift recorded or the readback
+// could not be made, 2 usage.
+func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Writer) int {
+	const name = "gate drift"
+	if c.g.Config.Readback == nil {
+		return exitFor(name, usagef("%s has no readback: drift reads the target back", c.f.config), stderr)
+	}
+	t := c.g.Config.Target
+	for _, o := range []struct {
+		to *string
+		v  string
+	}{{&t.Scope, c.in.Target.Scope}, {&t.Environment, c.in.Target.Environment}, {&t.App, c.in.Target.App}} {
+		if o.v != "" {
+			*o.to = o.v
+		}
+	}
+	if t.Scope == "" || t.Environment == "" {
+		return exitFor(name, usagef("target: scope and environment are set, in the configuration or by --scope and --env"), stderr)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	got, err := c.g.Readback(ctx, deps.describe, stderr)
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	p := driftFile(c.f.dir)
+	base, err := readSnapshot(p)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := writeJSONFile(p, toFile(now, true, got)); err != nil {
+			return exitFor(name, err, stderr)
+		}
+		fmt.Fprintf(stdout, "baseline recorded: %d item(s) (%s); the next run compares with it\n", len(got), p)
+		return exitCleared
+	}
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	since, baseSnap, err := base.snapshot()
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	r, err := c.runner()
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	tctx, cancel := context.WithTimeout(ctx, c.f.timeout)
+	defer cancel()
+	ans, err := c.applied(tctx, r, describe.Target{Scope: t.Scope, Environment: strings.ToLower(t.Environment)}, since)
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	exp, err := generic.Fold(baseSnap, chainOf(ans, "", nil))
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	drifted, later := generic.Drift(exp, got, chainOf(appliedFrom(ans, now), "", nil))
+	if len(later) > 0 {
+		fmt.Fprintf(stdout, "%d difference(s) in what a change applied during the readback sets: left to the next run\n", len(later))
+	}
+	code := exitCleared
+	if len(drifted) > 0 {
+		b, err := generic.Body("drift", drifted)
+		if err != nil {
+			return exitFor(name, err, stderr)
+		}
+		rep := gate.Report{Principal: c.g.Config.Provider, Target: c.g.Config.Kind.Name + ":" + t.Scope, App: t.App,
+			Destination: gate.Destination{Cluster: t.Scope, Environment: strings.ToLower(t.Environment)},
+			Result:      "drift: the target is not what its last baseline and the changes applied since make it", Detail: b.Detail,
+			DetectedAt: now}
+		if err := r.Drift(tctx, rep, b.Addresses, nil); err != nil {
+			return exitFor(name, err, stderr)
+		}
+		if err := r.Flush(tctx); err != nil {
+			fmt.Fprintf(stderr, "clearance %s: the drift is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
+			return exitDenied
+		}
+		fmt.Fprintf(stderr, "clearance %s: %d difference(s) from the baseline and the changes applied since: recorded a drift exception (%s)\n", name,
+			len(drifted), strings.Join(b.Addresses, ", "))
+		code = exitDenied
+	} else {
+		fmt.Fprintf(stdout, "no drift: %d item(s) read back match the baseline and the %d change(s) applied since\n", len(got), len(ans.Items))
+	}
+	if err := writeJSONFile(p, toFile(now, true, got)); err != nil {
+		return exitFor(name, err, stderr)
+	}
+	return code
+}

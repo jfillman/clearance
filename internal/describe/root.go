@@ -41,7 +41,8 @@ func Computable(rootFn string) bool { return rootFn == RootMerkle1 }
 
 // ItemDigest is one item's merkle/1 digest: sha256 of the canonical JSON of the item with all six members present
 // ({"attrs": {}, "fields": [], "hash": "", "id", "op", "type"} when empty), so that an absent and an empty member
-// hash the same in every language.
+// hash the same in every language. valueDigests (SDK-11) is a seventh member only when non-empty: an item without
+// one hashes exactly as it did before it existed.
 func ItemDigest(it Item) ([]byte, error) {
 	fields := make([]any, 0, len(it.Fields))
 	for _, f := range it.Fields {
@@ -55,8 +56,15 @@ func ItemDigest(it Item) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("describe: item %s %q: %w", it.Type, it.ID, err)
 	}
-	c, err := canon.Canonical(map[string]any{"type": it.Type, "id": it.ID, "op": it.Op, "fields": fields,
-		"attrs": w, "hash": it.Hash})
+	m := map[string]any{"type": it.Type, "id": it.ID, "op": it.Op, "fields": fields, "attrs": w, "hash": it.Hash}
+	if len(it.ValueDigests) > 0 {
+		vd := make(map[string]any, len(it.ValueDigests))
+		for k, v := range it.ValueDigests {
+			vd[k] = v
+		}
+		m["valueDigests"] = vd
+	}
+	c, err := canon.Canonical(m)
 	if err != nil {
 		return nil, fmt.Errorf("describe: item %s %q: %w", it.Type, it.ID, err)
 	}

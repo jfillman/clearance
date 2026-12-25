@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: the core, the API and the optional services
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 203 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 211 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -169,6 +169,21 @@ More: [GRC push: configuration](../../grc-push.md#configuration).
 | `grc.unreadyAfter` | duration | `""`, then `30m` | 3, GRC push | How long pushes may fail before the pod is not ready. |
 | `grc.allowShrink` | true or false | `false` | 3, GRC push | Lets a push replace the set with a much smaller one. Leave it false. |
 | `grc.useProxy` | true or false | `false` | 3, GRC push | Uses the pod's HTTP proxy variables for calls to Vanta. |
+
+## OpenTelemetry
+
+More: [The OpenTelemetry exporter](../../core/otel.md).
+
+| Setting | Type | Default | Level | What it does |
+|---|---|---|---|---|
+| `otelExport.enabled` | true or false | `false` | 3, OpenTelemetry | Runs the exporter. Its service account can then read every evidence record. |
+| `otelExport.endpoint` | text | `""`, **you fill it in**, with `otelExport.enabled` | 3, OpenTelemetry | Your collector's OTLP/HTTP address, with the port its pods listen on. Spans go to `/v1/traces` under it. |
+| `otelExport.headersSecret` | text | `""`, no extra header is sent | 3, OpenTelemetry | Your Secret with the headers the collector asks for, under the key `headers`. |
+| `otelExport.caConfigMap` | text | `""`, the system's own CAs | 3, OpenTelemetry | Your ConfigMap with the CA of the collector's certificate, under the key `ca.crt`. |
+| `otelExport.persistence.size` | text | `1Gi` | 3, OpenTelemetry | The size of the volume that keeps the exporter's place in the records. |
+| `otelExport.persistence.storageClass` | text | `""`, the cluster's default class | 3, OpenTelemetry | The volume's storage class. |
+| `otelExport.persistence.accessMode` | text | `ReadWriteOnce` | 3, OpenTelemetry | The volume's access mode. There is one replica. |
+| `otelExport.resources` | map | `{"requests": {"cpu": "25m", "memory": "32Mi"}, "limits": {"memory": "128Mi"}}` | 3, OpenTelemetry | CPU and memory requests and limits. |
 
 ## Settings every pod has
 

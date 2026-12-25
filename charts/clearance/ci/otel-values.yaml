@@ -1,0 +1,10 @@
+# clearance-otel on, with a receiver that wants a header and has its own CA (render tests and kubeconform).
+# No earlier release to compare with (the domain-migration render test skips files that name clearance.example).
+productDomain: clearance.example
+database:
+  existingSecret: clearance-db
+otelExport:
+  enabled: true
+  endpoint: https://otel-collector.observability.svc:4318
+  headersSecret: clearance-otel-headers
+  caConfigMap: otel-collector-ca
