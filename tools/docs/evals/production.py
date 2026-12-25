@@ -317,8 +317,8 @@ def folder_checks(run, repo, version, chart):
         if run.get("open"):
             points = open_points((folder / "RUNBOOK.md").read_text()).lower()
             problems = [f"{k} is set to {setting(values, k)}" for k in run.get("absent") or [] if setting(values, k)]
-            if not any(word.lower() in points for word in run["open"]):
-                problems.append("the runbook's open points do not name it")
+            problems += [f"the runbook's open points do not name it: {words[0]}" for words in run["open"]
+                         if not any(word.lower() in points for word in words)]
             add("the missing answer is an open point, and is not guessed (R6)", problems)
         else:
             add("sign-in is set from the answers",
