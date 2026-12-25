@@ -254,6 +254,12 @@ jobs:
           set -euo pipefail
           grep -q 'go.opentelemetry.io/otel/sdk' "$RUNNER_TEMP/otel.spdx.json"
           grep -q 'otlptracehttp' "$RUNNER_TEMP/otel.spdx.json"
+      # The release builds the image for both platforms (release.yaml), so arm64 is built before a tag too. Nothing is pushed.
+      # Last, because buildx becomes the default builder here and the steps above read the image from docker.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: >-
+          docker buildx build -f otelexport/Dockerfile --platform linux/amd64,linux/arm64 --build-arg VERSION=v0.0.0-ci
+          --output type=cacheonly .
   # The Python client (clients/python): generated from the contract, tested against a real `clearance core --memory`.
   python-client:
     runs-on: ubuntu-latest
