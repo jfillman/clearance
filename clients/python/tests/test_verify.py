@@ -292,3 +292,27 @@ def test_python_refuses_what_go_accepts(case):
 def test_claims_refusals_cover_unknown_trailing_and_duplicate():
     names = {c["name"] for c in CASES}
     assert {"an unknown claim field", "an unknown field in a nested claim", "trailing data after the claims"} <= names
+
+
+def test_a_render_statement_is_no_clearance_token():
+    """Signed by the pinned key for the very change; only the Argo CD plugin takes one."""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    keys = _verify.parse_public_keys(pem)
+    e, now = VALID["expect"], VALID["now"]
+    payload = json.dumps({"iss": ISSUER, "change_id": e["change_id"], "tree_root": "c" * 64, "app": "a", "env": "e", "cluster": "c",
+                          "repo": "o/r", "tier": 1, "iat": int(now), "exp": int(now) + 900}).encode()
+    kind = "application/vnd.clearance.render.v1+json"
+    sig = key.sign(_verify._pae(kind, payload), ec.ECDSA(hashes.SHA256()))
+    env = {"payloadType": kind, "payload": base64.b64encode(payload).decode(),
+           "signatures": [{"keyid": next(iter(keys)), "sig": base64.b64encode(sig).decode()}]}
+    c = client()
+    c.keys = lambda: m.TokenJWKS.from_dict({"keys": []})  # type: ignore[method-assign]
+    with pytest.raises(TokenVerificationError):
+        c.verify_token(e["change_id"], {"dsse": env, "nonce": "n"}, expect=expect(e), now=now)
+    with pytest.raises(TokenVerificationError) as err:
+        _verify.verify_signature(env, keys.get)
+    assert err.value.reason == "malformed", err.value

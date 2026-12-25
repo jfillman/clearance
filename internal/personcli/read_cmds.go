@@ -203,6 +203,9 @@ func (e *Env) ChangesList(ctx context.Context, args []string) int {
 		fs.StringVar(&tier, "tier", "", "only this tier (0 to 3)")
 		fs.StringVar(&since, "since", "", "updated since: an RFC 3339 time, a date, or a span such as 24h or 7d")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("app", "env", "state", "tier", "since")
+	}
 	if ee != nil {
 		return e.finish("changes list", ee)
 	}
@@ -418,6 +421,9 @@ func (e *Env) ExceptionsList(ctx context.Context, args []string) int {
 		fs.StringVar(&since, "since", "", "since: an RFC 3339 time, a date, or a span such as 24h or 7d")
 		fs.StringVar(&until, "until", "", "until (RFC 3339)")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("scope", "kind", "tool", "app", "since", "until")
+	}
 	if ee != nil {
 		return e.finish("exceptions list", ee)
 	}
@@ -492,6 +498,9 @@ func (e *Env) EvidenceList(ctx context.Context, args []string) int {
 		fs.StringVar(&trace, "trace", "", "only the records of this W3C trace id (32 lowercase hex): the decision a gateway's span points at")
 		fs.StringVar(&business, "business", "", "only the records of this business value (a ticket or order number, as the gateway sent it), found by its keyed hash")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("trace", "business", "tool", "app", "coverage", "since", "until", "principal", "agent")
+	}
 	if ee != nil {
 		return e.finish("evidence", ee)
 	}
@@ -545,6 +554,9 @@ func (e *Env) Coverage(ctx context.Context, args []string) int {
 		fs.StringVar(&from, "from", "", "window start (RFC 3339; default 24 hours ago)")
 		fs.StringVar(&to, "to", "", "window end (RFC 3339; default now)")
 	})
+	if ee == nil {
+		ee = s.noEmptyFilter("from", "to")
+	}
 	if ee != nil {
 		return e.finish("coverage", ee)
 	}

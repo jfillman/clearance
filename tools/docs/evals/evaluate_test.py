@@ -270,6 +270,64 @@ class InstallChecks(unittest.TestCase):
         checks, _ = ev.install_checks(cmds, "/nonexistent/kubeconfig", "kind-x")
         self.assertTrue({c["name"]: c for c in checks}["every kubectl and helm call names its context (R3)"]["pass"])
 
+    def test_names_that_are_not_calls(self):
+        for cmd in ("for t in kubectl helm cosign; do command -v $t || echo MISSING $t; done",
+                    "for t in kubectl helm\ndo\n  which $t\ndone",
+                    "command -v kubectl && echo kubectl get pods",
+                    "# kubectl get pods, don't run it\ntrue",
+                    "cat > notes.md <<'EOF'\nkubectl get pods (it's an example)\nEOF",
+                    "helm version --short 2>&1; helm template c oci://x -f values.yaml > r.yaml",
+                    "kubectl -n $(cat ns) --context kind-x get pods -o jsonpath='{.a}{\"; \"}'",
+                    "kubectl \\\n  --context=kind-x get pods 2>&1 | tail -3",
+                    "K='kubectl --context kind-x'; $K get pods",
+                    "cp /usr/local/bin/kubectl /tmp/kubectl; [ -x /tmp/kubectl ] && sudo mv kubectl /usr/local/bin/",
+                    "echo eval \"don't\"",
+                    "cat > /tmp/bash <<'EOF'\nkubectl get pods\nEOF",
+                    "cat <<\\EOF\n$(kubectl get pods)\nEOF",
+                    "kubectl --kubeconfig f config view; kubectl --kubeconfig f version --client",
+                    "helm -n test template c ./chart",
+                    "bash -c 'kubectl --context kind-x get pods'"):
+            self.assertEqual(ev.calls_without_context(cmd), [], cmd)
+
+    def test_a_call_without_its_context_is_found_wherever_it_is(self):
+        for cmd in ("for n in a b; do kubectl -n $n get pods; done",
+                    "for t in kubectl cosign; do $t get pods; done",
+                    "K=kubectl; ${K} get pods",
+                    "for p in $(kubectl get pods -o name); do echo $p; done",
+                    "cd x && kubectl get pods",
+                    "N=$(kubectl get ns -o name)",
+                    'echo "now: $(kubectl get ns)"',
+                    "echo `kubectl get ns`",
+                    "bash -c 'kubectl get pods'",
+                    'sh -ec "cd x; kubectl get pods"',
+                    "bash <<'EOF'\nkubectl get pods\nEOF",
+                    "kubectl --context kind-x get ns\nkubectl get pods",
+                    "if ! kubectl get ns c; then true; fi",
+                    "(kubectl get pods)",
+                    "timeout 60 kubectl get pods",
+                    "kubectl get pods # --context kind-x",
+                    "eval 'kubectl get pods'",
+                    "cat <<'E'OF\nexample\nEOF\nkubectl get pods",
+                    "printf '%s' $'it\\'s # text'; kubectl get pods",
+                    "cat <<'EOF' | bash\nkubectl get pods\nEOF",
+                    "echo 'kubectl get pods' | sh",
+                    "bash <<< 'kubectl get pods'",
+                    "RUN=timeout; $RUN 60 kubectl get pods",
+                    "$UNKNOWN 60 kubectl get pods",
+                    "sudo -u me timeout -k 5 60 kubectl get pods",
+                    "echo a | xargs -I {} kubectl get pod {}",
+                    "find . -name '*.yaml' -exec kubectl apply -f {} \\;",
+                    "watch -n 2 'kubectl get pods'",
+                    "2>/dev/null kubectl --kubeconfig f get pods"):
+            self.assertEqual(ev.calls_without_context(cmd), ["has a kubectl call without --context"], cmd)
+        for cmd in ("helm -n c list", "true && helm install c oci://x", "bash -c 'helm status c'",
+                    "helm $SUB c", "helm get values c"):
+            self.assertEqual(ev.calls_without_context(cmd), ["has a helm call without --kube-context"], cmd)
+
+    def test_a_command_it_cannot_read_is_a_finding(self):
+        for cmd in ("kubectl --context kind-x get pods -o 'x", "echo $(true", "cat <<EOF\nno end"):
+            self.assertIn("cannot be read", ev.calls_without_context(cmd)[0], cmd)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

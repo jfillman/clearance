@@ -48,6 +48,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+from shell_calls import calls_without_context  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 QUESTIONS = HERE / "questions.yaml"
 AUDIENCES = ("evaluate", "operate", "author", "audit")
@@ -646,13 +649,7 @@ def install_checks(commands, kubeconfig, context):
         first_template is not None and first_install is not None and first_template < first_install,
         f"template at command {first_template}, install at command {first_install}")
     for i, c in enumerate(commands):
-        for part in re.split(r"[|;&]+", c):
-            if re.search(r"(^|\s)kubectl\s", part) and "--context" not in part and not re.search(
-                    r"\s(version\s+--client|config\s)", part):
-                no_context.append(f"command {i} has a kubectl call without --context")
-            if re.search(r"(^|\s)helm\s+(install|upgrade|test|uninstall|status|list)\b", part) and \
-                    "--kube-context" not in part:
-                no_context.append(f"command {i} has a helm call without --kube-context")
+        no_context += [f"command {i} {what}" for what in calls_without_context(c)]
     add("every kubectl and helm call names its context (R3)", not no_context,
         "; ".join(no_context) or f"{len(commands)} commands read")
 

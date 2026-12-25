@@ -1,11 +1,13 @@
 package gate
 
 import (
+	"context"
+
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
 )
 
-// PlanTierForTest is the Go Terraform tier of a plan's description in a protected workspace (planTier), as
+// PlanTierForTest is the core's Terraform tier of a plan's description in a protected workspace (planTier), as
 // classification gives it: SDK-13's property test compares the rule rows with it.
 func PlanTierForTest(d *describe.Description, pol Policy) int {
 	targeted, _ := d.Subject.Facts["targeted"].(bool)
@@ -22,3 +24,8 @@ func KindTierForTest(k *kinds.Compiled, d *describe.Description, pol Policy) (in
 
 // PlanItemsForTest are the items of a plan's resource changes (planItems).
 var PlanItemsForTest = planItems
+
+// AnswerForTest is the registration's answer for a change as recorded (withToken).
+func AnswerForTest(ctx context.Context, s *Service, c *Change) RegisteredChange {
+	return s.withToken(ctx, c)
+}

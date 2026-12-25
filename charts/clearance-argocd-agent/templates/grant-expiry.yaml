@@ -8,6 +8,8 @@
 {{- $name := include "agent.ge.name" . }}
 {{- $mode := include "agent.ge.mode" . }}
 {{- $cm := $ge.tls.certManager }}
+{{- /* CF-46: the additional controllers with requireGrant: true; the flag and the match condition name the same ones. */}}
+{{- $gatedToo := include "agent.additionalUsers" (dict "ctx" . "gated" true) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -137,7 +139,7 @@ spec:
           command: [/grant-expiry]
           args:
             - --mode={{ $mode }}
-            - --argocd-user={{ include "agent.ge.argocdUser" . }}
+            - --argocd-user={{ include "agent.ge.argocdUser" . }}{{ with $gatedToo }},{{ . }}{{ end }}
             - --skew={{ $ge.skew }}
             - --grant-api={{ include "agent.grantAPI" . }}
             {{- with include "agent.domainFlag" . }}
@@ -295,7 +297,7 @@ webhooks:
       - name: argocd-application-controller-main-resource
         expression: >-
           has(request.userInfo) && has(request.userInfo.username) &&
-          request.userInfo.username == {{ include "agent.ge.argocdUser" . | squote }} &&
+          request.userInfo.username {{ include "agent.userTest" (dict "first" (include "agent.ge.argocdUser" .) "more" $gatedToo) }} &&
           (!has(request.subResource) || request.subResource == '')
       - name: not-clearancegrants
         expression: >-

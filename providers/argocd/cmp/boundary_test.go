@@ -61,11 +61,14 @@ func TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy(t *testing.T) {
 		}
 		// The render took all its time: the call starts at the render's deadline, whatever the runner's speed.
 		<-time.After(time.Until(renderDeadline))
-		ch, err := core.RegisterChange(ctx, r)
+		ch, err := core.RegisterChangeWithToken(ctx, r)
 		if err != nil && !errors.Is(err, client.ErrCoreUnavailable) {
 			t.Errorf("the call ended as %v, not as an outage: the run's deadline cut it", err)
 		}
-		return ch, err
+		if err != nil {
+			return nil, err
+		}
+		return &ch.Change, nil
 	})
 	d.Exec = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		if name == "helm" {

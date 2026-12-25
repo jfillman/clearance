@@ -202,7 +202,8 @@ jobs:
   # container), the image `kind load`ed, and tools/cmpsmoke in the cluster as the core and the git host. Helm, Kustomize
   # and plain directory sources and the chart-parameter mode sync and are Healthy; a denied change, a core answer the
   # plugin cannot read and an unlisted chart repository each show their own error code in the Application's
-  # ComparisonError; doctor passes; /metrics counts the runs. One leg per Argo CD version the install guide lists as
+  # ComparisonError; doctor passes; /metrics counts the runs. Then the sidecar trusts the double's signing key, and only changes
+  # with that key's token sync, a held one through its real wait Job. One leg per Argo CD version the install guide lists as
   # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg takes well under 15 minutes, so
   # this runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
   # current minor also runs on the hosted arm64 runner (I-74): kind, its node image and Argo CD's images are multi-arch.

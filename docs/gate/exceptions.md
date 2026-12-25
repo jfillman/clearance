@@ -78,6 +78,12 @@ never reached the core to classify the change) is held. The block is tighten-onl
 `GET /v1/clearance-policy` (`outage`), and each change carries its own action (`outage`, its tier under its
 effective policy) so a provider that cached the change knows what to do with it.
 
+**A gate that trusts only a verified token holds every tier, unless it already holds a valid signed token for that exact
+change.** The tier and the action above are the core's unsigned word. A gate built on `sdk/gate` that pins the core's
+key or requires a token therefore holds tiers 0 and 1 too while the core is unreachable and it has no such token, and
+refuses an outage table that says otherwise
+([What a gate trusts](trust-model.md#when-the-core-does-not-answer)). A hold always conforms to the policy.
+
 This is the deployment boundary's outage policy. The runtime gateway's (R-3: fail closed, T0 reads only with
 `GATEWAY_OUTAGE_ALLOW_READS`, replayed as `tool.call` `coverage-unavailable`) is unchanged.
 
@@ -249,6 +255,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-NO-OWNER` | clear, 403 | the change has no owner group (its app has no owner in the directory and no fallback answered), so no one can give its owner clear; set the app's owner and register the change again ([directory.md](../directory.md#an-app-with-no-owner)) |
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
+| `DG-APPLY-PATH` | `POST /v1/clearances`, 403 | reserved: the target requires a verified apply path, the change is tier 2 or above and its apply path is not verified. The core does not start with that requirement set yet, so this is not seen today ([cli-gate.md](../cli-gate.md#the-apply-path)) |
 | `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
 | `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](subjects.md#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |

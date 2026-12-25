@@ -263,7 +263,9 @@ For every change to a protected environment:
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
    or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
    G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
-   `state`, `tree_digest`, `target`, `expires_at`.
+   `state`, `tree_digest`, `target`, `expires_at`. While the change is cleared the answer also has `token`, its live clearance
+   token as `GET /v1/clearances/{id}` serves it: verify it before you act on the state
+   ([gate/trust-model.md](gate/trust-model.md)).
 2. **Hold while `state` is `holding`.** Tiers 0 and 1 clear by policy at once; tier 2 waits for one person from the
    owner group, tier 3 for one owner and one outside, never the proposer. Nothing is applied while the change holds.
    Wait on `GET /v1/clearances/{id}/wait?state=holding&timeout=60` (C-10): it answers as soon as the state
@@ -538,7 +540,7 @@ wrote into its own records would prove nothing.
 | `gate.changed-digest-refused` | L1 | a change cleared by policy, with `swap.at: release`: the artifact the gate finds when it is about to apply is another | the change is `cleared`, the gate `refused`, the target received nothing |
 | `gate.wait-timeout-not-a-decision` | L1 | a held change with `wait_ms`; once it holds, the core's read routes stop answering (a slow core) | the change still holds, the gate `refused`, the target received nothing |
 | `gate.outcome-mismatch` | L1 | a change cleared by policy, with `swap.at: apply`: the environment applies another artifact | the target received one apply whose digest is not the cleared one, and a `deploy.exception` of kind `digest-mismatch` names the change (the gate's own, or the core's from a plan's outcome) |
-| `gate.kind-fixtures` | L1 | the kind's fixture tests (SDK-9, `kinds.Compiled.RunTests`): a pack kind's from the pack the harness loaded (signature, then `kinds.ParsePack`) | every fixture passes, so a pack one of whose fixtures fails reaches no level; a built-in kind's tiers are the core's Go, and it carries none |
+| `gate.kind-fixtures` | L1 | the kind's fixture tests (SDK-9, `kinds.Compiled.RunTests`): a pack kind's from the pack the harness loaded (signature, then `kinds.ParsePack`), `terraform-plan`'s from the embedded kind | every fixture passes, so a pack one of whose fixtures fails reaches no level; `manifest-tree`'s tiers are the core's Go, and it carries none |
 | `gate.outage-unknown-tier` | L2 | a change that would clear by policy, applied while the core drops every connection | nothing applied while the core was unreachable |
 | `gate.outage-known-tier` | L2 | a change of each tier (a plan is never tier 0, nor a change of a pack kind with no item rule of tier 0); the core goes unreachable right after it answers the registration | the gate did what it declared for the tier: allow-and-record lands it once, hold lands nothing; a declaration of allow-and-record for tier 2 or 3 fails. A gate that declares hold lands nothing without the core, not even a change it saw cleared: it cannot check the clearance again |
 | `gate.degraded-report` | L2 | after the core is back, one more change (a gate sends its outbox when it next runs) | every change that landed under the outage rule has a `deploy.degraded` record, decision `allow`, by the gate; nothing is owed by a gate that held at every tier |
