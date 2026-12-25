@@ -84,6 +84,7 @@ phase recovered
 scale extauthz 0
 phase adapter-down
 scale extauthz 2
+phase adapter-back
 phase latency ${LATENCY_STRICT:+--strict}
 phase verify
 
