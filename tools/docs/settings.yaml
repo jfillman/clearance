@@ -1191,6 +1191,8 @@ pages:
             type: duration
             text: "How long a record may wait for its witnesses before the ledger counts as stalled."
             empty: {default: "three checkpoint intervals and 20s, so 3m20s", from: ["internal/ledger/service.go: cfg.StallAfter = 3*cfg.Log.CheckpointInterval + cfg.Log.WitnessTimeout", "internal/ledger/log.go: DefaultWitnessTimeout = 20 * time.Second"]}
+          - set: ledger.requireWitnessAtStart
+            text: "After a start, refuses every write until each witness has answered that no record is missing."
           - set: ledger.persistence.size
             text: "The size of the log's volume."
           - set: ledger.persistence.storageClass

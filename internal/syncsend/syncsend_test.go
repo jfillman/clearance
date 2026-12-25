@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -540,5 +541,49 @@ func TestRunReturns(t *testing.T) {
 	case <-done2:
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return when its context ended")
+	}
+}
+
+// halting is a chain on which a witness makes its finding while a batch is read, or never.
+type halting struct {
+	*chain
+	at     int64 // the finding comes with the read of this record
+	halted *atomic.Bool
+}
+
+func (c halting) Head(ctx context.Context) (int64, string, error) { return c.st.Head(ctx) }
+func (c halting) Records(ctx context.Context, from int64, limit int) ([]store.Record, error) {
+	if from >= c.at {
+		c.halted.Store(true)
+	}
+	return c.st.Records(ctx, from, limit)
+}
+
+// A finding that comes while a backlog drains, after the batch was read and before it leaves: that batch is not sent, and the
+// sender stops for good.
+func TestAFindingStopsTheSenderBeforeTheNextRequest(t *testing.T) {
+	c := newChain(t, true)
+	c.add(30, 0)
+	c.witnessed()
+	rc := newReceiver(t, "checkpoint", c.vkey)
+	var halted atomic.Bool
+	s, err := syncsend.New(syncsend.Config{URL: rc.srv.URL, Stream: stream, Binding: rc.binding, TokenFile: tokenFile(t, secret), MaxRecords: 10},
+		syncsend.Options{Chain: halting{c, 10, &halted}, Ledger: c.log(), Log: quiet(), Halted: halted.Load})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, done := s.Step(bg); !done {
+		t.Fatal("the sender goes on after the finding")
+	}
+	posts, head, _ := rc.snapshot()
+	if len(posts) != 1 || head.Count != 10 {
+		t.Fatalf("%d batches, the receiver holds %d records, want the first batch only", len(posts), head.Count)
+	}
+	gets := rc.gets
+	if _, done := s.Step(bg); !done || rc.gets != gets {
+		t.Fatal("a stopped sender asked the receiver again")
+	}
+	if st := s.Status(); st.State != syncsend.StateStopped || st.StoppedCode != syncsend.CodeChainSuspect {
+		t.Fatalf("%+v", st)
 	}
 }

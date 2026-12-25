@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "name": "binary bytes",
+      "artifact": "UEsDBAAA//4NCoAAdGZwbGFuAA==",
+      "root": "51afcf671d4c88f07cf7585dcab15e5a18c7ec98277ae7a49cd03e71832ba7dd"
+    },
+    {
+      "name": "one byte",
+      "artifact": "AA==",
+      "root": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+    },
+    {
+      "name": "a trailing newline",
+      "artifact": "c2F2ZWQgcGxhbgo=",
+      "root": "2fd90afa97e3713924d5635f500a68c4cc1c475de095e2d76acdbe5c8c6b1c9e"
+    }
+  ],
+  "suite": "plan/1"
+}

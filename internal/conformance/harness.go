@@ -127,7 +127,7 @@ var Assertions = map[string][]string{
 	RoleGate: {"control.info", "deployment.register-subject", "deployment.hold", "deployment.clear",
 		"deployment.release-once", "deployment.outcome-digest", "deployment.policy-clear",
 		"deployment.deny-never-applied", "deployment.expiry-never-applied",
-		"gate.describe-deterministic", "gate.supersede-never-applied", "gate.replayed-clearance-refused",
+		"gate.describe-deterministic", "gate.root-vectors", "gate.supersede-never-applied", "gate.replayed-clearance-refused",
 		"gate.changed-digest-refused", "gate.wait-timeout-not-a-decision", "gate.outcome-mismatch", "gate.kind-fixtures",
 		"gate.outage-unknown-tier", "gate.outage-known-tier", "gate.degraded-report", "gate.redaction", "chain.verify"},
 }

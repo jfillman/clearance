@@ -5,6 +5,7 @@ brief: >-
   lists each thing to back up, where it lives as a chart value or Secret, why, and what is lost without it: the
   database, the token signing key, the attestation key when it is a static key, the ledger's log key, and the witness's state and key when you run a witness.
   Restoring is followed by clearance restore verify, which checks the restore before the core starts on it; a
+  core with the ledger on also asks its witnesses itself at every start, before it writes. A
   restore drill lets you rehearse the whole procedure. The last section covers the support bundle for a support
   case. Restore verify and support-bundle are beta, so their flags and output may change in a minor release.
 audience: [operate]
@@ -107,6 +108,17 @@ core and `clearance-api`.
     The witness URLs in the policy are the ones the core uses, often in-cluster names (`http://<witness>.<namespace>.svc:8080`).
     Run the check from a pod in the cluster, or from a host with `kubectl port-forward` to the database and to each witness
     and a copy of the policy whose URLs point at the forwards. Change only the URLs: the names and vkeys must stay as they are.
+
+    **The core asks too.** A core with the ledger on asks its witnesses the same question at every start, before it
+    writes ([what it does with each answer](core/ledger.md#the-witnesses-are-asked-at-every-start)). So a restore that
+    lacks witnessed records starts in chain-suspect even if you skip this step. Run the check first all the same:
+
+    - It fails when a witness does not answer. The core starts then, and asks again, unless you set
+      `ledger.requireWitnessAtStart`.
+    - It checks the whole chain and changes nothing but the marker. A starting core first migrates the database to its
+      own version.
+    - You learn it while the core is stopped and before you touch the ledger volume.
+    - A deployment without the ledger has no witness to ask. Only this step checks its chain before the start.
 5. **On PASS, start the core** (and `clearance-api`).
     - **Under Argo CD, do not scale it up: put `automated` back, as above.** The Deployment still has the version that ran
       before the restore, and only the sync changes it to the one in Git.
@@ -119,18 +131,16 @@ core and `clearance-api`.
     alone leaves the core's pod `Pending` on a claim that does not exist. An empty volume is rebuilt from the chain. The first
     records the core writes continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
 6. **On FAIL**, read the lines above the verdict:
-    - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
-      witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed
+    - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what
+      the witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed
       checkpoint), or a witness cosigned a different tree. The finding is written to the database as a chain-suspect
-      marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. With the
-      ledger on, a core does not start at all while the database's own witnessed checkpoint holds more records than its
-      chain (the backup was not one consistent snapshot) or the ledger volume does (delete its claim); clearing the
-      marker does not change that. Look for a newer backup or a later recovery point that holds the missing records and
-      restore that instead. If the records are gone for good, the loss is the exception: record what happened where
-      your incident process keeps it, then clear the marker with `clearance chain clear-suspect --reason "<what was lost
-      and why>"`; the next start records the clear in the chain. The witnesses still hold the larger log, so they refuse
-      every new checkpoint of this log: the ledger stays stalled until the log continues under a new log origin that the
-      witnesses are given.
+      marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. A core
+      that finds it by itself at its start writes the same kind of marker, and its reason begins with `core start:`.
+      With no finding, a core does not start at all while the database's own witnessed checkpoint holds more records
+      than its chain (the backup was not one consistent snapshot) or the ledger volume does (delete its claim). Look
+      for a newer backup or a later recovery point that holds the missing records and restore that instead. If the
+      records are gone for good, the loss is the exception: see
+      [When the records are gone for good](#when-the-records-are-gone-for-good).
     - **A failure without a finding** (a witness unreachable, refusing or inconclusive, a witness behind the database, or
       a witness ahead of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause
       and run the check again. A witness that is behind lost its state: restore the witness's state first.
@@ -140,6 +150,37 @@ core and `clearance-api`.
     - **`REFUSED: ...`** (exit 2): the `--checkpoint` file cannot be used. It says nothing about the restore.
     - **`finding (NOT recorded: ...)`**: the marker could not be written. The finding is not durable: do not start a core
       on the database.
+
+### When the records are gone for good
+
+Clearing the marker is not enough. The witnesses still hold the larger log, so a core with the ledger on finds the
+same loss at its next start and refuses writes again. Turn the ledger off, then clear the marker. The core then works
+again, **without the ledger's protection**: no witness confirms its records, and a tier 3 change no longer waits for
+one.
+
+1. Record what was lost where your incident process keeps it.
+2. In your values, turn the ledger off. The chart refuses some settings when the ledger is off, so change these too:
+
+    | Setting | Change |
+    |---|---|
+    | `ledger.enabled` | `false` |
+    | `ledger.requireWitnessAtStart` | `false`, or remove it |
+    | `ledger.key.source`, `.store`, `.origin`, `.generations`, `.denyTokenSecrets`, `.rotationLead`, `.maxAge` | Remove each one you set |
+    | `sync.send` | Remove the whole block if the sender is on. With `binding: checkpoint` it needs the ledger. Do not change it to `none`: the sender would send the second history |
+
+    All other `ledger.*` settings can stay. Mode `hosted-recorder` needs the ledger, so this way is not open to it.
+    Without the chart, unset every `CLEARANCE_LEDGER_*` and `CLEARANCE_SYNC_SEND*` variable.
+3. Apply the values, with `helm upgrade` without `--wait`, or through Git. The core starts and still refuses writes.
+4. Clear the marker: `clearance chain clear-suspect --reason "<what was lost and why>"`.
+5. Restart the core: `kubectl -n clearance rollout restart deploy/clearance-core`. It accepts writes, and it records
+   the clear in the chain.
+
+A change that was already waiting for the ledger does not clear then, and takes no further approval. It stays held until it
+expires. A new push registers a new change, which needs its approvals again.
+
+**Keep the ledger off** until a release can continue the log under a new name. When you turn it on again, a witness
+finds the loss again and the core refuses writes. If the chain has by then grown past what the witness holds, the core
+starts, but the witness refuses every checkpoint: `/readyz` says `witness-rejected`, and tier 3 changes wait.
 
 ## Restore drill
 
@@ -151,7 +192,7 @@ in the table below; they depend on the chain's length and the machine.
 records (changes through the gate, or `POST /v1/records` with a provider's identity) until the chain holds the size you want
 to time, and wait until the ledger is current (`GET /readyz`, `ledger`).
 
-The two drills are independent: drill 1 restores into a scratch database and never touches the live one, so drill 2
+Drills 1 and 2 are independent: drill 1 restores into a scratch database and never touches the live one, so drill 2
 starts from a database that matches what the witness holds.
 
 **Drill 1, a restore of an older point (negative).**
@@ -162,6 +203,18 @@ starts from a database that matches what the witness holds.
    `clearance restore verify --dsn <scratch database>`.
 4. Expect **FAIL** with `witness ... cosigned <n> records, the database's checkpoint <m>` and `records from <m> on are missing` and a recorded marker in the
    scratch database. Drop the scratch database. The live database and the witness are unchanged.
+
+**Drill 1b, the same restore without the check (negative).** It shows what the core does by itself. It breaks the live
+database, so do it last, on a cluster you throw away. `tools/chart-install-test/restore-drill.sh` runs
+this drill on kind.
+
+1. Take a database backup, write more records and wait for the next witnessed checkpoint, as in drill 1.
+2. Stop the core and `clearance-api`. Delete the database and the ledger volume's claim, and restore the backup into
+   an empty database. Do not run `clearance restore verify`.
+3. Start the core with `helm upgrade` and the same values.
+4. Expect `/readyz` to answer 503 with `"state":"chain-suspect"` and a reason that begins with `core start: witness`,
+   names the witness and gives both sizes. The number of rows in `clearance_evidence` is the backup's, and the witness
+   still holds the size it held before.
 
 **Drill 2, a restore at the witnessed head.**
 

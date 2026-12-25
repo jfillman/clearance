@@ -5,6 +5,7 @@
 {{- if and .Values.gate.kindPacks (not .Values.gate.kindSigners) }}{{ fail "gate.kindPacks needs gate.kindSigners: an unsigned or unlisted pack never loads" }}{{ end -}}
 {{- range $i, $s := .Values.gate.kindSigners }}{{ $k := join "," (keys $s | sortAlpha) }}{{ if not (or (eq $k "publicKeyFile") (eq $k "identity,issuer")) }}{{ fail (printf "gate.kindSigners[%d]: want exactly publicKeyFile, or both identity and issuer and nothing else (got %q)" $i $k) }}{{ end }}{{ range $k, $v := $s }}{{ if not (and (kindIs "string" $v) $v) }}{{ fail (printf "gate.kindSigners[%d].%s must be a non-empty string" $i $k) }}{{ end }}{{ end }}{{ end -}}
 {{- if .Values.ledger.enabled }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
+{{- if and .Values.ledger.requireWitnessAtStart (not .Values.ledger.enabled) }}{{ fail "ledger.requireWitnessAtStart needs ledger.enabled: without the ledger there is no witness to ask" }}{{ end -}}
 {{- include "clearance.ledgerKeyGuards" . -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
 {{- include "clearance.syncSendGuards" . -}}
@@ -448,6 +449,10 @@ spec:
             {{- with .Values.ledger.stallAfter }}
             - name: CLEARANCE_LEDGER_STALL_AFTER
               value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.ledger.requireWitnessAtStart }}
+            - name: CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START
+              value: "true"
             {{- end }}
             {{- end }}
             {{- with .Values.sync.send }}

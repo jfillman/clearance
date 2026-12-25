@@ -103,9 +103,9 @@ func (s *Store) writeMarker(sp *store.Suspect) {
 		"id", id, "seq", sp.Seq)
 }
 
-// openSuspect is Open's step after the chain verified: an uncleared marker (the lowest seq) puts the store in chain-suspect;
-// with none, each cleared marker not yet in the chain is recorded there. A marker that cannot be read refuses the start; a
-// clear that cannot be recorded is logged and tried again at the next open.
+// openSuspect is Open's step after the chain verified: an uncleared marker (the lowest seq) puts the store in chain-suspect.
+// It writes nothing: with none, Begin records each cleared marker not yet in the chain. A marker that cannot be read refuses
+// the start.
 func (s *Store) openSuspect(ctx context.Context, list []Migration) error {
 	if !hasMigration(list, chainSuspectMigration) {
 		return nil
@@ -123,12 +123,12 @@ func (s *Store) openSuspect(ctx context.Context, list []Migration) error {
 	case !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("pg: read the chain-suspect markers: %w", err)
 	}
-	s.recordClears(ctx)
+	s.clears = true
 	return nil
 }
 
 // recordClears appends one audit.event for each cleared marker not yet recorded, and sets its recorded flag in the same
-// transaction.
+// transaction. A clear that cannot be recorded is logged and tried again at the next open.
 func (s *Store) recordClears(ctx context.Context) {
 	cctx, cancel := deadline(ctx, s.opt)
 	ms, err := readMarkers(cctx, s.conn, `WHERE cleared_at IS NOT NULL AND NOT recorded ORDER BY id`)

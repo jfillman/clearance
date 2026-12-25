@@ -131,6 +131,9 @@ type Options struct {
 	HTTPClient *http.Client
 	Clock      func() time.Time
 	Log        *slog.Logger
+	// Halted, when it returns true, stops the sender for good: a witness made a finding, so this chain is a second history
+	// and no receiver may get more of it. It is asked before every request, also between two batches of one backlog.
+	Halted func() bool
 }
 
 // Status is the sender as /readyz reports it ("sync"). It names no token, no URL and no record content.
@@ -346,6 +349,10 @@ func (s *Sender) Step(ctx context.Context) (delay time.Duration, done bool) {
 		if ctx.Err() != nil {
 			return 0, true
 		}
+		if s.halted() {
+			s.stop(CodeChainSuspect, "a witness cosigned records this chain does not hold: nothing more is sent")
+			return 0, true
+		}
 		var o outcome
 		if !s.known {
 			o = s.resume(ctx)
@@ -358,12 +365,20 @@ func (s *Sender) Step(ctx context.Context) (delay time.Duration, done bool) {
 		case actIdle:
 			return s.cfg.Interval, false
 		case actWait:
+			if s.halted() {
+				continue // it stops now, not after the delay
+			}
 			return o.delay, false
 		default:
 			return 0, true
 		}
 	}
 }
+
+// CodeChainSuspect is the stop code after a witness's finding (Options.Halted).
+const CodeChainSuspect = "chain-suspect"
+
+func (s *Sender) halted() bool { return s.opt.Halted != nil && s.opt.Halted() }
 
 // fail records a failure a retry can mend and returns the delay to wait: retryAfter if the receiver gave one, else
 // 1s * 2^(n-1) capped at MaxBackoff.
@@ -457,6 +472,9 @@ func (s *Sender) do(ctx context.Context, method, path string, body []byte) (answ
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if s.halted() { // a finding made while the batch was built: Step stops the sender
+		return answer{}, errors.New("a witness made a finding: the request was not sent")
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
