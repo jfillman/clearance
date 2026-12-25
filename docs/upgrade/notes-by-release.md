@@ -473,10 +473,10 @@ clearance:
 ```
 
 `at` is the map that holds the name, and `''` is the top level. Remove the name or correct its spelling. A value of the
-wrong type is refused the same way, for example a word where the chart wants true or false.
+wrong type is refused the same way, for example a word where the chart wants true or false, or `"true"` in quotes.
 
 - **`helm upgrade --reuse-values`** carries the old chart's defaults, which include `signing.kms` and
-  `gate.requireVerifiedApplyPath`, so it is refused. Use `--reset-then-reuse-values`, or pass your values file.
+  `gate.requireVerifiedApplyPath`, so it is refused. Use `--reset-then-reuse-values` (Helm 3.14 or later), or pass your values file.
 - **`global`** is shared between charts, so your own names under it are accepted.
 - **A chart that has this one as a dependency** passes its values under the dependency's key (`clearance:`, or its
   alias). `enabled` is accepted there, for the `condition`. Any other name the chart does not have is refused.
