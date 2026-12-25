@@ -260,6 +260,9 @@ kubectl -n web-prod create configmap by-hand --from-literal=a=b --dry-run=server
 **If you do not.** If it answers `configmap/by-hand created (server dry run)`, check the label with `kubectl get namespace
 web-prod --show-labels`. To go back to warn mode, remove the label: `kubectl label namespace web-prod clearancehq.dev/protected-`.
 
+**On a cluster you keep, stay in warn mode for now.** Until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed, an
+app that is still running loses its grant seven days after its last release, and its namespace can then refuse writes.
+
 **Read more:** [the agent, the rule and the order to turn them on](../gate/argo-agent.md)
 
 ## 8. Add a witness and a backup {#step-8}

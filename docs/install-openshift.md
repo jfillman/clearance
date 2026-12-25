@@ -440,6 +440,10 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 
 ## Moving to enforce
 
+**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
+its last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
+covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next
 ([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):

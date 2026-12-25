@@ -87,6 +87,10 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 - **Clock skew: none.** `grantExpiry.skew` (`--skew`, default `0s`) would let an entry live that long past its expiry; never negative. Entries
   expire on the webhook pod's clock, as they do on the agent's today.
 
+**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
+its last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
+covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
 audit would let an expired grant through after the policy went to Deny. The order:
 
