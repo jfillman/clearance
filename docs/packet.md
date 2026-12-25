@@ -278,8 +278,10 @@ Experimental. For an applied change of a kind loaded from a pack, the packet say
 - A readback is printed with its change: when no other record of the change is in the window, neither is.
 - The newest readback in the window stands. When the change has a later outcome, the section says that no readback checked it.
 - A readback can reach the core late, after the change was applied again. When the gate read the target before the latest outcome was
-  recorded, or the time cannot be read, the section says that the readback may be of an earlier apply. This compares the
-  gate's clock with the core's: a gate clock that is behind can cause the note on an ordinary change, and one that is ahead can hide it.
+  recorded, or the time cannot be read, the section says that its read time does not show that it followed the latest
+  outcome, so it may be of an earlier apply. This compares the gate's clock with the core's: a gate clock that is behind can cause
+  the note on an ordinary change, and one that is ahead can hide it. A gate of your own on the SDK can also cause it, when it reads
+  the target while its outcome still waits in the outbox. `clearance gate report` reads only after the core recorded the outcome.
 - The gate also files an exception for a difference, under **Exceptions**. If that was refused, the difference is on its readback line
   only. The lines never hold a value or a digest.
 - The declared values come from the core's row of the change, used only when its root is the one in the chain. When the row

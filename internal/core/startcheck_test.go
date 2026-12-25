@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,9 +44,11 @@ type startWitness struct {
 	srv  *httptest.Server
 	down atomic.Bool
 
-	mu  sync.Mutex
-	w   *ledger.Witness
-	got []string
+	mu    sync.Mutex
+	w     *ledger.Witness
+	got   []string
+	above uint64        // hold's
+	freed chan struct{} // hold's (nil: nothing is held)
 }
 
 func (s *startWitness) set(w *ledger.Witness) { s.mu.Lock(); s.w = w; s.mu.Unlock() }
@@ -55,6 +58,31 @@ func (s *startWitness) requests() []string {
 	return slices.Clone(s.got)
 }
 func (s *startWitness) forget() { s.mu.Lock(); s.got = nil; s.mu.Unlock() }
+
+// hold keeps every checkpoint of more than above records unanswered until the returned function is called. The question at a
+// start, a stored checkpoint, passes.
+func (s *startWitness) hold(above uint64) (free func()) {
+	c := make(chan struct{})
+	s.mu.Lock()
+	s.above, s.freed = above, c
+	s.mu.Unlock()
+	return sync.OnceFunc(func() { close(c) })
+}
+
+// waits says whether hold keeps this request, and until when.
+func (s *startWitness) waits(body string) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, signed, _ := strings.Cut(body, "\n\n") // the old size and the proof, then the checkpoint: origin, size, root
+	lines := strings.SplitN(signed, "\n", 3)
+	if s.freed == nil || len(lines) < 3 {
+		return nil
+	}
+	if n, err := strconv.ParseUint(lines[1], 10, 64); err != nil || n <= s.above {
+		return nil
+	}
+	return s.freed
+}
 func (s *startWitness) size() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -112,6 +140,13 @@ func newStartRig(t *testing.T, witnesses ...string) *startRig {
 			w.got = append(w.got, string(body))
 			in := w.w
 			w.mu.Unlock()
+			if freed := w.waits(string(body)); freed != nil {
+				select {
+				case <-freed:
+				case <-q.Context().Done():
+					return
+				}
+			}
 			q.Body = io.NopCloser(strings.NewReader(string(body)))
 			in.ServeHTTP(rw, q)
 		}))
@@ -180,7 +215,7 @@ func (r *startRig) config(dsn string, o startOpt) Config {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	lcfg.Log.CheckpointInterval, lcfg.Log.WitnessTimeout, lcfg.Log.BatchAge, lcfg.PollEvery = 200*time.Millisecond, 2*time.Second, 20*time.Millisecond, 50*time.Millisecond
+	lcfg.Log.CheckpointInterval, lcfg.Log.WitnessTimeout, lcfg.Log.BatchAge, lcfg.PollEvery = 200*time.Millisecond, 20*time.Second, 20*time.Millisecond, 50*time.Millisecond
 	if lcfg.StallAfter = o.stall; o.stall == 0 {
 		lcfg.StallAfter = time.Hour
 	}
@@ -525,6 +560,11 @@ func TestACoreKilledBeforeItStoredTheCheckpointContinues(t *testing.T) {
 				t.Fatalf("stored size %s, the witness holds %d", s, r.ws[0].size())
 			}
 			for i, o := range []startOpt{{require: true, stall: tc.stall}, {}} {
+				free := func() {}
+				if i == 0 && tc.first != "" { // no new checkpoint before the record: else a late first round finds a healthy ledger
+					free = r.ws[0].hold(uint64(stored))
+				}
+				t.Cleanup(free)
 				c := r.run(r.dsn, o)
 				if code, rd := c.readyz(); code != 200 || rd.Ledger.Comparison.State != ledger.ComparisonConfirmed {
 					t.Fatalf("%d %+v", code, rd)
@@ -537,6 +577,12 @@ func TestACoreKilledBeforeItStoredTheCheckpointContinues(t *testing.T) {
 				if tc.first != "" {
 					want++
 				}
+				for end := time.Now().Add(15 * time.Second); sqlText(t, r.dsn, others) != tc.first; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatalf("start %d: records nobody posted: %q, want %q", i+1, sqlText(t, r.dsn, others), tc.first)
+					}
+				}
+				free()
 				c.until("the next checkpoint", witnessedTo(want))
 				c.stop()
 				if got := sqlText(t, r.dsn, others); got != tc.first {
