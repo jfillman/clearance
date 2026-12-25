@@ -1,16 +1,18 @@
 """MkDocs hook: the diagrams follow the header's light and dark switch (work package DOC-20).
 
-A diagram is an image file that reads the computer's setting itself. Chrome passes the page's `color-scheme` to an
-image; WebKit (Safari) does not, so a chosen look needs its own file. For each rendered diagram, docs/visuals/NAME.svg,
-the build writes NAME.light.svg and NAME.dark.svg beside it (diagrams.fixed_look: the same drawing, one set of colours;
-nothing new is committed), and each page's <img> of a diagram becomes
+A diagram is an image file with its own query for the computer's setting, which the page cannot overrule everywhere:
+Chromium passes the page's `color-scheme` to an image, WebKit (Safari) does not. WebKit under test has also drawn the
+light colours in a dark page with no choice made. So the page picks the file itself. For each rendered diagram,
+docs/visuals/NAME.svg, the build writes NAME.light.svg and NAME.dark.svg beside it (diagrams.fixed_look: the same
+drawing, one set of colours; nothing new is committed), and each page's <img> of a diagram becomes
 
-  <picture><source data-clr-look="light" media="not all" srcset="….light.svg">
-           <source data-clr-look="dark"  media="not all" srcset="….dark.svg"><img src="….svg"></picture>
+  <picture><source data-clr-look="light" media="(prefers-color-scheme: light)" srcset="….light.svg">
+           <source data-clr-look="dark"  media="(prefers-color-scheme: dark)"  srcset="….dark.svg">
+           <img src="….svg"></picture>
 
-With the switch on "as the computer", or with no script, neither source applies and NAME.svg follows the computer. A
-choice sets that look's `media` to "all" (overrides/partials/clr-scheme-head.html), as the page is parsed, so the other
-look is never drawn.
+With the switch on "as the computer", or with no script, the source that matches the page's setting applies. A choice
+sets that look's `media` to "all" and the other's to "not all" (overrides/partials/clr-scheme-head.html), as the page
+is parsed, so the other look is never drawn.
 
 Registered under `hooks:` in mkdocs.yml. Python standard library only.
 """
@@ -35,7 +37,8 @@ def with_looks(html, page_url, names):
         src = m.group(1)
         if "://" in src or posixpath.normpath(posixpath.join(posixpath.dirname(page_url), src)) not in names:
             return m.group(0)
-        sources = "".join('<source data-clr-look="%s" media="not all" srcset="%s.%s.svg">' % (look, src, look)
+        sources = "".join('<source data-clr-look="%s" media="(prefers-color-scheme: %s)" srcset="%s.%s.svg">'
+                          % (look, look, src, look)
                           for look in LOOKS)
         return "<picture>%s%s</picture>" % (sources, m.group(0))
     return IMG.sub(repl, html)

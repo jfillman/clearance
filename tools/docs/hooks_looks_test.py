@@ -36,8 +36,9 @@ class Looks(unittest.TestCase):
     def test_a_diagram_image_gets_both_looks(self):
         out = hooks_looks.with_looks('<p><img alt="a" src="../../visuals/tiers.svg" /></p>', "start/tiers/",
                                      {"visuals/tiers"})
-        self.assertIn('<picture><source data-clr-look="light" media="not all" srcset="../../visuals/tiers.light.svg">'
-                      '<source data-clr-look="dark" media="not all" srcset="../../visuals/tiers.dark.svg">'
+        self.assertIn('<picture><source data-clr-look="light" media="(prefers-color-scheme: light)" '
+                      'srcset="../../visuals/tiers.light.svg"><source data-clr-look="dark" '
+                      'media="(prefers-color-scheme: dark)" srcset="../../visuals/tiers.dark.svg">'
                       '<img alt="a" src="../../visuals/tiers.svg" /></picture>', out)
 
     def test_other_images_are_left_alone(self):

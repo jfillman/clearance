@@ -150,6 +150,8 @@
 .clr-scheme__input:checked + .clr-scheme__label { color: var(--clr-ink); background: var(--clr-paper-2); box-shadow: inset 0 0 0 1px var(--clr-muted); }
 .clr-scheme__input:focus-visible + .clr-scheme__label { outline: 2px solid var(--clr-green-text); outline-offset: 1px; }
 .clr-scheme__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* On a phone the switch takes room from the header's title: give some of it back from the title's margins. */
+@media screen and (max-width: 44.9375em) { [dir] .md-header__title { margin: 0 .2rem; } }
 @media print { .clr-scheme { display: none; } }
 
 /* Headings: Instrument Serif for the page and its sections; small headings stay in Geist. */
