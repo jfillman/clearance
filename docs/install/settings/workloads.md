@@ -34,7 +34,7 @@ More: [Workloads](../values-workloads.md#workloads).
 | `core.recordsRateLimit.burst` | number | `""`, then `500` | 4 | Records from one sender at once. |
 | `core.recordsInflight.max` | number | `""`, then `64` | 4 | Record writes worked on at once. `0` turns the bound off. |
 | `core.recordsInflight.wait` | duration | `""`, then `2s` | 4 | How long a write waits for its turn, up to 20s. |
-| `core.correlation.businessKey` | text | `""`, no baggage is read | 3, Business reference | The baggage key whose value each record keeps, as a keyed hash. |
+| `core.correlation.businessKey` | text | `""`, no baggage is read | 3, Business reference | The baggage key whose value each record keeps: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. |
 | `core.correlation.hmacKey.existingSecret` | text | `""`, **you fill it in**, with `core.correlation.businessKey` | 3, Business reference | Your Secret with 32 or more random bytes, the key of that hash. |
 | `core.correlation.hmacKey.key` | text | `hmac-key` | 3, Business reference | The key's name in that Secret. |
 | `core.metricsListen`<br>`api.metricsListen` | text | `""`, no metrics are served | 2 with alerts; 4 | The address of an open `/metrics` listener, such as `:9090`. Name who may read it in `networkPolicy`. |

@@ -89,7 +89,7 @@ More: [Configuration](../../core/configuration.md#configuration).
 | `vocabulary.monitoringProtectionOps` | list | `[]`, not used until you set it | 4 | Observed operations that touch monitoring itself. Each is tier 3. |
 | `vocabulary.automationSubjects` | list | `[]`, then a built-in list, such as `*[bot]`, `svc-*` and `system:*` | 4 | Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off. |
 | `vocabulary.automationIssuers` | list | `[]`, then a built-in list, such as `*kubernetes*` and GitHub Actions | 4 | Token issuers that never sign in a person. `none` turns the list off. |
-| `vocabulary.approverAliases` | list | `[]`, not used until you set it | 4 | One person's several sign-in names, `a=b`, so that they count once. |
+| `vocabulary.approverAliases` | list | `[]`, not used until you set it | 2, sign-in | One person's several names, `a=b`, so that they count as one. Needed when CI names authors differently from the sign-in name: otherwise an author can approve their own change. |
 | `vocabulary.v0Provider` | text | `""`, then `unrecorded/unrecorded` | 4 | The provider shown on records older than the provider field. |
 | `vocabulary.aiCoauthors` | list | `null`, unset, the built-in list of common tools applies; an empty list `[]` turns the check off | 4 | Commit trailers that show an AI tool wrote the commit. `[]` turns the check off. |
 
