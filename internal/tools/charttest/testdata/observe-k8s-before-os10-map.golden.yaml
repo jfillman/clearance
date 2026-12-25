@@ -29,7 +29,7 @@ spec:
         - ipBlock: {cidr: 10.96.0.1/32}
       ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
     - to:
-        - ipBlock: {cidr: 192.168.1.72/32}
+        - ipBlock: {cidr: 192.0.2.10/32}
       ports:
         - {port: 80, protocol: TCP}
         - {port: 443, protocol: TCP}
@@ -788,8 +788,8 @@ spec:
       serviceAccountName: clearance-observe-k8s
       hostAliases: 
         - hostnames:
-          - clearance.hangar-dev.local
-          ip: 192.168.1.72
+          - clearance.example.com
+          ip: 192.0.2.10
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -803,7 +803,7 @@ spec:
           args:
             - run
             - --cluster=hangar-prod
-            - --core-url=http://clearance.hangar-dev.local
+            - --core-url=http://clearance.example.com
             - --rules=/etc/observe-k8s/rules/observe-rules.yaml
             - --data-dir=/var/lib/observe-k8s
             - --queue-max-bytes=4294967296
