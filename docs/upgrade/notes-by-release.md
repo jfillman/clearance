@@ -351,14 +351,21 @@ ended with it, so with the admission policy in `Deny` the namespace refused ever
 
 - **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
   lost it this way. The Argo CD agent then writes the grant again.
-- **Before you set a cluster to `Deny`**, check that each protected namespace has a grant with `true` under `VALID`. `<domain>`
-  is your `productDomain`:
+- **Before you set a cluster to `Deny`**, check the active grant of each protected namespace. `Deny` reads no other grant.
+  `<domain>` is your `productDomain`:
 
     ```shell
     kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
     ```
 
-  An empty list means that no grant was found, not that all is well.
+  Each protected namespace needs a line with `true` under `VALID`. A namespace that is not in the list has no active grant, and
+  an empty list means that no grant was found, not that all is well.
+
+  The line does not say which running versions the grant covers: `CLEARANCE` names one change, or `merged`. So check, in each
+  protected namespace, every application that deploys to it. Read the active grant with `-o yaml`. For each running object, the
+  hash in its `<domain>/rendered` annotation must be the one the grant lists for that object, in `spec.objects` or in one entry
+  of `spec.carried`. This is the same for a merged grant. `Deny` refuses Argo CD's writes to an object that is not listed with
+  its hash.
 
   The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
 

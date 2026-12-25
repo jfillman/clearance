@@ -163,12 +163,13 @@ SELECT EXISTS (SELECT 1 FROM first f, clearance_changes c WHERE c.id = $4 AND f.
   (c.record->>'decided_at')::timestamptz + ((c.record->>'expires_at')::timestamptz - (c.record->>'created_at')::timestamptz))`
 
 // fillPutSQL writes a target's row unless an outcome recorded meanwhile has a newer one. A row the core wrote without
-// knowing in_time gets only that.
+// knowing in_time gets only that, and only while it is still the run that was judged ($5): the target can have been synced
+// again since, and the next start then judges that one.
 const fillPutSQL = `INSERT INTO clearance_last_applied AS l (cluster, env, app, change_id, seq, at, in_time)
 SELECT $1::text, $2::text, $3::text, $4::text, $5::bigint, e.written_at, $6::boolean FROM clearance_evidence e WHERE e.seq = $5
-ON CONFLICT (cluster, env, app) DO UPDATE SET change_id = EXCLUDED.change_id, seq = GREATEST(l.seq, EXCLUDED.seq),
+ON CONFLICT (cluster, env, app) DO UPDATE SET change_id = EXCLUDED.change_id, seq = EXCLUDED.seq,
   at = GREATEST(l.at, EXCLUDED.at), in_time = EXCLUDED.in_time
-WHERE EXCLUDED.seq > l.seq OR (l.change_id = EXCLUDED.change_id AND l.in_time IS NULL)`
+WHERE EXCLUDED.seq > l.seq OR (EXCLUDED.seq = l.seq AND l.change_id = EXCLUDED.change_id AND l.in_time IS NULL)`
 
 // FillLastApplied writes clearance_last_applied for every target whose row is missing, older than its changes' outcomes, or
 // has no in_time. It reads the changes in batches outside any transaction of the core's, waits between them, and holds no

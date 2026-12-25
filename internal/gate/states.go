@@ -84,6 +84,17 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 			if live, w.err = runs(w.ctx, w.tx, c); w.err != nil {
 				return
 			}
+			if live && w.now.After(horizon(c)) {
+				// Past its horizon a change has a live token only when that was minted for a version known to be applied in
+				// time. Any other's has lapsed, whether or not a refresh has revoked it yet, so refusing it here takes nothing
+				// from a running version whose row does not know yet. Kept, it would be minted again without a horizon.
+				last, err := lastApplied(w.ctx, w.tx, c)
+				if err != nil {
+					w.err = err
+					return
+				}
+				live = running(last)
+			}
 		}
 		if live {
 			// The change its target runs stays live on its cluster until a successor applies (retireSuperseded): its token

@@ -2,13 +2,17 @@ package gate_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/canon"
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds/kindstest"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -28,11 +32,36 @@ func (f *fixture) synced(t *testing.T, id string, ok bool) {
 	}
 }
 
+// treeOf is the tree digest of release's change digit (one hex digit repeated is a placeholder, which binds nothing).
+func treeOf(digit string) string { return canon.SHA256Hex([]byte("tree " + digit)) }
+
+// syncedTree reports a sync that applied objects of tree ("" when they carry no stamp) and names change id ("" when none).
+func (f *fixture) syncedTree(t *testing.T, id, tree string, mixed bool) {
+	t.Helper()
+	ch, out := map[string]any{}, map[string]any{"applied": true}
+	if id != "" {
+		ch["id"] = id
+	}
+	if tree != "" {
+		ch["tree"], out["digests"] = "sha256:"+tree, map[string]any{"sha256": tree}
+	}
+	if mixed {
+		out["mixed_stamps"] = true
+	}
+	ev := map[string]any{"ts": "2026-11-10T14:30:00Z", "tool": "deploy.outcome", "boundary": "deployment", "app": "gate-api",
+		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"},
+		"target":      "t", "principal": "p", "result": "r", "change": ch, "outcome": out}
+	w := evidence.Writer{Provider: evidence.Provider{Name: "argocd-agent", Version: "1"}}
+	if _, err := f.svc.RecordOutcome(f.ctx, ev, w); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // release registers a change of its own pull request, cleared by policy.
 func (f *fixture) release(t *testing.T, pr, digit string) *gate.Change {
 	t.Helper()
 	c := f.register(t, "ci", change(map[string]any{"objects": imageBump, "pr": json.Number(pr), "head": strings.Repeat(digit, 40),
-		"treeDigest": strings.Repeat(digit, 64)}))
+		"treeDigest": treeOf(digit)}))
 	if c.State != "cleared" {
 		t.Fatalf("PR %s is %s", pr, c.State)
 	}
@@ -287,4 +316,267 @@ func TestTheFeedsSizeIsOnTheMetrics(t *testing.T) {
 	if m := scrape(); !strings.Contains(m, `clearance_grant_feed_entries{cluster="hangar-prod"} 0`+"\n") {
 		t.Fatalf("after both lapsed:\n%s", m)
 	}
+}
+
+// Issue 751: an outcome of no change that applied another tree ends the running version's exemption, whether the version is
+// still cleared or a new head superseded it. An outcome that does not show another tree ends nothing.
+func TestAnotherTreeWithoutAChangeEndsTheRunningVersionsToken(t *testing.T) {
+	other := treeOf("other")
+	for _, c := range []struct {
+		name     string
+		id, tree string // id "own" is the running change's
+		mixed    bool
+		ends     bool
+	}{
+		{name: "another tree, no id", tree: other, ends: true},
+		{name: "another tree, an unknown change", id: "ch-0000000000ab", tree: other, ends: true},
+		{name: "the same tree, no id", tree: treeOf("1")},
+		{name: "mixed stamps", tree: other, mixed: true},
+		{name: "the running change's id", id: "own", tree: other},
+		{name: "no stamp"},
+		{name: "a placeholder for a tree", tree: strings.Repeat("0", 64)},
+	} {
+		for _, superseded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, superseded %t", c.name, superseded), func(t *testing.T) {
+				f, ks := withTokens(t)
+				a := f.release(t, "1", "1")
+				f.synced(t, a.ID, true)
+				if superseded {
+					f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+					if got := f.get(t, a.ID); got.State != "superseded" {
+						t.Fatalf("A is %s", got.State)
+					}
+				}
+				id := c.id
+				if id == "own" {
+					if !superseded {
+						return // that outcome is attached
+					}
+					id = a.ID
+				}
+				f.syncedTree(t, id, c.tree, c.mixed)
+				f.refresh(t)
+				within := []string{a.ID} // a cleared version has its 7 days either way
+				if superseded && c.ends {
+					within = nil
+				}
+				f.inFeed(t, ks, "within the horizon", within...)
+				f.clock.advance(week + time.Hour)
+				f.refresh(t)
+				if ids, err := f.svc.RecoverLapsed(f.ctx); err != nil || len(ids) != 0 {
+					t.Fatalf("recovered %v, %v", ids, err)
+				}
+				if c.ends {
+					f.inFeed(t, ks, "past the horizon")
+				} else {
+					f.inFeed(t, ks, "past the horizon", a.ID)
+				}
+				l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+				if err != nil || l.ChangeID != a.ID || l.InTime == nil || *l.InTime == c.ends {
+					t.Fatalf("%+v %v", l, err)
+				}
+			})
+		}
+	}
+}
+
+// A rollback within the horizon makes the version the running one again; one after it does not.
+func TestARollbackAfterAnotherTreeWithoutAChange(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		f, ks := withTokens(t)
+		a := f.release(t, "1", "1")
+		f.synced(t, a.ID, true)
+		f.syncedTree(t, "", treeOf("other"), false)
+		if late {
+			f.clock.advance(week + time.Hour)
+			f.refresh(t)
+		}
+		f.synced(t, a.ID, true)
+		f.clock.advance(week + time.Hour)
+		f.refresh(t)
+		if late {
+			f.inFeed(t, ks, "a late rollback")
+		} else {
+			f.inFeed(t, ks, "a rollback in time", a.ID)
+		}
+	}
+}
+
+// An outcome of another kind for the same cluster, environment and app says nothing about the tree that runs, whether its
+// subject says so or the change it names. One of a manifest tree that names its digest only in the outcome does.
+func TestAnOutcomeOfAnotherKindEndsNothing(t *testing.T) {
+	digest := treeOf("other")
+	for _, c := range []struct {
+		name    string
+		subject string       // the outcome's subject.kind; "" is none
+		tree    bool         // the outcome's change names the digest as its tree
+		named   *gate.Change // a change the core knows, named with a tree
+		ends    bool
+	}{
+		{name: "a plan's subject", subject: gate.KindTerraformPlan},
+		{name: "a pack kind's subject", subject: kindstest.KindName},
+		{name: "a plan's subject beside a tree", subject: gate.KindTerraformPlan, tree: true},
+		{name: "no subject"},
+		{name: "a plan's change", named: &gate.Change{Subject: &gate.Subject{Kind: gate.KindTerraformPlan}}},
+		{name: "a pack kind's change", named: &gate.Change{Description: &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: digest}}}},
+		{name: "a tree's subject", subject: gate.KindManifestTree, ends: true},
+	} {
+		for _, superseded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, superseded %t", c.name, superseded), func(t *testing.T) {
+				f, ks := withTokens(t)
+				a := f.release(t, "1", "1")
+				f.synced(t, a.ID, true)
+				if superseded {
+					f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+				}
+				ev := map[string]any{"ts": "2026-11-10T14:30:00Z", "tool": "deploy.outcome", "boundary": "deployment", "app": "gate-api",
+					"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"}, "target": "t", "principal": "p", "result": "applied",
+					"outcome": map[string]any{"applied": true, "digests": map[string]any{"sha256": digest}}}
+				if c.subject != "" {
+					ev["subject"] = map[string]any{"kind": c.subject, "digests": map[string]any{"sha256": digest}}
+				}
+				if c.tree {
+					ev["change"] = map[string]any{"tree": "sha256:" + digest}
+				}
+				if c.named != nil {
+					n := *f.get(t, a.ID)
+					n.ID, n.State, n.PR, n.Outcome, n.Subject, n.Description = "ch-00000000000000ab", "expired", 99, nil, c.named.Subject, c.named.Description
+					f.seed(t, &n)
+					ev["change"] = map[string]any{"id": n.ID, "tree": "sha256:" + digest}
+				}
+				if _, err := f.svc.RecordOutcome(f.ctx, ev, evidence.Writer{Provider: evidence.Provider{Name: "sdk-gate", Version: "1"}}); err != nil {
+					t.Fatal(err)
+				}
+				f.clock.advance(week + time.Hour)
+				f.refresh(t)
+				if c.ends {
+					f.inFeed(t, ks, "past the horizon")
+				} else {
+					f.inFeed(t, ks, "past the horizon", a.ID)
+				}
+			})
+		}
+	}
+}
+
+// A version whose exemption ended while it was cleared is not kept when a new head supersedes it: nothing says it still runs.
+func TestAnEndedVersionIsNotKeptAtSupersession(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	f.syncedTree(t, "", treeOf("other"), false)
+	f.refresh(t)
+	f.inFeed(t, ks, "cleared, within the horizon", a.ID)
+	f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+	f.refresh(t)
+	f.inFeed(t, ks, "superseded")
+}
+
+// A row can be older than the change's own outcome: a core of an earlier release recorded that one after a rollback. Another
+// tree ends the version all the same, and the row moves up to that outcome, so that it does not bring the version back, at
+// supersession or in the store's fill. One recorded after the other tree does.
+func TestAnotherTreeEndsAVersionWhoseRowIsOld(t *testing.T) {
+	no := false
+	for name, was := range map[string]*bool{"unknown": nil, "ended before": &no} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, applied again %t", name, again), func(t *testing.T) {
+				f, ks := withTokens(t)
+				a := f.release(t, "1", "1")
+				f.synced(t, a.ID, true)
+				old, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+				if err != nil {
+					t.Fatal(err)
+				}
+				old.InTime = was
+				put := func() {
+					if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutLastApplied(f.ctx, old) }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.synced(t, a.ID, true) // the earlier release's outcome, which left the row as it was
+				put()
+				f.syncedTree(t, "", treeOf("other"), false)
+				ended, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+				if err != nil || ended.ChangeID != a.ID || ended.InTime == nil || *ended.InTime || ended.Seq != f.get(t, a.ID).Outcome.Seq {
+					t.Fatalf("%+v %v", ended, err)
+				}
+				want := []string{}
+				if again { // by an earlier release once more: the outcome is newer than the row
+					old = ended
+					f.synced(t, a.ID, true)
+					put()
+					want = append(want, a.ID)
+				}
+				f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+				if got := f.get(t, a.ID); got.State != "superseded" {
+					t.Fatalf("A is %s", got.State)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "superseded", want...)
+			})
+		}
+	}
+}
+
+// The old row can also name another version than the one that runs. A sync of the running one that names no change ends the
+// other, and takes nothing from the one that runs.
+func TestAnOldRowOfAnotherVersionHidesNoRunningOne(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	old, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := f.release(t, "2", "2")
+	f.synced(t, b.ID, true)
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutLastApplied(f.ctx, old) }); err != nil {
+		t.Fatal(err)
+	}
+	f.syncedTree(t, "", treeOf("2"), false)
+	l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil || l.ChangeID != a.ID || l.InTime == nil || *l.InTime || l.Seq >= f.get(t, b.ID).Outcome.Seq {
+		t.Fatalf("%+v %v", l, err)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("2"), "head": strings.Repeat("e", 40)}))
+	if got := f.get(t, b.ID); got.State != "superseded" {
+		t.Fatalf("B is %s", got.State)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "B superseded while it runs", a.ID, b.ID)
+}
+
+// Issue 752: a version first applied after its horizon has no token to keep when a new head supersedes it before a refresh
+// revoked the lapsed one.
+func TestALateFirstApplyIsNotKeptAtSupersession(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.clock.advance(week + time.Hour)
+	f.synced(t, a.ID, true)
+	f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+	if got := f.get(t, a.ID); got.State != "superseded" {
+		t.Fatalf("A is %s", got.State)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "a late version, superseded")
+}
+
+// Before the store's fill has run, a target's row can be missing or not say whether the version was applied in time. That
+// takes no token from a superseded version that its target runs.
+func TestAnUnknownRowKeepsASupersededRunningVersion(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.InTime = nil
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutLastApplied(f.ctx, l) }); err != nil {
+		t.Fatal(err)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+	f.clock.advance(week + time.Hour)
+	f.refresh(t)
+	f.inFeed(t, ks, "superseded, in time unknown", a.ID)
 }

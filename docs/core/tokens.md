@@ -172,11 +172,13 @@ deployment names who cleared it, or says `policy`.
   the change must be registered again on a new head to deploy. The change itself stays cleared: a registration of it
   answers with a signed render statement (`render`, payload type `application/vnd.clearance.render.v1+json`) in place of
   a token, which only the Argo CD plugin takes and only to render the same tree again.
-- **The running version keeps its token.** Once a `deploy.outcome` says that a change was applied before its horizon, the
-  change keeps its token for as long as it is the last one applied to its application, environment and cluster. So its
-  grant does not end under a running application, and the same version can be synced again. A later sync of it that fails
-  changes nothing. When another change is applied, the older one has its horizon again: it can be rolled back to within
-  its 7 days, and a rollback in that time makes it the running version. A change first applied after its horizon gains no
+- **The running version keeps its token.** Once a `deploy.outcome` says that a change was applied before its horizon,
+  the change keeps its token for as long as it is the last one applied to its application, environment and cluster. So
+  its grant does not end under a running application, and the same version can be synced again. A later sync of it
+  that fails changes nothing. When another change is applied, the older one has its horizon again: it can be rolled
+  back to within its 7 days, and a rollback in that time makes it the running version. An outcome that belongs to no
+  change does the same when its objects carry one tree and that is not the running version's. An apply of objects
+  without any stamp ends nothing, because it does not say what runs. A change first applied after its horizon gains no
   token, and when an exception ends the running version, no older one comes back. This holds for manifest trees. A
   Terraform plan keeps its 24 hours, and a kind loaded from a pack keeps its horizon.
 - **A new head invalidates it.** Registering a new head on the same pull request (for a pushed commit, `pr` 0: the
