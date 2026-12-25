@@ -475,6 +475,10 @@ clearance:
 `at` is the map that holds the name, and `''` is the top level. Remove the name or correct its spelling. A value of the
 wrong type is refused the same way, for example a word where the chart wants true or false, or `"true"` in quotes.
 
+- **With Argo CD** the Application shows a `ComparisonError` that starts with `Failed to load target state:` and holds
+  Helm's message. An Application in that state is not synced automatically, and what runs now keeps running. To check first,
+  copy the Application's `valuesObject` into a file and render it with the command above, with `--set` for each entry of
+  `parameters`. An Application with `skipSchemaValidation: true` skips this check, and a misspelt name is ignored as before.
 - **`helm upgrade --reuse-values`** carries the old chart's defaults, which include `signing.kms` and
   `gate.requireVerifiedApplyPath`, so it is refused. Use `--reset-then-reuse-values` (Helm 3.14 or later), or pass your values file.
 - **`global`** is shared between charts, so your own names under it are accepted.

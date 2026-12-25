@@ -23,7 +23,8 @@ clearance:
 ```
 
 Maps whose keys are yours stay open: labels, annotations, node selectors, `resources`, and Kubernetes objects such as
-`extraEnv` or `tolerations`. So does `global`, which charts share. When your own chart has this one as a dependency, put
+`extraEnv` or `tolerations`. So does `global`, which charts share: a misspelt name there, for example in place of
+`global.imageRegistry`, is still ignored. When your own chart has this one as a dependency, put
 its values under the dependency's key (`clearance:`, or its alias). `enabled` is accepted there, for your `condition`.
 An unknown name under that key is refused, and your names under `global` pass.
 
