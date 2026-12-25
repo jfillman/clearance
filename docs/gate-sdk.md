@@ -292,6 +292,16 @@ report a `digest-mismatch` (`Runner.DigestMismatch`) when the environment observ
 `Change.Wait`. The applied state is whether the flow called `Env.Deploy`. A change landed under the outage rule has
 no outcome to report: its `deploy.degraded` report is in the outbox.
 
+`Options.Roots` (beta) lets the suite check the gate's root function, which the core cannot recompute. It maps `tree/1`
+or `plan/1` to a function from the artifact's bytes to the bare hex root. Give it the function the gate uses in
+production. The suite runs the [golden vectors](change-description.md#canonicalization-and-the-golden-vectors) of the
+kind's function through it (`gate.root-vectors`). Unset, the root is not checked.
+
+```go
+opt := gatetest.Options{Name: "db-gate", Kind: gate.KindManifestTree,
+	Roots: map[string]func([]byte) (string, error){"tree/1": treeRoot}}
+```
+
 `sdk/gate/example/main_test.go` runs the example gate this way to L2 (`TestTheExampleGateConformance`), and a broken
 copy that deploys when its wait ends, which fails `gate.wait-timeout-not-a-decision` and reaches no level
 (`TestABrokenGateFailsConformance`).

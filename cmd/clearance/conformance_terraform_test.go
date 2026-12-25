@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,9 @@ import (
 
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
+	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/tfplan"
+	"github.com/jfillman/clearance/schemas"
 )
 
 // lineWriter calls fn for each line written to it.
@@ -170,6 +174,21 @@ func terraformAdapter(version string) *fakes.Adapter {
 			}
 			p.Applied(nil)
 		})
+	// plan/1 is what hold, release and report use: hashFile over the plan file, whose "sha256:<hex>" is the digest as
+	// the gate sends it; the root is the hex.
+	ad.Roots(map[string]fakes.RootFunc{describe.RootPlan1: func(artifact []byte) (string, error) {
+		f, err := os.CreateTemp("", "tf-root-")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(f.Name())
+		_, err = f.Write(artifact)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		digest, err := hashFile(f.Name())
+		return tfplan.Hex(digest), err
+	}})
 	return ad
 }
 
@@ -225,6 +244,19 @@ func TestTerraformGateConformance(t *testing.T) {
 	}
 	if !rep.Pass || rep.Level != conformance.L2 || len(rep.Failed()) != 0 {
 		t.Fatalf("level %q, failed %v", rep.Level, rep.Failed())
+	}
+	// Every plan/1 vector ran through hashFile.
+	var vectors struct{ Cases []struct{ Name string } }
+	if err := json.Unmarshal(schemas.PlanVectorsV1, &vectors); err != nil || len(vectors.Cases) == 0 {
+		t.Fatalf("%d plan/1 vectors: %v", len(vectors.Cases), err)
+	}
+	var names []string
+	for _, v := range vectors.Cases {
+		names = append(names, v.Name)
+	}
+	want := fmt.Sprintf("%d of %d plan/1 vectors gave their root: %s", len(names), len(names), strings.Join(names, ", "))
+	if a := rep.Get("gate.root-vectors"); a == nil || a.Detail != want {
+		t.Fatalf("gate.root-vectors %+v, want %q", a, want)
 	}
 	if got, want := len(rep.Assertions), len(conformance.Assertions[conformance.RoleGate]); got != want {
 		t.Fatalf("%d assertions, want %d", got, want)
