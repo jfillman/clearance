@@ -235,9 +235,45 @@ func TestReadbackAnotherChangesFieldIsLeftToThatChange(t *testing.T) {
 	if f := Compare("ch-b", exp, got, whole); !reflect.DeepEqual(addrs(f.Mismatch), []string{"repeatable/accounts_view#/checksum"}) || len(f.Untraced) != 0 {
 		t.Fatalf("the change that set it: %+v", f)
 	}
-	// A drift run owns no change: the difference is that change's, and drift does not file it either.
-	if f := Compare(Inventory, exp, got, whole); !f.Clean() {
-		t.Fatalf("drift: %+v", f)
+	// A drift run records it and names that change: its readback becomes the baseline, so it is not left out.
+	drift, later := Drift(exp, got, nil)
+	if !reflect.DeepEqual(addrs(drift), []string{"repeatable/accounts_view#/checksum"}) || drift[0].By != "ch-b" || len(later) != 0 {
+		t.Fatalf("drift %+v, later %+v", drift, later)
+	}
+	if b, err := Body("drift", drift); err != nil || !strings.Contains(b.Detail, "expected sha256:v1, found sha256:vX (expectation set by ch-b)") {
+		t.Fatalf("detail %q %v", b.Detail, err)
+	}
+}
+
+// A change applied during a drift run's readback may not be in it: what the change sets, and whether its items are
+// there, is left to the next run. Another field of the same item is still compared.
+func TestDriftLeavesAChangeAppliedDuringTheReadback(t *testing.T) {
+	inv := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0", "/owner": "w0"}, other: {"/checksum": "o0"}})
+	during := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{
+		{Type: tbl.Type, ID: tbl.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "t1"}},
+		{Type: view.Type, ID: view.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "v1"}},
+		{Type: other.Type, ID: other.ID, Op: "delete"}}}
+	exp := mustFold(t, inv, during)
+	for name, c := range map[string]struct {
+		got          Snapshot
+		drift, later []string
+	}{
+		"not in the readback yet": {inv, nil, []string{"repeatable/accounts_view#/checksum", "versioned/1", "versioned/2"}},
+		"in the readback":         {snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}, tbl: {"/checksum": "t1"}}), nil, nil},
+		"another field changed": {snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "wX"}, tbl: {"/checksum": "t1"}}),
+			[]string{"repeatable/accounts_view#/owner"}, nil},
+		"an updated item gone": {snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), nil, []string{"repeatable/accounts_view"}},
+	} {
+		drift, later := Drift(exp, c.got, []AppliedChange{during})
+		if fmt.Sprint(addrs(drift)) != fmt.Sprint(c.drift) || fmt.Sprint(addrs(later)) != fmt.Sprint(c.later) {
+			t.Errorf("%s: drift %v, later %v; want %v, %v", name, addrs(drift), addrs(later), c.drift, c.later)
+		}
+	}
+	// The item that was gone is the next run's: the readback is its baseline, and the same change is folded again.
+	next := mustFold(t, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), during)
+	drift, _ := Drift(next, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), nil)
+	if !reflect.DeepEqual(addrs(drift), []string{"repeatable/accounts_view"}) || drift[0].By != "ch-a" {
+		t.Fatalf("the next run: %+v", drift)
 	}
 }
 

@@ -173,8 +173,8 @@ func (d Difference) Address() string {
 
 // Findings are a readback's differences, classified: Mismatch are in expectations this change set (its own items, a
 // digest-mismatch), Untraced in expectations no applied change explains (the inventory's, or an item nothing accounts
-// for: an untraced-apply). A difference in an expectation another folded change set is that change's to report (its
-// own readback's digest-mismatch) and is in neither list: one difference is never filed twice.
+// for: an untraced-apply). A difference in an expectation another folded change set is in neither list: that change's
+// own readback reports it, and one made after that readback is the next drift run's (Drift).
 type Findings struct {
 	Mismatch []Difference
 	Untraced []Difference
@@ -188,22 +188,53 @@ func (f Findings) Clean() bool { return len(f.Mismatch) == 0 && len(f.Untraced) 
 // described items (inventory: dryRun), so such an item is not compared.
 type Scope struct{ Whole bool }
 
-// Compare classifies every difference between the expectation and the readback, for the change self (Inventory, "",
-// for a drift run, which owns no change). Only declared fields are compared (both sides carry only those), and of an
-// item a change created or replaced, only the fields that change declared: a field the target fills itself on create
-// (a default, a generated id) is not value-checked unless the change declares it. Of an item only the inventory
-// explains, a declared field that appeared is untraced. The lists are sorted by address.
+// Compare classifies every difference between the expectation and the readback, for the change self. A drift run,
+// which owns no change, uses Drift. The lists are sorted by address.
 func Compare(self string, exp Expected, got Snapshot, sc Scope) Findings {
 	var f Findings
-	add := func(d Difference) {
-		switch {
-		case d.By == self && self != Inventory:
-			f.Mismatch = append(f.Mismatch, d)
-		case d.By == Inventory:
+	for _, d := range differences(exp, got, sc) {
+		switch d.By {
+		case Inventory:
 			f.Untraced = append(f.Untraced, d)
+		case self:
+			f.Mismatch = append(f.Mismatch, d)
 		}
-		// Otherwise another folded change set the expectation: its own readback reports the difference.
+		// Otherwise another folded change set the expectation: its own readback, or the next drift run, reports it.
 	}
+	return f
+}
+
+// Drift splits the differences a drift run found into those it records and those it leaves to the next run. A drift
+// run records every difference, whoever set the expectation (Difference.By): its readback becomes the next baseline,
+// so one left out would be lost. during are the folded changes whose outcome is not before the start of the readback:
+// their apply may not be in got yet, so what they set is not compared in this run, nor whether an item they name is
+// there at all. The next run's window starts where this readback did, so it folds them again and compares them then.
+// The lists are sorted by address.
+func Drift(exp Expected, got Snapshot, during []AppliedChange) (drift, later []Difference) {
+	ids, items := map[string]bool{}, map[ItemKey]bool{}
+	for _, c := range during {
+		ids[c.ID] = true
+		for _, it := range c.Items {
+			items[ItemKey{it.Type, it.ID}] = true
+		}
+	}
+	for _, d := range differences(exp, got, Scope{Whole: true}) {
+		if ids[d.By] || (d.Pointer == "" && items[d.Item]) {
+			later = append(later, d)
+		} else {
+			drift = append(drift, d)
+		}
+	}
+	return drift, later
+}
+
+// differences are all differences between the expectation and the readback, sorted by address. Only declared fields
+// are compared (both sides carry only those), and of an item a change created or replaced, only the fields that change
+// declared: a field the target fills itself on create (a default, a generated id) is not value-checked unless the
+// change declares it. Of an item only the inventory explains, a declared field that appeared is the inventory's.
+func differences(exp Expected, got Snapshot, sc Scope) []Difference {
+	var ds []Difference
+	add := func(d Difference) { ds = append(ds, d) }
 	for k, e := range exp {
 		fs, found := got[k]
 		switch {
@@ -234,18 +265,13 @@ func Compare(self string, exp Expected, got Snapshot, sc Scope) Findings {
 			}
 		}
 	}
-	sortDiffs(f.Mismatch)
-	sortDiffs(f.Untraced)
-	return f
-}
-
-func sortDiffs(ds []Difference) {
 	sort.Slice(ds, func(i, j int) bool { return ds[i].Address() < ds[j].Address() })
+	return ds
 }
 
 // ExceptionBody is what a deploy.exception about some differences carries (internal/gate/exception.go): the
 // addresses, the expected and observed digests (sha256 of the canonical JSON of each side, address to digest or
-// presence; never a value) and a detail naming each item and what was expected.
+// presence; never a value) and a detail naming each item, what was expected and the change that set it, if one did.
 type ExceptionBody struct {
 	Addresses          []string
 	Expected, Observed string
@@ -258,7 +284,8 @@ const MaxExceptionAddresses = 4000
 // maxDetail keeps the detail under the core's bound on a report's text (4 KiB).
 const maxDetail = 4000
 
-// Body is the exception body of ds (non-empty). what says which exception ("digest-mismatch", "untraced-apply").
+// Body is the exception body of ds (non-empty). what says which exception ("digest-mismatch", "untraced-apply",
+// "drift").
 func Body(what string, ds []Difference) (ExceptionBody, error) {
 	if len(ds) == 0 {
 		return ExceptionBody{}, errors.New("readback: an exception names at least one difference")
@@ -273,7 +300,11 @@ func Body(what string, ds []Difference) (ExceptionBody, error) {
 		if len(b.Addresses) < MaxExceptionAddresses {
 			b.Addresses = append(b.Addresses, a)
 		}
-		line := fmt.Sprintf(" %s expected %s, found %s;", a, shown(d.Expected), shown(d.Observed))
+		by := ""
+		if d.By != Inventory {
+			by = " (expectation set by " + d.By + ")"
+		}
+		line := fmt.Sprintf(" %s expected %s, found %s%s;", a, shown(d.Expected), shown(d.Observed), by)
 		if detail.Len()+len(line) <= maxDetail {
 			detail.WriteString(line)
 		}

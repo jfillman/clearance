@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeFlyway is a database as `flyway info -outputType=json` shows it: its migrations and their states. The describe
@@ -169,6 +171,115 @@ func TestGateFlywayDrift(t *testing.T) {
 	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") {
 		t.Fatalf("the same drift is not counted twice: exit %d\n%s\n%s", code, out, stderr)
 	}
+}
+
+// Tampering with what a change applied, after that change's own clean readback, is drift: once for a field, once for a
+// deleted item, each naming the change, and neither a second time.
+func TestGateFlywayDriftAfterACleanReadback(t *testing.T) {
+	rec := &recorder{}
+	base := rec.start(t, startGateCore(t))
+	db := &fakeFlyway{}
+	db.add("Repeatable", "", "view a", "SQL", "Success")
+	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	g := newGateCLI(t, base, "flyway")
+	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s\n%s", code, out, stderr)
+	}
+	for _, c := range []struct {
+		migration, address string
+		tamper             func()
+	}{
+		{"view b", "repeatable/view b#/type", func() { db.apply("JDBC", "view b") }},
+		{"view c", "repeatable/view c", func() { db.remove("view c") }},
+	} {
+		id := g.applyThrough(t, db, deps, c.migration)
+		nextSecond() // the outcome is before the drift run's readback
+		c.tamper()
+		code, out, stderr := g.run(t, gateDrift, deps)
+		if code != exitDenied || !strings.Contains(stderr, "1 difference(s)") || !strings.Contains(stderr, "("+c.address+")") {
+			t.Fatalf("%s: exit %d\n%s\n%s", c.address, code, out, stderr)
+		}
+		if n := rec.count("(expectation set by " + id + ")"); n != 1 {
+			t.Fatalf("%s: %d requests name %s as what set the expectation, want 1", c.address, n, id)
+		}
+		nextSecond()
+		if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") {
+			t.Fatalf("%s, a second run: exit %d\n%s\n%s", c.address, code, out, stderr)
+		}
+	}
+}
+
+// A change applied between a drift run's readback and its read of the applied changes is not in the readback: it is not
+// drift in that run, and the next run, which folds it again, finds it applied.
+func TestGateFlywayDriftDuringAnApply(t *testing.T) {
+	base := startGateCore(t)
+	db := &fakeFlyway{}
+	db.add("Repeatable", "", "view a", "SQL", "Success")
+	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	g := newGateCLI(t, base, "flyway")
+	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared {
+		t.Fatalf("baseline: exit %d\n%s\n%s", code, out, stderr)
+	}
+	read := db.runner()
+	during := gateDeps{env: map[string]string{}, describe: func(ctx context.Context, dir string, argv []string, w io.Writer) ([]byte, error) {
+		b, err := read(ctx, dir, argv, w)
+		g.applyThrough(t, db, deps, "view b") // after what this readback saw
+		return b, err
+	}}
+	code, out, stderr := g.run(t, gateDrift, during)
+	if code != exitCleared || !strings.Contains(out, "1 difference(s) in what a change applied during the readback sets") {
+		t.Fatalf("during an apply: exit %d\n%s\n%s", code, out, stderr)
+	}
+	nextSecond()
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") || strings.Contains(out, "left to the next run") {
+		t.Fatalf("the next run: exit %d\n%s\n%s", code, out, stderr)
+	}
+}
+
+// nextSecond waits for the next whole second: outcome.at is to the second.
+func nextSecond() {
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second + 10*time.Millisecond)))
+}
+
+// count is how many requests carried s.
+func (r *recorder) count(s string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, b := range r.bodies {
+		if strings.Contains(b, s) {
+			n++
+		}
+	}
+	return n
+}
+
+// remove drops a migration, as an object deleted by hand.
+func (f *fakeFlyway) remove(description string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.migs = slices.DeleteFunc(f.migs, func(m map[string]any) bool { return m["description"] == description })
+}
+
+// applyThrough takes a pending repeatable migration through hold, release, apply and a clean report.
+func (g gateCLI) applyThrough(t *testing.T, db *fakeFlyway, deps gateDeps, migration string) string {
+	t.Helper()
+	db.add("Repeatable", "", migration, "SQL", "Pending")
+	code, out, stderr := g.run(t, gateHold, deps, greenChecks...)
+	if code != exitCleared {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared {
+		t.Fatalf("release: exit %d\n%s\n%s", code, out, stderr)
+	}
+	db.apply("", migration)
+	if code, out, stderr := g.run(t, gateReport, deps, "--clearance", id, "--exit-code", "0"); code != exitCleared || !strings.Contains(out, "readback matched") {
+		t.Fatalf("report: exit %d\n%s\n%s", code, out, stderr)
+	}
+	return id
 }
 
 // A value for a pointer the configuration marks sensitive stops hold before it sends anything, from the dry run's

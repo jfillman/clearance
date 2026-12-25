@@ -6,7 +6,8 @@
   `map`, `inventory: hold | dryRun`) makes `report` read the target back after an applied outcome, fold the pre-apply
   inventory and every change recorded applied on the target in chain order, and record `digest-mismatch` (this
   change's own items) or `untraced-apply` (a difference no cleared change explains), exiting 1. `clearance gate drift`
-  records `drift` against a local baseline. The core's `GET /v1/clearances?target=<scope>/<environment>&applied=true
+  records every difference from a local baseline and the changes applied since as one `drift` exception, naming the
+  change that set the expectation. The core's `GET /v1/clearances?target=<scope>/<environment>&applied=true
   &since=&until=[&kind=]` (D-12) lists a target's applied changes in outcome order, for a principal its provider's
   `protection` entries name for the scope; the Go client gains `AppliedChanges`, and `sdk/gate` gains
   `Runner.AppliedChanges` and `Report.Addresses` (sent by `DigestMismatch` and `UntracedApply`). The Flyway example

@@ -887,7 +887,6 @@ func testChangesApplied(t *testing.T, open Opener) {
 		name, got, want string
 	}{
 		{"window", ids(s.ChangesApplied(bg, "db-main", "prod", since, until, 100)), "a2 a1 "},
-		{"limit", ids(s.ChangesApplied(bg, "db-main", "prod", since, until, 1)), "a2 "},
 		{"since inclusive", ids(s.ChangesApplied(bg, "db-main", "prod", since.Add(-time.Second), until, 100)), "a5 a2 a1 "},
 		{"other scope", ids(s.ChangesApplied(bg, "db-other", "prod", since, until, 100)), "a6 "},
 		{"other env", ids(s.ChangesApplied(bg, "db-main", "dev", since, until, 100)), "a7 "},
@@ -895,6 +894,22 @@ func testChangesApplied(t *testing.T, open Opener) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	// More rows than the limit: exactly limit of the window's, in outcome order. Which ones is the store's choice.
+	for i := range 20 {
+		put(t, s, change(fmt.Sprintf("b%02d", i), "app", "cleared", "o/r", 100+i, fmt.Sprintf("hb%d", i), "2026-01-09",
+			fmt.Sprintf(`"cluster":"db-many","outcome":{"seq":%d,"applied":true,"at":"2026-02-01T10:%02d:00Z"}`, 200-i, 30+i%7)))
+	}
+	for limit, want := range map[int]int{1: 1, 7: 7, 20: 20, 21: 20} {
+		got, err := s.ChangesApplied(bg, "db-many", "prod", since, until, limit)
+		if err != nil || len(got) != want {
+			t.Fatalf("limit %d = %d rows, want %d: %v", limit, len(got), want, err)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i-1].ID <= got[i].ID { // seq falls as the id rises
+				t.Fatalf("limit %d: not in outcome order: %s before %s", limit, got[i-1].ID, got[i].ID)
+			}
 		}
 	}
 	var inTx string

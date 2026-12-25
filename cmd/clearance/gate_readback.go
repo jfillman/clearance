@@ -243,6 +243,18 @@ func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runn
 
 // ---- drift ----
 
+// appliedFrom is the changes of ans whose outcome is at or after t (a whole second, as outcome.at is).
+func appliedFrom(ans *gate.AppliedChanges, t time.Time) *gate.AppliedChanges {
+	from := t.UTC().Format(time.RFC3339)
+	out := &gate.AppliedChanges{Complete: ans.Complete}
+	for _, c := range ans.Items {
+		if c.Outcome != nil && c.Outcome.At >= from {
+			out.Items = append(out.Items, c)
+		}
+	}
+	return out
+}
+
 func driftFile(dir string) string { return filepath.Join(dir, "drift", "baseline.json") }
 
 func gateDrift(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
@@ -260,9 +272,11 @@ func gateDrift(ctx context.Context, argv []string, deps gateDeps, stdout, stderr
 	return c.drift(ctx, deps, stdout, stderr)
 }
 
-// drift reads the target back and compares it with the last baseline folded with every change applied since: what
-// no applied change explains is drift, recorded once; the readback then becomes the baseline, so the same difference
-// is never counted twice. A difference in what an applied change set is that change's (its own readback reports it).
+// drift reads the target back and compares it with the last baseline folded with every change applied since: every
+// difference is drift, recorded once, naming the applied change that set the expectation if one did (that change's own
+// readback may have reported it already; one made after that readback is reported only here). The readback then becomes
+// the baseline, so no later run counts the same difference. What a change applied during the readback set is left to
+// the next run, whose window starts where this readback did (generic.Drift).
 // The first run only records the baseline. Exit 0 no drift (or a first baseline), 1 drift recorded or the readback
 // could not be made, 2 usage.
 func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Writer) int {
@@ -317,16 +331,19 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	if err != nil {
 		return exitFor(name, err, stderr)
 	}
-	f := generic.Compare(generic.Inventory, exp, got, generic.Scope{Whole: true})
+	drifted, later := generic.Drift(exp, got, chainOf(appliedFrom(ans, now), "", nil))
+	if len(later) > 0 {
+		fmt.Fprintf(stdout, "%d difference(s) in what a change applied during the readback sets: left to the next run\n", len(later))
+	}
 	code := exitCleared
-	if len(f.Untraced) > 0 {
-		b, err := generic.Body("drift", f.Untraced)
+	if len(drifted) > 0 {
+		b, err := generic.Body("drift", drifted)
 		if err != nil {
 			return exitFor(name, err, stderr)
 		}
 		rep := gate.Report{Principal: c.g.Config.Provider, Target: c.g.Config.Kind.Name + ":" + t.Scope, App: t.App,
 			Destination: gate.Destination{Cluster: t.Scope, Environment: strings.ToLower(t.Environment)},
-			Result:      "drift: the target differs from its last baseline and no applied change explains it", Detail: b.Detail,
+			Result:      "drift: the target is not what its last baseline and the changes applied since make it", Detail: b.Detail,
 			DetectedAt: now}
 		if err := r.Drift(tctx, rep, b.Addresses, nil); err != nil {
 			return exitFor(name, err, stderr)
@@ -335,8 +352,8 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 			fmt.Fprintf(stderr, "clearance %s: the drift is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
 			return exitDenied
 		}
-		fmt.Fprintf(stderr, "clearance %s: %d difference(s) no applied change explains: recorded a drift exception (%s)\n", name,
-			len(f.Untraced), strings.Join(b.Addresses, ", "))
+		fmt.Fprintf(stderr, "clearance %s: %d difference(s) from the baseline and the changes applied since: recorded a drift exception (%s)\n", name,
+			len(drifted), strings.Join(b.Addresses, ", "))
 		code = exitDenied
 	} else {
 		fmt.Fprintf(stdout, "no drift: %d item(s) read back match the baseline and the %d change(s) applied since\n", len(got), len(ans.Items))

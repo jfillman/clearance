@@ -60,7 +60,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
 | `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description | 0 released, 1 refused or unreachable, 2 usage |
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
-| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record what no applied change explains as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
+| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
 Every command takes these, except where the row names the commands:
@@ -288,7 +288,8 @@ packs and dry-runs the hold of both examples (a real `helm template`, a stand-in
 
 Status: **Built, Experimental.** Tested against `clearance core --memory` with the Flyway example
 (`TestGateFlywayReadback`, `TestGateFlywayDrift`: a migration applied by hand is `untraced-apply`, a declared field
-with another value is `digest-mismatch`, a change applied in between is folded, drift is recorded once).
+with another value is `digest-mismatch`, a change applied in between is folded, drift is recorded once;
+`TestGateFlywayDriftAfterACleanReadback`, `TestGateFlywayDriftDuringAnApply`).
 **Unverified** against a real database.
 
 A gate is cleared on what the dry run said. Readback checks what the apply did:
@@ -316,6 +317,7 @@ readback:
   is sent or kept. The gate does not read the pack, so a sensitive field left off the list rests on the pack's mapping
   and the core's refusal.
   The core is the second check: it refuses a digest for a sensitive field and an undeclared pointer (`DG-UNBOUND`).
+  A field that is not sensitive and whose real value is the string `present` is refused the same way.
 - **Values never leave the runner.** A readback's values are hashed on the runner at once; only digests are compared,
   kept (`--dir`/changes/`<id>`.inventory.json, `--dir`/drift) or sent.
 - **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change; that time starts
@@ -335,8 +337,8 @@ readback:
 - **Results.** A difference in an expectation this change set (its own items) is a `digest-mismatch` exception naming
   the change, which moves it to `exception`; a difference no cleared change explains (an expectation the inventory
   set, or an item nothing accounts for) is an `untraced-apply` exception with `actor: "unknown"` (a readback cannot
-  see who wrote). A difference in what another folded change set is left to that change's own readback, so one
-  difference is never filed twice. Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a
+  see who wrote). A difference in what another folded change set is not filed here: that change's own readback
+  reports it, and one made after that readback is the next drift run's. Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a
   field) and carry `expected` and `observed` as digests of each side, never a value. `report` then exits 1.
 - **Fail closed.** A readback that cannot run, a chain out of order, an op not one of the four, or a core answer that
   is not complete (`complete: false`) exits 1 without comparing against a partial expectation.
@@ -345,9 +347,12 @@ readback:
   that protection grant: there is no separate provider field for it, so a principal that may report a scope's
   protection may read what was applied on it, and no other may.
 - **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, with `--dir` kept between runs (a cache): the
-  first run records a baseline; each later run folds the changes applied since the baseline over it and records what
-  none explains as one `drift` exception, then keeps the readback as the new baseline, so the same difference is
-  never counted twice. The baseline is local while this is experimental; no chain record holds it.
+  first run records a baseline; each later run folds the changes applied since the baseline over it and records every
+  difference as one `drift` exception, then keeps the readback as the new baseline, so no later drift run counts the
+  same difference. The detail names the applied change that set an expectation, if one did: this is how a change made
+  by hand after that change's clean readback is found. A difference that change's readback already filed as
+  `digest-mismatch` can appear once more as `drift`. What a change applied during the readback sets is left to the next
+  run, which folds that change again. The baseline is local while this is experimental; no chain record holds it.
 - **Not built.** The evidence packet does not show applied values yet: it does not say which fields were value-checked,
   presence-only or not checked.
 

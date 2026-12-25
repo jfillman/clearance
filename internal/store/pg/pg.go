@@ -1303,9 +1303,18 @@ func (r *Reader) ChangesApplied(ctx context.Context, cluster, env string, since,
 const appliedWhere = `env = $1 AND record->>'cluster' = $2 AND record->'outcome'->>'applied' = 'true' AND ` +
 	`(record->'outcome'->>'at') COLLATE "C" >= $3 AND (record->'outcome'->>'at') COLLATE "C" < $4`
 
-// changesApplied reads the window and orders it by outcome seq in Go (store.KeepApplied, the memory store's rule).
+// appliedOrder reads the window in the order of clearance_changes_applied, so the scan stops at the limit ($5; null is
+// no limit) and a full window costs no more than the rows returned.
+const appliedOrder = `(record->'outcome'->>'at') COLLATE "C" LIMIT $5`
+
+// changesApplied reads at most limit rows of the window and orders them by outcome seq in Go (store.KeepApplied).
 func changesApplied(ctx context.Context, q querier, opt Options, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
-	rows, err := changes(ctx, q, opt, appliedWhere, nil, env, cluster, since.UTC().Format(store.AppliedTime), until.UTC().Format(store.AppliedTime))
+	var most any
+	if limit > 0 {
+		most = limit
+	}
+	rows, err := changesBy(ctx, q, opt, appliedWhere, appliedOrder, nil, env, cluster, since.UTC().Format(store.AppliedTime),
+		until.UTC().Format(store.AppliedTime), most)
 	if err != nil {
 		return nil, err
 	}
@@ -1812,9 +1821,14 @@ func change(ctx context.Context, q querier, opt Options, id string) (store.Chang
 
 // changes reads clearance_changes rows matching where, in pg.py's order (record->>'created_at'), id breaking ties.
 func changes(ctx context.Context, q querier, opt Options, where string, keep func(store.Change) bool, args ...any) ([]store.Change, error) {
+	return changesBy(ctx, q, opt, where, `record->>'created_at' COLLATE "C", id COLLATE "C"`, keep, args...)
+}
+
+// changesBy is changes in another order; order may end in a LIMIT.
+func changesBy(ctx context.Context, q querier, opt Options, where, order string, keep func(store.Change) bool, args ...any) ([]store.Change, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, changeCols+" WHERE "+where+` ORDER BY record->>'created_at' COLLATE "C", id COLLATE "C"`, args...)
+	rows, err := q.Query(ctx, changeCols+" WHERE "+where+" ORDER BY "+order, args...)
 	if err != nil {
 		return nil, fmt.Errorf("pg: %w", err)
 	}
