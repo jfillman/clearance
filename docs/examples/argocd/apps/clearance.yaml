@@ -1,0 +1,27 @@
+# The core and the read API: the published chart by version, with the values from your own Git repository.
+# Replace CLEARANCE_VERSION with the release you install (the install guide names it) and git.example.com with your Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance              # also the Helm release name: the Services are clearance-core and clearance-api
+  namespace: argocd
+  # No protect annotation and no plugin: Clearance does not gate its own install.
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance       # create it first: it holds the database Secret
+  sources:
+    - repoURL: ghcr.io/jfillman/charts   # an OCI registry, written without oci://
+      chart: clearance
+      targetRevision: CLEARANCE_VERSION
+      helm:
+        valueFiles:
+          - $values/clearance/values/clearance.yaml
+    - repoURL: https://git.example.com/platform/gitops.git   # your Git repository
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

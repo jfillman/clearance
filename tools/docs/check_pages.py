@@ -17,8 +17,10 @@ front matter included), and a page over 5,500 gets a warning. The pages in OVERS
 limit written there.
 
 Versions: an install or upgrade command takes the Clearance version from the build ({{ clearance_version }},
-{{ clearance_tag }}, tools/docs/hooks.py). One that names a fixed version is a finding, because it goes stale with the
-next release. The upgrade notes (VERSION_NOTES) are about named releases, so they may name one.
+{{ clearance_tag }}, tools/docs/hooks.py), and so does an Argo CD Application's targetRevision for a Clearance chart (an
+example under docs/examples/, which the build does not fill, says CLEARANCE_VERSION). One that names a fixed version is
+a finding, because it goes stale with the next release. The upgrade notes (VERSION_NOTES) are about named releases, so
+they may name one.
 
 Diagrams (DOC-2, docs/visuals/STYLE.md): every `<figure class="clr-diagram">` holds an image of an SVG under
 docs/visuals/ with alt text, a <figcaption> and a text description (`<details class="clr-diagram-text">`), and every
@@ -69,7 +71,17 @@ BRIEF_MAX_WORDS = 150
 # A fixed Clearance version in a command: the chart with --version (in either order), or `clearance upgrade check --to`.
 _VERSION = r"v?\d+\.\d+\.\d+"
 FIXED_VERSION = re.compile(r"charts/clearance[\w-]*\b[^\n]*?--version[ =]+%(v)s|--version[ =]+%(v)s\b[^\n]*?charts/clearance"
-                           r"|\bclearance upgrade check\b[^\n]*?--to[ =]+%(v)s" % {"v": _VERSION})
+                           r"|\bclearance upgrade check\b[^\n]*?--to[ =]+%(v)s"
+                           r"|\bargocd app (?:create|set)\b(?=[^\n]*--helm-chart[ =]+clearance)[^\n]*?--revision[ =]+%(v)s"
+                           % {"v": _VERSION})
+# The same in an Argo CD Application: a source of a Clearance chart (`chart: clearance...`, or a repoURL that ends in
+# charts/clearance...) whose targetRevision is a fixed version, in a page's YAML or in a file under docs/examples/.
+_QUOTE = "[\"']?"
+TARGET_REVISION = re.compile(r"\btargetRevision:\s*" + _QUOTE + _VERSION)
+CHART_SOURCE = re.compile(r"\bchart:\s*" + _QUOTE + r"clearance[\w-]*|\brepoURL:\s*" + _QUOTE + r"[^\s\"',}]*charts/clearance\b")
+YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
+# What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
+EXAMPLE_VERSION = "CLEARANCE_VERSION"
 VERSION_NOTES = ("upgrade/notes-by-release.md",)
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 DEPTHS = ("1", "2", "3")
@@ -480,10 +492,58 @@ def check_versions(path, name, text):
     """An install or upgrade command that names a fixed Clearance version (name: the page's path under docs/)."""
     if name in VERSION_NOTES:
         return []
+    findings = ["%s:%d: a fixed Clearance version in an Argo CD Application: write targetRevision: {{ clearance_version }}"
+                % (path, n) for n in fixed_target_revisions(text)]
     joined = re.sub(r"\\\n", "  ", text)  # a command continued with a backslash is one line; the offsets stay the same
-    return ["%s:%d: a fixed Clearance version in an install or upgrade command: write {{ clearance_version }} (the chart) "
+    return findings + ["%s:%d: a fixed Clearance version in an install or upgrade command: write {{ clearance_version }} (the chart) "
             "or {{ clearance_tag }} (the release)" % (path, text.count("\n", 0, m.start()) + 1)
             for m in FIXED_VERSION.finditer(joined)]
+
+
+def fixed_target_revisions(text):
+    """The line numbers of each fixed targetRevision whose mapping (its sibling keys, or its own line in the flow style)
+    names a Clearance chart. Another chart's version, or a Git revision, is not ours to check."""
+    lines = text.split("\n")
+
+    def column(i):  # where the line's key starts, past any "- "; None for a line that is not a `key:` line
+        m = YAML_KEY.match(lines[i])
+        return len(m.group(1)) if m else None
+
+    def siblings(i):
+        """The lines of the mapping line i is in: the ones at its column, up to a line further left or a new item."""
+        col = column(i)
+        if col is None:
+            return [lines[i]]
+        found = [lines[i]]
+        for step in (-1, 1):
+            j = i
+            while True:
+                if step == -1 and lines[j].lstrip().startswith("- ") and column(j) == col:
+                    break  # the item's first key
+                j += step
+                if not 0 <= j < len(lines) or lines[j].lstrip().startswith(("```", "~~~")):
+                    break
+                if not lines[j].strip() or lines[j].lstrip().startswith("#"):
+                    continue
+                c, indent = column(j), len(lines[j]) - len(lines[j].lstrip())
+                if step == 1 and indent < col:
+                    break  # the next item, or the parent's next key
+                if (c if c is not None else indent) < col:
+                    break
+                if c == col:
+                    found.append(lines[j])
+        return found
+
+    return [i + 1 for i, line in enumerate(lines)
+            if TARGET_REVISION.search(line) and any(CHART_SOURCE.search(s) for s in siblings(i))]
+
+
+def check_examples(docs):
+    """No example under docs/examples/ names a fixed version of a Clearance chart: the build does not fill these files,
+    so they say CLEARANCE_VERSION, which the install guide tells the reader to replace."""
+    return ["%s:%d: a fixed Clearance version in an example: write targetRevision: %s" % (p.as_posix(), n, EXAMPLE_VERSION)
+            for p in sorted((docs / "examples").rglob("*")) if p.suffix in (".yaml", ".yml")
+            for n in fixed_target_revisions(p.read_text(encoding="utf-8"))]
 
 
 def nav_titles(mkdocs_text):
@@ -555,6 +615,7 @@ def main(argv=None):
         findings += check_overview(comps, (comp_path.parent / "overview.svg").as_posix())
         root = Path(args.root) if args.root else docs.resolve().parent
         findings += check_placement(comps, code_dirs(root), comp_path.as_posix(), root)
+    findings += check_examples(docs)
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))
     names = {p.relative_to(docs).as_posix() for p in pages}
     # A tree with none of the listed pages is not this repository's docs (a test's tree): nothing to compare.

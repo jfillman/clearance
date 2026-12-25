@@ -1,8 +1,8 @@
 ---
 summary: "Installing the Clearance core and read API with the Helm chart on Kubernetes 1.27 or newer: install, witness, sizing and operation."
 brief: >-
-  Clearance needs a Kubernetes cluster, 1.27 or newer, and a Postgres database. This page gives what the chart
-  does, a minimal install, the separate witness chart, the clearance token signing key, hosted-recorder mode,
+  Clearance needs a Kubernetes cluster, 1.27 or newer, and a Postgres database. Argo CD is the main way to install the
+  chart and has its own page. This page gives what the chart does, a minimal install with Helm, the separate witness chart, the clearance token signing key, hosted-recorder mode,
   measured sizing for start time and writes, upgrade behaviour, detecting tampering and the one-writer rule. The
   chart's values are on two further pages.
 audience: [operate]
@@ -38,6 +38,11 @@ throwaway kind cluster and walks one change from held to cleared.
 | **`helm test`** | Runs `clearance chain verify` against the database, read-only: the evidence chain verifies from genesis. |
 
 ## Install
+
+**With Argo CD, the main way**: [Installing Clearance with Argo CD](argocd.md) has one Application that takes this chart by
+version and your values from Git, and how to check it, upgrade it and roll it back.
+
+**With Helm, the second way.** The same chart and the same values file, complete here:
 
 ```shell
 kubectl create namespace clearance
@@ -267,8 +272,10 @@ asks its witnesses once per interval. At 100,000 records it is nearly all interv
 
 ## Upgrade
 
+With Argo CD, change the version in Git ([Upgrade](argocd.md#upgrade)). With Helm:
+
 ```shell
-helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version <new> -n clearance -f values.yaml
+helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} -n clearance -f values.yaml
 helm test clearance -n clearance --logs
 ```
 
@@ -285,7 +292,7 @@ helm test clearance -n clearance --logs
   ([upgrade.md](../upgrade/how-upgrades-work.md#the-schema)).
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
-  nothing. Add the line and run it again ([upgrade.md](../upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
+  nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](../upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
 ## Detecting tampering
 

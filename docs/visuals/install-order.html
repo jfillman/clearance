@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Installing with Argo CD: the order</title>
+  <!--
+  The order of an install with Argo CD. Source of docs/visuals/install-order.svg. Drawn with diagram-design (profile
+  clearance-docs); type: deployment. Checked against docs/examples/argocd (bootstrap.yaml, apps/clearance.yaml,
+  values/clearance.yaml, secrets/clearance-db.yaml), charts/clearance (templates/core.yaml, api.yaml) and
+  docs/install/argocd.md.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Deployment · Install</p>
+    <h1>Installing with Argo CD: the order</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="install-order-title install-order-desc">
+<title id="install-order-title">Installing with Argo CD: the order</title>
+<desc id="install-order-desc">First, before the first sync: the namespace, a Postgres database, and the database Secret, made by hand or by an ExternalSecret. Second, the core: your Git repository holds the Application, with the chart's version, and the values; Argo CD takes them, takes the published chart from the registry at ghcr.io, and applies the core and the read API, which use the database. Third, once the core is healthy: the audit collectors, then the agent and the Argo CD plugin, which gate your applications. Clearance's own Application is not gated.</desc>
+<defs>
+<marker id="m-install-order-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="24" y="72" width="220" height="320" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="64" width="147" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">1 BEFORE THE SYNC</text>
+<rect x="268" y="72" width="416" height="320" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="280" y="64" width="170" height="16" rx="2" fill="#f2efe9"/>
+<text x="286" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">2 THE CORE, FROM GIT</text>
+<rect x="716" y="72" width="220" height="320" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="728" y="64" width="170" height="16" rx="2" fill="#f2efe9"/>
+<text x="734" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">3 WHEN IT IS HEALTHY</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M452,144 L532,144" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<path d="M452,256 L484,256 Q492,256 492,248 L492,176 Q492,168 500,168 L532,168" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<path d="M600,184 L600,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<path d="M228,344 L532,344" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<path d="M668,304 L692,304 Q700,304 700,296 L700,152 Q700,144 708,144 L732,144" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<path d="M826,184 L826,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-order-arrow)"/>
+<!-- Arrow labels -->
+<rect x="331" y="334" width="98" height="20" rx="2" fill="#f2efe9"/>
+<text x="380" y="348" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">clearance-db</text>
+<!-- Boxes -->
+<rect x="40" y="104" width="188" height="72" rx="6" fill="#f2efe9"/>
+<rect x="40" y="104" width="188" height="72" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="134" y="137" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Namespace</text>
+<text x="134" y="154" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance</text>
+<rect x="40" y="200" width="188" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="200" width="188" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="134" y="228.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres</text>
+<text x="134" y="245.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">yours, or</text>
+<text x="134" y="262.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CloudNativePG</text>
+<rect x="40" y="304" width="188" height="72" rx="6" fill="#f2efe9"/>
+<rect x="40" y="304" width="188" height="72" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="134" y="328.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Database Secret</text>
+<text x="134" y="345.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">by hand, or an</text>
+<text x="134" y="362.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ExternalSecret</text>
+<rect x="292" y="104" width="160" height="80" rx="6" fill="#f2efe9"/>
+<rect x="292" y="104" width="160" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="372" y="132.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Your Git</text>
+<text x="372" y="149.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the Application</text>
+<text x="372" y="166.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and the values</text>
+<rect x="292" y="216" width="160" height="80" rx="6" fill="#f2efe9"/>
+<rect x="292" y="216" width="160" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="372" y="244.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ghcr.io</text>
+<text x="372" y="261.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the published chart,</text>
+<text x="372" y="278.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">by version</text>
+<rect x="532" y="104" width="136" height="80" rx="6" fill="#f2efe9"/>
+<rect x="532" y="104" width="136" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="600" y="132.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD</text>
+<text x="600" y="149.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">renders with</text>
+<text x="600" y="166.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">its own Helm</text>
+<rect x="532" y="232" width="136" height="144" rx="6" fill="#f2efe9"/>
+<rect x="532" y="232" width="136" height="144" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="600" y="275.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core and API</text>
+<text x="600" y="292.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">one core replica,</text>
+<text x="600" y="309.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">two API replicas;</text>
+<text x="600" y="326.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not gated by</text>
+<text x="600" y="343.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Clearance</text>
+<rect x="732" y="104" width="188" height="80" rx="6" fill="#f2efe9"/>
+<rect x="732" y="104" width="188" height="80" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="826" y="132.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Collectors</text>
+<text x="826" y="149.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Kubernetes and</text>
+<text x="826" y="166.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AWS audit</text>
+<rect x="732" y="232" width="188" height="144" rx="6" fill="#f2efe9"/>
+<rect x="732" y="232" width="188" height="144" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="826" y="275.5" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent and plugin</text>
+<text x="826" y="292.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plugin is a sidecar</text>
+<text x="826" y="309.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">of Argo CD&#x27;s repo-server;</text>
+<text x="826" y="326.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">they gate your</text>
+<text x="826" y="343.5" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">applications</text>
+<!-- Key -->
+<line x1="40" y1="416" x2="920" y2="416" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="444" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="432" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="444" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="163" y="432" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,2"/>
+<text x="199" y="444" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Optional</text>
+<rect x="265" y="432" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="301" y="444" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<path d="M424,440 H452" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-install-order-arrow)"/>
+<text x="460" y="444" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -212,7 +212,7 @@ SVG was edited by hand, when a source has no SVG, and when an SVG has no source.
 
 ## The sample set
 
-The first three diagrams, drawn to this style. The whole library, thirteen diagrams, is in [the gallery](index.md).
+The first three diagrams, drawn to this style. The whole library is in [the gallery](index.md).
 
 <figure class="clr-diagram" markdown>
 ![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](life-of-a-change.svg)
