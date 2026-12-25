@@ -134,7 +134,7 @@ The extracted files are not committed: `assets/` is gitignored, and `index.html`
 **Where it runs.** The `Dockerfile`'s build stage runs `go run ./tools/webui` before `go build`, then
 `TestReleaseBundleIsTheUI` with `CLEARANCE_REQUIRE_UI_BUNDLE=1`, which fails the build if the embedded `index.html` is
 still the placeholder or the bundle has no `assets/`. The release workflow builds the image from that Dockerfile, so every
-released `clearance` image carries the pinned UI. CI's `web-ui` job does the same on every push (verify the pin, extract,
+released `clearance` image carries the pinned UI. CI's `web-ui` job does the same on every pull request (verify the pin, extract,
 run that test, `go build`), so a bad pin or a broken bundle fails the PR and not the release.
 
 The contract with the bundle: `index.html` is the entry; files under `assets/` have content-hashed names (cached for a

@@ -273,7 +273,7 @@ checksums from the Dockerfile), so the tests that run the real binaries run, and
 ### The plugin's release gates (W-34 F7)
 
 Unit tests fake git, helm and the core and run one render at a time, so they cannot see what a real upgrade, hostile
-parameters or a long-lived sidecar do. `.github/workflows/cmp.yaml` runs six jobs on every push and pull request (and a seventh, [`cmp-bench`](plugin-settings.md#benchmarks-w-34-p4), on pull requests only), and
+parameters or a long-lived sidecar do. `.github/workflows/cmp.yaml` runs six jobs on every pull request and on every push to `main` or a release line (and a seventh, [`cmp-bench`](plugin-settings.md#benchmarks-w-34-p4), on pull requests only), and
 `release.yaml` calls the same workflow (`cmp-gates`) on the tagged commit before it builds anything: the core image and
 the provider images need it, and every chart, the install test and the GitHub Release come after those, so **a tag whose
 plugin fails one publishes nothing**. Main's other CI (the `go` and `chart` workflows) is called the same way
