@@ -80,18 +80,23 @@ func (s *PG) personIndexes(ctx context.Context, v *Viewer) bool {
 		(len(v.Apps) == 0 || s.indexReady(ctx, AppNameIndex, &s.appNameIndex))
 }
 
-// personTasksSQL finds the tasks whose first session.open names the person. The opens that name the person are only the
-// candidates: for each of their tasks the first open of all is looked up, and that one decides. It reads at most
-// maxOpens+1 of the person's opens. Past maxOpens it looks up nothing and says so (the first column).
-func personTasksSQL(person string, maxOpens int) (string, []any) {
-	return "WITH mine AS MATERIALIZED (SELECT o.record->>'task_id' AS task FROM clearance_evidence o " +
-		"WHERE o.record->>'tool' = 'session.open' AND o.record->>'task_id' IS NOT NULL AND " + named("o", "principal", "$1") +
-		" ORDER BY o.seq LIMIT $2::int + 1), " +
-		"few AS MATERIALIZED (SELECT count(*) <= $2::int AS ok FROM mine) " +
+// personTasksSQL finds the tasks whose first session.open names the person. The tasks that the person opened at all are
+// only the candidates: for each of them the first open of all is looked up, and that one decides. It steps from one
+// task of the person to the next in the index, so how often they opened a task costs nothing. It takes at most
+// maxTasks+1 steps. Past maxTasks it looks up nothing and says so (the first column).
+func personTasksSQL(person string, maxTasks int) (string, []any) {
+	next := func(after string) string {
+		return "SELECT o.record->>'task_id' FROM clearance_evidence o " +
+			"WHERE o.record->>'tool' = 'session.open' AND o.record->>'task_id' IS NOT NULL AND " + named("o", "principal", "$1") + after +
+			" ORDER BY o.record->>'task_id' LIMIT 1"
+	}
+	return "WITH RECURSIVE mine(task, n) AS (SELECT (" + next("") + "), 1 " +
+		"UNION ALL SELECT (" + next(" AND o.record->>'task_id' > m.task") + "), m.n + 1 FROM mine m WHERE m.task IS NOT NULL AND m.n <= $2::int), " +
+		"few AS MATERIALIZED (SELECT count(task) <= $2::int AS ok FROM mine) " +
 		"SELECT (SELECT ok FROM few), " +
-		"ARRAY(SELECT t.task FROM (SELECT task FROM mine WHERE (SELECT ok FROM few) GROUP BY task) t " +
+		"ARRAY(SELECT t.task FROM (SELECT task FROM mine WHERE task IS NOT NULL AND (SELECT ok FROM few)) t " +
 		"WHERE (SELECT o.record->>'principal' FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
-		"AND o.record->>'task_id' = t.task ORDER BY o.seq LIMIT 1) = $1)", []any{person, maxOpens}
+		"AND o.record->>'task_id' = t.task ORDER BY o.seq LIMIT 1) = $1)", []any{person, maxTasks}
 }
 
 // personPageSQL is one page of Evidence for a person whose tasks are tasks: newest seq first, seq < before.
@@ -200,11 +205,11 @@ func pageForPerson(db queryer, f EvidenceFilter, v *Viewer, limit int, after *in
 
 // tasksOf is v's tasks, when they and v's other sources are at most sources; else few is false.
 func tasksOf(db queryer, v *Viewer, sources int) (tasks []string, few bool, err error) {
-	maxOpens := sources - 1 - len(v.Agents) - len(v.Apps)
-	if maxOpens < 0 {
+	maxTasks := sources - 1 - len(v.Agents) - len(v.Apps)
+	if maxTasks < 0 {
 		return nil, false, nil
 	}
-	sql, args := personTasksSQL(v.Person, maxOpens)
+	sql, args := personTasksSQL(v.Person, maxTasks)
 	err = one(db, sql, args, &few, &tasks)
 	return tasks, few, err
 }
