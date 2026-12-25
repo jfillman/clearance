@@ -379,12 +379,18 @@ readback:
   run, which folds that change again. Two causes can give a `drift` that is none: an apply that is finished but whose
   outcome is not reported yet when drift runs, and a runner clock that runs ahead of the core's. Check for both before
   you act on one. The baseline is local while this is experimental; no chain record holds it.
-- **Not built.** The evidence packet does not show applied values yet: it does not say which fields were value-checked,
-  presence-only or not checked.
+- **The record.** After each readback that was due, clean or not, and after its exceptions, the gate records what it compared as `deploy.readback`
+  ([evidence.md](evidence.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each
+  matched, or the reason the readback failed. It holds no value, digest or error text. A value a later change set is not listed.
+  The list is cut at 2,000 entries or 200 KiB, differences first. The [evidence packet](packet.md#what-the-readback-checked)
+  prints a line for each value.
+- **A refused record is a warning.** `report` and `run` name the cause and keep the readback's exit code. A core from before
+  this record refuses it with 400, and so does a provider entry whose `kinds` does not list it (403); the packet then says the
+  values were not checked. Upgrade the core before the gates, and before you add `deploy.readback` to `kinds`: an older core
+  does not start with a kind it does not know.
 
 ## What is not built
 
-- The packet's value-checked lines (SDK-11, [above](#readback-and-drift-sdk-11-experimental)).
 - The core's own check of `role-trust` and `admission` (both recorded as claimed).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.

@@ -159,6 +159,9 @@ func chainOf(ans *gate.AppliedChanges, self string, d *describe.Description) []g
 	return chain
 }
 
+// errPartial is a list of applied changes the core cut: a comparison with it could blame a change for another's work.
+var errPartial = errors.New("the core listed only part of the target's applied changes in the window: nothing is compared (fail closed)")
+
 // applied reads the target's applied changes of the gate's kind in [since, now], refusing a partial answer.
 func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target, since time.Time) (*gate.AppliedChanges, error) {
 	until := time.Now().UTC().Truncate(time.Second).Add(2 * time.Second)
@@ -170,56 +173,148 @@ func (c *gateCtx) applied(ctx context.Context, r *gate.Runner, d describe.Target
 		return nil, fmt.Errorf("reading the target's applied changes: %w", err)
 	}
 	if !ans.Complete {
-		return nil, errors.New("the core listed only part of the target's applied changes in the window: nothing is compared (fail closed)")
+		return nil, errPartial
 	}
 	return ans, nil
 }
 
-// readbackAfter is report's readback: after an applied outcome, read the target back, fold the inventory and the
-// applied changes, and file this change's own differences as digest-mismatch and those no cleared change explains as
-// untraced-apply. It returns whether anything was filed; an error is a readback that could not be made.
-func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runner, id string, d *describe.Description, stdout, stderr io.Writer) (bool, error) {
+// compared is a readback that ran: the expectation, what was read, and whether the inventory covers the whole target.
+type compared struct {
+	exp   generic.Expected
+	got   generic.Snapshot
+	whole bool
+}
+
+// readBack reads the target and folds what should be there. On an error, reason is why, from the closed list of the
+// readback's record; at is when the target was read (or would have been).
+func (c *gateCtx) readBack(ctx context.Context, deps gateDeps, r *gate.Runner, id string, d *describe.Description, stderr io.Writer) (res compared, at time.Time, reason string, err error) {
+	at = time.Now()
+	defer func() {
+		// Whatever failed when the gate's time was up failed for that.
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			reason = gate.ReadbackTimeout
+		} else if err != nil && ctx.Err() != nil {
+			reason = gate.ReadbackOther
+		}
+	}()
 	ip, err := inventoryFile(c.f.dir, id)
 	if err != nil {
-		return false, err
+		return res, at, gate.ReadbackInventoryMissing, err
 	}
 	inv, err := readSnapshot(ip)
 	if err != nil {
-		return false, fmt.Errorf("the inventory hold kept: %w (run `clearance gate hold` in this job first, with the same --dir)", err)
+		return res, at, gate.ReadbackInventoryMissing, fmt.Errorf("the inventory hold kept: %w (run `clearance gate hold` in this job first, with the same --dir)", err)
 	}
 	since, invSnap, err := inv.snapshot()
 	if err != nil {
-		return false, err
+		return res, at, gate.ReadbackInventoryMissing, err
 	}
-	got, err := c.g.Readback(ctx, deps.describe, stderr)
-	if err != nil {
-		return false, err
+	at = time.Now()
+	if res.got, err = c.g.Readback(ctx, deps.describe, stderr); err != nil {
+		var ce *generic.CommandError
+		if errors.As(err, &ce) {
+			return res, at, gate.ReadbackCommandFailed, err
+		}
+		return res, at, gate.ReadbackOutputUnreadable, err
 	}
 	ans, err := c.applied(ctx, r, d.Target, since)
+	if errors.Is(err, errPartial) {
+		return res, at, gate.ReadbackAppliedChangesIncomplete, err
+	}
 	if err != nil {
+		return res, at, gate.ReadbackAppliedChangesUnavailable, err
+	}
+	if res.exp, err = generic.Fold(invSnap, chainOf(ans, id, d)); err != nil {
+		return res, at, gate.ReadbackOther, err
+	}
+	res.whole = inv.Whole
+	return res, at, "", nil
+}
+
+// readbackRecordWait is how long the record of a readback that ran out of time gets to reach the core.
+const readbackRecordWait = 7 * time.Second
+
+// recordReadback records what the readback checked, or why it failed (deploy.readback). It holds names and results: no
+// value, no digest, no error's text. Whatever becomes of it is a warning and never changes the command's exit code.
+func (c *gateCtx) recordReadback(ctx context.Context, r *gate.Runner, id string, d *describe.Description, at time.Time, vs []generic.Checked, failed string, stderr io.Writer) {
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), readbackRecordWait)
+		defer cancel()
+	}
+	rep := gate.ReadbackReport{ChangeID: id, Description: d, At: at, Failed: failed}
+	for _, v := range vs {
+		rep.Values = append(rep.Values, gate.CheckedValue{Type: v.Item.Type, ID: v.Item.ID, Pointer: v.Pointer, Matched: v.Matched})
+	}
+	if err := r.Readback(ctx, rep); err != nil {
+		fmt.Fprintf(stderr, "clearance gate report: warning: what the readback checked is not recorded, and the evidence packet will say \"not checked\": %s\n", err)
+		return
+	}
+	if err := flushReports(ctx, r, stderr); err != nil {
+		fmt.Fprintf(stderr, "clearance gate report: warning: what the readback checked is not recorded yet; it waits in %s: %s\n", filepath.Join(c.f.dir, "outbox"), err)
+	}
+}
+
+// flushReports sends what waits in the outbox. A deploy.readback the core refused is a warning, not an error: a record
+// of what was checked never changes what a command answers.
+func flushReports(ctx context.Context, r *gate.Runner, stderr io.Writer) error {
+	err := r.Flush(ctx)
+	if err == nil {
+		return nil
+	}
+	all := []error{err}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		all = j.Unwrap()
+	}
+	var rest []error
+	for _, e := range all {
+		if rr, ok := e.(interface{ RefusedKind() string }); ok && rr.RefusedKind() == "deploy.readback" {
+			fmt.Fprintf(stderr, "clearance gate: warning: a record of what a readback checked was refused: %s\n", e)
+			continue
+		}
+		rest = append(rest, e)
+	}
+	return errors.Join(rest...)
+}
+
+// readbackAfter is report's readback: after an applied outcome, read the target back, fold the inventory and the
+// applied changes, file this change's own differences as digest-mismatch and those no cleared change explains as
+// untraced-apply, and then record what was checked (deploy.readback). The exceptions go first: a job that dies between
+// the two leaves the difference on record, and a packet that says no readback is. It returns whether anything was filed;
+// an error is a readback that could not be made, or an exception that could not be filed.
+func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runner, id string, d *describe.Description, stdout, stderr io.Writer) (bool, error) {
+	res, at, reason, err := c.readBack(ctx, deps, r, id, d, stderr)
+	if err != nil {
+		c.recordReadback(ctx, r, id, d, at, nil, reason, stderr)
 		return false, err
 	}
-	exp, err := generic.Fold(invSnap, chainOf(ans, id, d))
+	f := generic.Compare(id, res.exp, res.got, generic.Scope{Whole: res.whole})
+	err = c.fileDifferences(ctx, r, id, d, f, stderr)
+	c.recordReadback(ctx, r, id, d, at, generic.CheckedValues(id, res.exp, res.got), "", stderr) // also when an exception was refused
 	if err != nil {
-		return false, err
+		return true, err
 	}
-	f := generic.Compare(id, exp, got, generic.Scope{Whole: inv.Whole})
 	if f.Clean() {
-		fmt.Fprintf(stdout, "%s readback matched: %d item(s) read back\n", id, len(got))
+		fmt.Fprintf(stdout, "%s readback matched: %d item(s) read back\n", id, len(res.got))
 		return false, nil
 	}
+	return true, flushReports(ctx, r, stderr)
+}
+
+// fileDifferences files a readback's differences: a digest-mismatch for the change's own, an untraced-apply for the rest.
+func (c *gateCtx) fileDifferences(ctx context.Context, r *gate.Runner, id string, d *describe.Description, f generic.Findings, stderr io.Writer) error {
 	dest := gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}
 	target := d.Subject.Kind + ":" + d.Subject.Root
 	if len(f.Mismatch) > 0 {
 		b, err := generic.Body("digest-mismatch", f.Mismatch)
 		if err != nil {
-			return false, err
+			return err
 		}
 		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest, ChangeID: id,
 			Result: "readback after the apply: the target is not what this change was cleared to make it", Detail: b.Detail,
 			Addresses: b.Addresses, DetectedAt: time.Now()}
 		if err := r.DigestMismatch(ctx, rep, b.Expected, b.Observed); err != nil {
-			return true, err
+			return err
 		}
 		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) in this change's own items: recorded a digest-mismatch exception (%s)\n",
 			len(f.Mismatch), strings.Join(b.Addresses, ", "))
@@ -227,18 +322,18 @@ func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runn
 	if len(f.Untraced) > 0 {
 		b, err := generic.Body("untraced-apply", f.Untraced)
 		if err != nil {
-			return true, err
+			return err
 		}
 		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest,
 			Result: "readback after the apply: a difference no cleared change explains", Detail: b.Detail + " (the writer is unknown: a readback cannot see who wrote)",
 			Addresses: b.Addresses, DetectedAt: time.Now()}
 		if err := r.UntracedApply(ctx, rep, "unknown"); err != nil {
-			return true, err
+			return err
 		}
 		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) no cleared change explains: recorded an untraced-apply exception (%s)\n",
 			len(f.Untraced), strings.Join(b.Addresses, ", "))
 	}
-	return true, r.Flush(ctx)
+	return nil
 }
 
 // ---- drift ----
@@ -348,7 +443,7 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 		if err := r.Drift(tctx, rep, b.Addresses, nil); err != nil {
 			return exitFor(name, err, stderr)
 		}
-		if err := r.Flush(tctx); err != nil {
+		if err := flushReports(tctx, r, stderr); err != nil {
 			fmt.Fprintf(stderr, "clearance %s: the drift is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
 			return exitDenied
 		}

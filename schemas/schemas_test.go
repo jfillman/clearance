@@ -2,6 +2,7 @@ package schemas
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -77,5 +78,44 @@ func TestTheChangeSummaryDeclaresOwnerMissing(t *testing.T) {
 	p, ok := s.Props["change"].Properties["ownerMissing"]
 	if !ok || p.Const == nil || !*p.Const {
 		t.Fatalf("change.ownerMissing is not declared const true: %+v", s.Props["change"])
+	}
+}
+
+// TestTheReadbackObjectIsClosed: neither the readback object of a deploy.readback (revision 17) nor an entry of its list
+// declares a member for a value, a digest or free text, and neither takes one that is not declared. The closed lists are
+// held to the core's in internal/server (TestTheReadbackListsAreTheSchemas).
+func TestTheReadbackObjectIsClosed(t *testing.T) {
+	type object struct {
+		Additional *bool                      `json:"additionalProperties"`
+		Props      map[string]json.RawMessage `json:"properties"`
+	}
+	var s struct {
+		Props struct {
+			Readback json.RawMessage `json:"readback"`
+		} `json:"properties"`
+	}
+	var rb object
+	var values struct {
+		Items object `json:"items"`
+	}
+	if err := json.Unmarshal(EvidenceV1, &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(s.Props.Readback, &rb); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rb.Props["values"], &values); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		o    object
+		want []string
+	}{
+		"readback": {rb, []string{"at", "reason", "status", "truncated", "values"}},
+		"entry":    {values.Items, []string{"check", "id", "matched", "pointer", "type"}},
+	} {
+		if got := slices.Sorted(maps.Keys(c.o.Props)); !slices.Equal(got, c.want) || c.o.Additional == nil || *c.o.Additional {
+			t.Errorf("%s: members %v (open: %v), want only %v", name, got, c.o.Additional, c.want)
+		}
 	}
 }

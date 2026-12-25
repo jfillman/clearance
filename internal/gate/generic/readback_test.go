@@ -379,3 +379,80 @@ func TestReadbackSensitivePointerRefusesAValue(t *testing.T) {
 		}
 	}
 }
+
+// CheckedValues lists what the readback compared in expectations this change set, and nothing else: not a field the
+// change did not declare, not an item the inventory explains, and not a value a later change set again.
+func TestCheckedValuesAreThisChangesOwn(t *testing.T) {
+	inv := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}, tbl: {"/checksum": "t0", "/owner": "w0"}})
+	self := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{
+		{Type: tbl.Type, ID: tbl.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "t1", "/password": Present, "/size": "s1"}},
+		{Type: other.Type, ID: other.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "o1"}},
+	}}
+	later := AppliedChange{ID: "ch-b", Seq: 6, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "update",
+		ValueDigests: map[string]string{"/size": "s2"}}}}
+	exp := mustFold(t, inv, self, later)
+	list := func(who string, got Snapshot) []string {
+		out := []string{}
+		for _, c := range CheckedValues(who, exp, got) {
+			out = append(out, fmt.Sprintf("%s#%s presence=%t matched=%t", c.Item, c.Pointer, c.Presence, c.Matched))
+		}
+		return out
+	}
+	got := snap(map[ItemKey]map[string]string{view: {"/checksum": "vX"}, tbl: {"/checksum": "tX", "/owner": "w9", "/password": Present, "/size": "s2"}})
+	want := []string{"versioned/1#/checksum presence=false matched=false", "versioned/1#/password presence=true matched=true",
+		"versioned/2#/checksum presence=false matched=false"} // versioned/2 is not there
+	if l := list("ch-a", got); !reflect.DeepEqual(l, want) {
+		t.Errorf("ch-a checked\n%s\nwant\n%s", strings.Join(l, "\n"), strings.Join(want, "\n"))
+	}
+	if l := list("ch-b", got); !reflect.DeepEqual(l, []string{"versioned/1#/size presence=false matched=true"}) {
+		t.Errorf("ch-b checked %v", l)
+	}
+	// An item a later change deleted is that change's: nothing of it was checked for this one.
+	exp = mustFold(t, inv, self, AppliedChange{ID: "ch-c", Seq: 7, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "delete"}}})
+	if l := list("ch-a", got); !reflect.DeepEqual(l, want[2:]) {
+		t.Errorf("after a delete: %v", l)
+	}
+}
+
+// A field the change holds as present is compared by presence whatever the readback gives for it: one that maps the
+// field to its value has hashed a secret, and that digest is in no difference and so in no exception.
+func TestAReadbackThatHashedASensitiveFieldKeepsTheDigest(t *testing.T) {
+	const digest = "0f4a0000000000000000000000000000000000000000000000000000000000ff"
+	self := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "create",
+		ValueDigests: map[string]string{"/checksum": "t1", "/password": Present}}}}
+	exp := mustFold(t, Snapshot{}, self)
+	got := snap(map[ItemKey]map[string]string{tbl: {"/checksum": "tX", "/password": digest}})
+	f := Compare("ch-a", exp, got, whole)
+	if a := addrs(f.Mismatch); !reflect.DeepEqual(a, []string{"versioned/1#/checksum"}) {
+		t.Errorf("mismatch %v", a)
+	}
+	b, err := Body("digest-mismatch", f.Mismatch)
+	if err != nil || strings.Contains(fmt.Sprintf("%+v", b), digest) {
+		t.Errorf("the exception carries the secret's digest: %+v %v", b, err)
+	}
+	for _, c := range CheckedValues("ch-a", exp, got) {
+		if c.Pointer == "/password" && (!c.Presence || !c.Matched) {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
+// Readback says which of its two steps failed: the command, or reading what it gave.
+func TestReadbackErrorNamesTheStep(t *testing.T) {
+	g, err := Parse([]byte(fmt.Sprintf(readbackGate, "", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Dir = t.TempDir()
+	g.Config.Readback.Command, g.Config.Readback.Input = []string{"read-it"}, ""
+	run := func(out string, err error) Runner {
+		return func(context.Context, string, []string, io.Writer) ([]byte, error) { return []byte(out), err }
+	}
+	var ce *CommandError
+	if _, err := g.Readback(context.Background(), run(`{"items": []}`, errors.New("exit status 1")), io.Discard); !errors.As(err, &ce) {
+		t.Errorf("a failed command: %v", err)
+	}
+	if _, err := g.Readback(context.Background(), run(`not json`, nil), io.Discard); err == nil || errors.As(err, &ce) {
+		t.Errorf("an unreadable output: %v", err)
+	}
+}
