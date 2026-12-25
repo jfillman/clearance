@@ -140,6 +140,7 @@ hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py
   - tools/docs/hooks_map.py
+  - tools/docs/hooks_looks.py
 extra_css:
   - stylesheets/clearance.css
 extra_javascript:

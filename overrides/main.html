@@ -1,0 +1,11 @@
+{#- Material's base template with the light and dark switch (DOC-20): the stored choice is applied in <head>, before
+    anything is drawn, and the switch is put into the header as soon as the header is parsed. -#}
+{% extends "base.html" %}
+{% block extrahead %}
+  {{ super() }}
+  {% include "partials/clr-scheme-head.html" %}
+{% endblock %}
+{% block header %}
+  {{ super() }}
+  {% include "partials/clr-scheme-switch.html" %}
+{% endblock %}
