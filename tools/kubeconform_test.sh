@@ -1,44 +1,41 @@
 #!/usr/bin/env bash
-# Tests of kubeconform.sh with a fake kubeconform: only a failed download is tried again.
+# Tests of kubeconform.sh with the real kubeconform (KUBECONFORM, or the one on PATH), and no network: the proxy it is
+# given does not exist, so a download would fail.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d)"
-trap 'rm -r "$tmp"' EXIT
-# The fake prints the file named by its call's number and fails unless that file holds only a summary.
-cat > "$tmp/fake" <<'F'
-#!/usr/bin/env bash
-n=$(( $(cat "$FAKE/calls") + 1 )); echo "$n" > "$FAKE/calls"
-cat > "$FAKE/stdin.$n"
-cat "$FAKE/$n"
-! grep -qE 'is invalid|failed' "$FAKE/$n"
-F
-chmod +x "$tmp/fake"
-ok='Summary: 1 resource found parsing stdin - Valid: 1, Invalid: 0, Errors: 0, Skipped: 0'
-bad='stdin - Service a is invalid: problem validating schema.'
-down='stdin - Service a failed validation: failed downloading schema at https://example.com/service-v1.json: timeout'
-other='stdin - Widget a failed validation: could not find schema for Widget'
+log="$(mktemp)"
+trap 'rm "$log"' EXIT
+export HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1
 fails=0
-check() { # name, want status, want calls, then the output of each call
-  local name="$1" want="$2" calls="$3" rc=0 i=0 out
-  shift 3
-  export FAKE="$tmp/case"
-  mkdir -p "$FAKE"; echo 0 > "$FAKE/calls"
-  for out in "$@"; do i=$((i + 1)); printf '%s\n' "$out" > "$FAKE/$i"; done
-  echo 'kind: Service' | KUBECONFORM="$tmp/fake" KUBECONFORM_RETRY_DELAY=0 "$here/kubeconform.sh" > "$FAKE/log" 2>&1 || rc=$?
-  if [ "$rc" = "$want" ] && [ "$(cat "$FAKE/calls")" = "$calls" ] && [ "$(cat "$FAKE/stdin.$calls")" = 'kind: Service' ]; then
-    echo "ok   $name"
+check() { # name, want status, a line the output must have, the manifests
+  local rc=0
+  printf '%s' "$4" | "$here/kubeconform.sh" > "$log" 2>&1 || rc=$?
+  if [ "$rc" = "$2" ] && grep -qF -- "$3" "$log"; then
+    echo "ok   $1"
   else
-    echo "FAIL $name: status $rc (want $want), $(cat "$FAKE/calls") calls (want $calls)"; cat "$FAKE/log"; fails=1
+    echo "FAIL $1: status $rc (want $2), and the output must have: $3"; cat "$log"; fails=1
   fi
-  rm -r "$FAKE"
 }
-check "valid" 0 1 "$ok"
-check "an invalid object fails at the first try" 1 1 "$bad" "$ok"
-check "a failed download is tried again" 0 2 "$down" "$ok"
-check "three failed downloads fail" 1 3 "$down" "$down" "$down" "$ok"
-check "an invalid object beside a failed download fails at the first try" 1 1 "$bad"$'\n'"$down" "$ok"
-check "an invalid object found on the second try fails" 1 2 "$down" "$bad" "$ok"
-check "a schema that does not exist is not tried again" 1 1 "$other" "$ok"
-rc=0; KUBECONFORM="$tmp/fake" "$here/kubeconform.sh" < /dev/null > /dev/null 2>&1 || rc=$?
-if [ "$rc" = 1 ]; then echo "ok   no manifests is a failure"; else echo "FAIL no manifests: status $rc"; fails=1; fi
+account='{apiVersion: v1, kind: ServiceAccount, metadata: {name: a}}'
+check "a kind of Kubernetes" 0 "Valid: 1, Invalid: 0, Errors: 0, Skipped: 0" "$account"
+check "a kind of another project" 0 "Valid: 1, Invalid: 0, Errors: 0, Skipped: 0" \
+  '{apiVersion: monitoring.coreos.com/v1, kind: PrometheusRule, metadata: {name: a}, spec: {groups: []}}'
+check "an unknown field is invalid" 1 "is invalid: " '{apiVersion: v1, kind: ServiceAccount, metadata: {name: a}, sepc: {}}'
+check "a wrong type is invalid" 1 "is invalid: " \
+  '{apiVersion: monitoring.coreos.com/v1, kind: PrometheusRule, metadata: {name: a}, spec: {groups: 5}}'
+check "a kind with no schema here fails" 1 "tools/schemas/fetch.sh <apiVersion> <Kind>" \
+  '{apiVersion: example.com/v1, kind: Widget, metadata: {name: a}}'
+check "a kind with no schema fails beside a valid one" 1 "Valid: 1, Invalid: 0, Errors: 1, Skipped: 0" \
+  "$account"$'\n---\n''{apiVersion: example.com/v1, kind: Widget, metadata: {name: a}}'
+check "a CustomResourceDefinition is skipped" 0 "Skipped: 1" \
+  '{apiVersion: apiextensions.k8s.io/v1, kind: CustomResourceDefinition, metadata: {name: a}}'
+check "a CustomResourceDefinition of another version is not skipped" 1 "could not find schema" \
+  '{apiVersion: apiextensions.k8s.io/v1beta1, kind: CustomResourceDefinition, metadata: {name: a}}'
+# A newer Kubernetes version with no schemas fetched for it fails, and is not checked against the old ones.
+newer="$(mktemp -d)"
+cp -R "$here/schemas/." "$newer"
+sed 's/^KUBERNETES_VERSION=.*/KUBERNETES_VERSION=1.99.0/' "$here/schemas/versions.env" > "$newer/versions.env"
+KUBECONFORM_SCHEMAS="$newer" check "a new Kubernetes version without its schemas fails" 1 "tools/schemas/fetch.sh" "$account"
+rm -r "$newer"
+check "no manifests is a failure" 1 "no manifests on stdin" ""
 exit "$fails"

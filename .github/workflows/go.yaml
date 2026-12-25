@@ -1,7 +1,10 @@
 name: go
 # release.yaml also calls this workflow (workflow_call, `go-gates`) on the tagged commit: no image is built until it passes.
 on:
+  # A pull request runs this once, through pull_request: a push run on its branch would only repeat it. A branch without a
+  # pull request gets no run (open a draft for one), and a tag runs this through release.yaml.
   push:
+    branches: [main, "release/**"]
   pull_request:
   workflow_call:
 jobs:
@@ -119,7 +122,7 @@ jobs:
       # Fuzz the parsers (section 12): every Fuzz* target in the module, 10s each (tools/fuzz-all.sh finds them), but
       # the plugin's path and parameter targets, which cmp.yaml's cmp-fuzz job runs for 30s each. A pull request fuzzes
       # only the targets its change can reach (tools/fuzz-changed.sh), so a find in untouched code does not fail it;
-      # pushes and release calls fuzz everything, and fuzz-nightly.yaml fuzzes everything for longer (A-98).
+      # main, release lines and release calls fuzz everything, and fuzz-nightly.yaml fuzzes everything for longer (A-98).
       - if: github.event_name != 'pull_request'
         run: tools/fuzz-all.sh 10s
         env:

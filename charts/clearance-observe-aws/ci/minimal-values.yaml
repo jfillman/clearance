@@ -1,6 +1,6 @@
 account: "111122223333"
-coreURL: http://clearance.hangar-dev.local
-apiURL: http://clearance-api.hangar-dev.local
+coreURL: http://clearance.example.com
+apiURL: http://clearance-api.example.com
 queueURL: https://sqs.us-east-1.amazonaws.com/111122223333/observe-aws
 environment: lab
 aws:
@@ -14,10 +14,10 @@ workspaces:
   - {name: default, key: network/lab/terraform.tfstate, bucket: example-tfstate-111122223333, dir: /work/network/lab, env: lab}
 networkPolicy:
   enabled: true
-  clearanceCIDRs: [192.168.1.72/32]
+  clearanceCIDRs: [192.0.2.10/32]
 hostAliases:
-  - ip: 192.168.1.72
-    hostnames: [clearance.hangar-dev.local, clearance-api.hangar-dev.local]
+  - ip: 192.0.2.10
+    hostnames: [clearance.example.com, clearance-api.example.com]
 ruleset:
   applyRoles: [arn:aws:iam::111122223333:role/hangar-lab-apply]
   ssoAdminRoles: ["arn:aws:iam::111122223333:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_Admin_*"]

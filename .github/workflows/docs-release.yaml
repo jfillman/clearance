@@ -1,0 +1,47 @@
+name: docs-release
+# Publishes the docs site again when the release GitHub marks as latest is not the one the site names (/release.txt).
+# It looks when the release workflow ends, once an hour, and when started by hand.
+# There is no `release` trigger, because it would miss both cases: a release from main is created with GITHUB_TOKEN,
+# whose events start no workflow; and a patch release marked latest by hand would read this file at its own tag, where
+# a line cut earlier does not have it. All three triggers below read it from the default branch.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docs-release
+  cancel-in-progress: false
+jobs:
+  docs-release:
+    if: github.repository == 'jfillman/clearance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # starts docs.yaml
+    steps:
+      - name: Compare the latest release with the one the site names
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: https://docs.clearancehq.dev/release.txt
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test -n "$latest"
+          code=$(curl -sS --retry 3 --max-time 20 -o site.txt -w '%{http_code}' "$SITE")
+          case "$code" in
+            200) site=$(head -c 100 site.txt | tr -cd '0-9A-Za-z.-') ;;
+            404) site=none ;; # a site published before release.txt existed
+            *) echo "::error::$SITE answered $code"; exit 1 ;;
+          esac
+          echo "latest release: $latest; the site names: $site"
+          if [ "$latest" = "$site" ]; then exit 0; fi
+          running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow docs.yaml --branch main --limit 10 \
+            --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$running" != 0 ]; then echo "a docs run on main is under way; the next check looks again"; exit 0; fi
+          gh workflow run docs.yaml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "started docs.yaml on main"

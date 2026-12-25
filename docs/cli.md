@@ -146,7 +146,7 @@ release that carries `awaiting=me` and `/v1/whoami`.
 What upgrading to a release changes and what must go first (N-6d):
 
 ```
-clearance upgrade check --to v0.60.0 --url https://clearance.example.com --token-file /path/to/token \
+clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file /path/to/token \
   --provider argocd-agent=0.58.0 --provider observe-k8s=0.58.0
 ```
 
