@@ -104,7 +104,8 @@ STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversati
 3. The steps in order. For each: the command, what to see after it, and how to go back. Start with the namespace and
    the Secrets; then review and merge; then the bootstrap; then Synced and Healthy, and `clearance chain verify`; then
    a backup that was restored once; then what is in later/, one at a time.
-4. How to upgrade and how to roll back, and when a rollback needs the backup.
+4. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
+   is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
 5. If later/ has the gate: how to move from warn to enforce. Three changes, each merged alone, after people have read
    the warnings: grantExpiry.enforce true, then gate.enforce true, then remove CLEARANCE_CMP_MODE. Back: the reverse.
 Commit on the branch. Then tell me: the branch, the files, the open points, and the first step for a person. If a point is
