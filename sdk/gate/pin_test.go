@@ -103,6 +103,54 @@ func issue(t *testing.T, s *token.KeySigner, id string, d Description) *TokenVie
 	return tv
 }
 
+// A pushed merge commit (no pull request) whose manifest tree was cleared on its pull request: the token names that
+// request's head and verifies. The commit is still compared everywhere else, and the rest is compared here too.
+func TestVerifyTokenOfAMergeCommitWhoseTreeWasCleared(t *testing.T) {
+	a := newSigner(t)
+	srv, _ := keysServer(t, a)
+	r := pinnedRunner(t, srv.URL, []*ecdsa.PublicKey{a.Public()}, nil)
+	cleared := Description{
+		Subject: Subject{Kind: KindManifestTree, Version: 1, Root: strings.Repeat("ab", 32)},
+		Target:  Target{Scope: "cluster-a", Environment: "prod", App: "web"},
+		Source:  Source{Repo: "example/web", Commit: head('c'), PR: 3},
+	}
+	for name, c := range map[string]struct {
+		token, described func(*Description) // edits of cleared; described also moves to the merge commit
+		ok               bool
+	}{
+		"merge commit":            {ok: true},
+		"with a pull request":     {described: func(d *Description) { d.Source.PR = 3 }},
+		"another tree":            {described: func(d *Description) { d.Subject.Root = strings.Repeat("cd", 32) }},
+		"another app":             {described: func(d *Description) { d.Target.App = "api" }},
+		"another environment":     {described: func(d *Description) { d.Target.Environment = "dev" }},
+		"another cluster":         {described: func(d *Description) { d.Target.Scope = "cluster-b" }},
+		"another repository":      {described: func(d *Description) { d.Source.Repo = "example/other" }},
+		"a kind from a pack":      {token: func(d *Description) { d.Subject.Kind = "dns-record" }, described: func(d *Description) { d.Subject.Kind = "dns-record" }},
+		"a placeholder tree":      {token: zeroRoot, described: zeroRoot},
+		"a token of another kind": {token: func(d *Description) { d.Subject.Kind = "dns-record" }},
+	} {
+		tok, d := cleared, cleared
+		if c.token != nil {
+			c.token(&tok)
+		}
+		d.Source.Commit, d.Source.PR = head('d'), 0
+		if c.described != nil {
+			c.described(&d)
+		}
+		_, err := r.VerifyToken(context.Background(), "ch-1", &d, issue(t, a, "ch-1", tok))
+		if c.ok != (err == nil) || (err != nil && !errors.Is(err, ErrDigestMismatch)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	plan := Description{Subject: Subject{Kind: KindTerraformPlan, Version: 1, Root: strings.Repeat("ab", 32)}, Target: cleared.Target,
+		Source: Source{Repo: "example/web", Commit: head('d')}}
+	if _, err := r.VerifyToken(context.Background(), "ch-1", &plan, issue(t, a, "ch-1", cleared)); !errors.Is(err, ErrDigestMismatch) {
+		t.Errorf("a terraform plan: %v", err)
+	}
+}
+
+func zeroRoot(d *Description) { d.Subject.Root = strings.Repeat("0", 64) }
+
 func thumb(t *testing.T, s *token.KeySigner) string {
 	t.Helper()
 	kid, err := token.KeyID(s.Public())

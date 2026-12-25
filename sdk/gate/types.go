@@ -102,7 +102,9 @@ type Provenance struct {
 type Grant struct {
 	ChangeID string // "" when the change was never registered
 	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
-	// Claims are the verified token's claims; nil when Degraded.
+	// Claims are the verified token's claims; nil when Degraded. For a manifest tree described without a pull request,
+	// Claims.Subjects.Commit can be the head of the pull request that cleared the tree, not the commit described: apply
+	// what was described, never a checkout of the token's commit.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
 	Token *TokenView

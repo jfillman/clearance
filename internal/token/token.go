@@ -325,6 +325,16 @@ type Expect struct {
 	Kind string
 }
 
+// emptyDigest is sha256 of nothing: the tree of an empty render.
+const emptyDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+// Placeholder says whether a sha256 (bare or "sha256:") is no digest of anything: 64 copies of one hex digit, or the
+// digest of nothing. The core never looks a change up by such a tree, and a gate never relies on one alone.
+func Placeholder(digest string) bool {
+	d := strings.TrimPrefix(digest, "sha256:")
+	return d == emptyDigest || (len(d) == 64 && strings.Count(d, d[:1]) == 64)
+}
+
 // Options are a verification's inputs. Issuer is required.
 type Options struct {
 	Issuer string
