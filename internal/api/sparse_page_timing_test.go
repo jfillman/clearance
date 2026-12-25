@@ -8,6 +8,7 @@ package api
 // timing fails it.
 
 import (
+	"log/slog"
 	"os"
 	"reflect"
 	"slices"
@@ -43,7 +44,8 @@ func TestSparsePageTiming(t *testing.T) {
 	for _, shape := range shapes {
 		t.Run(shape.name, func(t *testing.T) {
 			dsn := newDB(t)
-			st, err := pg.Open(bg, dsn, pg.Options{Logger: quiet})
+			// The store logs how long each index build takes: an operator with a long chain will ask.
+			st, err := pg.Open(bg, dsn, pg.Options{Logger: slog.New(slog.NewTextHandler(t.Output(), nil))})
 			if err != nil {
 				t.Fatal(err)
 			}
