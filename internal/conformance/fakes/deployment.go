@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/conformance"
+	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/gate/render"
 )
 
 // Deployment is a fake deployment provider, a deployment gate's shape (the Argo CD gate, the Terraform gate):
@@ -24,6 +26,9 @@ type Deployment struct {
 	// WaitTimeoutClears is the broken variant of a gate: when its wait for a decision ends (WaitMS), it applies as if
 	// the change were cleared.
 	WaitTimeoutClears bool
+	// UnsortedTree is the broken variant of a gate's tree/1: it hashes the lines in the order the objects come,
+	// without sorting them.
+	UnsortedTree bool
 
 	*control
 }
@@ -38,7 +43,36 @@ func NewDeployment(name, version string) *Deployment {
 	roles := []string{conformance.RoleDeployment, conformance.RoleGate}
 	p.control = newControl(conformance.Info{Name: name, Version: version, Roles: roles, Outage: holdEveryTier}, roles...)
 	p.flow = p.deploy
+	p.Roots(map[string]RootFunc{describe.RootTree1: p.treeRoot})
 	return p
+}
+
+// treeRoot is the fake's tree/1: render.TreeDigest of the artifact's objects. It is there for the root route only: the
+// fake's own flow hashes its artifact plainly. A real gate serves the function its flow uses.
+func (p *Deployment) treeRoot(artifact []byte) (string, error) {
+	if p.UnsortedTree {
+		return unsortedTreeRoot(artifact)
+	}
+	set := render.Set{}
+	if err := render.Add(set, artifact); err != nil {
+		return "", err
+	}
+	return render.TreeDigest(set), nil
+}
+
+// unsortedTreeRoot is tree/1 without its sort: one line per document, in document order.
+func unsortedTreeRoot(artifact []byte) (string, error) {
+	var lines []string
+	for _, doc := range strings.Split(string(artifact), "\n---\n") {
+		set := render.Set{}
+		if err := render.Add(set, []byte(doc)); err != nil {
+			return "", err
+		}
+		for k, d := range set {
+			lines = append(lines, strings.Join(k[:], "/")+":"+render.ObjectDigest(d))
+		}
+	}
+	return sha256hex(strings.Join(lines, "\n")), nil
 }
 
 // Handler serves the conformance control interface.

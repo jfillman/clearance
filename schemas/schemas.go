@@ -65,6 +65,16 @@ var AgentDefinitionV1 []byte
 //go:embed gate.schema.json
 var GateV1 []byte
 
+// TreeVectorsV1 and PlanVectorsV1 are schemas/vectors/tree-v1.json and plan-v1.json: the golden vectors of the tree/1
+// and plan/1 root functions, which the conformance suite runs through a gate (gate.root-vectors). A released case
+// never changes.
+var (
+	//go:embed vectors/tree-v1.json
+	TreeVectorsV1 []byte
+	//go:embed vectors/plan-v1.json
+	PlanVectorsV1 []byte
+)
+
 // SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version: the
 // four SDK-1 published and the agent-definition schema. TestTheSchemaIDsComeFromTheBase holds each file's $id to
 // SchemaID, and -update rewrites it.

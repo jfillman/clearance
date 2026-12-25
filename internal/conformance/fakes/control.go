@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -23,6 +24,9 @@ import (
 // flowTimeout bounds one apply's whole flow (a deployment provider polling a held change).
 const flowTimeout = 2 * time.Minute
 
+// RootFunc is a gate's root function over an artifact's bytes: what the control interface's root route runs.
+type RootFunc func(artifact []byte) (string, error)
+
 // control is the conformance control interface over a role's flow: it takes an apply, runs flow in the background,
 // and serves the status flow reports.
 type control struct {
@@ -30,6 +34,7 @@ type control struct {
 	roles  []string
 	flow   func(ctx context.Context, a conformance.ApplyRequest, set func(func(*conformance.Status)))
 	client *http.Client
+	roots  map[string]RootFunc
 
 	mu      sync.Mutex
 	applies map[string]*conformance.Status
@@ -50,8 +55,40 @@ func (c *control) handler() http.Handler {
 		writeJSON(w, http.StatusOK, c.info)
 	})
 	mux.HandleFunc("POST "+conformance.PathApply, c.apply)
+	mux.HandleFunc("POST "+conformance.PathRoot, c.root)
 	mux.HandleFunc("GET "+conformance.PathApplies+"{id}", c.status)
 	return mux
+}
+
+// Roots declares the root functions the gate offers (info.rootFns) and serves them on the root route. Call it before
+// the interface is served. Each is the function the gate uses in production.
+func (c *control) Roots(fns map[string]RootFunc) {
+	c.roots = fns
+	c.info.RootFns = slices.Sorted(maps.Keys(fns))
+}
+
+// root answers PathRoot: it runs one root function and nothing else.
+func (c *control) root(w http.ResponseWriter, r *http.Request) {
+	fn, artifact, err := conformance.DecodeRoot(r.Body)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, conformance.ErrTooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	f, ok := c.roots[fn]
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this gate does not offer " + fn})
+		return
+	}
+	root, err := f(artifact)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, conformance.RootResponse{Root: root})
 }
 
 // Close stops every flow in flight and waits for them.
