@@ -1,0 +1,43 @@
+name: image-licenses
+# Builds every image the release publishes (the list is release.yaml's) for linux/amd64, without pushing, and checks that
+# each carries in /licenses a licence text for every module its programs were built from (tools/image-licenses.sh). Not a
+# required check; it runs when something an image's texts depend on changes.
+on:
+  pull_request:
+    paths:
+      - "**/Dockerfile"
+      - "**/go.mod"
+      - "**/go.sum"
+      - web-ui.lock
+      - LICENSE
+      - NOTICE
+      - .dockerignore
+      - tools/licenses/**
+      - tools/image-licenses.sh
+      - .github/workflows/release.yaml
+      - .github/workflows/image-licenses.yaml
+  push:
+    branches: [main]
+    paths:
+      - "**/Dockerfile"
+      - "**/go.mod"
+      - "**/go.sum"
+      - web-ui.lock
+      - LICENSE
+      - NOTICE
+      - .dockerignore
+      - tools/licenses/**
+      - tools/image-licenses.sh
+      - .github/workflows/release.yaml
+      - .github/workflows/image-licenses.yaml
+permissions:
+  contents: read
+jobs:
+  image-licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - run: tools/image-licenses.sh

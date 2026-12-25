@@ -28,15 +28,20 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false \
       -ldflags "-s -w -buildid= -X main.version=${VERSION}" -o /out/clearance-docs .
+# The licence texts of everything linked into the image's programs (tools/licenses); it fails for a module that has none.
+COPY LICENSE NOTICE tools/licenses/main.go /licensing/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run /licensing/main.go -out /out/licenses -root /licensing -goos $TARGETOS -goarch $TARGETARCH .
 
 FROM ${BASE_IMAGE}
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="clearance-docs" \
       org.opencontainers.image.description="Clearance's docs as an MCP server on stdio (experimental)" \
       org.opencontainers.image.source="https://github.com/jfillman/clearance" \
-      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/clearance-docs /clearance-docs
+COPY --from=build /out/licenses /licenses
 USER 65532:65532
 ENTRYPOINT ["/clearance-docs"]
 CMD ["mcp"]
