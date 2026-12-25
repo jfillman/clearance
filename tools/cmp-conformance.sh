@@ -296,7 +296,7 @@ echo "$doctor" | grep -Eq '^ok +core-auth' && ok "doctor: the core accepted the 
 
 # ---- the Applications -----------------------------------------------------------------------------------------------
 step "the Applications"
-app() { # NAME PARAMS_YAML: an Application whose only source is the plugin, over the gitops repository
+app() { # NAME PARAMS_YAML [RETRIES]: an Application whose only source is the plugin, over the gitops repository
   cat <<Y
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -307,7 +307,9 @@ spec:
   destination: {server: https://kubernetes.default.svc, namespace: conf-$1}
   syncPolicy:
     automated: {}
-    syncOptions: [CreateNamespace=true]
+    syncOptions: [CreateNamespace=true]${3:+
+    retry:
+      limit: $3}
   source:
     repoURL: $gitops_url
     targetRevision: main
@@ -360,9 +362,10 @@ condition_has() {
   done
 }
 
-# A cleared render: synced, Healthy, and the objects carry the change the double cleared.
-cleared() { # APP CONFIGMAP GREETING [CHANGE]
-  local a="$1" change="${4:-chg-smoke}" sync health
+# Synced and Healthy, with the rendered ConfigMap applied. Its objects carry the change the double cleared, or, when they
+# were rendered while the change was held (HELD given), their hash and no change: only a cleared render names one.
+cleared() { # APP CONFIGMAP GREETING [HELD]
+  local a="$1" held="${4:-}" sync health
   while :; do
     sync="$(field "$a" '{.status.sync.status}')"; health="$(field "$a" '{.status.health.status}')"
     [ "$sync" = Synced ] && [ "$health" = Healthy ] && break
@@ -373,7 +376,12 @@ cleared() { # APP CONFIGMAP GREETING [CHANGE]
   local cm
   cm="$(kubectl -n "conf-$a" get configmap "$2" -o json 2>/dev/null)"
   echo "$cm" | grep -q "\"greeting\": \"$3\"" && ok "$a: ConfigMap $2 has greeting=$3" || bad "$a: ConfigMap $2 is missing or lacks greeting=$3"
-  echo "$cm" | grep -q "\"$change\"" && ok "$a: its objects are stamped with the cleared change" || bad "$a: the ConfigMap carries no stamp of the cleared change"
+  if [ -z "$held" ]; then
+    echo "$cm" | grep -q '"chg-smoke"' && ok "$a: its objects are stamped with the cleared change" || bad "$a: the ConfigMap carries no stamp of the cleared change"
+    return
+  fi
+  echo "$cm" | grep -Eq '"[a-z.-]+/rendered": "[0-9a-f]{64}"' && ok "$a: its objects are stamped with their hash" || bad "$a: the ConfigMap carries no hash"
+  echo "$cm" | grep -Eq '"[a-z.-]+/grant": ' && bad "$a: rendered while held, but stamped with a change" || ok "$a: rendered while held, so stamped with no change"
 }
 # A failed render: its ComparisonError's message carries CODE, and no code of another class.
 refused() { # APP CODE OTHER_CLASSES_REGEX
@@ -449,7 +457,11 @@ run_doctor "netns core-tls"
 echo "$doctor" | grep -Eq '^ok +trusted-key' && ok "doctor: the core serves the trusted key" || bad "doctor: trusted-key is not ok"
 
 trusted_apps="trusted no-token other-key other-tree held held-other-key"
-for a in $trusted_apps; do app "$a" "$(chart_params "$charts_url")"; done > "$work/trusted.yaml"
+# held-other-key's sync must end as failed: no retries, or Argo CD's automated sync tries five more times and stays Running.
+for a in $trusted_apps; do
+  retries=""; [ "$a" = held-other-key ] && retries=0
+  app "$a" "$(chart_params "$charts_url")" "$retries"
+done > "$work/trusted.yaml"
 apps_deadline=$((SECONDS + timeout))
 kubectl apply -f "$work/trusted.yaml" > /dev/null || die "cannot create the Applications"
 ok "6 Applications created"
@@ -478,7 +490,7 @@ waiting held-other-key
 for a in held held-other-key; do
   in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null && ok "$a: its change is cleared" || bad "$a: the double did not clear its change"
 done
-cleared held held-config from-the-chart-parameters chg-held-held
+cleared held held-config from-the-chart-parameters held
 while :; do
   phase="$(field held-other-key '{.status.operationState.phase}')"
   case "$phase" in Failed|Error) ok "held-other-key: the sync failed"; break ;; esac
