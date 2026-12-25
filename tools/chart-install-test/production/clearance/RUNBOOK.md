@@ -54,10 +54,16 @@ Make these five Secrets in the namespace `clearance`. None of them goes into Git
 | `clearance-core-tls` | `tls.crt`, `tls.key` | The certificate for `clearance-core.clearance.svc`, from your CA |
 | `clearance-api-tls` | `tls.crt`, `tls.key` | The certificate for `clearance-api.clearance.svc`, from your CA |
 
-```shell
-# paste postgres://<user>:<password>@<host>:5432/<database>; it is not shown and not kept in the shell's history
-read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+Run this line by itself, then paste `postgres://<user>:<password>@<host>:5432/<database>`. It is not shown and not kept in the
+shell's history.
 
+```shell
+read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+```
+
+Then the other four:
+
+```shell
 # work in a folder that only you can read
 umask 077 && mkdir clearance-keys && cd clearance-keys
 openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem

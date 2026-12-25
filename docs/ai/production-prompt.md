@@ -115,7 +115,8 @@ STEP 4. Check your work. Use no cluster. Show each result; a check that fails or
 STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversation:
 1. Open points, first. Then what you checked, the digests, and what you did not check.
 2. The Secrets to make before the first sync: name, namespace, key, what it holds, and a command that does not show
-   the value or keep it in the shell's history.
+   the value or keep it in the shell's history. A command that waits for a paste (`read -rs`) gets a code block of its
+   own: pasted together with other lines, it takes the next line as the value.
 3. The steps in order. For each: the command, what to see after it, and how to go back. Start with the namespace and
    the Secrets; then review and merge; then the bootstrap; then Synced and Healthy, and `clearance chain verify`; then
    a backup that was restored once; then what is in later/, one at a time.
