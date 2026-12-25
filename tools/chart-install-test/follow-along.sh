@@ -63,32 +63,13 @@ git -C "$work/clearance" add -A
 git -C "$work/clearance" commit -q -m "the checkout under test"
 git config --global "url.file://$work/clearance.insteadOf" https://github.com/jfillman/clearance
 
-mkdir "$work/reader"
-if [ "$STEPS" = 1 ]; then
-  cd "$work/reader"
-  # The script asks GitHub for the latest release; this is the same one, without the anonymous rate limit.
-  CLEARANCE_VERSION="v$RELEASE" python3 "$here/follow_along.py" --release "$RELEASE" --steps 1
-  exit
-fi
-
-# The Git server, on kind's Docker network, which kind uses as it finds it.
-mkdir -p "$work/host/repos" "$work/repos"
-(cd "$root" && CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$work/host/cmpsmoke" ./tools/cmpsmoke)
-docker build -q -f "$root/tools/cmpsmoke/Dockerfile" -t clearance-git-host:ci "$work/host" > /dev/null
-docker network inspect kind > /dev/null 2>&1 || docker network create kind > /dev/null
-git init -q --bare -b main "$work/repos/gitops.git"
-docker run -d --name clearance-git --network kind -v "$work/repos:/srv/git:ro" clearance-git-host:ci \
-  -listen :8080 -log /tmp/register.log -port-file /tmp/port -token "" -git-root /srv/git > /dev/null
-git_url="http://$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' clearance-git):8080/git/gitops.git"
-git config --global "url.file://$work/repos/gitops.git.insteadOf" "$git_url"
-
 # Only for speed, and for one registry: while the page's commands run, build the command line tool into Go's cache, and pull
-# the images into the cluster. Argo CD's redis comes from a mirror that refuses anonymous runners for minutes at a time:
+# the images into the cluster $1. Argo CD's redis comes from a mirror that refuses anonymous runners for minutes at a time:
 # Docker Hub's copy of the same tag is taken then, as in argocd.sh.
 prepare_images() {
   GOBIN="$work/gobin" go install "github.com/jfillman/clearance/cmd/clearance@v$RELEASE" || true
   local node="" img hub
-  until node=$(kind get nodes --name follow-along 2> /dev/null | head -1) && [ -n "$node" ] &&
+  until node=$(kind get nodes --name "$1" 2> /dev/null | head -1) && [ -n "$node" ] &&
     docker exec "$node" crictl version > /dev/null 2>&1; do sleep 2; done
   helm template argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$(sed -n 's/.*argo-helm --version \([0-9.]*\).*/\1/p' \
     "$root/docs/start/follow-along.md")" --set dex.enabled=false --set notifications.enabled=false > "$work/argocd.yaml"
@@ -106,7 +87,29 @@ prepare_images() {
     fi
   done < "$work/images"
 }
-prepare_images > "$work/prepare.log" 2>&1 &
+
+mkdir "$work/reader"
+if [ "$STEPS" = 1 ]; then
+  cd "$work/reader"
+  prepare_images clearance-quickstart > "$work/prepare.log" 2>&1 &
+  prepare=$!
+  # The script asks GitHub for the latest release; this is the same one, without the anonymous rate limit.
+  CLEARANCE_VERSION="v$RELEASE" python3 "$here/follow_along.py" --release "$RELEASE" --steps 1
+  exit
+fi
+
+# The Git server, on kind's Docker network, which kind uses as it finds it.
+mkdir -p "$work/host/repos" "$work/repos"
+(cd "$root" && CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$work/host/cmpsmoke" ./tools/cmpsmoke)
+docker build -q -f "$root/tools/cmpsmoke/Dockerfile" -t clearance-git-host:ci "$work/host" > /dev/null
+docker network inspect kind > /dev/null 2>&1 || docker network create kind > /dev/null
+git init -q --bare -b main "$work/repos/gitops.git"
+docker run -d --name clearance-git --network kind -v "$work/repos:/srv/git:ro" clearance-git-host:ci \
+  -listen :8080 -log /tmp/register.log -port-file /tmp/port -token "" -git-root /srv/git > /dev/null
+git_url="http://$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' clearance-git):8080/git/gitops.git"
+git config --global "url.file://$work/repos/gitops.git.insteadOf" "$git_url"
+
+prepare_images follow-along > "$work/prepare.log" 2>&1 &
 prepare=$!
 
 cd "$work/reader"
