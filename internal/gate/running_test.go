@@ -472,6 +472,80 @@ func TestAnEndedVersionIsNotKeptAtSupersession(t *testing.T) {
 	f.inFeed(t, ks, "superseded")
 }
 
+// A row can be older than the change's own outcome: a core of an earlier release recorded that one after a rollback. Another
+// tree ends the version all the same, and the row moves up to that outcome, so that it does not bring the version back, at
+// supersession or in the store's fill. One recorded after the other tree does.
+func TestAnotherTreeEndsAVersionWhoseRowIsOld(t *testing.T) {
+	no := false
+	for name, was := range map[string]*bool{"unknown": nil, "ended before": &no} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, applied again %t", name, again), func(t *testing.T) {
+				f, ks := withTokens(t)
+				a := f.release(t, "1", "1")
+				f.synced(t, a.ID, true)
+				old, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+				if err != nil {
+					t.Fatal(err)
+				}
+				old.InTime = was
+				put := func() {
+					if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutLastApplied(f.ctx, old) }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.synced(t, a.ID, true) // the earlier release's outcome, which left the row as it was
+				put()
+				f.syncedTree(t, "", treeOf("other"), false)
+				ended, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+				if err != nil || ended.ChangeID != a.ID || ended.InTime == nil || *ended.InTime || ended.Seq != f.get(t, a.ID).Outcome.Seq {
+					t.Fatalf("%+v %v", ended, err)
+				}
+				want := []string{}
+				if again { // by an earlier release once more: the outcome is newer than the row
+					old = ended
+					f.synced(t, a.ID, true)
+					put()
+					want = append(want, a.ID)
+				}
+				f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("1"), "head": strings.Repeat("e", 40)}))
+				if got := f.get(t, a.ID); got.State != "superseded" {
+					t.Fatalf("A is %s", got.State)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "superseded", want...)
+			})
+		}
+	}
+}
+
+// The old row can also name another version than the one that runs. A sync of the running one that names no change ends the
+// other, and takes nothing from the one that runs.
+func TestAnOldRowOfAnotherVersionHidesNoRunningOne(t *testing.T) {
+	f, ks := withTokens(t)
+	a := f.release(t, "1", "1")
+	f.synced(t, a.ID, true)
+	old, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := f.release(t, "2", "2")
+	f.synced(t, b.ID, true)
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutLastApplied(f.ctx, old) }); err != nil {
+		t.Fatal(err)
+	}
+	f.syncedTree(t, "", treeOf("2"), false)
+	l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+	if err != nil || l.ChangeID != a.ID || l.InTime == nil || *l.InTime || l.Seq >= f.get(t, b.ID).Outcome.Seq {
+		t.Fatalf("%+v %v", l, err)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": secret, "pr": json.Number("2"), "head": strings.Repeat("e", 40)}))
+	if got := f.get(t, b.ID); got.State != "superseded" {
+		t.Fatalf("B is %s", got.State)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "B superseded while it runs", a.ID, b.ID)
+}
+
 // Issue 752: a version first applied after its horizon has no token to keep when a new head supersedes it before a refresh
 // revoked the lapsed one.
 func TestALateFirstApplyIsNotKeptAtSupersession(t *testing.T) {

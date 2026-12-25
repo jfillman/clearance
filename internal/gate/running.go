@@ -85,13 +85,18 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 	w.err = w.tx.PutLastApplied(w.ctx, l)
 }
 
-// endsRun ends the exemption of the version a target ran when ev, an outcome attached to no change (id is the change it
-// names, or "", and named that change when the core knows it), applied another tree there: the version has its horizon again, and one that a new head superseded loses its
-// token, as after an attached apply. Only an outcome that shows it does this: its objects carry one tree (no mixed stamps),
-// which is not the running change's, and it does not name that change. A sync of the running version can come without an id
-// too, and objects without any stamp say nothing about what runs. Nor does an outcome of another kind: a Terraform plan or a
-// change of a pack's kind can have the same cluster, environment and app, and its digest is of something else. The row then says false, not unknown, so neither the
-// store's fill nor RecoverLapsed gives the token back; a rollback within the horizon does (nowRuns).
+// endsRun ends the exemption of the version a target ran when ev, an outcome attached to no change, applied another tree
+// there. id is the change that ev names, or "", and named is that change when the core knows it. The version has its horizon
+// again, and one that a new head superseded loses its token, as after an attached apply. Only an outcome that shows it does
+// this: its objects carry one tree (no mixed stamps), which is not the running change's, and it does not name that change. A
+// sync of the running version can come without an id too, and objects without any stamp say nothing about what runs. Nor does
+// an outcome of another kind: a Terraform plan or a change of a pack's kind can have the same cluster, environment and app,
+// and its digest is of something else. The row then says false, not unknown, so neither the store's fill nor RecoverLapsed
+// gives the token back; a rollback within the horizon does (nowRuns).
+//
+// A row can be older than its change's own outcome, which a core of an earlier release recorded. It then moves up to that
+// outcome, or runs and the fill would take that one for a later apply. It moves no further: a row that names another version
+// than the one that runs must not hide that one's outcome from them.
 //
 // A target without a row (between the first start on 0.78.0 and the end of the fill) keeps what it has: nothing here names
 // the version that ran.
@@ -129,7 +134,7 @@ func (w *writer) endsRun(ev store.Event, id string, named *Change) {
 		w.err = fmt.Errorf("gate: %w", err)
 		return
 	}
-	if l.ChangeID == id || (l.InTime != nil && !*l.InTime) {
+	if l.ChangeID == id {
 		return
 	}
 	c, err := load(w.ctx, w.tx, l.ChangeID)
@@ -139,6 +144,13 @@ func (w *writer) endsRun(ev store.Event, id string, named *Change) {
 	}
 	if c == nil || c.TreeDigest == "" || Unbound(c.TreeDigest) || bareHex(c.TreeDigest) == bareHex(tree) {
 		return
+	}
+	old := applied(c) && c.Outcome.Seq > l.Seq
+	if l.InTime != nil && !*l.InTime && !old {
+		return // ended already
+	}
+	if old {
+		l.Seq = c.Outcome.Seq
 	}
 	no := false
 	l.InTime = &no
