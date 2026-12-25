@@ -25,6 +25,10 @@ const keyMaxAge = 5 * time.Minute
 func (a *Agent) verificationKeys(ctx context.Context, force bool) (token.KeySet, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	pin := a.cfg.Pin
+	if pin != nil && !pin.NeedsFetch() {
+		return pin.Held(), nil // the agent holds every key it trusts
+	}
 	if !force && a.keys.set != nil && a.now().Sub(a.keys.at) < keyMaxAge {
 		return a.keys.set, nil
 	}
@@ -36,8 +40,19 @@ func (a *Agent) verificationKeys(ctx context.Context, force bool) (token.KeySet,
 	if err != nil {
 		return nil, err
 	}
+	if pin != nil {
+		set = pin.Filter(set) // clearance-api serves the feed and the keys: only a pinned key counts
+	}
 	a.keys = keyCache{set, a.now()}
 	return set, nil
+}
+
+// unpinned names a key that is not a trusted one, when the agent has any (token.Unpinned).
+func (a *Agent) unpinned(err error) error {
+	if a.cfg.Pin == nil {
+		return err
+	}
+	return token.Unpinned(err)
 }
 
 // feedBody is GET /v1/grant-feeds/{cluster}: the signed feed and the tokens listed beside it.
@@ -72,12 +87,12 @@ func (a *Agent) verifyFeed(ctx context.Context, body []byte) (*verified, error) 
 	for try := 0; ; try++ {
 		var err error
 		if keys, err = a.verificationKeys(ctx, try > 0); err != nil {
-			return nil, fmt.Errorf("the verification keys: %w", err)
+			return nil, fmt.Errorf("%w: %w", errNoKeys, err)
 		}
 		if feed, err = token.VerifyFeed(fb.Feed, keys, opts); err == nil {
 			break
 		} else if !errors.Is(err, token.ErrUnknownKey) || try > 0 {
-			return nil, err
+			return nil, a.unpinned(err)
 		}
 	}
 	if feed.Epoch == "" {
@@ -102,7 +117,7 @@ func (a *Agent) verifyFeed(ctx context.Context, body []byte) (*verified, error) 
 		c, err := token.Verify(ctx, raw, keys, token.Options{Issuer: a.cfg.Issuer, Now: a.now,
 			Expect: token.Expect{Cluster: a.cfg.Cluster}})
 		if err != nil {
-			return nil, fmt.Errorf("token of %s: %w", e.ChangeID, err)
+			return nil, fmt.Errorf("token of %s: %w", e.ChangeID, a.unpinned(err))
 		}
 		if c.Subject != e.ChangeID || c.Nonce != e.Nonce {
 			return nil, fmt.Errorf("token of %s: is not the entry's issuance", e.ChangeID)
@@ -249,9 +264,11 @@ func (a *Agent) reportGranted(ctx context.Context, v *verified) error {
 func (a *Agent) fetchAndApply(ctx context.Context) error {
 	body, err := a.feeds.Feed(ctx, a.cfg.Cluster)
 	if err != nil {
+		a.feedStats.results[feedUnavailable].Add(1)
 		return fmt.Errorf("reading the grant feed (grants stay as they are): %w", err)
 	}
 	v, err := a.verifyFeed(ctx, body)
+	a.feedStats.read(err, a.now())
 	if err != nil {
 		return fmt.Errorf("the grant feed is refused (grants stay as they are): %w", err)
 	}

@@ -7,6 +7,13 @@
 # that carries the code), meaning, cause, fix, source.
 codes:
   # ---- DG: the deployment gate (internal/gate, internal/kinds) --------------------------------------------------
+  - code: DG-APPLY-PATH
+    component: gate
+    where: HTTP 403 on registering a change
+    meaning: "The target requires a verified apply path at tier 2 and above, and the change does not show one."
+    cause: "The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today."
+    fix: "Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path)."
+    source: internal/gate/applypath.go
   - code: DG-APPROVER-AUTOMATION
     component: gate
     where: HTTP 403 on clear
@@ -626,6 +633,13 @@ codes:
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix the render; quote the scalar."
     source: providers/argocd/cmp/errors.go (CodeRenderTree) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
+  - code: CMP-REFUSED-ANSWER
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-ANSWER: <summary>"
+    meaning: "The core answered about another app, environment, cluster, repository or tree than the plugin asked about."
+    cause: "Something other than your core answers at CLEARANCE_URL, or a proxy in between mixes up its answers. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check that `CLEARANCE_URL` is your core."
+    source: providers/argocd/cmp/errors.go (CodeRefusedAnswer) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-BY-CORE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
@@ -683,6 +697,13 @@ codes:
     fix: "Sync the newer commit."
     source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   # ---- R: the decide engine's rule ids, a denied call's context.rule (internal/decide/core.json and sessions.go; R021 and later belong to policy packs that are not in this repository) ----
+  - code: CMP-REFUSED-TOKEN
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-TOKEN: <summary>"
+    meaning: "The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository."
+    cause: "The core's signing key was replaced and the plugin's trusted key was not, the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back."
+    fix: "Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token."
+    source: providers/argocd/cmp/errors.go (CodeRefusedToken) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: R000
     component: agent-path
     where: "a denied call: context.rule in the decision, and the rule in the evidence record"

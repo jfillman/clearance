@@ -50,7 +50,7 @@ func checkCarried(t *testing.T, c carryCase) {
 	check := func(res *packet.Result) *verify.Report {
 		t.Helper()
 		var got []int64
-		for _, r := range res.Records {
+		for _, r := range recordsOf(t, res) {
 			got = append(got, seqI(r))
 		}
 		if !slices.Equal(got, c.want) {

@@ -134,6 +134,11 @@ spec:
             {{- with .Values.statusHeartbeat }}
             - --status-heartbeat={{ . }}
             {{- end }}
+            {{- with .Values.metricsListen }}
+            - --metrics-listen={{ . }}
+          ports:
+            - {name: metrics, containerPort: {{ include "agent.metricsPort" $ }}}
+            {{- end }}
           env:
             - name: POD_NAMESPACE
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
@@ -144,6 +149,12 @@ spec:
             {{- if .Values.tls.caConfigMap }}
             - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ .Values.tls.caKey }}}
             {{- end }}
+            {{- if (.Values.trustedKeys | default dict).configMap }}
+            - {name: CLEARANCE_TRUSTED_KEY_FILE, value: /etc/clearance-trust/core-keys.pem}
+            {{- end }}
+            {{- with (.Values.trustedKeys | default dict).thumbprints }}
+            - {name: CLEARANCE_TRUSTED_KEY_THUMBPRINTS, value: {{ join "," . | quote }}}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -153,6 +164,9 @@ spec:
             - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
             {{- if .Values.tls.caConfigMap }}
             - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+            {{- end }}
+            {{- if (.Values.trustedKeys | default dict).configMap }}
+            - {name: clearance-trust, mountPath: /etc/clearance-trust, readOnly: true}
             {{- end }}
             {{- if .Values.gateRule }}
             - {name: gate-rule, mountPath: /etc/clearance-gate-rule, readOnly: true}
@@ -169,6 +183,12 @@ spec:
           configMap:
             name: {{ .Values.tls.caConfigMap }}
             items: [{key: {{ .Values.tls.caKey }}, path: {{ .Values.tls.caKey }}}]
+        {{- end }}
+        {{- if (.Values.trustedKeys | default dict).configMap }}
+        - name: clearance-trust
+          configMap:
+            name: {{ (.Values.trustedKeys | default dict).configMap }}
+            items: [{key: {{ (.Values.trustedKeys | default dict).key }}, path: core-keys.pem}]
         {{- end }}
         {{- if .Values.gateRule }}
         - name: gate-rule

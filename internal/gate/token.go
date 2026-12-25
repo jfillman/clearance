@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"time"
@@ -63,7 +64,9 @@ func NewNonce() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// horizon is the last moment c's token may be valid: decided_at plus the hold it was given.
+// horizon is the last moment c's token may be valid: decided_at plus the hold it was given. After it the change is still
+// cleared, and one that was applied is still rendered by the Argo CD plugin: for that, and only that, a registration's
+// answer has a render statement (render below).
 func horizon(c *Change) time.Time {
 	if c.DecidedAt == nil {
 		return time.Time{}
@@ -425,6 +428,54 @@ func ViewToken(tk store.Token) (*TokenView, error) {
 	}
 	return &TokenView{Nonce: tk.Nonce, KeyID: tk.KeyID, IssuedAt: tk.IssuedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: tk.ExpiresAt.UTC().Format(time.RFC3339), DSSE: env, JWT: tk.JWT}, nil
+}
+
+// RegisteredChange is POST /v1/clearances' answer: the change as recorded and, while it is cleared, its live token (as
+// GET /v1/clearances/{id} serves it), so the verifier that applies the change can check the signature and need not take
+// the state's word for it. Absent when the change is not cleared, or the gate issues no tokens.
+type RegisteredChange struct {
+	Change
+	Token *TokenView `json:"token,omitempty"`
+	// Render is a signed render statement (token.Render, a DSSE envelope): the tree is cleared for its target and may be
+	// rendered. It is on the answer for a manifest tree that is cleared and has no live token (it is past its horizon, or was
+	// cleared before the core had a signing key), and only here: it is not a clearance token, and no gate and no grant
+	// follows from it.
+	Render *token.Envelope `json:"render,omitempty"`
+}
+
+// render is the render statement for c, valid for one token lifetime from now; nil for a change that gets none.
+func (t *Tokens) render(ctx context.Context, c *Change, now time.Time) (*token.Envelope, error) {
+	if c.State != StateCleared || c.Enforcement == EnforcementRecordOnly || c.Description != nil ||
+		(c.Subject != nil && c.Subject.Kind != KindManifestTree) || Unbound(c.TreeDigest) {
+		return nil, nil
+	}
+	env, err := token.SignRender(ctx, t.Signer, token.Render{Issuer: t.issuer(), ChangeID: c.ID, TreeRoot: c.TreeDigest, App: c.App,
+		Env: c.Env, Cluster: c.Cluster, Repo: c.Repo, Tier: c.Tier, IssuedAt: now.Unix(), Expires: now.Add(t.ttl()).Unix()})
+	if err != nil {
+		return nil, err
+	}
+	return &env, nil
+}
+
+// withToken is the registration's answer for out. A token that cannot be read is no reason to refuse a registration
+// already recorded: the answer then has none, which a caller that requires a token refuses.
+func (s *Service) withToken(ctx context.Context, out *Change) RegisteredChange {
+	a := RegisteredChange{Change: *out}
+	if s.Tokens == nil || out.State != StateCleared || out.Enforcement == EnforcementRecordOnly {
+		return a
+	}
+	cur, tk, err := s.Clearance(ctx, out.ID)
+	switch {
+	case err != nil:
+	case tk != nil:
+		a.Token, err = ViewToken(*tk)
+	default: // no live token: cur is the change as read just now, so one superseded since gets no statement either
+		a.Render, err = s.Tokens.render(ctx, cur, s.now())
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "gate: the token of a registered change could not be read; answering without it", "change", out.ID, "error", err.Error())
+	}
+	return a
 }
 
 // ClearanceAnswer is GET /v1/clearances/{id} on the core: the change's state and what it is bound to, and its live

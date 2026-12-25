@@ -164,6 +164,54 @@ func TestClassification(t *testing.T) {
 	}
 }
 
+// A response may name another component when that one promises all that the old one did.
+func TestAResponseRefToAnotherComponent(t *testing.T) {
+	const (
+		at      = op + "responses|200|content|application/json|schema"
+		wider   = "components|schemas|Wider"
+		schema  = `{"type": "object", "required": ["id", "state"], "properties": {"id": {"type": "integer"}, "state": {"type": "string", "enum": ["open", "closed"]}, "hint": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "extra": {"oneOf": [{"$ref": "#/components/schemas/Extra"}, {"type": "null"}]}, "both": {"allOf": [{"$ref": "#/components/schemas/Extra"}, {"type": "object", "required": ["seq"], "properties": {"seq": {"type": "integer"}}}]}, "more": {"type": "string"}}}`
+		toWider = `{"$ref": "#/components/schemas/Wider"}`
+	)
+	without := func(s, part string) string {
+		if !strings.Contains(schema, part) {
+			t.Fatalf("the schema has no %s", part)
+		}
+		return strings.Replace(s, part, "", 1)
+	}
+	base, _, err := parse(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		edits    [][2]string
+		breaking bool
+	}{
+		{"every field and one more", [][2]string{{wider, schema}, {at, toWider}}, false},
+		{"a field missing", [][2]string{{wider, without(schema, `"hint": {"type": "string"}, `)}, {at, toWider}}, true},
+		{"a field no longer always there", [][2]string{{wider, strings.Replace(schema, `["id", "state"]`, `["id"]`, 1)}, {at, toWider}}, true},
+		{"a field of another type", [][2]string{{wider, strings.Replace(schema, `"integer"`, `"string"`, 1)}, {at, toWider}}, true},
+		{"the old component gone", [][2]string{{wider, schema}, {at, toWider}, {"components|schemas|Answer", ""}}, true},
+		{"a component that is not there", [][2]string{{at, toWider}}, true},
+		{"in a request", [][2]string{{"components|schemas|Wide", `{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string"}, "mode": {"type": "string", "enum": ["fast", "slow"]}, "note": {"type": ["string", "null"]}, "description": {"type": "string"}, "size": {"type": "integer"}}}`}, {body, `{"$ref": "#/components/schemas/Wide"}`}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			edited, _, err := parse(fixture(t, c.edits...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			changes := compare(base, edited)
+			got := false
+			for _, ch := range changes {
+				got = got || ch.breaking
+			}
+			if len(changes) == 0 || got != c.breaking {
+				t.Fatalf("breaking %v, want %v: %+v", got, c.breaking, changes)
+			}
+		})
+	}
+}
+
 // A component both a request and a response carry is held to both.
 func TestASharedComponentIsHeldToBothDirections(t *testing.T) {
 	shared := [2]string{op + "responses|400|content|application/json|schema", `{"$ref": "#/components/schemas/Ask"}`}

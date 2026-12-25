@@ -55,8 +55,20 @@ inputs:
     description: The OIDC token's audience Clearance expects
     required: false
     default: clearance
+  trusted-key-file:
+    description: hold, release - Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a change with a token from another key, or with none, is refused (a pin implies require-token). Beta (docs/gate/trust-model.md)
+    required: false
+    default: ""
+  trusted-key-thumbprint:
+    description: hold, release - Pin the core's token signing key by its RFC 7638 thumbprint (`clearance keys thumbprint`); several, comma separated, while rotating. Implies require-token. Beta
+    required: false
+    default: ""
+  require-token:
+    description: hold, release - true - refuse unless the change's clearance token verifies (against the pin, when one is set). false does not undo a pin, which always requires one. Beta
+    required: false
+    default: "false"
   args:
-    description: Further flags for the step (for example --check ci=pass --owner group:default/team-infra --no-wait --dry-run)
+    description: Further flags for the step (for example --check ci=pass --owner group:default/team-infra --no-wait --dry-run). Trust settings belong in their own inputs above, which win over the same flag here; thumbprints add up, so a thumbprint here adds a trusted key
     required: false
     default: ""
 outputs:
@@ -109,20 +121,37 @@ runs:
         IN_APPLY_LOG: ${{ inputs.apply-log }}
         IN_AUDIENCE: ${{ inputs.audience }}
         IN_ARGS: ${{ inputs.args }}
+        IN_TRUSTED_KEY_FILE: ${{ inputs.trusted-key-file }}
+        IN_TRUSTED_KEY_THUMBPRINT: ${{ inputs.trusted-key-thumbprint }}
+        IN_REQUIRE_TOKEN: ${{ inputs.require-token }}
       run: |
-        # IN_ARGS is a list of flags, split on purpose.
+        # IN_ARGS is a list of flags, split on purpose. The trust flags come after it: the last flag given wins.
         # shellcheck disable=SC2086
         set +e
         common=(--audience "$IN_AUDIENCE" --plan "$IN_PLAN")
+        # The token's trust (hold and release): passed as flags only when given, so a job's CLEARANCE_TRUSTED_KEY_*
+        # and CLEARANCE_REQUIRE_TOKEN still apply when the inputs are empty.
+        trust=()
+        if [ -n "$IN_TRUSTED_KEY_FILE" ]; then trust+=(--trusted-key-file "$IN_TRUSTED_KEY_FILE"); fi
+        IFS=',' read -ra prints <<< "$IN_TRUSTED_KEY_THUMBPRINT"
+        for p in "${prints[@]}"; do
+          p="${p//[[:space:]]/}"
+          if [ -n "$p" ]; then trust+=(--trusted-key-thumbprint "$p"); fi
+        done
+        case "$IN_REQUIRE_TOKEN" in
+          true) trust+=(--require-token) ;;
+          false | "") ;;
+          *) echo "require-token is true or false, not '$IN_REQUIRE_TOKEN'" >&2; exit 2 ;;
+        esac
         case "$IN_STEP" in
           hold)
             hold=(--app "$IN_APP" --env "$IN_ENV" --backend "$IN_BACKEND" --state-key "$IN_STATE_KEY" \
               --workspace "$IN_WORKSPACE" --binary "$IN_BINARY")
             if [ -n "$IN_JSON" ]; then hold+=(--json "$IN_JSON"); fi
-            out=$(clearance hold "${common[@]}" "${hold[@]}" $IN_ARGS)
+            out=$(clearance hold "${common[@]}" "${hold[@]}" $IN_ARGS "${trust[@]}")
             ;;
           release)
-            out=$(clearance release "${common[@]}" --clearance "$IN_CLEARANCE" $IN_ARGS)
+            out=$(clearance release "${common[@]}" --clearance "$IN_CLEARANCE" $IN_ARGS "${trust[@]}")
             ;;
           report)
             out=$(clearance report "${common[@]}" --clearance "$IN_CLEARANCE" --apply-log "$IN_APPLY_LOG" $IN_ARGS)

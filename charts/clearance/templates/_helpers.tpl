@@ -1061,7 +1061,7 @@ clearance.wholeNumber renders a size from values as a whole number. Helm reads a
 {{- with .Values.core.correlation }}{{- with .hmacKey }}{{- if .existingSecret }}
 - name: correlation-hmac
   secret:
-    secretName: {{ .existingSecret }}
+    secretName: {{ .existingSecret | quote }}
     defaultMode: 0400
     items:
       - {key: {{ .key | quote }}, path: {{ .key | quote }}}

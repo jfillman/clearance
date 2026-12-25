@@ -60,6 +60,7 @@ the decision).
 | `CMP-RENDER-REVISION` | render | `ARGOCD_APP_REVISION` is not a full commit, or the source repository has no owner/name. | Refresh the Application. |
 | `CMP-RENDER-SOURCES` | render | Generic mode: the Application's sources do not render, or use a feature the plugin refuses. Generic mode does not tell an unreachable host from a bad source. | Fix the source, or leave the app ungated. |
 | `CMP-RENDER-TREE` | render | The render cannot be hashed: no objects, too many, a duplicate, an ambiguous YAML scalar. | Fix the render; quote the scalar. |
+| `CMP-REFUSED-ANSWER` | refusal | The core answered about another app, environment, cluster, repository or tree than the plugin asked about. | Check that `CLEARANCE_URL` is your core. |
 | `CMP-REFUSED-BY-CORE` | refusal | The core refused the registration (4xx): the token's audience, not a verifier, a bad request. | See the messages below; `doctor` `core-auth`. |
 | `CMP-REFUSED-DEGRADED` | refusal | The change is in degraded mode, not cleared. | Open the `hold:` link. |
 | `CMP-REFUSED-DENIED` | refusal | The change is denied. | Open the `hold:` link. |
@@ -68,6 +69,7 @@ the decision).
 | `CMP-REFUSED-OUTAGE-HOLD` | refusal | The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered. | Restore the core; `doctor` `core`. |
 | `CMP-REFUSED-STATE` | refusal | The change is in another state that does not sync. | Open the `hold:` link. |
 | `CMP-REFUSED-SUPERSEDED` | refusal | A newer change replaced it. | Sync the newer commit. |
+| `CMP-REFUSED-TOKEN` | refusal | The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository. | Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token. |
 <!-- END cmp-error-codes -->
 
 The links go to `CLEARANCE_CMP_LINK_BASE/changes/<id>` (the web UI) when that is set, else to the core's

@@ -254,6 +254,23 @@ webhook is in **audit**: it only allows, and warns on a write enforce would refu
 objects in namespaces labelled protected, written by the Argo CD application controller; it does not cover cluster-scoped
 objects ([Protecting cluster configuration](#protecting-cluster-configuration)).
 
+**List every other Argo CD instance on the cluster.** OpenShift GitOps can run user-defined instances beside the default one, and
+the policies match only the controllers the values name. From 0.77.0, add the others to the agent values; an instance's
+controller runs as `<namespace>/<instance>-argocd-application-controller`:
+
+```yaml
+argocd:
+  additionalApplicationControllers:
+    - serviceAccount: team-gitops/team-argocd-application-controller   # instance "team" in the namespace team-gitops
+      requireGrant: false
+```
+
+Every entry is kept from deleting a protected Namespace, taking its label off, and writing a subresource, Endpoints or
+EndpointSlices in one. With `requireGrant: true` its creates and updates there also need a grant, as the gated controller's do.
+A listed controller is limited, not gated: its Applications are not registered or cleared. No controller's delete of an ordinary
+object is refused. `rules.platformGitops.subjects` in the observer chart is attribution only and is set separately
+([install-argocd-plugin.md](install-argocd-plugin/sidecar.md), "More than one Argo CD on the cluster", has what each setting refuses).
+
 Record on the core that the agent may report the cluster's pairs: `providers[].protection` and `api.feedReaders` of the example
 values name `clearance/clearance-argocd-agent` and the cluster `ocp-example`; the agent chart's `cluster` must be the same name.
 

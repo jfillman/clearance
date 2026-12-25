@@ -14,6 +14,7 @@ import (
 	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/statusurl"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 // Config is everything one `generate` run knows: what Argo CD says (ARGOCD_APP_*), the Application's plugin
@@ -78,6 +79,8 @@ type Config struct {
 	GlobEngine      string        // CLEARANCE_ARGOCD_GLOB: 3.5 (default) or 3.6, the matcher of a Directory source's include and exclude (globengine.go)
 	Mode            string        // CLEARANCE_CMP_MODE: enforce (default) or record-only (mode.go)
 	Limits          Limits        // the render limits (limits.go); the zero value is DefaultLimits
+	// Trust is whose signature a cleared answer needs (trust.go; CLEARANCE_TRUSTED_KEY_FILE and the three beside it).
+	Trust trust.Trust
 	// Product is the product-domain migration (N-7; CLEARANCE_PRODUCT_DOMAIN, CLEARANCE_DOMAIN_STEP): which prefixes the
 	// stamp is written under. The zero value is the legacy prefix only, as before.
 	Product product.Migration
@@ -162,6 +165,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 		return c, err
 	}
 	if c.Mode, err = ParseMode(get(ModeEnv)); err != nil {
+		return c, err
+	}
+	if c.Trust, err = trust.FromEnv(get); err != nil {
 		return c, err
 	}
 	dur := func(name string, def time.Duration) time.Duration {

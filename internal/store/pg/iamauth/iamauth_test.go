@@ -101,6 +101,8 @@ func TestOnlyIamauthImportsTheAWSSDK(t *testing.T) {
 		t.Skip("not in the module tree")
 	}
 	self := filepath.Join(root, "internal", "store", "pg", "iamauth")
+	// SDK-10 (D-11 a): clearance doctor gate's IAM trust reader is the one other package that may.
+	doctorIAM := filepath.Join(root, "internal", "applypath", "awsiam")
 	var seen int
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -119,8 +121,8 @@ func TestOnlyIamauthImportsTheAWSSDK(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(b), `"github.com/aws/`) && filepath.Dir(p) != self {
-			t.Errorf("%s imports the AWS SDK; only internal/store/pg/iamauth may", p)
+		if strings.Contains(string(b), `"github.com/aws/`) && filepath.Dir(p) != self && filepath.Dir(p) != doctorIAM {
+			t.Errorf("%s imports the AWS SDK; only internal/store/pg/iamauth and internal/applypath/awsiam may", p)
 		}
 		seen++
 		return nil
