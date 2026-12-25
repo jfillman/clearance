@@ -55,6 +55,30 @@ func withoutStatusService(t *testing.T, render string) string {
 	return strings.Join(keep, "---\n")
 }
 
+// databaseKeep is what keeps Helm and Argo CD from deleting the database (issue 682), as the render has it.
+const databaseKeep = "  annotations:\n" +
+	"    # This database is the evidence chain and cannot be rebuilt. Neither tool deletes it: not on an uninstall, not when\n" +
+	"    # cnpg.enabled goes back to false, not with the Argo CD Application. Delete it by name (docs/install/chart.md).\n" +
+	"    helm.sh/resource-policy: keep\n" +
+	"    argocd.argoproj.io/sync-options: Prune=false,Delete=false\n"
+
+// withoutDatabaseKeep is a render minus the annotations its CloudNativePG Cluster has since the frozen last release. They
+// go only from that object, once, and must be there when the object is.
+func withoutDatabaseKeep(t *testing.T, render string) string {
+	t.Helper()
+	docs := strings.Split(render, "---\n")
+	for i, d := range docs {
+		if !strings.Contains(d, "\nkind: Cluster\n") {
+			continue
+		}
+		if strings.Count(d, databaseKeep) != 1 {
+			t.Fatalf("the database Cluster does not have the keep annotations once:\n%s", d)
+		}
+		docs[i] = strings.Replace(d, databaseKeep, "", 1)
+	}
+	return strings.Join(docs, "---\n")
+}
+
 func helmDir(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	if dir == lastRelease {
@@ -98,7 +122,7 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
-			got = withoutBackstageDeprecation(withoutStatusService(t, got))
+			got = withoutDatabaseKeep(t, withoutBackstageDeprecation(withoutStatusService(t, got)))
 			if got != old {
 				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d)", name, len(got), len(old))
 			}

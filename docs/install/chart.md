@@ -287,6 +287,29 @@ helm test clearance -n clearance --logs
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
   nothing. Add the line and run it again ([upgrade.md](../upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
+## Removing the release keeps the database
+
+With `cnpg.enabled` the chart's CloudNativePG `Cluster` holds the evidence chain, which cannot be rebuilt. No change to the
+release deletes it: it stays, with its volumes and the operator's Secret `<fullname>-pg-app`, after `helm uninstall`, after
+`cnpg.enabled` goes back to `false`, and, under Argo CD, after a sync that prunes and after the Application is deleted with
+its resources.
+
+- **Upgrade first.** The protection is two annotations on the `Cluster`. An install from a release before they were added
+  gets them with its next upgrade; until then an uninstall deletes the database.
+- **Installing again** with the same release name, namespace and values takes the kept `Cluster` over, and the core
+  continues the chain in it.
+- **With `cnpg.enabled: false`** the core needs a DSN: set `database.existingSecret` to `<fullname>-pg-app` to stay on the
+  kept database. The chart then no longer renders the NetworkPolicy that limits who reaches the instances; add your own.
+  Argo CD shows the Application as `OutOfSync`, because the `Cluster` is on the cluster and not in the chart's output.
+- **To delete the database on purpose**, take the backup you must keep ([backup.md](../backup.md)), then delete it by name.
+  The operator deletes its volumes with it:
+
+    ```shell
+    kubectl -n clearance delete cluster.postgresql.cnpg.io clearance-pg
+    ```
+
+A database outside the chart (`database.existingSecret`) is never the chart's to delete.
+
 ## Detecting tampering
 
 The core re-verifies the whole evidence chain in the background; a record that fails puts it in **chain-suspect**: it refuses
