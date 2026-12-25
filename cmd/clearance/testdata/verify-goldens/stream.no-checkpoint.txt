@@ -1,0 +1,47 @@
+== no trust inputs
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               none
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 14 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet holds no checkpoint of the sender's log "made-up-log". The records are linked in a hash chain (checked above), which shows they are consistent with one another; no signature from the sender in this packet covers them, so it does not show the chain was not rewritten as a whole. This is NOT a pass of the checkpoint check, and no inclusion proof or countersignature was checked because none exists.
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [NOT CHECKED] attestations: the packet could not carry the bundle of 2 change(s): ch-00000000000000a1, ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
+
+NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger checkpoint and witnesses (not checkpointed); attestations (not checked).
+exit code 2
+
+== the log's key supplied
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 14 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet holds no checkpoint of the sender's log "made-up-log". The records are linked in a hash chain (checked above), which shows they are consistent with one another; no signature from the sender in this packet covers them, so it does not show the chain was not rewritten as a whole. This is NOT a pass of the checkpoint check, and no inclusion proof or countersignature was checked because none exists.
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [NOT CHECKED] attestations: the packet could not carry the bundle of 2 change(s): ch-00000000000000a1, ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
+
+NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger checkpoint and witnesses (not checkpointed); attestations (not checked).
+exit code 2

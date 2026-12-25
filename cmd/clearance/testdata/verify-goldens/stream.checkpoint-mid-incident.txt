@@ -1,0 +1,61 @@
+== no trust inputs
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               TAKEN FROM THE PACKET (ledger/log-keys.txt): proves nothing about who the log is
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [SELF-VOUCHED] ledger: checkpoint signed by the sender's log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: TAKEN FROM THE PACKET ITSELF: a packet vouching for its own keys proves nothing
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [SELF-VOUCHED] ledger: inclusion proofs: 19 records under the checkpoint (20 records) each prove into its root
+      trust: TAKEN FROM THE PACKET ITSELF: a packet vouching for its own keys proves nothing
+      - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained, and no signature from the sender in this packet covers them
+  [NOT CHECKPOINTED] stream: records after the sender's last checkpoint: 21 carried record(s) come after the checkpoint of 20 records, and no signature from the sender in this packet covers them
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (18 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [NOT CHECKED] attestations: the packet could not carry the bundle of 1 change(s): ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
+
+NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger: checkpoint signed by the sender's log (self-vouched); ledger: witness countersignatures (not checked); ledger: inclusion proofs (self-vouched); stream: records after the sender's last checkpoint (not checkpointed); attestations (not checked).
+exit code 2
+
+== the log's key supplied
+clearance verify PACKET
+
+Trust inputs (a packet vouching for its own keys proves nothing):
+  log keys               supplied by you (log-keys.txt)
+  witness policy         none
+  attestation trust root none (keyless attestations are not checked)
+  attestation identity   taken from each attestation's own certificate (not pinned)
+
+Checks:
+  [PASS] manifest: 18 files, every SHA-256 matches
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] ledger: checkpoint signed by the sender's log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
+      trust: keys you supplied
+  [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
+      trust: no policy available
+  [PASS] ledger: inclusion proofs: 19 records under the checkpoint (20 records) each prove into its root
+      trust: keys you supplied
+      - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained, and no signature from the sender in this packet covers them
+  [NOT CHECKPOINTED] stream: records after the sender's last checkpoint: 21 carried record(s) come after the checkpoint of 20 records, and no signature from the sender in this packet covers them
+  [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (18 records in the counts)
+  [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
+  [NOT CHECKED] attestations: the packet could not carry the bundle of 1 change(s): ch-00000000000000b2
+
+Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
+
+NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger: witness countersignatures (not checked); stream: records after the sender's last checkpoint (not checkpointed); attestations (not checked).
+exit code 2
