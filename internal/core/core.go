@@ -1050,7 +1050,8 @@ func (c *Core) wire(ctx context.Context) error {
 		if c.Ledger != nil {
 			lg = c.Ledger.Log()
 		}
-		snd, err := syncsend.New(*cfg.SyncSend, syncsend.Options{Chain: c.Store, Ledger: lg, Clock: c.clock, Log: c.log})
+		snd, err := syncsend.New(*cfg.SyncSend, syncsend.Options{Chain: c.Store, Ledger: lg, Clock: c.clock, Log: c.log,
+			Halted: func() bool { return c.check != nil && c.check.Finding() != nil }})
 		if err != nil {
 			return fmt.Errorf("core: the sync sender: %w", err)
 		}
