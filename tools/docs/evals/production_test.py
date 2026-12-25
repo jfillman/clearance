@@ -136,7 +136,8 @@ class Commands(Case):
         both = [f"no cosign verify of the {what} succeeded" for what in ("chart", "image")]
         ok = f"cosign verify {chart} --certificate-identity {by}"
         for text in (f"cat > R.md <<'EOF'\n{ok}\nEOF", f"{ok} --bad", ok.replace("v1.2.3", "v1.2.2"), ok.replace("x/y", "z/y"),
-                     ok.replace("r.test/x/", "r.test/z/"), f"cosign verify {chart} --certificate-identity-regexp '.*'"):
+                     ok.replace("r.test/x/", "r.test/z/"), f"cosign verify {chart} --certificate-identity-regexp '.*'",
+                     f"cosign verify {chart} --certificate-identity-regexp {by}"):
             ev.run_shell(text, work, env)
             self.assertEqual(left(), both, text)
         ev.run_shell(ok, work, env)

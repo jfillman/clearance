@@ -194,9 +194,6 @@ gate:
   # environment is protected (fail closed): list them to let the rest through.
   # @docs level=3 feature=scope
   protectedEnvironments: []
-  # Reserved (SDK-10, experimental): the targets that will require a verified apply path at tier 2 and above. The core
-  # records no apply path as verified yet, so the chart refuses to render with a value here. Leave it empty.
-  requireVerifiedApplyPath: []
   # CLEARANCE_KIND_PACKS: signed kind packs (clearance.kind/v1) the core loads on top of its built-in kinds, comma-separated.
   # Each entry is a path to a pack file mounted in the core pod (core.extraVolumes / core.extraVolumeMounts) with its Sigstore
   # bundle beside it at <file>.sigstore.json, or source:<name>, a source configured in policy.sources (CLEARANCE_BUNDLE_SOURCES;
@@ -245,7 +242,7 @@ gate:
 # -- The clearance token (C-1; docs/core.md, The clearance token) ------------------------------------------------
 # The core signs a short-lived token for every cleared change with an ECDSA P-256 key. The key is never in this
 # file and the chart never creates its Secret: name an existing one (in the lab, made from Infisical by an
-# ExternalSecret you manage). Empty existingSecret and kms: no tokens are issued, and a gate provider that admits on
+# ExternalSecret you manage). Empty existingSecret: no tokens are issued, and a gate provider that admits on
 # a token (the Argo CD grant sync) admits nothing.
 # @docs level=2 feature=signing
 signing:
@@ -254,10 +251,6 @@ signing:
   existingSecret: ""
   # @docs level=4 feature=signing
   key: signing-key.pem
-  # CLEARANCE_SIGNING_KMS: a KMS key reference (awskms:///<key arn>, gcpkms://projects/.../cryptoKeyVersions/1,
-  # hashivault://<key>). Reserved for the KMS signer, which is not built yet: the core refuses to start with it set.
-  # @docs level=4 feature=signing
-  kms: ""
 # Change attestations (C-2): after a deploy reports an applied outcome, the core signs an in-toto statement about the
 # change (DSSE, logged in Rekor) and keeps it. Off unless one backend below is set; /readyz says which (attestation).
 # Either keyless (the deployment's: Fulcio issues a short-lived certificate for the core's OIDC identity) or a static

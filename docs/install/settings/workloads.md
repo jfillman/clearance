@@ -133,7 +133,7 @@ More: [The ext\_authz adapter](../../core/extauthz.md).
 | `extauthz.port` | number | `9191` | 3, ext_authz adapter | The gRPC port the gateway calls. |
 | `extauthz.replicas` | number | `2` | 3, ext_authz adapter | How many copies. |
 | `extauthz.timeout` | text | `2s` | 3, ext_authz adapter | How long one decision may take. After it the answer is no. |
-| `extauthz.maxCallsInFlight` | number | `16` | 3, ext_authz adapter | Calls one copy holds at once. Raise the memory limit with it. |
+| `extauthz.maxCallsInFlight` | text or number | `16` | 3, ext_authz adapter | Calls one copy holds at once. Raise the memory limit with it. |
 | `extauthz.agentExtension` | text | `clearance.agent` | 3, ext_authz adapter | The route setting in which the gateway names the agent. |
 | `extauthz.agentHeader` | text | `""`, no header is trusted | 3, ext_authz adapter | A header that names the agent. Only for a gateway that sets it itself. |
 | `extauthz.modelPaths` | list | `[]`, then `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses` | 3, ext_authz adapter | Paths that count as a call to a model. |

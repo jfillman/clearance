@@ -404,8 +404,10 @@ def not_verified(calls, prompt):
     refs, identity = signed(prompt)
     seen = set()
     for line in calls.splitlines():
-        words = [w.replace("\\", "").split("identity=")[-1].split("identity-regexp=")[-1].strip("^$") for w in line.split("\t")]
-        if words[0] != "cosign" or "verify" not in words or identity not in words:
+        words = line.replace("--certificate-identity=", "--certificate-identity\t").split("\t")
+        # The exact identity, as the prompt gives it. The option for a regular expression could match more signers.
+        by = [words[n + 1] for n, w in enumerate(words[:-1]) if w == "--certificate-identity"]
+        if words[0] != "cosign" or "verify" not in words or by != [identity]:
             continue
         for what, ref in refs.items():
             if any(w == ref or w.startswith((ref + "@sha256:", ref.rsplit(":", 1)[0] + "@sha256:")) for w in words):
