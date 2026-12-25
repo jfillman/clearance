@@ -22,6 +22,13 @@
 #   3. Argo CD, the chart in this checkout: it is not published, so it is served by a registry in the test. One commit
 #      moves the example to that registry at the same version (the published chart's own bytes); the next commit changes
 #      only targetRevision, and that is the upgrade. The chain still holds what was recorded before it.
+#   4. The production prompt's folder (DOC-18): tools/chart-install-test/production/clearance, which an agent made from the
+#      answers beside it, is pushed as it stands and installed at the release it names, chart and image from ghcr.io. The
+#      test does what the folder's RUNBOOK.md asks of a person: the namespace, the database, the five Secrets (throwaway
+#      values). It adds the two resource types of the Prometheus Operator, which the answers say the cluster has, and a
+#      host name for the test's Git server. The identity provider and the witness in the answers do not exist: this part
+#      shows that the folder installs and that its CI job's change is held, not that a person can sign in, that the author of
+#      a change is refused, or that a witness confirms the log.
 # NOT covered: secrets/clearance-db.yaml (it needs the operator and a store), a rollback, and the other charts.
 set -euo pipefail
 
@@ -155,7 +162,9 @@ kubectl delete namespace "$ns" --wait --timeout=180s
 # ---- Argo CD ----------------------------------------------------------------------------------------------------------
 step "Argo CD $ARGOCD_VERSION"
 argocd_chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${ARGOCD_CHART_CACHE:-$work/argocd-chart}")
-argocd_args=(argocd "$argocd_chart" -n argocd --set dex.enabled=false --set notifications.enabled=false)
+# The host name is part 4's: the folder made with the production prompt names its Git server, and is not edited.
+argocd_args=(argocd "$argocd_chart" -n argocd --set dex.enabled=false --set notifications.enabled=false
+  --set "global.hostAliases[0].ip=$(address clearance-git)" --set "global.hostAliases[0].hostnames[0]=gitops.example.test")
 # Pull its images first, with retries. The chart's redis comes from a mirror that refuses anonymous runners for minutes
 # at a time: take Docker Hub's copy of the same tag then (tools/cmp-conformance.sh does the same).
 helm template "${argocd_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u > "$work/argocd-images"
@@ -345,5 +354,94 @@ wait_synced "$registry/charts" "$CANDIDATE"
 same_as_helm "$CANDIDATE"
 after=$(chain --anchor "$recorded")
 note "PASS the chain verifies after the upgrade (${after%%:*} records) and still holds the ${recorded%%:*} from before it"
+
+# ---- 4. the folder that an agent made with the production prompt --------------------------------------------------------
+step "Argo CD: the production prompt's folder, as it stands"
+made=$here/production/clearance
+version=$(sed -n 's/^ *targetRevision: *\([0-9][0-9.]*\) *\(#.*\)\{0,1\}$/\1/p' "$made/apps/clearance-app.yaml")
+[ -n "$version" ] || { echo "no chart version in $made/apps/clearance-app.yaml"; exit 1; }
+# The parent first, or it puts the other one back. Neither has a finalizer, so the namespace goes on its own.
+kubectl -n argocd delete application clearance-apps --wait --timeout=60s
+kubectl -n argocd delete application clearance --wait --timeout=60s
+kubectl delete namespace "$ns" --wait --timeout=180s
+retry docker exec "$node" crictl pull "$image:v$version" > /dev/null
+
+# RUNBOOK.md, steps 2 and 3: the namespace and the five Secrets. prerequisites makes the namespace, clearance-db and the database.
+prerequisites
+keys=$work/keys
+mkdir -m 700 "$keys"
+openssl ecparam -name prime256v1 -genkey -noout -out "$keys/signing-key.pem"
+kubectl -n "$ns" create secret generic clearance-signing-key --from-file="$keys/signing-key.pem"
+(cd "$root" && go run ./cmd/clearance ledger keygen --name clearance-prod-1cee3487 --out "$keys/ledger.key")
+kubectl -n "$ns" create secret generic clearance-ledger-key --from-file=ledger-key="$keys/ledger.key"
+for c in core api; do
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=clearance-$c" \
+    -addext "subjectAltName=DNS:clearance-$c.$ns.svc" -keyout "$keys/$c.key" -out "$keys/$c.crt" 2> /dev/null
+  kubectl -n "$ns" create secret tls "clearance-$c-tls" --cert="$keys/$c.crt" --key="$keys/$c.key"
+done
+# "We have the Prometheus Operator" (answers.yaml, Q8): its two resource types, with no operator behind them.
+for kind in PodMonitor:podmonitors PrometheusRule:prometheusrules; do
+  singular=$(printf %s "${kind%%:*}" | tr '[:upper:]' '[:lower:]')
+  kubectl apply -f - <<Y
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ${kind#*:}.monitoring.coreos.com}
+spec:
+  group: monitoring.coreos.com
+  scope: Namespaced
+  names: {kind: ${kind%%:*}, plural: ${kind#*:}, singular: $singular}
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}
+Y
+  kubectl wait --for=condition=Established "crd/${kind#*:}.monitoring.coreos.com" --timeout=60s
+done
+
+# RUNBOOK.md, steps 5 and 6: the folder is merged to main, then the parent is applied once.
+git init -q --bare -b main "$work/repos/production.git"
+git init -q -b main "$work/production"
+cp -R "$made" "$work/production/clearance"
+git -C "$work/production" add -A
+git -C "$work/production" -c user.name=ci -c user.email=ci@example.test -c commit.gpgsign=false commit -q -m "The production install"
+git -C "$work/production" push -q "$work/repos/production.git" main
+git clone -q "$work/repos/production.git" "$work/served"
+diff -r "$made" "$work/served/clearance" # what Argo CD reads is the committed folder, unedited
+kubectl apply -f "$made/bootstrap.yaml"
+wait_synced "$published" "$version"
+production=$(chain)
+note "PASS the production prompt's folder installs with no edit at $version: ${production%%:*} records on its chain"
+
+# RUNBOOK.md, step 8a: the CI job's service account registers a change that alice wrote. It must be held for people. This
+# needs the way to the API server that the folder opens (Q8), which says who the caller is: a wrong address is a 401 here.
+# Part 2 made that account: the example's values name the same one.
+mkdir -p "$work/change/before" "$work/change/after"
+for d in before:1 after:2; do
+  cat > "$work/change/${d%:*}/app.yaml" <<Y
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: install-test, namespace: install-test}
+spec:
+  replicas: ${d#*:}
+  selector: {matchLabels: {app: install-test}}
+  template:
+    metadata: {labels: {app: install-test}}
+    spec: {containers: [{name: c, image: registry.k8s.io/pause:3.10}]}
+Y
+done
+kubectl -n ci create token deploy-gate --audience clearance --duration 10m > "$keys/ci-token"
+kubectl -n "$ns" port-forward deploy/clearance-core 18081:8080 > /dev/null 2>&1 &
+forward=$!
+retry curl -fsS -o /dev/null http://127.0.0.1:18081/healthz
+held=0
+(cd "$root" && go build -o "$work/clearance-cli" ./cmd/clearance)
+GITHUB_ACTOR=alice "$work/clearance-cli" register --url http://127.0.0.1:18081 --app web --env install-test --cluster install-test \
+  --repo install-test/install-test --head "$(git -C "$work/production" rev-parse HEAD)" --pr 0 --before "$work/change/before" \
+  --after "$work/change/after" --token-file "$keys/ci-token" > "$work/held" 2>&1 || held=$?
+kill "$forward"
+cat "$work/held"
+if [ "$held" = 3 ] && grep -q ' holding tier 2' "$work/held"; then note "PASS its CI job registers a change, and it is held for people"
+else note "FAIL its CI job's change was not held (exit status $held)"; fail=1; fi
 
 exit "$fail"

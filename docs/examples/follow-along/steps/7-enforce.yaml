@@ -1,0 +1,8 @@
+# Step 7: the rule refuses instead of warning. Copied to clearance/values/. The grant-expiry webhook must refuse too, or the
+# chart does not render: the rule has no clock of its own. The webhook takes its certificate from cert-manager.
+# Nothing is refused until the namespace has the label clearancehq.dev/protected=true, which step 7 adds last.
+grantExpiry:
+  enabled: true
+  enforce: true
+gate:
+  enforce: true

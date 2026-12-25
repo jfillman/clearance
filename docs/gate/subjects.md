@@ -60,7 +60,7 @@ class: a capacity change is `availability` (the class table above) and an exposu
 - **The model an added `InferenceService` replaces (CF-43).** Every registration record (`deploy.request`, and
   `deploy.recorded` in record-only mode) carries `serving_models`: per `InferenceService` of the change, its key and each
   model field's new value, redacted as above
-  ([evidence.md](../evidence.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
+  ([evidence.md](../evidence/fields-by-revision.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
   pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
   object (group, kind, namespace and name, across API versions), the newest registration of a pushed commit of the same
   app, environment and cluster whose `serving_models` names it and whose model ran: a `deploy.request` whose change was

@@ -1,0 +1,99 @@
+name: follow-along
+# DOC-19: the page docs/start/follow-along.md, done as written. The commands and the outputs are read from the page, so the two
+# cannot drift, and the log is the transcript. One run does step 1, the quickstart; the other goes from no cluster to a
+# cleared change (steps 2 to 6), and on through protection, the witness, the backup, the first packet and the removal (7 to 10). The page and
+# the example files are this checkout's; the charts, images and the clearance command are those of the latest release, as a
+# reader's are. tools/chart-install-test/follow-along.sh says what stands in for the reader's Git host, browser and keychain,
+# and what is not covered: a real identity provider, a private repository, a database of one's own, and restoring the backup.
+#
+# On a pull request that changes the page, its files or this test; weekly, because a new release, a new Argo CD image or a changed
+# download can break the page without a change here; and by hand. Not a required check, and no release waits for it. The
+# weekly and the manual run test the branch they run on. The tests that need no cluster (check_follow_test.py,
+# follow_along_test.py) run in docs.yaml, on every pull request.
+on:
+  pull_request:
+    paths:
+      - docs/start/follow-along.md
+      - docs/examples/follow-along/**
+      - hack/quickstart-kind.sh
+      - tools/chart-install-test/follow-along.sh
+      - tools/chart-install-test/follow_along.py
+      - tools/docs/check_follow.py
+      - .github/workflows/follow-along.yaml
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: follow-along-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  HELM_VERSION: v3.21.3
+  KIND_VERSION: v0.33.0
+jobs:
+  follow-along:
+    name: follow-along (steps ${{ matrix.steps }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        steps: ["1", "2-10"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # The release the published page names: the one GitHub marks as latest, as docs.yaml has it. Not the newest tag: a patch
+      # release of an older line, or one whose run has not finished, is not what a reader installs.
+      - name: the release the page names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no latest release: $tag"; exit 1; }
+          echo "RELEASE=${tag#v}" >> "$GITHUB_ENV"
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: a keychain and a session bus, as a desktop has
+        if: matrix.steps != '1'
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry sudo apt-get update -q
+          retry sudo apt-get install -y -q gnome-keyring dbus
+      - name: do what the page says
+        env:
+          STEPS: ${{ matrix.steps }}
+        run: tools/chart-install-test/follow-along.sh
+
+  # A failed weekly run has no pull request to show it on, so it opens an issue, or adds to the one that is open. This job checks
+  # out nothing and runs nothing of the repository, and only it may write issues.
+  report:
+    name: follow-along (report a failed weekly run)
+    if: failure() && github.event_name == 'schedule'
+    needs: follow-along
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: The follow-along page no longer works as written
+        run: |
+          set -euo pipefail
+          body="The weekly run of docs/start/follow-along.md failed: $RUN. Its log shows the step, the command and the output that the page does not show."
+          open="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi

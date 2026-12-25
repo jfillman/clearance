@@ -97,7 +97,8 @@ Three words. They say what a release will not change under you.
 - The evidence, statement and change-description schemas, `schemas/evidence.schema.json`,
   `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
 - The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
-- The CLI commands and flags documented in [cli.md](cli.md).
+- The CLI commands and flags documented in [cli.md](cli.md), and `clearance packet` with the flags in
+  [packet.md](packet.md), except `--stream`, which is Beta (below).
 - The group directory settings of the core and the api ([directory.md](directory.md#kinds-and-settings)):
   `CLEARANCE_DIRECTORY_KIND` (`backstage`, `file` or unset), `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`,
   `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE`, `CLEARANCE_DIRECTORY_FILE` and `CLEARANCE_DIRECTORY_POLL_SECONDS`, and the
@@ -122,7 +123,7 @@ Three words. They say what a release will not change under you.
   module's internal packages; those stay Internal.
 - The gate SDK's test kit, `sdk/gate/gatetest` ([gate-sdk.md](gate-sdk.md#the-test-kit-gatetest)), and the
   conformance suite's gate role, `clearance conformance --role gate --kind <kind> [--level L1|L2]`
-  ([provider-protocol.md](provider-protocol.md#gate-sdk-4)): the kit's exported API, the role's flags, its assertion
+  ([provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4)): the kit's exported API, the role's flags, its assertion
   ids and levels, and the report's `kind`, `level` and `want`. New in this release.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
@@ -148,7 +149,7 @@ Three words. They say what a release will not change under you.
   ([install-argocd-plugin.md](install-argocd-plugin.md)).
 - `observe-k8s policy check --namespaces a,b <file>` (new in this release): its exit status (non-zero when the policy records writes in one of the namespaces without their content). The text it prints is for people.
 - The core's opt-in `/metrics` endpoint (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`): a separate listener, off by default, in the Prometheus text format. The Go runtime names (`go_goroutines`, `go_memstats_*`, `go_gc_*`) and the core's gauges (`clearance_core_verify_records`, `clearance_core_verify_total_records`) may gain or lose series in a minor release with a CHANGELOG entry. The api's endpoint (`CLEARANCE_API_METRICS_LISTEN`) is Beta on the same terms.
-- The core's ledger and gate metrics on the same listener (new in this release): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on), `clearance_gate_holding{reason}` and `clearance_gate_clears_total{names}`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
+- The core's ledger and gate metrics on the same listener (new in this release): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on) and `clearance_gate_holding{reason}`; from 0.78.0 also `clearance_gate_clears_total{names}`, `clearance_grant_feed_entries{cluster}` and `clearance_grant_feed_max_entries`, with the alert `ClearanceGrantFeedNearLimit`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
 - The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in this release). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s/collector.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
 - The Argo CD agent's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`, chart `metricsListen`; new in this release): `clearance_agent_trusted_keys`, `clearance_agent_feed_reads_total{result}` (`verified`, `untrusted_key`, `refused`, `unavailable`) and `clearance_agent_feed_verified_timestamp_seconds` ([docs/gate/trust-model.md](gate/trust-model.md#the-agents-metrics)).
 - The core's records rate per sender (new in this release): the 429 with `Retry-After` on `POST /v1/records`, the settings
@@ -157,14 +158,14 @@ Three words. They say what a release will not change under you.
   The defaults (50 a second, burst 500) may change in a minor release with a CHANGELOG entry; the metric's names and label
   names are never renamed, and new `reason` values may be added in a minor release. The Go client's `ErrRateLimited` and
   `APIError.RetryAfter`, and the Python client's `CoreRequestError.retry_after`, follow their packages' rules
-  ([core.md](core/binary-api.md#decisions-outcomes-and-records), [provider-protocol.md](provider-protocol.md#the-records-rate)).
+  ([core.md](core/binary-api.md#decisions-outcomes-and-records), [provider-protocol.md](provider-protocol/protocol.md#the-records-rate)).
 - The core's bound on writes in flight (new in this release): the 503 with `Retry-After` on `POST /v1/records`, the settings
   `CLEARANCE_RECORDS_INFLIGHT` and `CLEARANCE_RECORDS_INFLIGHT_WAIT`, the chart values `core.recordsInflight.max` and
   `.wait`, the `busy` value of `clearance_records_rejected_total`'s `reason`, and the gauge `clearance_records_inflight`.
   The defaults (64 slots, a 2 s wait) may change in a minor release with a CHANGELOG entry; the metric names and label
   names are never renamed. The Go client's `UnavailableError.RetryAfter` and the Python client's
   `CoreUnavailable.retry_after` follow their packages' rules ([core.md](core/binary-api.md#decisions-outcomes-and-records),
-  [provider-protocol.md](provider-protocol.md#a-busy-core)).
+  [provider-protocol.md](provider-protocol/protocol.md#a-busy-core)).
 - The core's exception surge alert (new in this release; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core/configuration.md#exception-surge).
 - The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s/collector.md#exception-surge).
 - The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s/collector.md#audit-detail).
@@ -173,7 +174,7 @@ Three words. They say what a release will not change under you.
   `aws.trailReader.roleARN` and `.externalId`, and `ruleRegions`, all empty by default; the members `reader`, `trailReader` and
   `ruleRegions` of the collector's `--config`), and the health check `role-assumed`. They may change in a minor release with a
   CHANGELOG entry; see [Onboarding an account](observe-aws.md#onboarding-an-account).
-- The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
+- The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli/chain-and-support.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli/chain-and-support.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
 - The comparison with the witnesses at a start (new in this release;
   [core.md](core/ledger.md#the-witnesses-are-asked-at-every-start)): `ledger.comparison` in `/readyz`,
   `ledger.requireWitnessAtStart` and `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`. A chain-suspect state can now come
@@ -317,7 +318,8 @@ Python client are built at that version.
 Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
 revision is additive (a new route, a new optional field); a major revision is breaking. The one exception, a security fix in
 a patch release, is below. The revision a release shipped is in that release's copy of the document, which is also a
-release asset.
+release asset. 0.77.0 has no GitHub
+release: its copy is in the `contract/` folder at the tag `v0.77.0`.
 
 | Contract document | Revision | First shipped in |
 |---|---|---|
@@ -325,6 +327,7 @@ release asset.
 | `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-core.json` | 1.3.0 | v0.76.1 |
 | `clearance-core.json` | 1.5.0 | v0.77.0 |
+| `clearance-core.json` | 1.7.0 | v0.78.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.8.0 | v0.77.0 |
@@ -385,7 +388,7 @@ ignored.
 In [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json) the
 request body of `POST /access/v1/evaluation` is `anyOf` two schemas. `DecideEvaluationRequest`, the native shape, is
 closed (`additionalProperties: false`, as its parser is strict). `DecideForeignRequest`, the shape of
-[the foreign profile](core/binary-api.md#the-foreign-profile-gw-2), is open (the core ignores a member it does not know)
+[the foreign profile](core/foreign-profile.md#the-foreign-profile-gw-2), is open (the core ignores a member it does not know)
 and requires `subject.id`, `action.name` and, unless the action is an MCP protocol method, `resource.id`; every other
 member may be absent or null. A body that mixes the two is therefore accepted from a `foreign` provider and refused from
 a native one. The core reads a body by the provider's profile, never by its shape.

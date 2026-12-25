@@ -4,8 +4,8 @@ brief: >-
   This guide installs Clearance on OpenShift in seven steps: namespace and Postgres, people sign-in with OIDC,
   the core and API with platform-assigned user IDs and a Route, the agent and admission policy, the plugin on
   OpenShift GitOps, protecting Applications, and optionally audit through the cluster log forwarder. It starts
-  in an advisory phase and then moves to enforce, with break-glass, a support bundle and notes on sizing on a
-  shared GPU node. With podSecurity.ids: platform on the agent chart and CLEARANCE_POD_IDS=platform on the plugin, the PreSync
+  in an advisory phase and then moves to enforce; break-glass, the support bundle, sizing and uninstall are on a
+  page of their own. With podSecurity.ids: platform on the agent chart and CLEARANCE_POD_IDS=platform on the plugin, the PreSync
   wait Job sets no runAsUser, runAsGroup or fsGroup and should run under restricted-v2; that admission is
   untested live. Status is Draft: every step is marked Rendered (run through helm
   template) or Read (taken from the code), and the claims that still need a live cluster are listed under Owed
@@ -30,6 +30,8 @@ marked:
 
 [Owed live checks](#owed-live-checks) lists every claim that waits for a cluster. Nothing here counts as passed until it is
 struck from that list with its output quoted.
+
+Break-glass, the support bundle, sizing and uninstall are on [their own page](install-openshift/operating.md).
 
 **The PreSync wait Job.** When a change is held for people, the plugin adds a PreSync Job that waits for the decision. With
 `podSecurity.ids: platform` on the agent chart and `CLEARANCE_POD_IDS=platform` on the plugin sidecar, that Job sets no
@@ -438,9 +440,10 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 
 ## Moving to enforce
 
-**Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after
-its change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write the policy
-covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+**With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
+change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
+write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
+After the upgrade, wait until the core has [given the lost grants back](upgrade/notes-by-release.md#running-version-keeps-its-clearance).
 
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next
@@ -493,78 +496,6 @@ the `directory` values of the chart, or a ConfigMap you manage. Before moving to
    `/readyz` shows the `directory` error.
 
 Break-glass (admins only) remains the path when the directory cannot be fixed in time. The advisory phase is unaffected.
-
-## Break-glass
-
-**Read** ([gate.md](gate/exceptions.md#break-glass), [cli.md](cli.md#writes)). An admin (`admins`, or a delegate naming one) opens a window
-of at most four hours on one protected environment: the core records `breakglass.open` before any effect, and every change in the
-window is still reported and tagged with the window's id. It clears nothing and applies nothing: Clearance holds no write
-credential to the cluster, so the window is what you use while you apply a fix by another route.
-
-```shell
-clearance login
-clearance breakglass open --cluster ocp-example --env prod --ttl 30m --reason "<what is broken, ticket id>"
-clearance breakglass list
-clearance breakglass close <id>
-```
-
-`open` is always interactive and asks you to confirm the scope and the reason it will record. When the window ends the core
-writes `breakglass.close` listing what providers reported in it, with the limit that a change made directly appears only if a
-detector watching this environment reported it. The environment must be one Clearance protects (otherwise
-`DG-BREAKGLASS-SCOPE`: there is no glass to break). Break-glass needs the core to be up. When the core is unreachable, the plugin's outage policy and its
-last-known-good setting decide what syncs ([install-argocd-plugin.md](install-argocd-plugin/settings.md#last-known-good-optional-off-by-default)).
-
-## The support bundle
-
-**Built, beta, on `main` and not yet in a release** (v0.75.0 does not have it). `clearance support-bundle` (N-11) writes one
-`tar.gz` with the versions, the settings' names (never their values), the `doctor directory` check and the recent error
-lines of a log you pipe in ([the CLI](cli.md#clearance-support-bundle-beta), [backup.md](backup.md#the-support-bundle)). It does
-not collect the cluster side, so also collect by hand and redact: `helm list -A`, `helm get values` (never a Secret),
-`oc -n clearance get pods -o wide`, the pods' logs, `clearance-cmp doctor` from the repo-server sidecar, and `clearance coverage`.
-On a release before it, collect all of that by hand. Do not attach a Secret, a token or a DSN.
-
-## Sizing on a shared GPU node
-
-**Rendered** (the requests and limits below are from `helm template` of the three example files; the sidecar's are from the
-example `ArgoCD` resource).
-
-Clearance asks for no GPU, no `nvidia.com/gpu` and no CPU limit. It sets CPU requests and memory limits only, so it shares a
-GPU node without competing for the device or being CPU-throttled:
-
-| Pod | Replicas | CPU request | Memory request | Memory limit |
-|---|---|---|---|---|
-| core | 1 | 500m | 128Mi | 512Mi |
-| api | 2 | 25m each | 64Mi each | 256Mi each |
-| web UI | 1 | 25m | 64Mi | 256Mi |
-| agent | 1 | 20m | 32Mi | 128Mi |
-| grant-expiry webhook | 2 | 10m each | 24Mi each | 96Mi each |
-| observe-k8s (optional) | 1 | 50m | 64Mi | 384Mi |
-| plugin sidecar, in the repo-server pod | 1 | 50m | 128Mi | 2560Mi |
-
-The requests sum to about 0.67 CPU and 0.52 GiB without the optional collector, and 0.72 CPU and 0.58 GiB with it. The
-limits are larger: the sidecar's 2560Mi covers four renders at once at 512Mi per step plus 512Mi for the plugin, and is the one
-to lower on a small node (`CLEARANCE_CMP_MAX_RENDERS`, `CLEARANCE_CMP_RENDER_MAX_MEMORY`; [Render limits](install-argocd-plugin/settings.md#render-limits-and-the-filesystem-sandbox)).
-Postgres is separate: your own, or CloudNativePG's default of 50m / 128Mi requests and a 512Mi limit, with 2Gi of storage.
-These are the defaults and the chart's, not measurements: a measured run on a single-node cluster is an owed live check.
-
-## Uninstall
-
-**Not built as a tool.** A supported uninstall (N-13) does not exist yet. What follows is from the docs of each part, in the
-order that keeps the cluster safe, and was not run:
-
-1. If the admission policy is in Deny, remove each Application's protection first (delete `<prefix>protect`, which the agent
-   reverses: report the removal, take the label off, put the original sources back), or objects without a stamp are refused
-   ([install-argocd-plugin.md](install-argocd-plugin/operating.md#turning-it-off-again)). Set `gate.enforce: false` first if you can.
-2. Remove the `clearance-cmp` container and its two volumes from the `ArgoCD` resource's `spec.repo`. An Application that still
-   names the plugin shows a `ComparisonError`, never an ungated sync.
-3. `helm uninstall clearance-argocd-agent -n clearance`. The chart installs the `ClearanceGrant` CRD with `helm.sh/resource-policy: keep`, so
-   `helm uninstall` leaves it and every grant in place; remove it yourself when no grant is wanted (`oc delete crd clearancegrants.<group>`; `clearance product-domain names` prints the group), and any
-   namespace label the agent set (its `protected-by` label says which are its).
-4. `helm uninstall clearance -n clearance`. **The evidence chain is in Postgres and stays there**: drop the database only when
-   you have exported what you must keep (`clearance packet`, [packet.md](packet.md)). With `cnpg.enabled` the chart's
-   `Cluster` stays too, and is deleted by name ([chart.md](install/chart.md#removing-the-release-keeps-the-database)). The core's signing key and the web client's
-   Secrets are yours to remove.
-5. Remove the `ClusterLogForwarder`, the observe-k8s release and the `APIServer` audit profile if you set them.
 
 ## Known limits
 

@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Quickstart: a protected Argo CD Application on kind
 
+*Following along? Go back to [step 1](https://docs.clearancehq.dev/start/follow-along.md#step-1).*
+
 
 > Diagram: ![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](https://docs.clearancehq.dev/visuals/life-of-a-change.svg) The life of a change, which the quickstart walks: the plugin registers it, it holds, you clear it, and the sync goes through. The diagram in words A change is described when the plugin registers it. Clearance gives it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once; tiers 2 and 3 hold until the people the tier asks for clear them. A cleared change is applied by Argo CD, its outcome is reported, and the core signs an attestation. Every step is a record in the evidence chain.
 

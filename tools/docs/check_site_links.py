@@ -8,7 +8,8 @@ DOC-14).
    at an id on that page when it has a fragment.
 2. With --old-site (a build of the docs before a split, `mkdocs build` of a commit in split_reference.OLD_REFS;
    repeat it for each commit), every heading id of each split page that OLDSITE still has whole (not yet a stub) is
-   opened on the stub page of SITE: the stub's own
+   opened on the same page of SITE (a stub, or a page that had
+   sections moved out): the stub's own
    JavaScript (docs/javascripts/reference-anchors.js) is run under node with that page path and fragment, and the
    place it moves to must exist in SITE, on a page whose heading has that id.
 
@@ -115,7 +116,7 @@ def main():
         cases, names, seen = [], [], []
         for old_site in args.old_site:
             old = load(Path(old_site))
-            for name in split_reference.PLANS:
+            for name in [*split_reference.PLANS, *split_reference.MOVED]:
                 page = old.get("%s/index.html" % name)
                 if page is None or "links-to-the-old-page" in page.ids or name in seen:  # absent, or already a stub
                     continue
@@ -124,7 +125,7 @@ def main():
                     if i and not i.startswith(("__", "toc", "md-")):
                         cases.append(["/%s/" % name, "#" + i])
                         names.append((name, i))
-        for name in split_reference.PLANS:
+        for name in [*split_reference.PLANS, *split_reference.MOVED]:
             if name not in seen:
                 print("old anchors: %s not checked (no --old-site has it whole)" % name)
         if not names:

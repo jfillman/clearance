@@ -15,8 +15,12 @@ ids: [DOC-16]
 
 # Installing Clearance with Argo CD
 
+*Following along? Go back to [step 3](../start/follow-along.md#step-3).*
+
 This is the main way to install Clearance and keep it: Git holds the version and the values, and Argo CD applies them.
 If you do not run Argo CD, [install with Helm](chart.md#install) instead: it is the same chart and the same values file.
+
+To have an assistant write this folder with your answers, and a runbook, use [the production prompt](../ai/production-prompt.md).
 
 This page installs **Clearance**. The [Argo CD plugin](../install-argocd-plugin.md) is a different thing: it gates your
 *applications*, and it comes after the core.
@@ -157,7 +161,7 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
 After the first apply, wait for Argo CD to make the Application, sync it, and start the core:
 
 ```shell
-until kubectl -n argocd get application clearance 2>/dev/null; do sleep 5; done     # the parent makes it
+for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done     # the parent makes it
 kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
 kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
 ```
@@ -176,7 +180,7 @@ and skips ([Argo CD: Helm hooks](https://argo-cd.readthedocs.io/en/stable/user-g
 and *Healthy* does not mean that this check ran. `helm test` itself does not work here either, because Argo CD renders the
 chart and leaves no Helm release.
 
-If you cannot `exec` into pods, run [`clearance chain verify`](../cli.md#clearance-chain-verify) with the database's connection
+If you cannot `exec` into pods, run [`clearance chain verify`](../cli/chain-and-support.md#clearance-chain-verify) with the database's connection
 string from a place that can reach the database.
 
 ## 4. Then the collectors and the plugin
@@ -243,7 +247,9 @@ filled, and installs it with Argo CD on a new kind cluster with a plain Postgres
 - the last published release, from `ghcr.io`, becomes Healthy and its chain verifies;
 - a commit that changes only `targetRevision` upgrades it to the chart and image of the change under test, and the chain still holds
   what was recorded before;
-- what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions.
+- what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions;
+- a folder that an agent made with [the production prompt](../ai/production-prompt.md), both values files included, becomes
+  Healthy with no edit. Its identity provider and its witness do not exist, so this does not test a sign-in or a witnessed log.
 
 The `keep-database` job (`tools/chart-install-test/keep-database.sh`) checks on Argo CD that the chart's own database outlives a
 prune and a cascading delete, and that a new Application takes it over.

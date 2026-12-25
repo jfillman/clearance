@@ -141,7 +141,7 @@ More: [The clearance token](../../core/tokens.md#the-clearance-token).
 
 ## Agent definitions
 
-More: [Definitions from the cluster](../../clearance-api.md#definitions-from-the-cluster-v0180).
+More: [Definitions from the cluster](../../clearance-api/design.md#definitions-from-the-cluster-v0180).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|

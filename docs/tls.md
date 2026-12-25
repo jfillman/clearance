@@ -42,7 +42,9 @@ the start. TLS 1.2 or later.
 The chart creates the certificates (`tls.certManager.enabled`, default on when TLS is on): either its own namespaced CA (a
 self-signed Issuer, a CA Certificate and a CA Issuer; the install needs nothing but cert-manager) or, with
 `tls.certManager.issuerRef`, an existing Issuer or ClusterIssuer such as a shared cluster CA. No Secret is made by hand. With
-`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`.
+`tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`. For a release `clearance` in the namespace `clearance`,
+the certificate of the core must name `clearance-core.clearance.svc` and `clearance-core-status.clearance.svc`, and the
+certificate of the API must name `clearance-api.clearance.svc`. Add each other name that a caller uses.
 
 ## Client certificates
 
@@ -76,7 +78,7 @@ client certificate instead of a workload token. Off by default.
 
 ## The grant-expiry webhook's certificate
 
-The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/argo-agent.md#the-grant-expiry-webhook-i-44-built))
+The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built))
 is called by the API server over https and uses the same scheme: a cert-manager Certificate for its Service, signed by the chart's own
 namespaced CA (a self-signed Issuer, a CA Certificate and a CA Issuer, so it needs nothing but cert-manager) or by
 `grantExpiry.tls.certManager.issuerRef` (a shared cluster CA). cert-manager's CA injector writes the ValidatingWebhookConfiguration's

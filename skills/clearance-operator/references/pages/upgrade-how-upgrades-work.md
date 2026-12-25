@@ -76,7 +76,7 @@ start is from genesis, otherwise in the first background pass ([a chain that dis
 release, its `schema_version`, `min_core`, `no_rollback`, and per provider program the accepted range (`min` inclusive,
 `max` exclusive). A core follows the newest row at or below its own version. Providers send `Clearance-Provider:
 <program>/<version>`; a version outside the core's range is refused `412`, code `provider_version_unsupported`
-([provider protocol](https://docs.clearancehq.dev/provider-protocol.md#version-skew-n-6c)). **Upgrade a provider that the new core would refuse before the
+([provider protocol](https://docs.clearancehq.dev/provider-protocol/protocol.md#version-skew-n-6c)). **Upgrade a provider that the new core would refuse before the
 core**, to a version both accept. Doctor (N-3) will report the skew across the fleet.
 
 **Upgrade the core before observe-k8s for 0.66.0.** The core checks an observation's action fields against an allow
@@ -105,7 +105,7 @@ It reads the target's `compat.json` and release notes and the running core's `GE
 first), the providers to upgrade first, and the notes' lines about migrations and upgrade steps. Exit 1 when it is blocked.
 A core from before N-6 has no `GET /v1/version`: pass its release with `--current-core vX.Y.Z` and its schema is read as
 unversioned. A bearer token (`--token-file`) is sent only over https or to a loopback address. `--to` takes `v0.60.0` or
-`0.60.0`. It does not run doctor (not built); a line says so. See [the CLI](https://docs.clearancehq.dev/cli.md#clearance-upgrade-check).
+`0.60.0`. It does not run doctor (not built); a line says so. See [the CLI](https://docs.clearancehq.dev/cli/commands.md#clearance-upgrade-check).
 
 ## The whole-install upgrade test
 

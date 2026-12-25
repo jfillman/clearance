@@ -208,6 +208,7 @@ type Options struct {
 	verifyTo       int64             // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
 	backfillBatch  int               // rows per ever_cleared backfill statement (default defaultBackfillBatch)
 	backfillHook   func(n int) error // test hook: called before every ever_cleared backfill statement with its batch size; an error fails the batch
+	lastAppliedOff bool              // the migration list has no last-applied (a list of an earlier release): the table is not used
 	everClearedOff bool              // the migration list has no change-ever-cleared (a list of an earlier release): the column is not used
 	MaxConns       int32             // pool size (default pgxpool's)
 	Logger         *slog.Logger      // default slog.Default()
@@ -412,6 +413,10 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	if !hasMigration(list, everClearedMigration) {
 		opt.everClearedOff = true
 		s.Reader.opt.everClearedOff = true
+	}
+	if !hasMigration(list, lastAppliedMigration) {
+		opt.lastAppliedOff = true
+		s.Reader.opt.lastAppliedOff = true
 	}
 	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
 	if err := s.migrate(ctx, list, opt.CoreVersion); err != nil {

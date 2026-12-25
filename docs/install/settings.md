@@ -14,6 +14,8 @@ ids: [DOC-17]
 
 # Which settings matter, and when
 
+*Following along? Go back to [step 8](../start/follow-along.md#step-8).*
+
 **To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
 else is off, or has a default that works.
 
@@ -60,7 +62,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](../tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](../backup.md) |
-| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](../core/ledger.md#ledger-alerts) |
+| Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `core.alerts.labels` (the labels your Prometheus selects by), `networkPolicy.core.metricsFrom` | [Ledger alerts](../core/ledger.md#ledger-alerts) |
 
 For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
 empty, it tries `<issuer>/keys`, which many providers do not have.
@@ -77,7 +79,8 @@ and nothing warns you. Do one of these:
 - set `oidc.userClaim` to a claim that holds the Git login; or
 - list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
 
-**Then prove it.** Let someone from the owner group write a harmless tier 2 change and try to clear it. Clearance must refuse with
+**Then prove it.** Let someone from the owner group write a harmless tier 2 change, such as another number of replicas, and try to
+clear it. Clearance must refuse with
 [`DG-PROPOSER`](../gate/exceptions.md). If it does not, authors can approve their own changes.
 [The people behind a change](../gate/people.md#the-people-behind-a-change-built) has the whole rule.
 
@@ -123,7 +126,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [ext_authz adapter](../core/extauthz.md) | Answers an Envoy gateway's question about each agent call. | Your agent gateway speaks Envoy ext_authz and not Clearance's API. | `extauthz.enabled` |
 | [AuthZEN](values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
 | [Policy bundles](../core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
-| [Agent definitions](../clearance-api.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
+| [Agent definitions](../clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
 | [Business reference](values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
 
 ### Evidence
@@ -135,7 +138,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [Sync](../sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
 | [Collectors](../observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
 | [Attestations](../core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
-| [API readers](../clearance-api.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
+| [API readers](../clearance-api/design.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
 | [Verify page](../statement.md) | A public page that checks a statement. Do not turn it on before its security review. | People without the CLI must check a statement. | `verifyPage.enabled` |
 | [Recorder mode](chart.md#the-hosted-recorder-mode) | The core keeps records that others send, and decides nothing. | This core should only keep records that other cores send. | `mode: hosted-recorder` |
 

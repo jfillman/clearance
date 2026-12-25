@@ -1389,7 +1389,8 @@ func (c *Core) reconcile(ctx context.Context) {
 	}
 }
 
-// refresh re-issues the clearance tokens due and revokes the lapsed (gate.Service.Refresh), then re-signs the grant
+// refresh re-issues the clearance tokens due and revokes the lapsed (gate.Service.Refresh), gives the running versions that
+// an earlier release let lapse their token back (gate.Service.RecoverLapsed), then re-signs the grant
 // feeds due (gate.Service.RefreshFeeds).
 func (c *Core) refresh(ctx context.Context) {
 	n, revoked, err := c.Gate.Refresh(ctx)
@@ -1398,6 +1399,13 @@ func (c *Core) refresh(ctx context.Context) {
 		c.log.ErrorContext(ctx, "gate: refreshing clearance tokens failed", "error", err.Error())
 	case n > 0 || revoked > 0:
 		c.log.InfoContext(ctx, "gate: clearance tokens refreshed", "reissued", n, "revoked", revoked)
+	}
+	ids, err := c.Gate.RecoverLapsed(ctx)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		c.log.ErrorContext(ctx, "gate: giving running versions their token back failed", "error", err.Error())
+	case len(ids) > 0:
+		c.log.InfoContext(ctx, "gate: running versions whose token had lapsed have it again", "changes", ids)
 	}
 	c.refreshFeeds(ctx)
 }

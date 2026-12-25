@@ -1,0 +1,18 @@
+# Applied once by hand, in step 3: it makes Argo CD keep every file in clearance/apps/ applied.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance-apps
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: https://git.example.com/platform/gitops.git   # your Git repository
+    targetRevision: main
+    path: clearance/apps
+  syncPolicy:
+    automated:
+      selfHeal: true           # no prune: a file deleted by mistake does not delete an Application

@@ -292,17 +292,19 @@ func TestAParentChartWithItsOwnGlobalValuesRenders(t *testing.T) {
 
 // valuesFiles are the repository's values files for these charts, beside charts/*/ci.
 var valuesFiles = map[string]string{
-	"docs/examples/argocd/values/clearance-values.yaml":            "clearance",
-	"docs/examples/argocd/values/clearance-production-values.yaml": "clearance",
-	"docs/examples/openshift/clearance-values.yaml":                "clearance",
-	"docs/examples/openshift/agent-values.yaml":                    "clearance-argocd-agent",
-	"docs/examples/openshift/observe-k8s-values.yaml":              "clearance-observe-k8s",
-	"tools/chart-install-test/agent-values.yaml":                   "clearance-argocd-agent",
-	"tools/chart-install-test/gate-agent-values.yaml":              "clearance-argocd-agent",
-	"tools/chart-install-test/gate-core-values.yaml":               "clearance",
-	"tools/gateway-conformance/values.yaml":                        "clearance",
-	"tools/selfgate/values.yaml":                                   "clearance",
-	"charts/clearance-argocd-agent/values-openshift-gitops.yaml":   "clearance-argocd-agent",
+	"docs/examples/argocd/values/clearance-values.yaml":                                     "clearance",
+	"docs/examples/argocd/values/clearance-production-values.yaml":                          "clearance",
+	"docs/examples/openshift/clearance-values.yaml":                                         "clearance",
+	"docs/examples/openshift/agent-values.yaml":                                             "clearance-argocd-agent",
+	"docs/examples/openshift/observe-k8s-values.yaml":                                       "clearance-observe-k8s",
+	"tools/chart-install-test/agent-values.yaml":                                            "clearance-argocd-agent",
+	"tools/chart-install-test/gate-agent-values.yaml":                                       "clearance-argocd-agent",
+	"tools/chart-install-test/gate-core-values.yaml":                                        "clearance",
+	"tools/chart-install-test/production/clearance/values/clearance-values.yaml":            "clearance",
+	"tools/chart-install-test/production/clearance/values/clearance-production-values.yaml": "clearance",
+	"tools/gateway-conformance/values.yaml":                                                 "clearance",
+	"tools/selfgate/values.yaml":                                                            "clearance",
+	"charts/clearance-argocd-agent/values-openshift-gitops.yaml":                            "clearance-argocd-agent",
 }
 
 // notChartValues are the YAML examples in the docs that share a top-level name with a chart's values and are something

@@ -253,7 +253,7 @@ func TestPacketTakesTheNewestReadbackOfTheWindow(t *testing.T) {
 // A readback that reaches the core after a second outcome has the higher seq. The packet goes by when the gate read the
 // target too, and says that it may be of an earlier apply: no more is known, as two clocks are compared.
 func TestPacketMarksAReadbackThatWasReadBeforeTheLatestOutcome(t *testing.T) {
-	const byTime, later = "read before the latest outcome was recorded, so it may be of an earlier apply", "the change has a later outcome"
+	const byTime, later = "its read time does not show that it followed the latest outcome, so it may be of an earlier apply", "the change has a later outcome"
 	for _, c := range []struct {
 		name, at string
 		second   string // a second outcome's time, recorded before the readback; the first is at 07:10:00

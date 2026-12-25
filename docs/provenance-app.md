@@ -125,7 +125,7 @@ where both report, so the verdicts can be compared.
 
 No new public API for PRs: the App is driven by webhooks. Internally, `POST /v1/github/webhook` (signature-checked,
 no bearer token). Built in C-10: clearance-api's `installation=<id>` filter on the evidence, counts, verdicts and
-receipts reads, and `GET /v1/github/installations` for an operator page ([clearance-api.md](clearance-api.md#the-gates-reads-c-10-built)).
+receipts reads, and `GET /v1/github/installations` for an operator page ([clearance-api.md](clearance-api/reference.md#the-gates-reads-c-10-built)).
 
 ## Phases
 

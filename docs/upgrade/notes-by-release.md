@@ -107,6 +107,11 @@ The core holds these request fields to a size, counted in bytes of UTF-8. No set
 
 ([agent-path.md](../agent-path.md))
 
+## 0.77.0: go to 0.78.0 instead
+
+0.77.0 has images and charts, but no GitHub release and none of the files attached to one. Upgrade to 0.78.0, and read the notes
+of both versions: what 0.77.0 changed is in 0.78.0 too.
+
 ## 0.77.0: each registering principal gets a config record at its first registration
 
 The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change
@@ -185,7 +190,7 @@ rm hmac-key
 and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A program run without the chart sets
 `CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
 already written keep their unsalted SHA-256, and `?business=` does not find them
-([evidence.md](../evidence.md#trace-and-business-correlation-oc-1)).
+([evidence.md](../evidence/fields-by-revision.md#trace-and-business-correlation-oc-1)).
 
 ## 0.77.0: clearance-extauthz bounds the calls of a pod
 
@@ -336,11 +341,49 @@ refuses every write ([what it asks](../core/ledger.md#the-witnesses-are-asked-at
 
 - **If `ledger.state` in `/readyz` says `witness-rejected` or `stalled` now**, this can be you: for example, records
   were lost in a restore, and the marker was cleared. Before you upgrade, run [`clearance restore
-  verify`](../cli.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
+  verify`](../cli/chain-and-support.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
   marker, so the next restart refuses writes on the old version too. Restore the records, or follow [When the records
   are gone for good](../backup.md#when-the-records-are-gone-for-good) before the upgrade.
 - **For everybody else with the ledger on**, a start takes one more round trip to the witnesses, and up to 20 seconds if
   one hangs. With the ledger off nothing changes.
+
+## 0.78.0: a running version keeps its clearance {#running-version-keeps-its-clearance}
+
+Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant
+ended with it, so with the admission policy in `Deny` the namespace refused every matched write until the next release. From
+0.78.0 the version an application runs keeps its token until another one is applied
+([tokens.md](../core/tokens.md#nonce-replay-and-a-new-head)).
+
+- **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
+  lost it this way. The Argo CD agent then writes the grant again.
+- **Before you set a cluster to `Deny`**, check the active grant of each protected namespace. `Deny` reads no other grant.
+  `<domain>` is your `productDomain`:
+
+    ```shell
+    kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
+    ```
+
+  Each protected namespace needs a line with `true` under `VALID`. A namespace that is not in the list has no active grant, and
+  an empty list means that no grant was found, not that all is well.
+
+  The line does not say which running versions the grant covers: `CLEARANCE` names one change, or `merged`. So check, in each
+  protected namespace, every application that deploys to it. Read the active grant with `-o yaml`. For each running object, the
+  hash in its `<domain>/rendered` annotation must be the one the grant lists for that object, in `spec.objects` or in one entry
+  of `spec.carried`. This is the same for a merged grant. `Deny` refuses Argo CD's writes to an object that is not listed with
+  its hash.
+
+  The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
+
+    ```
+    "msg":"gate: running versions whose token had lapsed have it again","changes":["ch-…"]
+    ```
+
+- **Old exceptions.** While such a version had no grant, the Argo CD agent reported its objects as `deploy.exception` (`hash listed
+  by no grant`). Those records stay in the chain. They name no change, so they do not stop the core from giving the token back.
+- **A version first applied after its 7 days** gets no token. Release it again.
+- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new table
+  `clearance_last_applied`.
+- **Rollback** is open. On an older core the 7 days apply again.
 
 ## Older releases
 

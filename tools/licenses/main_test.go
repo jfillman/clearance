@@ -385,21 +385,14 @@ func TestEveryPublishedImageCarriesTheTexts(t *testing.T) {
 	}
 }
 
-// The pinned web UI release carries no texts of its libraries. The image says so until the pin moves to one that does:
-// whoever moves it decides here whether WEB-UI.txt goes.
-func TestTheWebUIsMissingTextsAreSaid(t *testing.T) {
-	root := filepath.Join("..", "..")
-	lock, err := os.ReadFile(filepath.Join(root, "web-ui.lock"))
+// The clearance image carries the texts of the web UI's own libraries: the file of the pinned clearance-ui release, which the
+// build extracts beside the UI (internal/web's TestReleaseBundleIsTheUI fails a build whose release has none).
+func TestTheWebUIsTextsAreInTheImage(t *testing.T) {
+	docker, err := os.ReadFile(filepath.Join("..", "..", "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	docker, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	without := regexp.MustCompile(`(?m)^version=0\.3\.0$`).Match(lock)
-	said := regexp.MustCompile(`(?m)^COPY tools/licenses/WEB-UI.txt /licenses/WEB-UI.txt$`).Match(docker)
-	if without != said {
-		t.Errorf("web-ui.lock names a release without its libraries' texts: %v; the image says that they are missing: %v", without, said)
+	if !regexp.MustCompile(`(?m)^COPY --from=build /src/internal/web/static/THIRD-PARTY-LICENSES.txt /licenses/web-ui/THIRD-PARTY-LICENSES.txt$`).Match(docker) {
+		t.Error("the Dockerfile does not copy the web UI's THIRD-PARTY-LICENSES.txt into /licenses/web-ui")
 	}
 }

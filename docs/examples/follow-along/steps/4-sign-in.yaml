@@ -1,0 +1,21 @@
+# Step 4: people sign in. Copied to clearance/values/.
+# For your own identity provider: change issuer and audience (the client id), copy jwks_uri from
+# <issuer>/.well-known/openid-configuration into jwksURL, name your people, and let the core reach the provider in extraEgress.
+oidc:
+  issuer: http://localhost:5556/dex                    # practice/sign-in.yaml
+  audience: clearance-cli
+  jwksURL: http://dex.sign-in.svc:5556/dex/keys        # the same service, from inside the cluster
+  allowedUsers: ["*@example.com"]
+
+# Who is in which group, and which group owns which app: a person of the owner group clears the app's changes.
+directory:
+  groups:
+    team-web: {members: ["user:alice@example.com"]}
+  apps:
+    web: {owner: team-web}
+
+networkPolicy:
+  extraEgress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sign-in}}
+      ports: [{protocol: TCP, port: 5556}]

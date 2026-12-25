@@ -1,0 +1,30 @@
+# The Clearance core and read API: the published chart, by version, with the values from this repository.
+# Argo CD (not plain Helm) installs it, so that Git shows who changed what.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance              # also the Helm release name: the Services are clearance-core and clearance-api
+  namespace: argocd
+  # No "protect" annotation and no plugin: Clearance does not gate its own install. If it did, the change that repairs a
+  # broken core would wait for that core.
+  # No finalizer: a plain "kubectl delete" of this Application then leaves Clearance running.
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: clearance       # made by hand before the first sync, because it holds the Secrets
+  sources:
+    - repoURL: ghcr.io/jfillman/charts   # an OCI registry, which Argo CD wants written without oci://
+      chart: clearance
+      targetRevision: 0.76.0             # the release. An upgrade is this line changed in Git
+      helm:
+        valueFiles:                      # order matters: the second file is added on top of the first
+          - $values/clearance/values/clearance-values.yaml
+          - $values/clearance/values/clearance-production-values.yaml
+    - repoURL: http://gitops.example.test:8080/git/production.git   # this repository
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

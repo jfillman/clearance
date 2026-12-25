@@ -59,7 +59,7 @@ kubectl delete job clearance-awaiting-approval --namespace <namespace>
 
 From 0.73.0 a definition review (`POST /v1/definitions/review`) and the gate count some edits to an agent definition as
 tier 2 that they used to report as tier 0, "no change in authority", or as tier 1
-([clearance-api.md](../clearance-api.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
+([clearance-api.md](../clearance-api/design.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
 an edit until a person clears it, where it used to clear it by policy:
 
 - A RabbitMQ `event` trigger replaced by a different one whose fields read the same once joined as text, such as the
@@ -122,7 +122,7 @@ is gone.
 
 A launcher runs an agent on the first model its definition lists. From 0.74.0 a definition review (`POST /v1/definitions/review`) and the
 gate count any edit that changes which model is first as tier 2, the same as adding a model
-([clearance-api.md](../clearance-api.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
+([clearance-api.md](../clearance-api/design.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
 an edit until a person clears it. Two edits used to clear by policy:
 
 - Reordering `profile.models` so that another model is first, which was tier 0, "no change in authority".

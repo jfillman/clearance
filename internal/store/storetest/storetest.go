@@ -55,6 +55,7 @@ func Run(t *testing.T, open Opener) {
 		{"LedgerCheckpoints", testLedgerCheckpoints},
 		{"Changes", testChanges},
 		{"ChangesApplied", testChangesApplied},
+		{"LastApplied", testLastApplied},
 		{"Definitions", testDefinitions},
 		{"Targets", testTargets},
 		{"Protection", testProtection},
@@ -920,6 +921,72 @@ func testChangesApplied(t *testing.T, open Opener) {
 		return nil
 	}); err != nil || inTx != "a2 a1 " {
 		t.Fatalf("in a transaction: %q %v", inTx, err)
+	}
+}
+
+// testLastApplied: one row per target, replaced as a whole, and the running changes whose token lapsed.
+func testLastApplied(t *testing.T, open Opener) {
+	s := open(t, nil)
+	t0 := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	yes, no := true, false
+	row := func(app, id string, seq int64, in *bool) store.LastApplied {
+		return store.LastApplied{Cluster: "k1", Env: "prod", App: app, ChangeID: id, Seq: seq, At: t0.Add(time.Duration(seq) * time.Second), InTime: in}
+	}
+	write := func(ls ...store.LastApplied) {
+		t.Helper()
+		if err := s.Atomic(bg, func(tx store.Tx) error {
+			for _, l := range ls {
+				if err := tx.PutLastApplied(bg, l); err != nil {
+					return err
+				}
+				got, err := tx.LastApplied(bg, l.Cluster, l.Env, l.App)
+				if err != nil || got.ChangeID != l.ChangeID || got.Seq != l.Seq {
+					return fmt.Errorf("in the transaction: %+v %v", got, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.LastApplied(bg, "k1", "prod", "a"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	write(row("a", "l1", 1, nil), row("b", "l2", 2, &yes))
+	write(row("a", "l3", 3, &no))
+	got, err := s.LastApplied(bg, "k1", "prod", "a")
+	if err != nil || got.ChangeID != "l3" || got.Seq != 3 || !got.At.Equal(t0.Add(3*time.Second)) || got.InTime == nil || *got.InTime {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err = s.LastApplied(bg, "k1", "prod", "b"); err != nil || got.ChangeID != "l2" || got.InTime == nil || !*got.InTime {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, other := range [][2]string{{"k2", "prod"}, {"k1", "dev"}} {
+		if _, err := s.LastApplied(bg, other[0], other[1], "b"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("%v: %v", other, err)
+		}
+	}
+
+	// Lapsed: in time, still cleared, and the token revoked. The others each miss one of the three.
+	at := t0.Add(time.Hour)
+	for _, c := range []struct {
+		id, state string
+		in        *bool
+		revoked   bool
+	}{{"m1", "cleared", &yes, true}, {"m2", "cleared", &yes, true}, {"m3", "cleared", &yes, false}, {"m4", "cleared", &no, true},
+		{"m5", "cleared", nil, true}, {"m6", "superseded", &yes, true}, {"m7", "exception", &yes, true}} {
+		put(t, s, change(c.id, c.id, c.state, "o/r", 1, "h-"+c.id, "2026-01-01"))
+		tk := store.Token{ChangeID: c.id, Cluster: "k1", Nonce: "n", KeyID: "k", IssuedAt: t0, ExpiresAt: t0.Add(time.Minute), Envelope: json.RawMessage(`{}`), JWT: "a.b.c"}
+		if c.revoked {
+			tk.RevokedAt = &at
+		}
+		putToken(t, s, tk)
+		write(row(c.id, c.id, 10, c.in))
+	}
+	for limit, want := range map[int]string{10: "m1 m2", 1: "m1"} {
+		if ids, err := s.LapsedRunning(bg, limit); err != nil || strings.Join(ids, " ") != want {
+			t.Fatalf("limit %d: %v %v, want %s", limit, ids, err, want)
+		}
 	}
 }
 

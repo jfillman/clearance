@@ -6,11 +6,14 @@ name: docs-eval
 # answer gets an answer instead of "That isn't in the docs." A question that flips on two runs in a row is a docs
 # defect to fix, not flake.
 # A second job has an agent follow the install prompt on a fresh kind cluster and checks the install itself.
+# A third job has an agent follow the production prompt, with no cluster (tools/docs/evals/production.py). It is OFF until the
+# owner has approved its cost: it runs only when the repository variable DOCS_EVAL_PRODUCTION is "true". The estimate, about
+# $1.60 for a run, and the limit, $3.00, are in tools/docs/evals/README.md.
 #
 # When: by hand (workflow_dispatch), and on release pull requests: the version-bump PR that changes VERSION, from a
 # branch release-X.Y.Z titled "Release X.Y.Z" (docs/releasing.md). Not on every docs PR: each run costs model calls.
-# The key: secret ANTHROPIC_API_KEY of the GitHub environment docs-eval, so only these two jobs can read it. Without
-# the secret (a fork, or before the environment is set up) both jobs skip with a notice and pass.
+# The key: secret ANTHROPIC_API_KEY of the GitHub environment docs-eval, so only these jobs can read it. Without
+# the secret (a fork, or before the environment is set up) each job skips with a notice and passes.
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +22,10 @@ on:
         default: claude-sonnet-5-5
       install:
         description: Also run the install prompt on kind
+        type: boolean
+        default: true
+      production:
+        description: Also run the production prompt (only if the repository variable DOCS_EVAL_PRODUCTION is true)
         type: boolean
         default: true
   pull_request:
@@ -127,9 +134,12 @@ jobs:
       # published release: the current docs, installing what a reader can install today.
       - if: steps.key.outputs.present == 'true'
         name: Build the site, pinned to the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the latest release is '$tag', not vX.Y.Z"; exit 1; }
           echo "the install prompt is pinned to $tag"
           pip install -r tools/docs/requirements.txt
           CLEARANCE_RELEASE_TAG="$tag" mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
@@ -144,5 +154,70 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: docs-eval-install
+          path: ${{ runner.temp }}/docs-eval
+          if-no-files-found: ignore
+
+  docs-eval-production:
+    # Off until the owner sets the variable (see the top of this file).
+    if: >-
+      vars.DOCS_EVAL_PRODUCTION == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.production) ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-') &&
+       startsWith(github.event.pull_request.title, 'Release ')))
+    runs-on: ubuntu-latest
+    environment: docs-eval
+    timeout-minutes: 60
+    steps:
+      - id: key
+        name: Is the model API key there?
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice title=docs-eval skipped::no ANTHROPIC_API_KEY in the docs-eval environment; the production prompt's evaluation did not run"
+            echo "**Skipped:** no \`ANTHROPIC_API_KEY\` in the docs-eval environment, so the production prompt's evaluation did not run." >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - if: steps.key.outputs.present == 'true'
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - if: steps.key.outputs.present == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # A release PR's own version is not published until its tag, so the prompt is pinned to the latest
+      # published release, as in the job above.
+      - if: steps.key.outputs.present == 'true'
+        name: Build the site, pinned to the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the latest release is '$tag', not vX.Y.Z"; exit 1; }
+          echo "the production prompt is pinned to $tag"
+          pip install -r tools/docs/requirements.txt
+          CLEARANCE_RELEASE_TAG="$tag" mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - if: steps.key.outputs.present == 'true'
+        name: The production prompt, with no cluster
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python tools/docs/evals/production.py --model "$MODEL" --site "$RUNNER_TEMP/site" --max-usd 3 \
+            --out "$RUNNER_TEMP/docs-eval"
+      - if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docs-eval-production
           path: ${{ runner.temp }}/docs-eval
           if-no-files-found: ignore

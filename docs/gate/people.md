@@ -22,7 +22,8 @@ with a JWT projection, signed with the core's ECDSA P-256 key; [core.md](../core
 format, the claims, the key and the replay rules. In short:
 
 - A token lives `CLEARANCE_TOKEN_TTL` (15 minutes) and is re-issued, with the same nonce, while its change stays
-  cleared, up to the change's horizon (as long after the clear as the change could have held: 7 days).
+  cleared, up to the change's horizon (as long after the clear as the change could have held: 7 days). The version an
+  application runs keeps its token past it.
 - A new head on the same pull request revokes the older head's token (`deploy.revoke`); a token whose nonce is not
   the clearance's live one is a replay.
 - The grant feed is clearance-api's `GET /v1/clearances?cluster=<c>&state=cleared`: the cluster's cleared changes

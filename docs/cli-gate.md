@@ -58,7 +58,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | Command | Does | Exit |
 | --- | --- | --- |
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
-| `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description | 0 released, 1 refused or unreachable, 2 usage |
+| `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description. The app, environment, cluster and repository are compared too, with or without a token | 0 released, 1 refused or unreachable, 2 usage |
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
 | `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage, or a baseline of another kind or target |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
@@ -97,13 +97,13 @@ with the SDK against the description (kind, root, commit, target, repository, no
 - **Required** (`--require-token` alone): a change without a token is refused (exit 1). A token is checked against the
   core's own keys.
 
-A core with no signing key issues no token. With neither option the gate then holds to the change's state and root as
-the core answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared
-change's token too, and `run` never starts the apply when the check refuses. These commands land nothing without the
-core's answer, with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the
-core is unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the
-outage policy. What each option adds, how to get the pin and how to rotate it:
-[What a gate trusts](gate/trust-model.md).
+A core with no signing key issues no token, and a change has no live one 7 days (the default) after it was cleared.
+With neither option the gate then holds to the change's state and root (and, on `release`, its target) as the core
+answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared change's token
+too, and `run` never starts the apply when the check refuses. These commands land nothing without the core's answer,
+with or without a pin. An SDK gate with a pin, or with `Config.RequireToken`, holds every tier while the core is
+unreachable, unless it already holds a valid signed token for that exact change; with neither it follows the outage
+policy. What each option adds, how to get the pin and how to rotate it: [What a gate trusts](gate/trust-model.md).
 
 ## `gate.yaml`: `clearance.gate/v1`
 
@@ -181,7 +181,7 @@ can apply without running the gate makes the hold advice. `applyPath:` declares 
 **What the core records.** `clearance gate hold` sends the value as the registration's `applyPath`. Before it writes
 anything, the core checks what it can from what it established itself, never the gate's word about itself, and
 records the result as `apply_path` `{declared, status, environment, detail}` on every record of the change (evidence
-revision 16, [evidence.md](evidence.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
+revision 16, [evidence.md](evidence/fields-by-revision.md#the-apply-path-of-a-change-revision-16-sdk-10-experimental)). The hold prints it.
 **For now the recorded status is never `verified`:** a path the core saw hold is recorded `claimed` (its `detail`
 says the core saw the rule), and the field is claimed in the record. A later version records `verified`.
 
@@ -277,7 +277,7 @@ when a report may have to wait for Clearance: a report not sent yet waits only t
 
 Both examples reach L1 of the conformance suite's gate role for their pack kinds (SDK-17, beta), through the real
 `hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
-[provider-protocol.md](provider-protocol.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
+[provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
 and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied, expired, superseded or replayed
 change, one whose bound files changed after the hold and one whose wait ended with no decision are never applied;
 bound files changed under the apply are reported as a `digest-mismatch`; the value seeded into the bound file never
@@ -287,7 +287,7 @@ packs and dry-runs the hold of both examples (a real `helm template`, a stand-in
 
 To run the suite on your own gate from a shell, give `clearance conformance` your signed pack. It reads the core's
 variables ([configuration](core/configuration.md)). Your gate also serves the suite's test-only control interface
-([provider-protocol.md](provider-protocol.md#gate-sdk-4)) from an adapter you write; here it listens on port 9090.
+([provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4)) from an adapter you write; here it listens on port 9090.
 The example gates' adapters are in the repository's tests, not in the `clearance` binary.
 
 This signs a copy of the Flyway example's pack with a throwaway key (stock cosign,
@@ -414,7 +414,7 @@ readback:
   again. A value reported during an apply is reported again if it is still there in the next run. For a field without a digest the two exceptions read the same, also when the value changed again in between. A
   field you add to `sensitive` is reported once as drift by the next run, because the baseline still holds its digest.
 - **The record.** After each readback that was due, clean or not, and after its exceptions, the gate records what it compared as `deploy.readback`
-  ([evidence.md](evidence.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each
+  ([evidence.md](evidence/fields-by-revision.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each
   matched, or the reason the readback failed. It holds no value, digest or error text. A value a later change set is not listed.
   The list is cut at 2,000 entries or 200 KiB, differences first. The [evidence packet](packet.md#what-the-readback-checked)
   prints a line for each value.

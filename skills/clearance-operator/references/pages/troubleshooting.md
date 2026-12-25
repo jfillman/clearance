@@ -10,6 +10,25 @@ Summary: Find a Clearance problem's cause from what you see: a stuck sync, a hel
 > Diagram: ![Outage behaviour by tier: what each tier does while the core is unreachable](https://docs.clearancehq.dev/visuals/outage.svg) When the core cannot be reached, the tier decides: by default tiers 0 and 1 allow and record, and tiers 2 and 3 hold. The diagram in words While a provider cannot reach the core, the outage policy decides by tier. The baseline lets tiers 0 and 1 through and records them, and holds tiers 2 and 3 and any tier it cannot know. A change's own outage setting or the repository's clearance.yaml may tighten this, holding tiers 0 and 1 too. In the Argo CD plugin, anything not cleared and cached is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs.
 
 
+## Read the code first
+
+**What you do.** Ask Argo CD what is wrong with your Application. Here it is named `shop`.
+
+```shell
+kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
+```
+
+**What you should see.** A message with a stable code in it, such as:
+
+```text
+...CMP-REFUSED-OUTAGE-HOLD: ...
+```
+
+**If you do not.** With no message, the change may be waiting for people: run `clearance inbox`. For anything else, find what you see in the
+table below.
+
+**Read more:** [every code, its cause and its fix](https://docs.clearancehq.dev/e/index.md)
+
 ## What it is
 
 A table from what you see to the usual cause, with the page that explains it. Codes are the stable part: search
@@ -19,12 +38,7 @@ A table from what you see to the usual cause, with the page that explains it. Co
 
 When a sync, a clear, a call, a start or a verify does not do what you expected.
 
-## One example: read the code first
-
-```shell
-kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
-# CMP-REFUSED-OUTAGE-HOLD: ...    -> open /e/CMP-REFUSED-OUTAGE-HOLD/ for its cause and fix
-```
+## From what you see to the cause
 
 | You see | Usual cause | Next |
 |---|---|---|
@@ -51,6 +65,6 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 
 ## Go deeper
 
-- [Error and refusal codes](https://docs.clearancehq.dev/e/index.md) and [the Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md)
+- [The Argo CD plugin guide](https://docs.clearancehq.dev/install-argocd-plugin.md)
 - [Operator runbook for the Kubernetes collector](https://docs.clearancehq.dev/observe-k8s-runbook.md)
 - [Backup, restore and the support bundle](https://docs.clearancehq.dev/backup.md) for a support case

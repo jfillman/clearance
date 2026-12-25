@@ -304,7 +304,7 @@ role. STS is called in `region`.
 
 Install the chart once for each observed account, all in one cluster, each with its own release name and `serviceAccount.name`.
 A bad value, a crash or a lost role then stops one account and not all of them, each account's health record counts only its own
-events, and each release has its own [records rate](provider-protocol.md#the-records-rate) at the core. Add each service account
+events, and each release has its own [records rate](provider-protocol/protocol.md#the-records-rate) at the core. Add each service account
 to the own identity's trust policy. One provider entry registers them all, with a glob as its principal:
 `"principals": ["<namespace>/observe-aws-*"]`.
 

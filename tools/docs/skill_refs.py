@@ -8,6 +8,7 @@ skill cannot drift from the docs:
 
   references/operate-bundle.md    the operate bundle, /llms/operate.txt, as hooks.build_bundle writes it
   references/install-prompt.md    the install prompt page (docs/ai/install-prompt.md), as its Markdown copy
+  references/production-prompt.md the production prompt page (docs/ai/production-prompt.md)
   references/docs-prompt.md       the docs prompt page (docs/ai/docs-prompt.md)
   references/errors.md            every error and refusal code of docs/errors.yaml: meaning, cause, fix and its page
   references/pages/<page>.md      full copies of the pages an install, an upgrade and troubleshooting need (PAGES),
@@ -64,7 +65,8 @@ PAGES = (
     ("upgrade/notes-0-69-to-0-75.md", "upgrade-notes-0-69-to-0-75.md"),
     ("start/troubleshooting.md", "troubleshooting.md"),
 )
-PROMPTS = (("ai/install-prompt.md", "install-prompt.md"), ("ai/docs-prompt.md", "docs-prompt.md"))
+PROMPTS = (("ai/install-prompt.md", "install-prompt.md"), ("ai/production-prompt.md", "production-prompt.md"),
+           ("ai/docs-prompt.md", "docs-prompt.md"))
 FIXED = {  # the placeholders that do not change with a release
     "{{ clearance_registry }}": hooks.REGISTRY,
     "{{ clearance_repo }}": hooks.REPO_URL.removeprefix("https://github.com/"),

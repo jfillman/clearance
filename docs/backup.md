@@ -20,7 +20,7 @@ What a Clearance deployment must back up, how to restore it and check the restor
 restore drill to rehearse that, and the support bundle for a support case.
 
 `clearance restore verify` and `clearance support-bundle` are **beta**: their flags and output may still change in a minor
-release ([CLI](cli.md#clearance-restore-verify-beta)).
+release ([CLI](cli/chain-and-support.md#clearance-restore-verify-beta)).
 
 ## What must be backed up
 
@@ -63,7 +63,8 @@ says one core, so Argo CD would start it again in the middle of the restore. Mak
 
 1. In the Application that installs Clearance, remove `automated` from `syncPolicy`. In the same commit, set `targetRevision` to the
    version that ran when the backup was taken. Push it.
-2. Wait until Argo CD shows the change. This must print that version, and no `{"prune":true,"selfHeal":true}` after it:
+2. Wait until Argo CD shows the change. This must print that version, and no `{"prune":true,"selfHeal":true}` after it. An
+   Application with two sources, like the one in the example folder, also prints the branch of the second: `{{ clearance_version }} main`.
 
     ```shell
     kubectl -n argocd get application clearance -o jsonpath='{.spec.source.targetRevision}{.spec.sources[*].targetRevision} {.spec.syncPolicy.automated}{"\n"}'
@@ -262,4 +263,4 @@ kubectl logs deploy/<core> --tail=20000 \
 Run elsewhere, it lists that machine's settings, and the log lines are scrubbed only of that machine's values and of the
 credential shapes it recognises.
 
-See [the CLI](cli.md#clearance-support-bundle-beta) for what it collects and how it redacts.
+See [the CLI](cli/chain-and-support.md#clearance-support-bundle-beta) for what it collects and how it redacts.

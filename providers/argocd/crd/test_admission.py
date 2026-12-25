@@ -31,6 +31,7 @@ PERSON = "alice@example.com"
 # the cluster's own controllers that delete a grant besides the agent (clearance-grant-writer admits their DELETE only)
 NSC = "system:serviceaccount:kube-system:namespace-controller"
 GC = "system:serviceaccount:kube-system:generic-garbage-collector"
+RSC = "system:serviceaccount:kube-system:replicaset-controller"
 H1, H2, H3 = "a" * 64, "b" * 64, "c" * 64
 
 
@@ -610,7 +611,7 @@ def run(deny):
 
         need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
         need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
-        for who in (ARGO, AGENT, OTHER, NSC, GC):  # RBAC allows all of them everything; the policies are what is under test
+        for who in (ARGO, AGENT, OTHER, NSC, GC, RSC):  # RBAC allows all of them everything; the policies are what is under test
             need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
         for name, labels in (("prot", {"clearance.hangar.io/protected": "true"}), ("open", {})):
             need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name, "labels": labels}})
@@ -857,7 +858,20 @@ def run(deny):
         sh(["label", "clearancegrant", "g2", "-n", "prot", "clearance.hangar.io/active-"], who=AGENT)
         check("admit again once the agent leaves one active grant", True,
               sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v6"}}'], who=ARGO))
+        # What a lapsed clearance costs a running application (issue 691): the pod its ReplicaSet makes, after a node is lost.
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "default", "namespace": "prot"}})
+        def replica_pod():
+            return sh(["create", "--dry-run=server", "-f", "-"], {"apiVersion": "v1", "kind": "Pod",
+                "metadata": {"name": "web-abc12", "namespace": "prot", "ownerReferences": [
+                    {"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web", "uid": "0-0", "controller": True}]},
+                "spec": {"containers": [{"name": "c", "image": "busybox"}]}}, RSC)
+        check("admit: a ReplicaSet's pod while the namespace has its active grant", True, replica_pod())
         sh(["label", "clearancegrant", "g1", "-n", "prot", "clearance.hangar.io/active-"], who=AGENT)
+        r = replica_pod()
+        good = r[0] == (not deny) and (not deny or "clearance-protected-writes" in r[1])
+        results.append(good)
+        print(("PASS " if good else "FAIL ") + f"[{mode}] no active grant: a ReplicaSet's pod is {'refused' if deny else 'admitted'}"
+              + ("" if good else "\n     " + r[1][:300]))
         # Deny: a missing param is a binding error and refuses; Warn: parameterNotFoundAction Allow admits, silently.
         r = sh(["create", "-f", "-"], cm("no-grant", H3), ARGO)
         results.append(r[0] == (not deny))

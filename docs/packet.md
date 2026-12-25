@@ -132,7 +132,7 @@ files:
 clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 --from 2026-10-10 --to 2026-11-09
 ```
 
-- **It verifies the stream first**, as [`verify --stream`](sync.md#verifying-a-mirrored-stream) does, up to the head
+- **It verifies the stream first**, as [`verify --stream`](sync/receivers.md#verifying-a-mirrored-stream) does, up to the head
   read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
   problem, exits 1 with the reason and writes no directory.
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
@@ -172,7 +172,7 @@ verified from genesis, the seq range carried).
 (`checkpointed`, `recorded-not-checkpointed`, `not-recorded`), and the cross of the two; **degraded windows** (the core
 unreachable, from a provider's `deploy.degraded` outage window; a feed blind or degraded; a break-glass window); and the
 **observation health** of each scope: the same three-part statement `GET /v1/coverage` answers
-([clearance-api.md](clearance-api.md#observations-and-the-coverage-statement-o-1)), built from the same function over
+([clearance-api.md](clearance-api/observations-and-coverage.md#observations-and-the-coverage-statement-o-1)), built from the same function over
 the same records, with `window_verified` true only when there is at least one scope and every one had a collector and a
 healthy feed throughout. Each scope prints the statement's **three parts**: (1) *cleared and verified* (the
 observations whose latest assessment is `authorized-and-verified`), (2) *seen, not cleared* (by coverage state) and (3)
@@ -278,8 +278,10 @@ Experimental. For an applied change of a kind loaded from a pack, the packet say
 - A readback is printed with its change: when no other record of the change is in the window, neither is.
 - The newest readback in the window stands. When the change has a later outcome, the section says that no readback checked it.
 - A readback can reach the core late, after the change was applied again. When the gate read the target before the latest outcome was
-  recorded, or the time cannot be read, the section says that the readback may be of an earlier apply. This compares the
-  gate's clock with the core's: a gate clock that is behind can cause the note on an ordinary change, and one that is ahead can hide it.
+  recorded, or the time cannot be read, the section says that its read time does not show that it followed the latest
+  outcome, so it may be of an earlier apply. This compares the gate's clock with the core's: a gate clock that is behind can cause
+  the note on an ordinary change, and one that is ahead can hide it. A gate of your own on the SDK can also cause it, when it reads
+  the target while its outcome still waits in the outbox. `clearance gate report` reads only after the core recorded the outcome.
 - The gate also files an exception for a difference, under **Exceptions**. If that was refused, the difference is on its readback line
   only. The lines never hold a value or a digest.
 - The declared values come from the core's row of the change, used only when its root is the one in the chain. When the row

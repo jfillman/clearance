@@ -64,7 +64,7 @@ turning it on blindly could lock the portal out. Set it to the names the portal 
 Any person write may say where it came from, in two headers: `X-Clearance-Via` (`cli`, `web`, `slack`, `api`, or a name in
 `CLEARANCE_VIAS_EXTRA`; else `400 DG-VIA`) and `X-Clearance-Surface-Ref` (printable text, at most 512 bytes, such as a Slack permalink; needs a
 `via`, else `400 DG-SURFACE-REF`). The core records them as a **claimed** `surface` {`via`, `ref`} on the evidence record
-([evidence.md](../evidence.md#the-surface-of-a-persons-write-revision-7-g4)): `deploy.clear`, `deploy.deny`, every
+([evidence.md](../evidence/fields-by-revision.md#the-surface-of-a-persons-write-revision-7-g4)): `deploy.clear`, `deploy.deny`, every
 `resolution` of a call, `breakglass.open` and an early `breakglass.close`. Nothing verifies it; the verified identity is
 the person. The CLI sends `cli`; a portal's backend names itself in `CLEARANCE_VIAS_EXTRA` and
 sends that name for the person it names; a Slack service sends `slack` with the message permalink.
@@ -101,7 +101,7 @@ Both carry the same claims. A verifier may check either one and gets the same an
 | `_type` | `clearance.token/v1` |
 | `iss` | `CLEARANCE_TOKEN_ISSUER` |
 | `sub` | the clearance (change) id |
-| `iat`, `exp` | NumericDate seconds. `exp` is at most `iat` + `CLEARANCE_TOKEN_TTL`, never past the change's horizon (below), and never more than 24 hours after `iat`, whoever signed it |
+| `iat`, `exp` | NumericDate seconds. `exp` is at most `iat` + `CLEARANCE_TOKEN_TTL`, never past the change's horizon (below) unless its target runs the change, and never more than 24 hours after `iat`, whoever signed it |
 | `nonce` | 128 random bits, base64url: this clearance's issuance (below) |
 | `clearance` | `{id, cleared_by: "policy" \| "people", decided_at}` |
 | `subjects` | `{kind: "manifest-tree", repo, pr, commit, base, tree_root, images}`: the binding is `tree_root` (a Terraform change's is `plan_digest`, from G-TF-1); `commit` and `images` (every image the objects name, sorted) are cross-references |
@@ -167,11 +167,20 @@ deployment names who cleared it, or says `policy`.
 - **Refresh.** While the change stays cleared, the core re-issues the token before it expires (when under half its
   life is left: on the expiry loop's tick, `CLEARANCE_EXPIRE_SECONDS`, and on a read through the core), with the
   same nonce. A token signed by a key the core no longer uses is re-issued at once.
-- **Horizon.** A change's tokens are valid until its horizon: as long after it was cleared as it could have held
-  (the gate TTL, 7 days by default, or the repo's tighter `ttlDays`). Past it the token lapses and is revoked, and
+- **Horizon.** A cleared change may wait to be deployed until its horizon: as long after it was cleared as it could have
+  held (the gate TTL, 7 days by default, or the repo's tighter `ttlDays`). Past it the token lapses and is revoked, and
   the change must be registered again on a new head to deploy. The change itself stays cleared: a registration of it
   answers with a signed render statement (`render`, payload type `application/vnd.clearance.render.v1+json`) in place of
   a token, which only the Argo CD plugin takes and only to render the same tree again.
+- **The running version keeps its token.** Once a `deploy.outcome` says that a change was applied before its horizon,
+  the change keeps its token for as long as it is the last one applied to its application, environment and cluster. So
+  its grant does not end under a running application, and the same version can be synced again. A later sync of it
+  that fails changes nothing. When another change is applied, the older one has its horizon again: it can be rolled
+  back to within its 7 days, and a rollback in that time makes it the running version. An outcome that belongs to no
+  change does the same when its objects carry one tree and that is not the running version's. An apply of objects
+  without any stamp ends nothing, because it does not say what runs. A change first applied after its horizon gains no
+  token, and when an exception ends the running version, no older one comes back. This holds for manifest trees. A
+  Terraform plan keeps its 24 hours, and a kind loaded from a pack keeps its horizon.
 - **A new head invalidates it.** Registering a new head on the same pull request (for a pushed commit, `pr` 0: the
   same app, environment and cluster) revokes the older head's token, recorded as `deploy.revoke` (`token`: the
   nonce, result `token revoked: superseded by <head>`). The grant feed stops listing it at once.
@@ -311,7 +320,7 @@ transaction.
   record_seq, created_at}`, or `null`.
 - `GET /v1/clearances/{id}/attestation` is the bundle (404 until the change has one).
 - `GET /v1/clearances/{id}/attestation/verify` verifies the stored bundle server-side with `attest.Verify`, against the
-  trust clearance-api is configured with, and `GET /v1/attestations` lists them ([clearance-api.md](../clearance-api.md#change-history-and-attestations)).
+  trust clearance-api is configured with, and `GET /v1/attestations` lists them ([clearance-api.md](../clearance-api/reference.md#change-history-and-attestations)).
 
 **Verifying.** `clearance attest verify` checks, offline: the payload type; the signature (static: a key in `--key`;
 keyless: the leaf certificate chains to `--trust-root` at **Rekor's integrated time**, with `--identity` as its SAN and

@@ -4,7 +4,7 @@ brief: >-
   The deployment gate decides whether a change may land in a protected environment and records the decision. A
   change is described, given a tier from 0 to 3, held or cleared by policy or by named people, applied by Argo CD,
   reported, and recorded at every step. This page shows that life of a change, with each step linked to the page
-  that holds its reference, and lists the thirteen pages the long reference was split into. Each opens with its own
+  that holds its reference, and lists the fourteen pages the long reference was split into. Each opens with its own
   summary. Old links into the long page keep working: this page moves them to the new page that holds the section.
 audience: [author, operate]
 depth: 2
@@ -53,7 +53,8 @@ attestation, deploy.attestation.
 - [The deployment gate: release records, the grant feed and the policy in the record](gate/release-records.md): Release records and their join to the Clearance record, the signed grant feed, the Go port, the policy in the record and the operational class.
 - [The deployment gate: the token, proposers and the people behind a change](gate/people.md): The clearance token, proposer kinds, the people behind a change, tier 3 approvers as distinct people, and commits nobody vouches for.
 - [The deployment gate: protected environments, outage, exceptions and break-glass](gate/exceptions.md): Protected environments, the outage policy, the state machine, exceptions, degraded-mode reports, break-glass, and a person's resolution of an observation.
-- [The deployment gate: the Argo CD agent and the grant-expiry webhook](gate/argo-agent.md): The Argo CD agent that applies grants and reports outcomes, its cluster-wide scope, and the grant-expiry webhook that enforces a grant's clock.
+- [The deployment gate: the Argo CD agent](gate/argo-agent.md): The Argo CD agent that applies grants and reports outcomes, and its cluster-wide scope.
+- [The deployment gate: the grant-expiry webhook](gate/grant-expiry-webhook.md): The grant-expiry webhook, which refuses a write under an expired grant even when the Argo CD agent has stopped.
 - [The deployment gate: platform kinds, the change id and the Terraform plan](gate/subjects.md): What a change can be: OpenShift and KServe platform kinds, registering from GitLab CI, the change id, the manifest-tree digest and the Terraform plan subject.
 - [The Argo CD plugin and the PreSync wait](gate/plugin.md): The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
 - [The Argo CD plugin: settings, benchmarks and parity](gate/plugin-settings.md): The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
