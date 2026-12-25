@@ -10,6 +10,9 @@ component: install
 
 # Upgrading: notes for each release
 
+Upgrading from a release before 0.76.0? Read [the notes for 0.69.1 to 0.75.0](notes-0-69-to-0-75.md) first: from 0.75.0
+every install must name its product domain.
+
 ## 0.76.0: the gate's remaining keys follow the migration step
 
 SEP-18 moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
