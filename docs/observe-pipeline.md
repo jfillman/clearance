@@ -50,7 +50,9 @@ assessed.
 
 **Scope** keeps writes in the governed clusters, namespaces, accounts and kinds (`scope.governed`) and counts the rest
 per scope (`out_of_scope`), so the coverage statement's population is honest. A rule set that governs nothing does not
-load.
+load. An entry can carry a CEL condition over the event, `when`; write it so that it does not fail on an event without the
+key it reads: `has(event.labels.team) && event.labels.team == "shop"`, or `"example.com/team" in event.labels && ...` for a
+key with a dot or a slash.
 
 **Not changes** (since the rule set 2026.11.2). Two writes change no object's desired state and are counted under
 `out_of_scope`, not assessed: a controller's `update` or `patch` of the **`status` subresource**, and a service account's **`create`
@@ -276,7 +278,10 @@ the verbs and names listed) without an alert; the exemption is as narrow as the 
 
 Every `when` is compiled once, must be a boolean, and its worst-case cost (cel-go's estimate, every variable-length
 value sized at 64) must be at most `cost_limit` (default 10000); the same limit cuts off an evaluation at run time,
-which for attribution is an error, never a pass. A rule that does not compile, is over the limit, or is refused by a
+which for attribution is an error, never a pass. A `scope.governed` condition that errors (the limit, or a key the event does
+not have) counts the event as in scope, so it is assessed. A noise rule's condition that errors drops nothing. The observer
+logs a scope condition's error, with the entry's number, at the first event and then at most once an hour with the number
+of events since; `clearance observe replay` prints the first one on standard error. A rule that does not compile, is over the limit, or is refused by a
 validator makes the **whole bundle fail to load**: there is no partial rule set. `RuleSet.Costs` lists each rule's
 estimate.
 
