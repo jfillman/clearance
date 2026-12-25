@@ -50,6 +50,7 @@ AUDIENCE = "operate"
 # src under docs/ -> name under references/pages/.
 PAGES = (
     ("install/argocd.md", "install-argocd.md"),
+    ("install/settings.md", "install-settings.md"),
     ("install/chart.md", "install.md"),
     ("install/values.md", "install-values.md"),
     ("install/values-workloads.md", "install-values-workloads.md"),
