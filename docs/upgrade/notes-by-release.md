@@ -374,3 +374,43 @@ change.
   stream that holds records.
 - **Rollback** is open. An older core leaves the two tables alone; after the next upgrade the core indexes what it took
   meanwhile.
+
+## 0.78.0: check your own policy bundle, kind packs and observer rules first {#check-your-own-rules-cel}
+
+This is for an install with CEL rules of its own. Without them there is nothing to do.
+
+**If the new core refuses your policy bundle, the core stays down.** The chart stops the old pod before it starts the new one
+(`Recreate`), so nothing decides until you correct the bundle or roll the release back. An observer with a refused rule set
+does not start either, and records nothing meanwhile.
+
+The new CEL library estimates the worst-case cost of some expressions higher, and a rule whose estimate is over the limit is
+refused at the start. The limits are the same as before: 100,000 for a decision rule, and `cost_limit` (default 10,000) for an
+observer rule. In the rules that ship with Clearance the largest rise was from 451 to 515.
+
+Check with the new release before you upgrade:
+
+- **Policy bundle.** Start the new core on a workstation with your bundle files (readable by every user). It keeps everything in memory and needs no
+  database:
+
+  ```
+  docker run --rm -v "$PWD/bundle.json:/bundle.json:ro" \
+    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_BUNDLES=/bundle.json \
+    ghcr.io/jfillman/clearance:vX.Y.Z core --memory
+  ```
+
+  The bundle is accepted when the log says `clearance core serving` and lists its name under `bundles`; stop it with Ctrl-C.
+  `policy bundle loaded` comes earlier and is not enough: the rules are checked after it. A refusal ends the program with the
+  rule and its cost:
+
+  ```
+  core: core: loading the policy: decide: rule EX001: worst-case cost 120345 is over the limit 100000
+  ```
+
+  Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
+  `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
+  the rules are checked all the same.
+- **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
+- **Observer rules.** `clearance observe replay --rules <rules.yaml> <events.jsonl>` refuses a rule set the observer would refuse.
+  An empty events file is enough for that; recorded events also show what the rules decide.
+
+To correct a rule that is over the limit, make it do less work: one pass over a list instead of one inside another.
