@@ -107,12 +107,17 @@ core and `clearance-api`.
     The witness URLs in the policy are the ones the core uses, often in-cluster names (`http://<witness>.<namespace>.svc:8080`).
     Run the check from a pod in the cluster, or from a host with `kubectl port-forward` to the database and to each witness
     and a copy of the policy whose URLs point at the forwards. Change only the URLs: the names and vkeys must stay as they are.
-5. **On PASS, start the core** (and `clearance-api`). If the ledger volume survived and holds more records than the
-   restored chain (it was not restored with the database), delete its claim first: the core refuses to start on a volume
-   that is ahead of the chain (`ErrChainBehind`). The chart renders that claim, so after deleting it run `helm upgrade`
-   with the same values to create it again: scaling the Deployment back up alone leaves the core's pod `Pending` on a
-   claim that does not exist. Under Argo CD, a sync creates it: put `automated` back, as above. An empty volume is rebuilt
-   from the chain. The first records the core writes continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
+5. **On PASS, start the core** (and `clearance-api`).
+    - **Under Argo CD, do not scale it up: put `automated` back, as above.** The Deployment still has the version that ran
+      before the restore, and only the sync changes it to the one in Git.
+    - With Helm, when the backup is from an older version, run `helm upgrade` with that `--version` instead of scaling it up:
+      the newer core would migrate the restored database again.
+
+    If the ledger volume survived and holds more records than the restored chain (it was not restored with the database),
+    delete its claim first: the core refuses to start on a volume that is ahead of the chain (`ErrChainBehind`). The chart
+    renders that claim, so the sync, or `helm upgrade` with the same values, creates it again; scaling the Deployment back up
+    alone leaves the core's pod `Pending` on a claim that does not exist. An empty volume is rebuilt from the chain. The first
+    records the core writes continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
 6. **On FAIL**, read the lines above the verdict:
     - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
       witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed
