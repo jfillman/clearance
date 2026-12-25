@@ -358,7 +358,7 @@ note "PASS the chain verifies after the upgrade (${after%%:*} records) and still
 # ---- 4. the folder that an agent made with the production prompt --------------------------------------------------------
 step "Argo CD: the production prompt's folder, as it stands"
 made=$here/production/clearance
-version=$(sed -n 's/^ *targetRevision: *\([0-9][0-9.]*\)$/\1/p' "$made/apps/clearance-app.yaml")
+version=$(sed -n 's/^ *targetRevision: *\([0-9][0-9.]*\) *\(#.*\)\{0,1\}$/\1/p' "$made/apps/clearance-app.yaml")
 [ -n "$version" ] || { echo "no chart version in $made/apps/clearance-app.yaml"; exit 1; }
 # The parent first, or it puts the other one back. Neither has a finalizer, so the namespace goes on its own.
 kubectl -n argocd delete application clearance-apps --wait --timeout=60s
