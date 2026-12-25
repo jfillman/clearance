@@ -14,12 +14,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sync"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
+	"github.com/aws/smithy-go/logging"
+	"github.com/aws/smithy-go/middleware"
 )
 
 // TokenSource mints a database token. endpoint is "host:port" of the server the connection is for; region is where the
@@ -81,6 +85,15 @@ func (a *AWSRDS) credentials(ctx context.Context, region string) (aws.Credential
 	return a.chain, nil
 }
 
+// sdkLog passes the SDK's warning about a failed refresh, with its reason, to the log: Token's error cannot name the
+// reason, because the cache returns no error then. The reason is the source's own error, the same text that Token returns
+// when there are no credentials yet. The SDK writes one for each try, at least a minute apart.
+var sdkLog = logging.LoggerFunc(func(level logging.Classification, format string, v ...interface{}) {
+	if level == logging.Warn {
+		slog.Warn("iamauth: AWS SDK: " + fmt.Sprintf(format, v...))
+	}
+})
+
 // Token implements TokenSource.
 func (a *AWSRDS) Token(ctx context.Context, endpoint, region, user string) (string, error) {
 	if endpoint == "" || region == "" || user == "" {
@@ -90,7 +103,19 @@ func (a *AWSRDS) Token(ctx context.Context, endpoint, region, user string) (stri
 	if err != nil {
 		return "", err
 	}
-	tok, err := auth.BuildAuthToken(ctx, endpoint, region, user, creds)
+	// When a refresh fails, the SDK's cache goes on returning the credentials it has, also after they expired. A token
+	// signed with expired credentials is refused by the database, which names no cause: refuse here instead. The token is
+	// signed with exactly the credentials checked, not with a second read of the cache.
+	c, err := creds.Retrieve(middleware.SetLogger(ctx, sdkLog))
+	if err != nil {
+		return "", fmt.Errorf("iamauth: minting the token: %w", err)
+	}
+	if c.Expired() {
+		return "", fmt.Errorf("iamauth: minting the token: the AWS credentials expired at %s and could not be refreshed; "+
+			"check the pod's credential source", c.Expires.UTC().Format(time.RFC3339))
+	}
+	checked := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) { return c, nil })
+	tok, err := auth.BuildAuthToken(ctx, endpoint, region, user, checked)
 	if err != nil {
 		return "", fmt.Errorf("iamauth: minting the token: %w", err)
 	}

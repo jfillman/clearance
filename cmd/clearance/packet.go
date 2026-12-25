@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/token"
+	"github.com/jfillman/clearance/internal/verify"
 )
 
 func init() {
@@ -178,6 +181,7 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return fail(err)
 	}
+	warnTooLarge(stderr, *out, m)
 	pk := res.Packet
 	if n := packet.MirroredNotice(pk.Header.MirroredNotRead); n != "" {
 		fmt.Fprintln(stderr, "packet:", n)
@@ -188,6 +192,24 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fmt.Fprintf(stdout, "packet %s %s to %s: %d records, %d exceptions, window %s; %d files in %s\n", pk.Header.View, pk.Header.From, pk.Header.To,
 		pk.Coverage.Total, pk.Exceptions.Count, verifiedWord(pk.Coverage.WindowVerified), len(m.Files)+1, filepath.Clean(*out))
 	return 0
+}
+
+// verifyMaxFile is the largest file `clearance verify` reads. It is a variable for the test.
+var verifyMaxFile int64 = verify.MaxFile
+
+// warnTooLarge names each file of the packet written to dir that `clearance verify` will refuse for its size.
+func warnTooLarge(stderr io.Writer, dir string, m packet.Manifest) {
+	for _, name := range append(slices.Sorted(maps.Keys(m.Files)), "MANIFEST.json") {
+		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			fmt.Fprintf(stderr, "packet: WARNING: the size of %s was not checked: %v\n", name, err)
+			continue
+		}
+		if st.Size() > verifyMaxFile {
+			fmt.Fprintf(stderr, "packet: WARNING: %s is %d bytes, and clearance verify refuses a file over %d bytes, so this packet will not verify. "+
+				"Make packets of shorter windows instead.\n", name, st.Size(), verifyMaxFile)
+		}
+	}
 }
 
 func verifiedWord(v bool) string {

@@ -238,8 +238,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	log.Info("clearance-extauthz starting", "version", version, "listen", lis.Addr().String(), "core", cfg.coreURL,
 		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String(), "max_calls", cfg.maxCalls)
 	err = serveUntilDrained(ctx, func() error { return gs.Serve(adm.listen(lis)) }, func() {
+		log.Info("clearance-extauthz stopping", "serving_for", lingerPeriod.String())
 		hs.Shutdown()
-		drain(gs, drainPeriod)
+		linger(gs, lingerPeriod, drainPeriod)
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
@@ -265,16 +266,31 @@ func serveUntilDrained(ctx context.Context, serve func() error, stop func()) err
 	return err
 }
 
+// lingerPeriod is how long the adapter goes on serving, new connections too, after it is told to stop. A gateway is sent to a
+// pod until the Service has dropped it, which happens at the same time as the SIGTERM and not before it; a listener closed at
+// once would refuse those calls (clearance#675). The grant-expiry webhook does the same. With drainPeriod it must stay well
+// inside the chart's terminationGracePeriodSeconds (30).
+const lingerPeriod = 5 * time.Second
+
+// linger serves on for d, then drains within max.
+func linger(gs stopper, d, max time.Duration) {
+	time.Sleep(d)
+	drain(gs, max)
+}
+
+// stopper is the part of a gRPC server a stop needs.
+type stopper interface {
+	GracefulStop()
+	Stop()
+}
+
 // drainPeriod is how long a stop waits for calls in flight and open streams (a health Watch the client keeps open never
 // ends by itself) before it closes them.
 const drainPeriod = 10 * time.Second
 
 // drain stops the server gracefully and, when that has not finished within d, stops it hard, so a client that holds a
 // stream open cannot keep the process from exiting.
-func drain(gs interface {
-	GracefulStop()
-	Stop()
-}, d time.Duration) {
+func drain(gs stopper, d time.Duration) {
 	done := make(chan struct{})
 	go func() { gs.GracefulStop(); close(done) }()
 	t := time.NewTimer(d)

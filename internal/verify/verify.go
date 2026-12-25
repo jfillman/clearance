@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -21,8 +19,6 @@ const (
 	fileLogKeys    = "ledger/log-keys.txt"
 	filePolicy     = "ledger/witness-policy.txt"
 	dirAttest      = "attestations"
-
-	maxFile = 1 << 30
 )
 
 // Options are the trust inputs and the local state. Everything is bytes the caller already read: the package opens
@@ -64,6 +60,8 @@ type Options struct {
 	// SeenFile is the local note of checkpoints seen (the weak-witness behaviour). Empty: none is kept.
 	SeenFile string
 	Now      func() time.Time
+	// Probe is for tests: it is called at fixed points, to see what is held in memory at one.
+	Probe func(point string)
 }
 
 // ctx carries what the checks share.
@@ -74,9 +72,12 @@ type ctx struct {
 
 	manifest map[string]string // file -> sha256, nil when there is no manifest
 	pk       *packetDoc        // packet.json, nil when absent or unreadable
-	recs     []rec
-	cp       *checkpoint // the checkpoint as verified or, with no key, as stated
-	cpTrust  trust       // how far the checkpoint's root is authenticated
+	recs     []carried
+	bySeq    map[int64]int // find's index of recs, made when it is first asked
+	facts    facts         // what else the checks need of the records
+	sampled  []rec         // a sample's records, whole
+	cp       *checkpoint   // the checkpoint as verified or, with no key, as stated
+	cpTrust  trust         // how far the checkpoint's root is authenticated
 	// mem, when not nil, is the whole file set (a sample document's carried checkpoint, keys and proofs): reads and
 	// existence checks are answered from it and never from disk.
 	mem map[string][]byte
@@ -97,6 +98,7 @@ func Verify(dir string, opts Options) *Report {
 		opts.Now = time.Now
 	}
 	c := &ctx{dir: dir, opts: opts, rep: &Report{Packet: dir}}
+	defer c.probe("end")
 	c.manifestCheck()
 	c.loadPacket()
 	c.recordsCheck()
@@ -111,30 +113,10 @@ func Verify(dir string, opts Options) *Report {
 	return c.rep
 }
 
-// read reads a packet file (a slash path inside dir), refusing anything outside it or over the cap.
-func (c *ctx) read(name string) ([]byte, error) {
-	if c.mem != nil {
-		if b, ok := c.mem[name]; ok {
-			return b, nil
-		}
-		return nil, fmt.Errorf("%s: not in the sample", name)
+func (c *ctx) probe(point string) {
+	if c.opts.Probe != nil {
+		c.opts.Probe(point)
 	}
-	if name == "" || strings.Contains(name, "..") || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") {
-		return nil, fmt.Errorf("%q is not a path inside the packet", name)
-	}
-	f, err := os.Open(filepath.Join(c.dir, filepath.FromSlash(name)))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxFile {
-		return nil, fmt.Errorf("%s is larger than %d bytes", name, maxFile)
-	}
-	return b, nil
 }
 
 func (c *ctx) exists(name string) bool {
@@ -206,12 +188,12 @@ func (c *ctx) manifestCheck() {
 	}
 	c.manifest = m.Files
 	for _, name := range sortedKeys(m.Files) {
-		b, err := c.read(name)
+		got, err := c.digest(name)
 		if err != nil {
 			chk.Findings = append(chk.Findings, fmt.Sprintf("%s: listed in the manifest and not readable (%v)", name, err))
 			continue
 		}
-		if got := sha256Hex(b); got != m.Files[name] {
+		if got != m.Files[name] {
 			chk.Findings = append(chk.Findings, fmt.Sprintf("%s: changed since the manifest was written (SHA-256 %s, manifest says %s)", name, short8(got), short8(m.Files[name])))
 		}
 	}

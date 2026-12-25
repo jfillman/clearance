@@ -28,15 +28,6 @@ func (c *ctx) attestationsCheck() {
 			items = append(items, it)
 		}
 	}
-	// The digests the chain itself records for each change's attestation (these records are bound by the checks above).
-	chainDigest := map[string]string{}
-	for _, r := range c.recs {
-		if t, _ := r.m["tool"].(string); t == "deploy.attestation" {
-			if id := str(obj(r.m, "change"), "id"); id != "" {
-				chainDigest[id] = str(obj(r.m, "attestation"), "digest")
-			}
-		}
-	}
 	if len(items) == 0 {
 		if len(p.Verification.AttestationsMissing) > 0 {
 			c.rep.add(Check{Name: "attestations", Status: NotChecked, Detail: fmt.Sprintf("the packet could not carry the bundle of %d change(s): %s", len(p.Verification.AttestationsMissing), strings.Join(p.Verification.AttestationsMissing, ", "))})
@@ -80,7 +71,8 @@ func (c *ctx) attestationsCheck() {
 		if d := attest.EnvelopeDigest(b.DSSEEnvelope); it.digest != "" && d != it.digest {
 			bad = append(bad, fmt.Sprintf("the bundle's envelope is %s and the packet says this change's attestation is %s", short8(d), short8(it.digest)))
 		}
-		if d, ok := chainDigest[it.id]; ok && d != "" && d != attest.EnvelopeDigest(b.DSSEEnvelope) {
+		// The digest the chain itself records for the change's attestation (that record is bound by the checks above).
+		if d := c.facts.attested[it.id]; d != "" && d != attest.EnvelopeDigest(b.DSSEEnvelope) {
 			bad = append(bad, fmt.Sprintf("the bundle is not the attestation the chain records for this change (deploy.attestation names %s)", short8(d)))
 		}
 		identity, issuer, keyless, ierr := attest.KeylessIdentity(raw)
