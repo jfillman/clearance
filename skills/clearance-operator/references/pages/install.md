@@ -300,6 +300,65 @@ helm test clearance -n clearance --logs
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
   nothing (with Argo CD, the Application shows the error). Add the line and run it again ([upgrade.md](https://docs.clearancehq.dev/upgrade/notes-by-release.md#0750-name-the-product-domain-on-every-install)).
 
+## Removing the release keeps the database
+
+With `cnpg.enabled` the chart's CloudNativePG `Cluster` holds the evidence chain, which cannot be rebuilt. No change to the
+release deletes it: it stays, with its volumes and the operator's Secret `<fullname>-pg-app`, after `helm uninstall`, after
+`cnpg.enabled` goes back to `false`, and [under Argo CD](https://docs.clearancehq.dev/install/argocd.md#2-the-core-and-the-read-api) after the same steps.
+
+- **Upgrade first, as a step of its own.** The protection is two annotations on the `Cluster`. An install from a release
+  before they were added gets them from an upgrade that leaves `cnpg.enabled` on. If the same upgrade also sets it to
+  `false`, the new chart does not render the `Cluster`, nothing puts the annotations on it, and Helm deletes it with the
+  evidence. So upgrade with `cnpg.enabled` unchanged, check that the annotations are there, and only then turn it off or
+  uninstall. The volume claims of the ledger, the witness and the Kubernetes observer are the same under Argo CD: do not, for
+  example, set `ledger.enabled: false` in that upgrade.
+
+    ```shell
+    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
+    ```
+
+- **Deleting the namespace deletes the database**, with or without the annotations.
+- **Installing again** with the same release name, namespace and values takes the kept `Cluster` over, and the core
+  continues the chain in it.
+- **With `cnpg.enabled: false`** the core needs a DSN: set `database.existingSecret` to `<fullname>-pg-app` to stay on the
+  kept database, and admit its pods in `networkPolicy.postgres.to` (`podSelector`, label
+  `cnpg.io/cluster: <fullname>-pg`).
+- **Changed `cnpg.*` values** do nothing while the `Cluster` is only kept. They take effect at the next install, except those
+  that create the database (`cnpg.database`, `cnpg.owner`, the reader's grants): `bootstrap` never runs twice.
+- **The kept database has no NetworkPolicy.** The chart's policy for the instances goes with the release: after an uninstall,
+  after the Application is deleted, and with `cnpg.enabled: false`. Until the next install, any pod that can reach the
+  namespace can reach the database's port, and only the password protects it. If you leave it so for longer, apply this
+  (release `clearance`), and delete it after the next install:
+
+    ```yaml
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: clearance-pg-kept, namespace: clearance}
+    spec:
+      podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:   # the core and the api, if they still run on it, and the instances themselves
+            - podSelector:
+                matchLabels: {app.kubernetes.io/instance: clearance}
+                matchExpressions: [{key: app.kubernetes.io/component, operator: In, values: [core, api]}]
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 5432}]
+        - from:   # the CloudNativePG operator and the instances: the status port
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+            - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}
+          ports: [{protocol: TCP, port: 8000}]
+    ```
+
+- **To delete the database on purpose**, take the backup you must keep ([backup.md](https://docs.clearancehq.dev/backup.md)), then delete it by name.
+  The operator deletes its volumes with it:
+
+    ```shell
+    kubectl -n clearance delete cluster.postgresql.cnpg.io clearance-pg
+    ```
+
+A database outside the chart (`database.existingSecret`) is never the chart's to delete.
+
 ## Detecting tampering
 
 The core re-verifies the whole evidence chain in the background; a record that fails puts it in **chain-suspect**: it refuses

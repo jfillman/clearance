@@ -137,13 +137,20 @@ If you already have a parent (an app of apps or an ApplicationSet), add `apps/cl
 - **The Application's name is the Helm release name.** Keep `clearance`, or the Services get other names.
 - **The chart needs no sync wave, no `CreateNamespace` and no `ServerSideApply`.** Its order is in the readiness of its pods.
 
-!!! warning "Caution: deleting the Application can delete the evidence"
+!!! warning "Caution: deleting the Application removes Clearance"
     - **`argocd app delete clearance` and *Delete* in the UI cascade by default**: they remove Clearance from the cluster, with or
       without a finalizer in the file ([Argo CD: App Deletion](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/)).
-    - **With `cnpg.enabled`, the database is one of the chart's objects**, so that delete takes the evidence with it. So does
-      setting `cnpg.enabled` to `false` when you move to another database, because the Application has `prune: true`. Until
-      [issue 682](https://github.com/jfillman/clearance/issues/682) is fixed, use a database of your own
-      (`database.existingSecret`, as in the example) for an install you keep.
+    - **The evidence stays.** A database of your own is never one of the chart's objects. With `cnpg.enabled` the chart's
+      `Cluster` is one, but it is marked `Prune=false,Delete=false`: neither a cascading delete, nor a sync after you set
+      `cnpg.enabled` to `false`, removes it, its volumes or its data. After the second, the Application shows `OutOfSync`,
+      because the `Cluster` is on the cluster and not in the chart's output. A new Application with the same name and values
+      takes it over. What the kept database lacks, and how to delete it on purpose:
+      [chart.md](chart.md#removing-the-release-keeps-the-database).
+    - **An install from before this protection needs a sync of its own first.** Sync the newer chart with `cnpg.enabled`
+      unchanged, check that the `Cluster` has the annotations ([the command](chart.md#removing-the-release-keeps-the-database)),
+      and only then turn it off or delete the Application. If one sync does both, nothing puts the annotations on the
+      `Cluster`, and Argo CD deletes it with the evidence.
+    - **Deleting the namespace deletes the database**, with or without the annotations.
     - **A plain `kubectl delete` of the Application, or `argocd app delete clearance --cascade=false`, leaves Clearance running.**
       The example has no `resources-finalizer`; with one, `kubectl delete` cascades too.
     - **The parent, `clearance-apps`**: a cascading delete also deletes the `clearance` Application, but Clearance keeps running,
@@ -243,5 +250,8 @@ filled, and installs it with Argo CD on a new kind cluster with a plain Postgres
 - what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions;
 - a folder that an agent made with [the production prompt](../ai/production-prompt.md), both values files included, becomes
   Healthy with no edit. Its identity provider and its witness do not exist, so this does not test a sign-in or a witnessed log.
+
+The `keep-database` job (`tools/chart-install-test/keep-database.sh`) checks on Argo CD that the chart's own database outlives a
+prune and a cascading delete, and that a new Application takes it over.
 
 It does not test the ExternalSecret, the rollback, or the other charts under Argo CD.
