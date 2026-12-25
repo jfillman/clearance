@@ -294,10 +294,10 @@ func TestObserveAWSReaderRefusals(t *testing.T) {
 		"trail: external id is the account": {[]string{trail, "aws.trailReader.externalId=444455556666", "aws.trailRoleARN="}, "aws.trailReader.externalId is the account's own id"},
 		"trail: no bucket": {[]string{trail, "aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN=", "trail.bucket="},
 			"aws.trailReader is set without trail.bucket"},
-		"misspelt reader":         {[]string{"aws.readers.roleARN=x"}, "aws.readers is not a value of this chart"},
-		"misspelt reader case":    {[]string{"aws.Reader.roleARN=x"}, "aws.Reader is not a value of this chart"},
-		"misspelt trail reader":   {[]string{"aws.trailReaders.roleARN=x"}, "aws.trailReaders is not a value of this chart"},
-		"misspelt trail role ARN": {[]string{"aws.trailReaderRoleARN=x"}, "aws.trailReaderRoleARN is not a value of this chart"},
+		"misspelt reader":         {[]string{"aws.readers.roleARN=x"}, "additional properties 'readers' not allowed"},
+		"misspelt reader case":    {[]string{"aws.Reader.roleARN=x"}, "additional properties 'Reader' not allowed"},
+		"misspelt trail reader":   {[]string{"aws.trailReaders.roleARN=x"}, "additional properties 'trailReaders' not allowed"},
+		"misspelt trail role ARN": {[]string{"aws.trailReaderRoleARN=x"}, "additional properties 'trailReaderRoleARN' not allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"-f", observeAWSMinimal}
@@ -314,8 +314,11 @@ func TestObserveAWSReaderRefusals(t *testing.T) {
 	if out, err := observeHelm(t, "-f", observeAWSMinimal, "--set-string", reader, "--set-string", "aws.reader.externalId="+longest); err != nil {
 		t.Errorf("the longest external id is refused: %s", out)
 	}
-	// aws stays open: another unknown key renders, as before.
-	if out, err := observeHelm(t, "-f", observeAWSMinimal, "--set-string", "aws.note=x"); err != nil {
-		t.Errorf("an unrelated key under aws is refused: %s", out)
+	// The template's own guard for a misspelt reader still holds with the values schema skipped.
+	for _, key := range []string{"readers", "Reader", "trailReaders", "trailReaderRoleARN"} {
+		out, err := observeHelm(t, "-f", observeAWSMinimal, "--skip-schema-validation", "--set-string", "aws."+key+".roleARN=x")
+		if err == nil || !strings.Contains(out, "aws."+key+" is not a value of this chart") {
+			t.Errorf("aws.%s without the schema: want the template's refusal, got %v %s", key, err, out)
+		}
 	}
 }
