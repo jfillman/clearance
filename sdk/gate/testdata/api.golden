@@ -393,19 +393,6 @@ type ReadbackReport struct {
     for its deploy.readback record (docs/provider-protocol.md, Report the
     outcome).
 
-type RefusedReport struct {
-	Name, Kind string
-	Err        error
-	// Has unexported fields.
-}
-    RefusedReport is a report the core refused for good: its name in rejected/,
-    its kind (deploy.outcome, ...) and why. Flush's error joins one for each
-    report it saw refused.
-
-func (e *RefusedReport) Error() string
-
-func (e *RefusedReport) Unwrap() []error
-
 type Report struct {
 	Principal   string
 	Target      string

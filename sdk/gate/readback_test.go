@@ -192,9 +192,9 @@ func TestARefusedReadbackNamesItsKind(t *testing.T) {
 	r := core.runner(t)
 	rep := ReadbackReport{ChangeID: readbackID, Description: accounts()}
 	err := r.Readback(context.Background(), rep)
-	var rr *RefusedReport
+	var rr *refusedReport
 	var api *client.APIError
-	if !errors.As(err, &rr) || rr.Kind != "deploy.readback" || !errors.As(err, &api) || api.Status != 400 || !strings.Contains(err.Error(), "is not one of") {
+	if !errors.As(err, &rr) || rr.RefusedKind() != "deploy.readback" || !errors.As(err, &api) || api.Status != 400 || !strings.Contains(err.Error(), "is not one of") {
 		t.Fatalf("%v", err)
 	}
 	core.mu.Lock()
@@ -207,7 +207,7 @@ func TestARefusedReadbackNamesItsKind(t *testing.T) {
 	core.busy = false
 	core.mu.Unlock()
 	rr = nil
-	if err := r.Flush(context.Background()); !errors.As(err, &rr) || rr.Kind != "deploy.readback" {
+	if err := r.Flush(context.Background()); !errors.As(err, &rr) || rr.RefusedKind() != "deploy.readback" {
 		t.Fatalf("flush: %v", err)
 	}
 	if n := pendingReports(t, r); len(n) != 0 {

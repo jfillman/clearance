@@ -677,3 +677,76 @@ func TestGateReadbackRefusedLaterIsAWarning(t *testing.T) {
 		t.Fatalf("exit %d after %d tries\n%s\n%s", code, tries.Load(), out, stderr)
 	}
 }
+
+// refuseExceptions answers every deploy.exception with a 400.
+func (l *readbackLab) refuseExceptions() {
+	l.answers(func(w http.ResponseWriter, r *http.Request, body string) bool {
+		if r.URL.Path != "/v1/records" || !strings.Contains(body, `"deploy.exception"`) {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error": "no"}`)
+		return true
+	})
+}
+
+// An exception the core refuses does not keep the readback's record from it: the packet still says what differs.
+func TestGateReadbackIsRecordedWhenItsExceptionIsRefused(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+	id := l.clear(g)
+	l.db.apply("JDBC", "view a")
+	l.refuseExceptions()
+	if code, out := l.report(g, id); code != exitDenied || !strings.Contains(out, "refused") || strings.Contains(out, "warning") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if n := len(l.readbacks(id)); n != 1 {
+		t.Fatalf("%d deploy.readback records, want one", n)
+	}
+	if c := l.wantLines(id, map[string]string{"/type": lineDiffers, "/filepath": lineChecked}); len(c.Exceptions) != 0 {
+		t.Errorf("the refused exception is in the packet: %+v", c.Exceptions)
+	}
+}
+
+// diesAfter is a job's stderr that ends the job once it has printed what.
+type diesAfter struct {
+	bytes.Buffer
+	what string
+}
+
+func (w *diesAfter) Write(p []byte) (int, error) {
+	n, _ := w.Buffer.Write(p)
+	if strings.Contains(w.String(), w.what) {
+		panic("killed")
+	}
+	return n, nil
+}
+
+// A job that dies after the exceptions and before the record leaves the exception on record, and a packet that says no
+// readback is. The death is a panic, in the place of a killed process.
+func TestGateThatDiesAfterItsExceptionsHasThemOnRecord(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate()
+	l.db.add("Repeatable", "", "view a", "SQL", "Pending")
+	id := l.clear(g)
+	l.db.apply("JDBC", "view a")
+	l.applied = true
+	func() {
+		defer func() {
+			if p := recover(); p != "killed" {
+				t.Fatalf("the job did not die after the exception: %v", p)
+			}
+		}()
+		gateReport(context.Background(), append(slices.Clone(g.common), "--clearance", id, "--exit-code", "0"), l.deps(), io.Discard,
+			&diesAfter{what: "recorded a digest-mismatch exception"})
+	}()
+	if n := len(l.readbacks(id)); n != 0 {
+		t.Fatalf("%d deploy.readback records of a job that died before it", n)
+	}
+	line := "not checked: no readback is on record"
+	if c := l.wantLines(id, map[string]string{"/type": line, "/filepath": line}); len(c.Exceptions) != 1 {
+		t.Errorf("the exception is not on record: %+v", c)
+	}
+}

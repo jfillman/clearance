@@ -52,7 +52,7 @@ const (
 	LineAbsent        = "absent, value not checked"
 	LineNotChecked    = "not checked"
 	LineNotKnown      = "other values: not known, the description is not available"
-	whyNotDeclared    = "the kind does not declare this field"
+	whyNotDeclared    = "the change's description holds no value for this field"
 	whyNoReadback     = "no readback is on record"
 	whyNotListed      = "not in the readback's list"
 	whyNotListedInCut = "not in the readback's list, which was cut"

@@ -199,8 +199,8 @@ applied in the window, in outcome order, with `Complete` false when the core's a
 `deploy.readback` through the same outbox. `Values` are `CheckedValue{Type, ID, Pointer, Matched}`; `Failed` is one of the
 `Readback...` reasons, with no values. The change is of a kind loaded from a pack: the built-in kinds declare no values. There is no field for a value, a digest or an error's text: log those on the runner. The
 helper finds which fields are sensitive in the description, refuses a value the description does not declare, and cuts a long
-list, differences first. A core that does not take the record refuses it, and the error is a `*RefusedReport` with the
-record's `Kind`: treat it as a warning, not as a failed apply. `Flush` returns one for each report it saw refused.
+list, differences first. Whatever error `Readback` returns, such as
+the refusal of a core that does not take the record, treat it as a warning and never as a failed apply.
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail, when it was detected and `Addresses`

@@ -137,7 +137,7 @@ func TestPacketPrintsALineForEachValue(t *testing.T) {
 		"index/accounts_by_owner#/columns value checked: differs from what was cleared", // a difference first
 		"table/public.accounts#/checksum value checked",
 		"table/public.accounts#/password present, value not checked",
-		"table/public.accounts#/owner not checked: the kind does not declare this field",
+		"table/public.accounts#/owner not checked: the change's description holds no value for this field",
 	}
 	wantLines(t, c, want...)
 	rb := c.Readback
@@ -152,7 +152,7 @@ func TestPacketPrintsALineForEachValue(t *testing.T) {
 %[1]s,index,accounts_by_owner,/columns,value checked: differs from what was cleared,%[2]d,db-gate,false
 %[1]s,table,public.accounts,/checksum,value checked,%[2]d,db-gate,false
 %[1]s,table,public.accounts,/password,"present, value not checked",%[2]d,db-gate,false
-%[1]s,table,public.accounts,/owner,not checked: the kind does not declare this field,%[2]d,db-gate,false
+%[1]s,table,public.accounts,/owner,not checked: the change's description holds no value for this field,%[2]d,db-gate,false
 `, chA, seq); got != exp {
 		t.Errorf("values.csv\n%s\nwant\n%s", got, exp)
 	}
@@ -162,7 +162,7 @@ func TestPacketPrintsALineForEachValue(t *testing.T) {
 	}
 	text := strings.Join(strings.Fields(pdfText(packet.PDF(res.Packet))), " ") // a long result wraps
 	for _, s := range []string{fmt.Sprintf("readback reported by db-gate 1.0.0 (seq %d)", seq), "present, value not checked", "value checked: differs from what was cleared",
-		"not checked: the kind does not declare this field"} {
+		"not checked: the change's description holds no value for this field"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("the PDF does not say %q:\n%s", s, text)
 		}

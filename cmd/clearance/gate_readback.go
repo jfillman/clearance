@@ -268,8 +268,8 @@ func flushReports(ctx context.Context, r *gate.Runner, stderr io.Writer) error {
 	}
 	var rest []error
 	for _, e := range all {
-		if rr, ok := e.(*gate.RefusedReport); ok && rr.Kind == "deploy.readback" {
-			fmt.Fprintf(stderr, "clearance gate: warning: a record of what a readback checked was refused: %s\n", rr)
+		if rr, ok := e.(interface{ RefusedKind() string }); ok && rr.RefusedKind() == "deploy.readback" {
+			fmt.Fprintf(stderr, "clearance gate: warning: a record of what a readback checked was refused: %s\n", e)
 			continue
 		}
 		rest = append(rest, e)
@@ -278,34 +278,43 @@ func flushReports(ctx context.Context, r *gate.Runner, stderr io.Writer) error {
 }
 
 // readbackAfter is report's readback: after an applied outcome, read the target back, fold the inventory and the
-// applied changes, record what was checked (deploy.readback), and file this change's own differences as
-// digest-mismatch and those no cleared change explains as untraced-apply. It returns whether anything was filed; an
-// error is a readback that could not be made.
+// applied changes, file this change's own differences as digest-mismatch and those no cleared change explains as
+// untraced-apply, and then record what was checked (deploy.readback). The exceptions go first: a job that dies between
+// the two leaves the difference on record, and a packet that says no readback is. It returns whether anything was filed;
+// an error is a readback that could not be made, or an exception that could not be filed.
 func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runner, id string, d *describe.Description, stdout, stderr io.Writer) (bool, error) {
 	res, at, reason, err := c.readBack(ctx, deps, r, id, d, stderr)
 	if err != nil {
 		c.recordReadback(ctx, r, id, d, at, nil, reason, stderr)
 		return false, err
 	}
-	exp, got := res.exp, res.got
-	c.recordReadback(ctx, r, id, d, at, generic.CheckedValues(id, exp, got), "", stderr)
-	f := generic.Compare(id, exp, got, generic.Scope{Whole: res.whole})
+	f := generic.Compare(id, res.exp, res.got, generic.Scope{Whole: res.whole})
+	err = c.fileDifferences(ctx, r, id, d, f, stderr)
+	c.recordReadback(ctx, r, id, d, at, generic.CheckedValues(id, res.exp, res.got), "", stderr) // also when an exception was refused
+	if err != nil {
+		return true, err
+	}
 	if f.Clean() {
-		fmt.Fprintf(stdout, "%s readback matched: %d item(s) read back\n", id, len(got))
+		fmt.Fprintf(stdout, "%s readback matched: %d item(s) read back\n", id, len(res.got))
 		return false, nil
 	}
+	return true, flushReports(ctx, r, stderr)
+}
+
+// fileDifferences files a readback's differences: a digest-mismatch for the change's own, an untraced-apply for the rest.
+func (c *gateCtx) fileDifferences(ctx context.Context, r *gate.Runner, id string, d *describe.Description, f generic.Findings, stderr io.Writer) error {
 	dest := gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}
 	target := d.Subject.Kind + ":" + d.Subject.Root
 	if len(f.Mismatch) > 0 {
 		b, err := generic.Body("digest-mismatch", f.Mismatch)
 		if err != nil {
-			return false, err
+			return err
 		}
 		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest, ChangeID: id,
 			Result: "readback after the apply: the target is not what this change was cleared to make it", Detail: b.Detail,
 			Addresses: b.Addresses, DetectedAt: time.Now()}
 		if err := r.DigestMismatch(ctx, rep, b.Expected, b.Observed); err != nil {
-			return true, err
+			return err
 		}
 		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) in this change's own items: recorded a digest-mismatch exception (%s)\n",
 			len(f.Mismatch), strings.Join(b.Addresses, ", "))
@@ -313,18 +322,18 @@ func (c *gateCtx) readbackAfter(ctx context.Context, deps gateDeps, r *gate.Runn
 	if len(f.Untraced) > 0 {
 		b, err := generic.Body("untraced-apply", f.Untraced)
 		if err != nil {
-			return true, err
+			return err
 		}
 		rep := gate.Report{Principal: c.prov.Proposer, Target: target, App: d.Target.App, Destination: dest,
 			Result: "readback after the apply: a difference no cleared change explains", Detail: b.Detail + " (the writer is unknown: a readback cannot see who wrote)",
 			Addresses: b.Addresses, DetectedAt: time.Now()}
 		if err := r.UntracedApply(ctx, rep, "unknown"); err != nil {
-			return true, err
+			return err
 		}
 		fmt.Fprintf(stderr, "clearance gate report: readback: %d difference(s) no cleared change explains: recorded an untraced-apply exception (%s)\n",
 			len(f.Untraced), strings.Join(b.Addresses, ", "))
 	}
-	return true, flushReports(ctx, r, stderr)
+	return nil
 }
 
 // ---- drift ----

@@ -268,13 +268,14 @@ Experimental. For an applied change of a kind loaded from a pack, the packet say
 | `value checked: differs from what was cleared` | It compared the value, and it is another |
 | `present, value not checked` | A sensitive field: it is there, and nothing more is known |
 | `absent, value not checked` | A sensitive field that should be there and is not |
-| `not checked: the kind does not declare this field` | The change names the field, but its description holds no value for it |
+| `not checked: the change's description holds no value for this field` | The change names the field, but no value of it was cleared: the kind does not declare it, or the change removes it |
 | `not checked: no readback is on record` | No `deploy.readback` of the change is in the window |
 | `not checked: the readback failed (<reason>)` | It did not finish: `inventory-missing`, `command-failed`, `output-unreadable`, `applied-changes-unavailable`, `applied-changes-incomplete`, `timeout` or `other` |
 | `not checked: not in the readback's list` | The readback did not compare it, for example because a later change set it. `, which was cut` follows when the list was cut |
 
 - The section names who reported the readback and its `seq`. The gate's word is what it is: the core checks who sent the
   record and that each entry is a declared value of the change, not the comparison itself.
+- A readback is printed with its change: when no other record of the change is in the window, neither is.
 - The newest readback in the window stands. When the change has a later outcome, the section says that no readback checked it.
 - A difference is also an exception, and stays one under **Exceptions**. The lines never hold a value or a digest.
 - The declared values come from the core's row of the change, used only when its root is the one in the chain. When the row

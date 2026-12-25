@@ -379,7 +379,7 @@ readback:
   run, which folds that change again. Two causes can give a `drift` that is none: an apply that is finished but whose
   outcome is not reported yet when drift runs, and a runner clock that runs ahead of the core's. Check for both before
   you act on one. The baseline is local while this is experimental; no chain record holds it.
-- **The record.** After each readback that was due, clean or not, the gate records what it compared as `deploy.readback`
+- **The record.** After each readback that was due, clean or not, and after its exceptions, the gate records what it compared as `deploy.readback`
   ([evidence.md](evidence.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each
   matched, or the reason the readback failed. It holds no value, digest or error text. A value a later change set is not listed.
   The list is cut at 2,000 entries or 200 KiB, differences first. The [evidence packet](packet.md#what-the-readback-checked)
