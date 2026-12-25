@@ -8,7 +8,7 @@ pointed at the webhook binary running on this machine; the binary watches the sa
 Needs go, helm, kubectl and openssl. Without KUBEBUILDER_ASSETS it prints "skipped" and exits 0 (exits 1 under CI=true).
 Runs twice: enforce (failurePolicy Fail) and audit (Ignore). Checks the matchConditions on the API server itself (each
 exclusion, another writer, a subresource, an unprotected namespace), the clock (an expired grant still marked valid is
-refused in enforce, warned and annotated in audit), what an unreachable webhook does in each mode, and that no request
+refused in enforce, warned and annotated in audit), a second controller listed with requireGrant (CF-46), what an unreachable webhook does in each mode, and that no request
 met a CEL error.
 """
 import base64
@@ -29,6 +29,9 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "crd"))
 from test_admission import Apiserver, ARGO, AGENT, OTHER, H1, H3, cm, free_port  # noqa: E402
 
+# CF-46: a listed controller with requireGrant: true (the webhook checks it), and one without (only the policy's limits match it).
+SECOND = "system:serviceaccount:second-argocd:argocd-application-controller"
+LIMITED = "system:serviceaccount:platform-argocd:argocd-application-controller"
 FUTURE, PAST = "2099-01-01T00:00:00Z", "2020-01-01T00:00:00Z"
 
 
@@ -53,10 +56,17 @@ def certs(d):
 
 
 def render_vwc(enforce, ca_b64, url):
-    """The chart's ValidatingWebhookConfiguration, with clientConfig moved from the Service to this machine."""
+    """The chart's ValidatingWebhookConfiguration, with clientConfig moved from the Service to this machine, and the --argocd-user
+    the same render gives the webhook's pods."""
     out = subprocess.run(["helm", "template", "t", str(ROOT / "charts" / "clearance-argocd-agent"), "-n", "clearance-system",
                           "--set", "cluster=test", "--set", "apiURL=https://api.example.test", "--set", "coreURL=https://core.example.test",
                           "--set", "argocd.namespace=argocd-apps", "--set", "argocd.projects={tenants}",
+                          # additional controllers need the admission policy in the render; only the webhook's file is used
+                          "--set", "admission.enabled=true",
+                          "--set", "argocd.applicationControllerServiceAccount=argocd-apps/argocd-application-controller",
+                          "--set", "argocd.additionalApplicationControllers[0].serviceAccount=platform-argocd/argocd-application-controller",
+                          "--set", "argocd.additionalApplicationControllers[1].serviceAccount=second-argocd/argocd-application-controller",
+                          "--set", "argocd.additionalApplicationControllers[1].requireGrant=true",
                           "--set", "grantExpiry.enabled=true", "--set", f"grantExpiry.enforce={'true' if enforce else 'false'}",
                           "--set", "grantExpiry.tls.certManager.enabled=false", "--set", "grantExpiry.tls.existingSecret=unused",
                           "--set", f"grantExpiry.tls.caBundle={ca_b64}", "--show-only", "templates/grant-expiry.yaml",
@@ -69,14 +79,16 @@ def render_vwc(enforce, ca_b64, url):
     assert hook["failurePolicy"] == ("Fail" if enforce else "Ignore"), hook["failurePolicy"]
     hook["clientConfig"] = {"url": url, "caBundle": hook["clientConfig"]["caBundle"]}
     vwc["metadata"]["annotations"] = {}
-    return vwc
+    [dep] = [d for d in docs if d["kind"] == "Deployment"]
+    [users] = [a.split("=", 1)[1] for a in dep["spec"]["template"]["spec"]["containers"][0]["args"] if a.startswith("--argocd-user=")]
+    return vwc, users
 
 
 class Webhook:
     def __init__(self, binary, mode, d, kube_url, kube_ca, token_file):
         self.port, self.probe = free_port(), free_port()
         self.log = open(d / f"webhook-{mode}.log", "w")
-        self.p = subprocess.Popen([binary, f"--mode={mode}", f"--argocd-user={ARGO}", f"--listen=127.0.0.1:{self.port}",
+        self.p = subprocess.Popen([binary, f"--mode={mode}", f"--argocd-user={ARGO},{SECOND}", f"--listen=127.0.0.1:{self.port}",
                                    f"--probe-listen=127.0.0.1:{self.probe}", f"--tls-cert-file={d / 'tls.crt'}",
                                    f"--tls-key-file={d / 'tls.key'}", f"--kube-api={kube_url}", f"--kube-ca-file={kube_ca}",
                                    f"--kube-token-file={token_file}", "--shutdown-delay=0s",
@@ -134,18 +146,21 @@ def run(binary, enforce):
 
         need(["apply", "-f", str(ROOT / "providers" / "argocd" / "crd" / "clearancegrant-crd.yaml")])
         need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
-        for who in (ARGO, AGENT, OTHER):
-            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        for who in (ARGO, AGENT, OTHER, SECOND, LIMITED):
+            need(["create", "clusterrolebinding", "t-" + who.replace(":", "-"), "--clusterrole=cluster-admin", "--user=" + who])
         for name, labels in (("prot", {"clearance.hangar.io/protected": "true"}), ("open", {})):
             need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name, "labels": labels}})
-        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1, "/ConfigMap/later": H1}), AGENT)
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1, "/ConfigMap/later": H1, "/ConfigMap/later-second": H1}), AGENT)
 
         hook = Webhook(binary, mode, d, kube_url, kube_ca, d / "admin.token")
         try:
             if not hook.ready():
                 raise RuntimeError("the webhook never became ready:\n" + (d / f"webhook-{mode}.log").read_text()[-3000:])
             ca_b64 = base64.b64encode((d / "ca.crt").read_bytes()).decode()
-            need(["apply", "-f", "-"], render_vwc(enforce, ca_b64, f"https://127.0.0.1:{hook.port}/validate"))
+            vwc, users = render_vwc(enforce, ca_b64, f"https://127.0.0.1:{hook.port}/validate")
+            results.append(users == f"{ARGO},{SECOND}")
+            print(("PASS " if results[-1] else "FAIL ") + f"[{mode}] the chart gives the webhook the same users this binary runs with: {users}")
+            need(["apply", "-f", "-"], vwc)
             # The configuration takes a moment: wait until an unlisted object is refused (enforce) or warned about (audit).
             for _ in range(60):
                 ok, out = k.kubectl(["create", "--dry-run=server", "-f", "-"], cm("probe", H1), ARGO)
@@ -170,10 +185,15 @@ def run(binary, enforce):
                   sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v2"}}'], who=ARGO),
                   "only in expired entries", warn=not enforce)
             check("I-44: a CREATE under it", not enforce, sh(["create", "-f", "-"], cm("later", H1), ARGO), "expired", warn=not enforce)
+            check("CF-46: an UPDATE by a listed requireGrant controller under the expired grant", not enforce,
+                  sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v2-second"}}'], who=SECOND),
+                  "only in expired entries", warn=not enforce)
+            check("CF-46: a CREATE by it", not enforce, sh(["create", "-f", "-"], cm("later-second", H1), SECOND), "expired", warn=not enforce)
 
             print(f"-- matchConditions on the API server: not called ({mode})")
             # With the grant expired every call would be refused or warned about: a silent admit means not called.
             check("another service account", True, sh(["create", "-f", "-"], cm("by-other", H1), OTHER))
+            check("CF-46: a listed controller without requireGrant", True, sh(["create", "-f", "-"], cm("by-limited", H1), LIMITED))
             check("an admin", True, sh(["create", "-f", "-"], cm("by-admin", H1)))
             check("an unprotected namespace (namespaceSelector)", True, sh(["create", "-f", "-"], cm("x", H1, ns="open"), ARGO))
             check("a cluster-scoped Namespace (scope: Namespaced)", True,
@@ -212,6 +232,8 @@ def run(binary, enforce):
                 time.sleep(0.5)
             check("the same UPDATE once the agent refreshes the grant: admitted, silently", True,
                   sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v3"}}'], who=ARGO))
+            check("CF-46: and by the listed requireGrant controller", True,
+                  sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"v4"}}'], who=SECOND))
 
             print(f"-- the audit annotation ({mode})")
             time.sleep(1)

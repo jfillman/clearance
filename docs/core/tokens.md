@@ -169,7 +169,9 @@ deployment names who cleared it, or says `policy`.
   same nonce. A token signed by a key the core no longer uses is re-issued at once.
 - **Horizon.** A change's tokens are valid until its horizon: as long after it was cleared as it could have held
   (the gate TTL, 7 days by default, or the repo's tighter `ttlDays`). Past it the token lapses and is revoked, and
-  the change must be registered again on a new head to deploy.
+  the change must be registered again on a new head to deploy. The change itself stays cleared: a registration of it
+  answers with a signed render statement (`render`, payload type `application/vnd.clearance.render.v1+json`) in place of
+  a token, which only the Argo CD plugin takes and only to render the same tree again.
 - **A new head invalidates it.** Registering a new head on the same pull request (for a pushed commit, `pr` 0: the
   same app, environment and cluster) revokes the older head's token, recorded as `deploy.revoke` (`token`: the
   nonce, result `token revoked: superseded by <head>`). The grant feed stops listing it at once.

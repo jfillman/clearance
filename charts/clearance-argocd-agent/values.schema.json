@@ -90,6 +90,29 @@
             "3.6"
           ],
           "default": "3.5"
+        },
+        "additionalApplicationControllers": {
+          "type": "array",
+          "description": "The cluster's other Argo CD application controllers (CF-46). Every entry is matched by clearance-argocd-limits; one with requireGrant: true also by clearance-protected-writes and the grant-expiry webhook. Needs admission.enabled.",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "serviceAccount"
+            ],
+            "properties": {
+              "serviceAccount": {
+                "type": "string",
+                "description": "<namespace>/<name> of the controller's ServiceAccount.",
+                "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+              },
+              "requireGrant": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false
+          }
         }
       }
     },
@@ -151,6 +174,33 @@
           "items": {
             "type": "string",
             "pattern": "\\S"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "metricsListen": {
+      "type": "string",
+      "pattern": "^$|:[0-9]{1,5}$",
+      "description": "host:port for the agent's own /metrics (docs/gate/argo-agent.md), with a numeric port (1 to 65535, checked at render); empty is off."
+    },
+    "trustedKeys": {
+      "type": "object",
+      "description": "The core's public keys this agent trusts (docs/gate/trust-model.md): a ConfigMap with a key file, thumbprints, or both. Both empty: any key clearance-api serves.",
+      "properties": {
+        "configMap": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thumbprints": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         }
       },

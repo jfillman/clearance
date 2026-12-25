@@ -1,12 +1,15 @@
 name: cmp
 # The Argo CD plugin's (clearance-cmp, providers/argocd/cmp) release gates, W-34 F7, F9 and F3: the smoke test of the
 # built image, the upgrade test against the previous release, the fuzz targets on path and parameter handling, the soak,
-# the repo-server HA checks, and the conformance of the image under a real Argo CD of each tested version. Every push and pull request runs them, and release.yaml calls this workflow
-# (workflow_call) before it builds or pushes any image, so a tag whose plugin fails one of them publishes nothing
+# the repo-server HA checks, and the conformance of the image under a real Argo CD of each tested version. Every pull
+# request runs them, and so does every push to main or a release line. release.yaml calls this workflow (workflow_call)
+# before it builds or pushes any image, so a tag whose plugin fails one of them publishes nothing
 # (docs/gate.md, "The plugin's release gates").
 on:
+  # A pull request runs this once, through pull_request: a push run on its branch would only repeat it. A branch without a
+  # pull request gets no run (open a draft for one), and a tag runs this through release.yaml.
   push:
-    branches: ["**"] # a tag push runs these through release.yaml instead
+    branches: [main, "release/**"]
   pull_request:
   workflow_call:
 permissions:
@@ -199,7 +202,8 @@ jobs:
   # container), the image `kind load`ed, and tools/cmpsmoke in the cluster as the core and the git host. Helm, Kustomize
   # and plain directory sources and the chart-parameter mode sync and are Healthy; a denied change, a core answer the
   # plugin cannot read and an unlisted chart repository each show their own error code in the Application's
-  # ComparisonError; doctor passes; /metrics counts the runs. One leg per Argo CD version the install guide lists as
+  # ComparisonError; doctor passes; /metrics counts the runs. Then the sidecar trusts the double's signing key, and only changes
+  # with that key's token sync, a held one through its real wait Job. One leg per Argo CD version the install guide lists as
   # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg takes well under 15 minutes, so
   # this runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
   # current minor also runs on the hosted arm64 runner (I-74): kind, its node image and Argo CD's images are multi-arch.

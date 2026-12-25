@@ -476,6 +476,12 @@ them on every `deploy.outcome` it reports:
 `outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
 status beside it. Both are the gate's word, like every member of `outcome`.
 
+## The apply path of a change (revision 16: SDK-10, experimental)
+
+`apply_path`, `{declared, status, environment?, detail?}`, is optional and additive: it is on every `deploy.*` record about a
+change whose registration declared an `applyPath`, and on no other. It is claimed, never in the record's `verified` list. Its
+values, and why `status` is not `verified` yet: [cli-gate.md](cli-gate.md#the-apply-path).
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field

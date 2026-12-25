@@ -329,3 +329,41 @@ func TestGateInitReadsNumbersAsTheGateDoes(t *testing.T) {
 		t.Fatalf("%+v", k.Rows)
 	}
 }
+
+// Rule names that are the same up to the limit stay apart, and within it.
+func TestGateInitKeepsRuleNamesWithinTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.json")
+	long := strings.Repeat("a", 70)
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(`[{"type": "%s1", "id": "x", "action": "create"}, {"type": "%s2", "id": "y", "action": "create"}]`, long, long)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pack.json"))
+	var k kinds.Kind
+	if err != nil || json.Unmarshal(raw, &k) != nil || len(k.Rows) != 2 {
+		t.Fatal(err, string(raw))
+	}
+	if a, b := k.Rows[0].Name, k.Rows[1].Name; a == b || len(a) > 60 || len(b) > 60 {
+		t.Fatalf("%q and %q", a, b)
+	}
+}
+
+// The items expression gate init writes compiles for a list under any member name, CEL's own words too.
+func TestGateInitWritesAnItemsExpressionThatCompiles(t *testing.T) {
+	for _, member := range []string{"true", "false", "null", "in", "as", "for", "changes", "a-b"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "s.json")
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`{%q: [{"type": "t", "id": "x", "action": "create"}]}`, member)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+			t.Fatalf("%s: %d %q %q", member, code, out, errw)
+		}
+		if _, err := generic.Load(filepath.Join(dir, "gate.yaml")); err != nil {
+			t.Errorf("%s: %v", member, err)
+		}
+	}
+}

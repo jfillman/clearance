@@ -234,11 +234,12 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		f(m["rows"].([]any)[0].(map[string]any))
 		return m
 	}
-	builtinRows := func() map[string]any {
-		raw, _ := builtinFS.ReadFile("builtin/" + TerraformPlan + ".json")
+	// manifest-tree is builtin, so it has no rows; terraform-plan has rules (SDK-6), and may have a row beside them.
+	builtinRows := func(kind, row string) map[string]any {
+		raw, _ := builtinFS.ReadFile("builtin/" + kind + ".json")
 		var m map[string]any
 		_ = json.Unmarshal(raw, &m)
-		m["rows"] = []any{map[string]any{"name": "tf:destroy", "when": map[string]any{"op": []any{"delete"}}, "tier": 3}}
+		m["rows"] = []any{map[string]any{"name": row, "when": map[string]any{"op": []any{"delete"}}, "tier": 3}}
 		return m
 	}
 	cases := map[string]struct {
@@ -269,7 +270,8 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		"a bad row name":            {row(func(r map[string]any) { r["name"] = "Drop Table" }), false},
 		"a bad class":               {row(func(r map[string]any) { r["class"] = []any{"Data Integrity"} }), false},
 		"a type with a space":       {row(func(r map[string]any) { r["when"].(map[string]any)["type"] = []any{"a table"} }), false},
-		"a built-in kind with rows": {builtinRows(), false},
+		"a builtin kind with rows":  {builtinRows(ManifestTree, "tree:delete"), false},
+		"terraform-plan with a row": {builtinRows(TerraformPlan, "tf:extra"), true},
 	}
 	for name, tc := range cases {
 		raw, _ := json.Marshal(tc.doc)
@@ -292,6 +294,26 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		raw, _ := json.Marshal(doc)
 		if _, err := Parse(raw); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// 1.0 is 1 in a row's condition, whatever the attr or fact is called.
+func TestARowsConditionTakesAWholeNumberAsWritten(t *testing.T) {
+	for _, name := range []string{"rows", "description", "attrs", "subjectSchema"} {
+		m := pack()
+		delete(m, "itemRules")
+		delete(m, "changeRules")
+		m["tests"] = []any{}
+		m["rows"] = []any{map[string]any{"name": "r", "when": map[string]any{"fact": map[string]any{name: json.Number("1.0")}}, "tier": 3}}
+		raw, _ := json.Marshal(m)
+		c, err := Parse(raw)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got, ok := literal(c.Format().Rows[0].When.Fact[name]); !ok || got != "1" {
+			t.Errorf("%s: %q", name, got)
 		}
 	}
 }

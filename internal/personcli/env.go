@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -120,6 +121,21 @@ func (e *Env) begin(name, usage string, args []string, extra func(*flag.FlagSet)
 		return nil, nil, fail(ExitUsage, "%v", err)
 	}
 	return s, pos, nil
+}
+
+// noEmptyFilter refuses a filter given with no value, as `--app "$APP"` is when APP is not set: left out of the query it
+// would match everything, where the caller asked for less.
+func (s *session) noEmptyFilter(names ...string) *exitError {
+	var empty []string
+	s.fs.Visit(func(f *flag.Flag) {
+		if slices.Contains(names, f.Name) && f.Value.String() == "" {
+			empty = append(empty, "--"+f.Name)
+		}
+	})
+	if len(empty) == 0 {
+		return nil
+	}
+	return fail(ExitUsage, "%s has no value: leave it out to see everything", strings.Join(empty, ", "))
 }
 
 func (s *session) usageErr() *exitError {

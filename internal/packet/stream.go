@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/jfillman/clearance/internal/canon"
@@ -34,33 +33,38 @@ type MirroredStream struct {
 	HeadHash string `json:"head_hash"`
 }
 
-// mirroredStreams lists the streams named by the sync.accepted records the core itself wrote, by stream id. It reads
+// mirrorFold lists the streams named by the sync.accepted records the core itself wrote, one entry a stream. It reads
 // the chain and not the stream tables, so the same chain gives the same answer, a dump of it included.
-func mirroredStreams(records []Record) []MirroredStream {
-	by := map[string]*MirroredStream{}
-	for _, r := range records {
-		if str(r, "tool") != toolSyncAccepted || str(obj(r, "provider"), "name") != evidence.CoreProviderName {
-			continue
-		}
-		sy := obj(r, "sync")
-		id := str(sy, "stream")
-		if id == "" {
-			continue
-		}
-		m := by[id]
-		if m == nil {
-			m = &MirroredStream{Stream: id}
-			by[id] = m
-		}
-		n, _ := num(sy["count"])
-		m.Records += n
-		m.HeadHash = str(sy, "head_hash")
+type mirrorFold map[string]*MirroredStream
+
+func (f *mirrorFold) add(r Record) {
+	if str(r, "tool") != toolSyncAccepted || str(obj(r, "provider"), "name") != evidence.CoreProviderName {
+		return
 	}
+	sy := obj(r, "sync")
+	id := str(sy, "stream")
+	if id == "" {
+		return
+	}
+	if *f == nil {
+		*f = mirrorFold{}
+	}
+	m := (*f)[id]
+	if m == nil {
+		m = &MirroredStream{Stream: id}
+		(*f)[id] = m
+	}
+	n, _ := num(sy["count"])
+	m.Records += n
+	m.HeadHash = str(sy, "head_hash")
+}
+
+// streams are the streams by id.
+func (f mirrorFold) streams() []MirroredStream {
 	var out []MirroredStream
-	for _, m := range by {
-		out = append(out, *m)
+	for _, id := range sortedKeys(f) {
+		out = append(out, *f[id])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Stream < out[j].Stream })
 	return out
 }
 
@@ -163,23 +167,21 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 		return nil, diverged(id)
 	}
 	s = rep.Row
-	c, err := readChain(ctx, streamRecords{r: r, id: id, head: s.HeadCount})
+	c, err := readChain(ctx, streamRecords{r: r, id: id, head: s.HeadCount}, p)
 	if err != nil {
 		return nil, err
 	}
+	refuse := func(err error) (*Result, error) { return nil, errors.Join(err, c.close()) }
 	// The chain ends at the head that was verified, so these are the verified records and no others.
 	if c.head.Count != s.HeadCount || c.head.Head != s.HeadHash {
-		return nil, fmt.Errorf("packet: the records of the stream %q changed after they were verified", id)
+		return refuse(fmt.Errorf("packet: the records of the stream %q changed after they were verified", id))
 	}
 	if len(p.LogKeys) == 0 {
 		p.LogKeys = s.VKeys
 	}
-	if p.Filtered == nil {
-		p.Filtered = chainFiltered(c.records, p)
-	}
 	ls, err := readLedger(ctx, streamCheckpoint{origin: s.Origin, newest: rep.Newest}, c, p)
 	if err != nil {
-		return nil, err
+		return refuse(err)
 	}
 	b := &builder{p: p, c: c, ls: ls, stream: &StreamRef{ID: s.ID, Origin: s.Origin, Binding: s.Binding, AttestedCount: s.AttestedCount}}
 	res, err := b.build(ctx, maps)
@@ -189,10 +191,10 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 	// A stream marked diverged while it was read is refused too.
 	now, err := r.SyncStream(ctx, id)
 	if err != nil {
-		return nil, unknown(err)
+		return refuse(unknown(err))
 	}
 	if now.Diverged {
-		return nil, diverged(id)
+		return refuse(diverged(id))
 	}
 	return res, nil
 }
@@ -204,12 +206,11 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 // streamHeldWords says where what is held here stops: a stream that no longer arrives looks like any other in its
 // records.
 func (b *builder) streamHeldWords() string {
-	if len(b.c.records) == 0 {
+	if b.c.head.Count == 0 {
 		return "No record of this mirrored stream is held here; anything the sender recorded is unknown here."
 	}
-	last := b.c.records[len(b.c.records)-1]
 	return fmt.Sprintf("The last record of this mirrored stream held here is seq %d, dated %s; anything the sender recorded after it is unknown here.",
-		seqOf(last), str(last, "ts"))
+		b.c.head.Count-1, b.c.lastTS)
 }
 
 func (b *builder) streamChainWords() string {

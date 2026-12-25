@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/packet"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/memory"
 )
@@ -267,6 +269,41 @@ func labChain(t testing.TB) (*memory.Store, map[string]int64) {
 		store.Event{"ts": "2026-11-08T05:00:00Z", "tool": "federated.decision", "boundary": "runtime", "coverage": "observed-not-attributed", "principal": "hub",
 			"source": map[string]any{"name": "traefik-hub", "event_id": "e-1", "correlated": false}, "target": "mcp/tool", "decision": "allow", "args_sha256": hexOf('7'), "result": "x"})
 	return st, seq
+}
+
+// recordsOf, proofsOf and bundlesOf are what a result holds on disk or makes as it is written.
+func recordsOf(t testing.TB, res *packet.Result) []store.Record {
+	t.Helper()
+	out := []store.Record{}
+	if err := res.EachRecord(func(raw []byte) error {
+		v, err := canon.Parse(raw)
+		if err != nil {
+			return err
+		}
+		out = append(out, v.(store.Record))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func proofsOf(t testing.TB, res *packet.Result) []packet.ProofEntry {
+	t.Helper()
+	var out []packet.ProofEntry
+	if err := res.EachProof(func(pe packet.ProofEntry) error { out = append(out, pe); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func bundlesOf(t testing.TB, res *packet.Result) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if err := res.EachBundle(func(change string, raw []byte) error { out[change] = string(raw); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func itoa(n int) string { return fmt.Sprint(n) }

@@ -2,6 +2,7 @@ package packet_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -226,11 +227,11 @@ func TestStreamPacketOfAWholeSyncMatchesTheSources(t *testing.T) {
 	if ref == nil || *ref != (packet.StreamRef{ID: "site-a", Origin: cp.Origin, Binding: "checkpoint", AttestedCount: n}) {
 		t.Fatalf("stream block %+v", ref)
 	}
-	if jsonOf(t, got.Records) != jsonOf(t, want.Records) || jsonOf(t, got.Proofs) != jsonOf(t, want.Proofs) || len(got.Proofs) == 0 {
+	if jsonOf(t, recordsOf(t, got)) != jsonOf(t, recordsOf(t, want)) || jsonOf(t, proofsOf(t, got)) != jsonOf(t, proofsOf(t, want)) || len(proofsOf(t, got)) == 0 {
 		t.Fatal("records or proofs differ")
 	}
-	if len(got.Bundles) != 0 || len(want.Bundles) == 0 {
-		t.Fatalf("bundles: stream %d, source %d", len(got.Bundles), len(want.Bundles))
+	if g, w := bundlesOf(t, got), bundlesOf(t, want); len(g) != 0 || len(w) == 0 {
+		t.Fatalf("bundles: stream %d, source %d", len(g), len(w))
 	}
 	g, w := *got.Packet, *want.Packet
 	g.Header.Chain.Stream = nil
@@ -281,7 +282,7 @@ func TestStreamPacketSaysOnlyWhatWasChecked(t *testing.T) {
 
 	res := buildStream(t, snd.receiver(n, 0), params(t))
 	l := res.Packet.Verification.Ledger
-	if l.State != "no-checkpoint" || l.Checkpointed != 0 || l.NotCheckpointed != len(res.Records) || len(res.Proofs) != 0 || len(res.Checkpoint) != 0 {
+	if l.State != "no-checkpoint" || l.Checkpointed != 0 || l.NotCheckpointed != len(recordsOf(t, res)) || len(proofsOf(t, res)) != 0 || len(res.Checkpoint) != 0 {
 		t.Fatalf("ledger %+v", l)
 	}
 	all := words(t, res) + render(verify.Verify(written(t, res), verify.Options{}))
@@ -304,15 +305,15 @@ func TestStreamPacketSaysOnlyWhatWasChecked(t *testing.T) {
 	snd.push(st, "site-a", size, n, size, nil)
 	res = buildStream(t, st, params(t))
 	var proved, covered []int64
-	for _, e := range res.Proofs {
+	for _, e := range proofsOf(t, res) {
 		proved = append(proved, e.Seq)
 	}
-	for _, r := range res.Records {
+	for _, r := range recordsOf(t, res) {
 		if i, _ := r["seq"].(json.Number).Int64(); i < size {
 			covered = append(covered, i)
 		}
 	}
-	if len(covered) == 0 || len(covered) == len(res.Records) || !slices.Equal(proved, covered) {
+	if len(covered) == 0 || len(covered) == len(recordsOf(t, res)) || !slices.Equal(proved, covered) {
 		t.Fatalf("proofs %v, covered %v", proved, covered)
 	}
 	s := res.Packet.Verification.Statement
@@ -372,8 +373,8 @@ func TestStreamPacketCarriesNoBundleOfThisInstalls(t *testing.T) {
 	}
 	res := buildStream(t, st, params(t))
 	v := res.Packet.Verification
-	if len(res.Bundles) != 0 || v.Attestations != 0 || !slices.Contains(v.AttestationsMissing, chA) {
-		t.Fatalf("%d bundles, %+v", len(res.Bundles), v)
+	if len(bundlesOf(t, res)) != 0 || v.Attestations != 0 || !slices.Contains(v.AttestationsMissing, chA) {
+		t.Fatalf("%d bundles, %+v", len(bundlesOf(t, res)), v)
 	}
 	if !strings.Contains(v.Statement, "another install's") {
 		t.Fatalf("no reason: %s", v.Statement)
@@ -476,6 +477,74 @@ func TestStreamPacketIsRefused(t *testing.T) {
 	m.after = map[string]func(){"peek": func() { m.row = func(s *store.SyncStream) { s.Diverged = true } }}
 	if _, err := packet.BuildStream(bg, m, "site-a", params(t)); err == nil || !strings.Contains(err.Error(), "diverged") {
 		t.Errorf("diverged meanwhile: %v", err)
+	}
+}
+
+// rewritten gives rs with record seq changed and every record after it sealed again: a chain that verifies, of the same
+// length, with another head.
+func rewritten(t *testing.T, rs []store.SyncRecord, seq int64) []store.SyncRecord {
+	t.Helper()
+	out, prev := slices.Clone(rs), ""
+	for i := range out {
+		if out[i].Seq < seq {
+			continue
+		}
+		v, err := canon.Parse(out[i].Raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := v.(map[string]any)
+		if out[i].Seq == seq {
+			r["result"] = "rewritten"
+		} else {
+			r["prev_hash"] = prev
+		}
+		delete(r, "hash")
+		raw, err := canon.Canonical(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		prev = hex.EncodeToString(sum[:])
+		r["hash"] = prev
+		if raw, err = canon.Canonical(r); err != nil {
+			t.Fatal(err)
+		}
+		out[i].Raw, out[i].Hash = raw, prev
+	}
+	return out
+}
+
+// The stream is read twice, to verify it and to make the packet. Records that change between the two, their number
+// being the same, make no packet: an altered one breaks the chain, and a whole chain written again has another head.
+func TestStreamPacketIsRefusedWhenTheRecordsChangeBetweenTheReads(t *testing.T) {
+	src, _ := labChain(t)
+	snd := newSender(t, src)
+	n := int64(len(snd.recs))
+	for name, c := range map[string]struct {
+		recs func([]store.SyncRecord) []store.SyncRecord
+		want string
+	}{
+		"one altered": {func(rs []store.SyncRecord) []store.SyncRecord {
+			rs = slices.Clone(rs)
+			for i := range rs {
+				if rs[i].Seq == 4 {
+					rs[i].Raw = []byte(strings.Replace(string(rs[i].Raw), `"allow"`, `"deny"`, 1))
+				}
+			}
+			return rs
+		}, "does not verify"},
+		"written again": {func(rs []store.SyncRecord) []store.SyncRecord { return rewritten(t, rs, 4) }, "changed after they were verified"},
+	} {
+		m := &meddled{SyncReader: snd.receiver(n, n)}
+		m.after = map[string]func(){"peek": func() { m.recs = c.recs }}
+		res, err := packet.BuildStream(bg, m, "site-a", params(t))
+		if err == nil || res != nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+		if len(m.after) != 0 {
+			t.Errorf("%s: the change never came", name)
+		}
 	}
 }
 
