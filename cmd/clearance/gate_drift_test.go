@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -139,8 +140,27 @@ func (l *readbackLab) duringReadback(f func()) {
 	}
 }
 
-// stripSeq makes a snapshot file one of an older gate.
+// stripSeq makes a snapshot file one of a gate from before the seq.
 func stripSeq(t *testing.T, p string) {
+	t.Helper()
+	editFile(t, p, "appliedSeq", func(m map[string]any) {
+		delete(m, "appliedSeq")
+		delete(m, "appliedAt")
+	})
+}
+
+// stripNames makes a snapshot file one of a gate from before the names.
+func stripNames(t *testing.T, p string) {
+	t.Helper()
+	editFile(t, p, "kind", func(m map[string]any) {
+		delete(m, "kind")
+		delete(m, "scope")
+		delete(m, "environment")
+	})
+}
+
+// editFile changes a snapshot file that has the member has.
+func editFile(t *testing.T, p, has string, edit func(map[string]any)) {
 	t.Helper()
 	raw, err := os.ReadFile(p)
 	if err != nil {
@@ -150,11 +170,10 @@ func stripSeq(t *testing.T, p string) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m["appliedSeq"]; !ok {
-		t.Fatalf("%s has no appliedSeq: %s", p, raw)
+	if _, ok := m[has]; !ok {
+		t.Fatalf("%s has no %s: %s", p, has, raw)
 	}
-	delete(m, "appliedSeq")
-	delete(m, "appliedAt")
+	edit(m)
 	if raw, err = json.Marshal(m); err != nil {
 		t.Fatal(err)
 	}
@@ -599,4 +618,168 @@ func TestGateMarkAndReportNameOneTarget(t *testing.T) {
 	if want := []string{"db-main/prod", "db-main/prod"}; !slices.Equal(asked, want) {
 		t.Errorf("asked for %v, want %v", asked, want)
 	}
+}
+
+const (
+	flywayKind = "com.example.flyway-migration"
+	otherKind  = "com.example.other-migration"
+)
+
+func (g gateCLI) inventory(id string) string {
+	return filepath.Join(g.dir, ".clearance-gate", "changes", id+".inventory.json")
+}
+
+// kind sets the kind in gate.yaml.
+func (g gateCLI) kind(t *testing.T, from, to string) {
+	t.Helper()
+	p := filepath.Join(g.dir, "gate.yaml")
+	raw, err := os.ReadFile(p)
+	if err != nil || !bytes.Contains(raw, []byte("name: "+from+"\n")) {
+		t.Fatalf("gate.yaml has no kind %s (%v)", from, err)
+	}
+	if err := os.WriteFile(p, bytes.Replace(raw, []byte("name: "+from+"\n"), []byte("name: "+to+"\n"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// kept is every file under --dir and what it holds.
+func (g gateCLI) kept(t *testing.T) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	if err := filepath.WalkDir(filepath.Join(g.dir, ".clearance-gate"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(p)
+		m[p] = string(raw)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func wantNames(t *testing.T, p string) {
+	t.Helper()
+	f, err := readSnapshot(p)
+	if want := (snapshotOf{flywayKind, "db-main", "prod"}); err != nil || f.snapshotOf != want {
+		t.Errorf("%s is of %v, want %v (%v)", p, f.snapshotOf, want, err)
+	}
+}
+
+// A baseline of another kind, scope or environment is a usage error that names both. The run reads nothing, sends nothing
+// and writes nothing, and what drifted is still found by the run the baseline is of.
+func TestGateDriftRefusesABaselineOfSomethingElse(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind string
+		args []string
+		is   string
+	}{
+		"kind":        {otherKind, nil, otherKind + " on db-main/prod"},
+		"scope":       {flywayKind, []string{"--scope", "db-other"}, flywayKind + " on db-other/prod"},
+		"scope case":  {flywayKind, []string{"--scope", "DB-main"}, flywayKind + " on DB-main/prod"},
+		"environment": {flywayKind, []string{"--env", "Dev"}, flywayKind + " on db-main/dev"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newReadbackLab(t, nil)
+			g := l.baseline()
+			wantNames(t, g.driftBaseline())
+			l.hand("JDBC", "view a")
+			g.kind(t, flywayKind, c.kind)
+			before := g.kept(t)
+			l.readback = func(context.Context) ([]byte, error) {
+				t.Error("it read the target")
+				return nil, errors.New("not here")
+			}
+			l.answers(func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+				t.Errorf("it asked the core: %s %s", r.Method, r.URL)
+				return false
+			})
+			code, out := l.drift(g, c.args...)
+			if code != exitUsage || !strings.Contains(out, "is of "+flywayKind+" on db-main/prod") || !strings.Contains(out, "is for "+c.is) {
+				t.Errorf("exit %d\n%s", code, out)
+			}
+			if after := g.kept(t); !maps.Equal(before, after) || len(before) == 0 {
+				t.Errorf("the files under --dir changed:\n%v\n%v", before, after)
+			}
+			if n := l.exceptions(); n != 0 {
+				t.Errorf("%d exceptions", n)
+			}
+			l.readback = nil
+			l.answers(func(http.ResponseWriter, *http.Request, string) bool { return false })
+			g.kind(t, c.kind, flywayKind)
+			g.common = append(slices.Clone(g.common), "--env", "PROD") // the same environment
+			l.oneDrift(g, "the run the baseline is of", "repeatable/view a#/type")
+		})
+	}
+}
+
+// A baseline without the names is of an older gate: it is compared, and the one that takes its place has them.
+func TestGateDriftFromABaselineWithoutNames(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.baseline()
+	stripNames(t, g.driftBaseline())
+	l.hand("JDBC", "view a")
+	l.oneDrift(g, "from the older baseline", "repeatable/view a#/type")
+	wantNames(t, g.driftBaseline())
+}
+
+// An inventory of something else than the readback is for is not compared: the outcome is on record, the readback as a
+// failed one, and no exception. One without the names is of an older gate and is compared.
+func TestGateReportRefusesAnInventoryOfSomethingElse(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(t *testing.T, g gateCLI, id string)
+		says string // "": it is compared
+	}{
+		"kind": {func(t *testing.T, g gateCLI, _ string) { g.kind(t, flywayKind, otherKind) },
+			"is of " + flywayKind + " on db-main/prod, and this run is for " + otherKind + " on db-main/prod"},
+		"scope": {func(t *testing.T, g gateCLI, id string) {
+			editFile(t, g.inventory(id), "scope", func(m map[string]any) { m["scope"] = "db-other" })
+		}, "is of " + flywayKind + " on db-other/prod, and this run is for " + flywayKind + " on db-main/prod"},
+		"kind without names": {func(t *testing.T, g gateCLI, id string) {
+			g.kind(t, flywayKind, otherKind)
+			stripNames(t, g.inventory(id))
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newReadbackLab(t, nil)
+			g := l.gate()
+			id := l.change(g, "SQL", "view a")
+			wantNames(t, g.inventory(id))
+			c.edit(t, g, id)
+			if c.says == "" {
+				l.reported(g, id)
+				return
+			}
+			l.readback = func(context.Context) ([]byte, error) {
+				t.Error("it read the target")
+				return nil, errors.New("not here")
+			}
+			code, out := l.report(g, id)
+			if code != exitDenied || !strings.Contains(out, c.says) || strings.Contains(out, "warning") {
+				t.Errorf("exit %d\n%s", code, out)
+			}
+			if o := clearanceOf(t, l.url, id).Outcome; o == nil || !o.Applied {
+				t.Errorf("the outcome is not on record: %+v", o)
+			}
+			rs := l.readbacks(id)
+			if len(rs) != 1 {
+				t.Fatalf("%d deploy.readback records, want one", len(rs))
+			}
+			if rb := rs[0]["readback"].(map[string]any); rb["status"] != "failed" || rb["reason"] != "inventory-missing" {
+				t.Errorf("the record: %v", rb)
+			}
+			if n := l.exceptions(); n != 0 {
+				t.Errorf("%d exceptions", n)
+			}
+		})
+	}
+}
+
+// An inventory from the dry run has the names too.
+func TestGateDryRunInventoryHasTheNames(t *testing.T) {
+	l := newReadbackLab(t, nil)
+	g := l.gate("inventory: hold", "inventory: dryRun",
+		"    # The after-values", "    before: \"{'/type': entry.type, '/filepath': null}\"\n    # The after-values")
+	wantNames(t, g.inventory(l.change(g, "SQL", "view a")))
 }

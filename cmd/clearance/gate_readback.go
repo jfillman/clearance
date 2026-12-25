@@ -37,13 +37,34 @@ func init() {
 // AppliedSeq and AppliedAt are the highest seq and the highest time (outcome.at, the core's clock) of the applied
 // outcomes the core listed before the target was read; mark.after says what they decide. A seq of 0 with no time: it
 // listed none. The seq is absent when the core did not say, and in a file of an older gate; a file with a seq above 0
-// and no time is read as one without a seq.
+// and no time is read as one without a seq. The names say what the snapshot is of; they stay in the file and are never
+// sent.
 type snapshotFile struct {
+	snapshotOf
 	At         string         `json:"at"`
 	AppliedSeq *int64         `json:"appliedSeq,omitempty"`
 	AppliedAt  string         `json:"appliedAt,omitempty"`
 	Whole      bool           `json:"whole"`
 	Items      []snapshotItem `json:"items"`
+}
+
+// snapshotOf is what a snapshot is of: the kind and the target whose applied changes are folded over it. A file of an
+// older gate has none of the three.
+type snapshotOf struct {
+	Kind        string `json:"kind,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+func (o snapshotOf) String() string { return o.Kind + " on " + o.Scope + "/" + o.Environment }
+
+// notFor is why the snapshot cannot be compared in a run for want, or nil. One without any name comes from an older gate
+// and is taken as it is.
+func (o snapshotOf) notFor(want snapshotOf) error {
+	if o == want || o == (snapshotOf{}) {
+		return nil
+	}
+	return fmt.Errorf("it is of %s, and this run is for %s", o, want)
 }
 
 type snapshotItem struct {
@@ -52,8 +73,8 @@ type snapshotItem struct {
 	Values map[string]string `json:"values,omitempty"`
 }
 
-func toFile(m mark, whole bool, s generic.Snapshot) snapshotFile {
-	f := snapshotFile{At: m.at.UTC().Format(time.RFC3339), AppliedSeq: m.seq, AppliedAt: m.last, Whole: whole, Items: []snapshotItem{}}
+func toFile(of snapshotOf, m mark, whole bool, s generic.Snapshot) snapshotFile {
+	f := snapshotFile{snapshotOf: of, At: m.at.UTC().Format(time.RFC3339), AppliedSeq: m.seq, AppliedAt: m.last, Whole: whole, Items: []snapshotItem{}}
 	for k, v := range s {
 		f.Items = append(f.Items, snapshotItem{k.Type, k.ID, v})
 	}
@@ -130,14 +151,14 @@ func (c *gateCtx) inventory(ctx context.Context, deps gateDeps, res *generic.Des
 		return nil, nil
 	}
 	if rb.Inventory == generic.InventoryDryRun {
-		f := toFile(m, false, res.Before)
+		f := toFile(c.of(), m, false, res.Before)
 		return &f, nil
 	}
 	snap, err := c.g.Readback(ctx, deps.describe, stderr)
 	if err != nil {
 		return nil, err
 	}
-	f := toFile(m, true, snap)
+	f := toFile(c.of(), m, true, snap)
 	return &f, nil
 }
 
@@ -228,8 +249,8 @@ const markWait = 20 * time.Second
 
 // target is where the gate applies: the configuration's target and the flags over it. It is worked out as the
 // description's target is (generic.Gate.Describe), from the same configuration and flags: nothing a describe step prints
-// can set it, and the scope's letters stay as they are in both. So hold's mark and its description name one target, and
-// report, which reads both from the files of that hold, lists by the description's, whatever its own flags say.
+// can set it, and the scope's letters stay as they are in both. So hold's mark, its inventory and its description name one
+// target. report lists by the description's, whatever its own flags say, and compares the inventory's with it (readBack).
 func (c *gateCtx) target() generic.Target {
 	t := c.g.Config.Target
 	for _, o := range []struct {
@@ -242,6 +263,12 @@ func (c *gateCtx) target() generic.Target {
 	}
 	t.Environment = strings.ToLower(t.Environment)
 	return t
+}
+
+// of is what a snapshot that this run takes is of.
+func (c *gateCtx) of() snapshotOf {
+	t := c.target()
+	return snapshotOf{Kind: c.g.Config.Kind.Name, Scope: t.Scope, Environment: t.Environment}
 }
 
 // mark marks now, before the target is read for the first time. On an error the core did not say what is applied: the
@@ -312,6 +339,11 @@ func (c *gateCtx) readBack(ctx context.Context, deps gateDeps, r *gate.Runner, i
 	inv, err := readSnapshot(ip)
 	if err != nil {
 		return res, at, gate.ReadbackInventoryMissing, fmt.Errorf("the inventory hold kept: %w (run `clearance gate hold` in this job first, with the same --dir)", err)
+	}
+	// The changes to fold are listed by the configuration's kind and the description's target. An inventory of anything
+	// else is not the one this readback needs: it is missing, and the target is not read.
+	if err := inv.notFor(snapshotOf{Kind: c.g.Config.Kind.Name, Scope: d.Target.Scope, Environment: d.Target.Environment}); err != nil {
+		return res, at, gate.ReadbackInventoryMissing, fmt.Errorf("the inventory hold kept (%s): %w: nothing is compared", ip, err)
 	}
 	from, invSnap, err := inv.snapshot()
 	if err != nil {
@@ -529,7 +561,7 @@ func (c *gateCtx) settled(ctx context.Context, deps gateDeps, list func(context.
 // second list is read once more after a wait: an apply may have finished whose outcome is not recorded yet.
 //
 // The first run only records the baseline, and none when the core does not list the applied changes. Exit 0 no drift (or a first baseline), 1 drift recorded or the readback
-// could not be made, 2 usage.
+// could not be made, 2 usage, a baseline of another kind or target among it: the target is not read and nothing is written then.
 func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Writer) int {
 	const name = "gate drift"
 	if c.g.Config.Readback == nil {
@@ -539,7 +571,7 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	if t.Scope == "" || t.Environment == "" {
 		return exitFor(name, usagef("target: scope and environment are set, in the configuration or by --scope and --env"), stderr)
 	}
-	p := driftFile(c.f.dir)
+	of, p := c.of(), driftFile(c.f.dir)
 	base, err := readSnapshot(p)
 	if errors.Is(err, os.ErrNotExist) {
 		// Without the core's answer there is no baseline: nobody waits for this run, and the next one makes it.
@@ -551,7 +583,7 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 		if err != nil {
 			return exitFor(name, err, stderr)
 		}
-		if err := writeJSONFile(p, toFile(m, true, got)); err != nil {
+		if err := writeJSONFile(p, toFile(of, m, true, got)); err != nil {
 			return exitFor(name, err, stderr)
 		}
 		fmt.Fprintf(stdout, "baseline recorded: %d item(s) (%s); the next run compares with it\n", len(got), p)
@@ -559,6 +591,9 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	}
 	if err != nil {
 		return exitFor(name, err, stderr)
+	}
+	if err := base.notFor(of); err != nil {
+		return exitFor(name, usagef("the baseline (%s): %s: nothing is compared or written; keep one --dir for each kind and target", p, err), stderr)
 	}
 	from, baseSnap, err := base.snapshot()
 	if err != nil {
@@ -636,7 +671,7 @@ func (c *gateCtx) drift(ctx context.Context, deps gateDeps, stdout, stderr io.Wr
 	} else {
 		fmt.Fprintf(stdout, "no drift: %d item(s) read back match the baseline and the %d change(s) applied since\n", len(got), len(before)+len(during))
 	}
-	if err := writeJSONFile(p, toFile(now, true, got)); err != nil {
+	if err := writeJSONFile(p, toFile(of, now, true, got)); err != nil {
 		return exitFor(name, err, stderr)
 	}
 	return code
