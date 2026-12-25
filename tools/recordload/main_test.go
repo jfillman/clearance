@@ -383,13 +383,13 @@ func TestWorkflow(t *testing.T) {
 			t.Errorf("no %q: a scheduled run has no inputs", want)
 		}
 	}
-	doc, err := os.ReadFile("../../docs/install.md")
+	doc, err := os.ReadFile("../../docs/install/chart.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"50 records/s for 20 minutes", "under 250 ms", "1,000,000", "under 15 minutes", "100 records/s for 20 minutes"} {
 		if !strings.Contains(string(doc), want) {
-			t.Errorf("docs/install.md does not name the target %q", want)
+			t.Errorf("docs/install/chart.md does not name the target %q", want)
 		}
 	}
 }

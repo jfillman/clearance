@@ -180,6 +180,54 @@ class CheckPages(unittest.TestCase):
             self.assertEqual(check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml")]), 1)
 
 
+class Size(unittest.TestCase):
+    def run_tree(self, name, n):
+        """check_pages over a tree whose one page `name` has n words in the whole file, front matter included."""
+        text = GOOD + " ".join(["word"] * (n - check_pages.words(GOOD)))
+        self.assertEqual(len(text.split()), n)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "docs").mkdir()
+            (root / "docs" / name).write_text(text)
+            (root / "mkdocs.yml").write_text("nav:\n  - A: %s\n" % name)
+            out = io.StringIO()
+            with redirect_stdout(out), mock.patch("sys.stderr", new=io.StringIO()):
+                code = check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml")])
+            return code, out.getvalue()
+
+    def test_6000_words_passes_with_a_warning(self):
+        code, out = self.run_tree("a.md", 6000)
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning:", out)
+
+    def test_6001_words_fails(self):
+        code, out = self.run_tree("a.md", 6001)
+        self.assertEqual(code, 1, out)
+        self.assertIn("6001 words, the limit is 6000", out)
+
+    def test_the_warning_starts_above_5500(self):
+        self.assertNotIn("warning:", self.run_tree("a.md", 5500)[1])
+        code, out = self.run_tree("a.md", 5501)
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning:", out)
+
+    def test_an_exception_at_its_limit_passes(self):
+        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
+            code, out = self.run_tree("big.md", 7000)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("warning:", out)
+
+    def test_an_exception_that_grew_past_its_limit_fails(self):
+        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
+            code, out = self.run_tree("big.md", 7001)
+        self.assertEqual(code, 1, out)
+        self.assertIn("over the 7000 allowed", out)
+
+    def test_an_exception_is_for_its_own_path(self):
+        with mock.patch.dict(check_pages.OVERSIZE, {"big.md": 7000}):
+            self.assertEqual(self.run_tree("other.md", 6001)[0], 1)
+
+
 COMPONENTS_YAML = """# a comment
 version: 1
 parts:
