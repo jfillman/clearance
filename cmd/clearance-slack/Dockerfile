@@ -24,15 +24,20 @@ COPY schemas/ schemas/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=${VERSION}" \
       -o /out/clearance-slack ./cmd/clearance-slack
+# The licence texts of everything linked into the image's programs (tools/licenses); it fails for a module that has none.
+COPY LICENSE NOTICE tools/licenses/main.go /licensing/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run /licensing/main.go -out /out/licenses -root /licensing -goos $TARGETOS -goarch $TARGETARCH ./cmd/clearance-slack
 
 FROM ${BASE_IMAGE}
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="clearance-slack" \
       org.opencontainers.image.description="Clearance's Slack surface: notifications, and clear and deny for linked people" \
       org.opencontainers.image.source="https://github.com/jfillman/clearance" \
-      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/clearance-slack /clearance-slack
+COPY --from=build /out/licenses /licenses
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/clearance-slack"]

@@ -1,0 +1,3 @@
+The web UI that `clearance web` serves is built into this image's program. It is a build of
+https://github.com/jfillman/clearance-ui (Apache License 2.0, the text in LICENSE) together with open-source
+libraries, React among them. The licence texts of those libraries are not in this directory yet.

@@ -21,8 +21,9 @@ var updateAPI = flag.Bool("update", false, "rewrite testdata/api.golden from go 
 // TestAPIGolden guards sdk/gate's exported surface, including what it re-exports. Many of its types are aliases of
 // internal/describe, internal/token and client types, so an edit to one of those structs changes this Beta API without
 // touching this package; the publicapi test checks only the package list. The golden is `go doc -all` of this package,
-// then of every aliased type and, for an internal package, every type of that package its declarations reach. A change here is a change to a Beta API:
-// say so in the changelog, then run go test ./sdk/gate -run TestAPIGolden -update.
+// then of every aliased type and, for an internal package, every type of that package its fields and methods reach. go doc
+// also lists the functions that return a type; those of an internal package are not this one's exports and are left out. A
+// change here is a change to a Beta API: say so in the changelog, then run go test ./sdk/gate -run TestAPIGolden -update.
 func TestAPIGolden(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go doc")
@@ -124,6 +125,7 @@ func apiSurface(t *testing.T) []byte {
 			if !strings.Contains(p, "/internal/") {
 				continue // client is a public package with its own stability: its aliased types alone are this one's
 			}
+			docs[n] = withoutFuncs(docs[n])
 			for _, w := range word.FindAllString(declarations(docs[n]), -1) {
 				if types[w] {
 					if _, done := docs[w]; !done {
@@ -143,6 +145,32 @@ func apiSurface(t *testing.T) []byte {
 		}
 	}
 	return out.Bytes()
+}
+
+// withoutFuncs is go doc output of a type without the package's functions it lists after the type (those that return it): a
+// function's line and the text under it, up to the next declaration. Methods stay.
+func withoutFuncs(doc string) string {
+	var b strings.Builder
+	skip := false
+	for _, l := range strings.SplitAfter(doc, "\n") {
+		if l != "" && !strings.ContainsAny(l[:1], " \t\n") {
+			skip = strings.HasPrefix(l, "func ") && !strings.HasPrefix(l, "func (")
+		}
+		if !skip {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
+func TestWithoutFuncs(t *testing.T) {
+	doc := "package token // import \"x\"\n\ntype Envelope struct {\n\tPayload string\n}\n    An Envelope.\n\n" +
+		"func Sign(k Key) (Envelope, error)\n    Sign signs.\n\n    More.\n\nfunc (e Envelope) Check() Claims\n    Check checks.\n\n"
+	want := "package token // import \"x\"\n\ntype Envelope struct {\n\tPayload string\n}\n    An Envelope.\n\n" +
+		"func (e Envelope) Check() Claims\n    Check checks.\n\n"
+	if got := withoutFuncs(doc); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
 }
 
 // declarations is go doc output without its comment lines (indented four spaces), so a type named only in prose is
