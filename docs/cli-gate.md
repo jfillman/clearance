@@ -60,7 +60,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
 | `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description | 0 released, 1 refused or unreachable, 2 usage |
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
-| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
+| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage, or a baseline of another kind or target |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
 Every command takes these, except where the row names the commands:
@@ -351,6 +351,14 @@ readback:
   is made from the value or its digest, and the same holds for the files in `--dir`/outbox.
 - **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change. With `dryRun`,
   `describe.map.before` gives the described items' current values, and an item outside them is not compared.
+- **What the files are of.** The inventory and the baseline name their `kind`, `scope` and `environment`. The names stay in
+  the files and are not sent. A run for something else compares nothing:
+  - `drift` ends with exit 2 and names both. It does not read the target and writes nothing. Keep one `--dir` for each target and gate
+    configuration: two configurations with the same kind and target are not told apart. For a new name of a target, run
+    `drift` once more under the old name, then start with a new `--dir`.
+  - `report` runs after the apply, so it records the outcome first. The readback then fails with the reason
+    `inventory-missing`, and `report` exits 1. This happens when the kind in `gate.yaml` changed after `hold`.
+  - A file without the names is from an older gate and is used as it is. The next `drift` run that keeps a baseline adds them.
 - **Order by record, not by clock.** Before it reads the target, the gate asks the core which changes are applied and keeps
   the highest record number (`seq`) and the latest time among them with the inventory or the baseline, as `appliedSeq` and
   `appliedAt`. Both come from the core. A later readback folds the changes with a higher number or a later time. So it still
