@@ -143,6 +143,15 @@ class CheckPages(unittest.TestCase):
                 "  - repoURL: https://git.example.com/platform/gitops.git\n    targetRevision: 1.2.3\n    ref: values\n")
         self.assertEqual(check_pages.check_versions("docs/p.md", "p.md", text), [])
 
+    def test_two_flow_style_sources_on_a_line_are_judged_alone(self):
+        ours = "{repoURL: ghcr.io/jfillman/charts, chart: clearance, helm: {valueFiles: [v.yaml]}, targetRevision: %s}"
+        other = "{repoURL: https://git.example.com/platform/gitops.git, targetRevision: 1.2.3, ref: values}"
+        for version, n in (("{{ clearance_version }}", 0), ("0.75.0", 1), ('"0.75.0"', 1)):
+            for pair in ((ours % version, other), (other, ours % version)):
+                for text in ("sources: [%s, %s]\n" % pair, "spec: {project: default, sources: [%s, %s]}\n" % pair):
+                    f = check_pages.check_versions("docs/p.md", "p.md", text)
+                    self.assertEqual(len(f), n, (text, f))
+
     def test_a_fixed_version_in_an_example_fails(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "examples" / "argocd" / "apps" / "clearance.yaml"
