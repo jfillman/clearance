@@ -16,7 +16,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ## [0.78.0] - 2026-12-25
 
 0.77.0 has images and charts, but no GitHub release and none of the files attached to one. Go from 0.76.1 straight to 0.78.0,
-and read the breaking entries of both versions: what 0.77.0 changed is in 0.78.0 too.
+and read the breaking entries of both versions, here and [under 0.77.0](CHANGELOG.md#0770---2026-12-25): what 0.77.0 changed is
+in 0.78.0 too.
 
 ### Breaking
 
