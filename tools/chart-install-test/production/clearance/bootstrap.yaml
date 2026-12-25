@@ -1,0 +1,19 @@
+# Applied once, by a person (RUNBOOK.md, step 3). It makes Argo CD keep every file in clearance/apps/ applied, so a merge
+# to main is what changes Clearance.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clearance-apps
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: http://gitops.example.test:8080/git/production.git
+    targetRevision: main
+    path: clearance/apps
+  syncPolicy:
+    automated:
+      selfHeal: true           # no prune: a file deleted by mistake does not delete an Application

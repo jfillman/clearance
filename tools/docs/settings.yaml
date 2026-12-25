@@ -523,7 +523,7 @@ pages:
             text: "Who may sign in, by the claim: `*@example.com`."
             empty: {required: oidc.issuer}
           - set: oidc.jwksURL
-            text: "Where the provider's public keys are."
+            text: "Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`."
             empty: {default: "<issuer>/keys", from: "internal/authn/env.go: CLEARANCE_OIDC_JWKS_URL default <issuer>/keys"}
           - set: oidc.userClaim
             text: "The claim that names the person."

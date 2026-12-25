@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The production prompt, step by step</title>
+  <!--
+  The production prompt's steps: the assistant asks, writes and checks files; a person reviews and merges; Argo CD applies.
+  Source of docs/visuals/ai-production-prompt.svg. Drawn from ai-install-prompt.html; type: flowchart.
+  Checked against docs/ai/production-prompt.md (rules R1 to R6, steps 1 to 5) and docs/install/argocd.md.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · AI assistants</p>
+    <h1>The production prompt, step by step</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ai-production-prompt-title ai-production-prompt-desc">
+<title id="ai-production-prompt-title">The production prompt, step by step</title>
+<desc id="ai-production-prompt-desc">The assistant asks eight questions, one at a time, then writes the install folder on a new branch and checks it without a cluster: signatures, a render of the chart, and the list for production. A missing answer or a failed check becomes an open point in the runbook. The assistant's part ends there. A person reviews the files, closes the open points, makes the Secrets and merges. Argo CD applies what was merged, and the person follows the runbook.</desc>
+<defs>
+<marker id="m-ai-production-prompt-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-ai-production-prompt-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<text x="40" y="40" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">THE ASSISTANT: FILES ONLY</text>
+<text x="360" y="392" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">PEOPLE AND ARGO CD: THE CLUSTER</text>
+<line x1="40" y1="360" x2="920" y2="360" stroke="#5b6570" stroke-width="1" stroke-dasharray="4,4"/>
+<path d="M240,104 L360,104" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow)"/>
+<path d="M560,104 L680,104" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow)"/>
+<path d="M780,144 L780,224" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow)"/>
+<path d="M140,144 L140,256 Q140,264 148,264 L360,264" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow)"/>
+<path d="M680,264 L560,264" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow)"/>
+<path d="M460,304 L460,340 Q460,348 452,348 L148,348 Q140,348 140,356 L140,416" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow-heavy)"/>
+<path d="M240,456 L360,456" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow-heavy)"/>
+<path d="M560,456 L680,456" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-production-prompt-arrow-heavy)"/>
+<text x="152" y="204" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">NO ANSWER:</text>
+<text x="152" y="220" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">AN OPEN POINT</text>
+<text x="592" y="252" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">RESULTS</text>
+<rect x="40" y="64" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="140" y="90.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Ask</text>
+<text x="140" y="107.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">eight questions,</text>
+<text x="140" y="124.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">one at a time</text>
+<rect x="360" y="64" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="460" y="90.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Write</text>
+<text x="460" y="107.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the folder, on a</text>
+<text x="460" y="124.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">new branch</text>
+<rect x="680" y="64" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="780" y="90.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Check</text>
+<text x="780" y="107.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">with no cluster:</text>
+<text x="780" y="124.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">signatures, a render</text>
+<rect x="680" y="224" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="780" y="250.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Compare</text>
+<text x="780" y="267.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">with the list</text>
+<text x="780" y="284.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">for production</text>
+<rect x="360" y="224" width="200" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="538" y1="230" x2="538" y2="240" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="542" y1="230" x2="542" y2="240" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="546" y1="230" x2="546" y2="240" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="550" y1="230" x2="550" y2="240" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="460" y="250.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Runbook</text>
+<text x="460" y="267.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">open points first,</text>
+<text x="460" y="284.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">then the steps</text>
+<rect x="40" y="416" width="200" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="218" y1="422" x2="218" y2="432" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="222" y1="422" x2="222" y2="432" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="226" y1="422" x2="226" y2="432" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="230" y1="422" x2="230" y2="432" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="140" y="442.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Review and merge</text>
+<text x="140" y="459.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a person closes the points</text>
+<text x="140" y="476.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and makes the Secrets</text>
+<rect x="360" y="416" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="460" y="450.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD applies</text>
+<text x="460" y="467.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">what was merged</text>
+<rect x="680" y="416" width="200" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M860,427 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="780" y="442.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Follow the runbook</text>
+<text x="780" y="459.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">what to see, and</text>
+<text x="780" y="476.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">how to go back</text>
+<!-- Key -->
+<line x1="40" y1="544" x2="920" y2="544" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="572" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="560" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/><text x="124" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="184" y="560" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/><text x="220" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Waits for a person</text>
+<rect x="368" y="560" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/><text x="404" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Done</text>
+<path d="M464,568 H492" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-ai-production-prompt-arrow)"/><text x="500" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M592,568 H620" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-ai-production-prompt-arrow-heavy)"/><text x="628" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">The way to the cluster</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

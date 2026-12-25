@@ -30,7 +30,7 @@ More: [People and other identities](../values.md#people-and-other-identities).
 | `oidc.issuer` | text | `""`, no person can sign in | 2, sign-in | The address of your identity provider. |
 | `oidc.audience` | text | `""`, **you fill it in**, with `oidc.issuer` | 2, sign-in | The audience of people's ID tokens. |
 | `oidc.allowedUsers` | list | `[]`, **you fill it in**, with `oidc.issuer` | 2, sign-in | Who may sign in, by the claim: `*@example.com`. |
-| `oidc.jwksURL` | text | `""`, then `<issuer>/keys` | 4, sign-in | Where the provider's public keys are. |
+| `oidc.jwksURL` | text | `""`, then `<issuer>/keys` | 4, sign-in | Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`. |
 | `oidc.userClaim` | text | `""`, then `email` | 4, sign-in | The claim that names the person. |
 | `oidc.keyRefresh`<br>`foreignCluster.keyRefresh`<br>`githubActions.keyRefresh`<br>`auth.workload.keyRefresh` | duration | `""`, then `5m` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How often this issuer's public keys are read again, 1m to 1h. |
 | `oidc.keyMaxStale`<br>`foreignCluster.keyMaxStale`<br>`githubActions.keyMaxStale`<br>`auth.workload.keyMaxStale` | duration | `""`, then `1h` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How long the last good keys are used when the issuer does not answer, up to 24h. |

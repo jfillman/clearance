@@ -13,6 +13,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 This is the main way to install Clearance and keep it: Git holds the version and the values, and Argo CD applies them.
 If you do not run Argo CD, [install with Helm](https://docs.clearancehq.dev/install/chart.md#install) instead: it is the same chart and the same values file.
 
+To have an assistant write this folder with your answers, and a runbook, use [the production prompt](https://docs.clearancehq.dev/ai/production-prompt.md).
+
 This page installs **Clearance**. The [Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md) is a different thing: it gates your
 *applications*, and it comes after the core.
 
@@ -193,7 +195,8 @@ An upgrade is a changed version in Git. The sync is automatic, so the check come
 
 2. Read [the release's notes](https://docs.clearancehq.dev/upgrade/notes-by-release.md). If the check names a no-rollback release,
    [take a backup](https://docs.clearancehq.dev/backup.md).
-3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and merge it. Argo CD polls Git about every
+3. On exit 0, change `targetRevision` in `clearance/apps/clearance-app.yaml`, and `image.digest` too if your values set it (a digest
+   wins over the version). Merge it. Argo CD polls Git about every
    three minutes unless you have a webhook.
 4. [Check it](#3-check-it) again.
 
@@ -218,6 +221,8 @@ filled, and installs it with Argo CD on a new kind cluster with a plain Postgres
 - the last published release, from `ghcr.io`, becomes Healthy and its chain verifies;
 - a commit that changes only `targetRevision` upgrades it to the chart and image of the change under test, and the chain still holds
   what was recorded before;
-- what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions.
+- what Argo CD applied equals the manifest of a `helm install` with the same values, for both versions;
+- a folder that an agent made with [the production prompt](https://docs.clearancehq.dev/ai/production-prompt.md), both values files included, becomes
+  Healthy with no edit. Its identity provider and its witness do not exist, so this does not test a sign-in or a witnessed log.
 
 It does not test the ExternalSecret, the rollback, or the other charts under Argo CD.

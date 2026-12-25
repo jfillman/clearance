@@ -411,13 +411,16 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 
 | What | Why | Settings | How |
 |---|---|---|---|
-| People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
+| People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
 | Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `vocabulary.gateOutsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
 | The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `signing.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](https://docs.clearancehq.dev/backup.md) |
 | Alerts | You hear of a damaged chain before an auditor does. | `core.metricsListen`, `core.alerts.enabled`, `networkPolicy.core.metricsFrom` | [Ledger alerts](https://docs.clearancehq.dev/core/ledger.md#ledger-alerts) |
+
+For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
+empty, it tries `<issuer>/keys`, which many providers do not have.
 
 If the identity provider is outside the cluster, open the way to it in `networkPolicy.extraEgress`. If
 people are outside the cluster, they also need [a route](#your-platform) to the core.
@@ -1048,6 +1051,7 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 | Bundles by audience | `/llms/evaluate.txt`, `/llms/operate.txt`, `/llms/author.txt`, `/llms/audit.txt` | One file with the pages for one audience, short pages in full and long reference pages as a summary and a link; it opens with the release it was built for | Available |
 | Markdown copies | Any page's address with `.md`, such as `/install.md`; the **Copy as Markdown** button on every page | One page, as text, with each diagram replaced by its description | Available |
 | [The install prompt](https://docs.clearancehq.dev/ai/install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant, and by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) on a fresh kind cluster for each release (the core only) |
+| [The production prompt](https://docs.clearancehq.dev/ai/production-prompt.md) | Copy and paste | Have an assistant write your production install as files on a branch: the Argo CD folder, the list of Secrets and a runbook. It never changes a cluster | Available; followed once, with written answers, by the agent that wrote it, and CI installs the folder it made. The evaluation for each release is written and not yet turned on |
 | [The docs prompt](https://docs.clearancehq.dev/ai/docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; scored by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) for each release: 37 questions across the four bundles |
 | [`clearance-docs mcp`](https://docs.clearancehq.dev/ai/docs-mcp.md) | `clearance-docs mcp --print-config` | An MCP server on stdio, in its own image and binary (not the `clearance` binary): an assistant searches the docs of your release offline, reads pages, schemas and error codes | Experimental |
 | [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and [the first run](https://github.com/jfillman/clearance/issues/540), on v0.75.0, passed the install and scored every question in full |
@@ -1059,6 +1063,8 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 - **To try Clearance** with no assistant at all, the [quickstart](https://docs.clearancehq.dev/quickstart-kind.md) is one script.
 - **To have an assistant install it**, one command at a time with your yes, paste [the install prompt](https://docs.clearancehq.dev/ai/install-prompt.md). It works from the docs of the
   release this site was built for.
+- **To install for production**, paste [the production prompt](https://docs.clearancehq.dev/ai/production-prompt.md). The assistant asks, and writes the files
+  and a runbook; you review and merge them, and Argo CD applies them.
 - **To let an assistant look things up itself**, add [`clearance-docs mcp`](https://docs.clearancehq.dev/ai/docs-mcp.md) to it: the docs of the
   release you run, offline.
 - **To ask questions**, give an assistant the bundle for your role and paste [the docs prompt](https://docs.clearancehq.dev/ai/docs-prompt.md). Pick
@@ -1070,15 +1076,15 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 ## The operating skill
 
 `skills/clearance-operator/` in the repository is an Agent Skill in the open format: a short `SKILL.md` and a
-`references/` folder. The references are generated from these docs (the operate bundle, both prompts, the install,
+`references/` folder. The references are generated from these docs (the operate bundle, the three prompts, the install,
 quickstart, image verification and troubleshooting pages, and every [error and refusal code](https://docs.clearancehq.dev/e/index.md); the
 product domain and upgrade pages are not copied, the skill links their live pages), and a check fails a pull request when they differ, so the skill says what
 these pages say. The release in its commands is left as a placeholder; the skill has the assistant take it from the
 live operate bundle or from you.
 
 To install it in Claude Code, copy the folder into `~/.claude/skills/` (for you) or `.claude/skills/` in a project;
-an assistant that reads the same format has its own skills folder. The skill holds the assistant to the install
-prompt's rules: it asks before every change to a cluster and stops at production.
+an assistant that reads the same format has its own skills folder. The skill holds the assistant to the prompts'
+rules: it asks before every change to a test cluster, and for a production cluster it writes files and changes nothing.
 
 [`clearance-docs mcp`](https://docs.clearancehq.dev/ai/docs-mcp.md), a separate program that serves these docs over MCP offline, is experimental; the
 skill uses it only if you have added it as an MCP server.
@@ -1302,8 +1308,10 @@ ready, the images pinned by digest, `helm test` passing) and the commands the ag
 
 ## If you are installing for production
 
-Use [Installing Clearance](https://docs.clearancehq.dev/install.md) yourself. The prompt refuses a production cluster on purpose: a production
-install needs your Postgres, your issuer, your signing key and your network, and a person who owns those choices.
+Use [the production prompt](https://docs.clearancehq.dev/ai/production-prompt.md). This one refuses a production cluster on purpose: a production
+install needs your Postgres, your issuer, your signing key and your network, and a person who owns those choices. The
+production prompt asks you for them and writes the files; people and Argo CD change the cluster. To do it without an
+assistant, follow [Installing Clearance](https://docs.clearancehq.dev/install.md).
 
 ---
 
@@ -1933,6 +1941,16 @@ Source: https://docs.clearancehq.dev/grc-push.md (depth 3)
 clearance-grc pushes a summary of each production change and a daily coverage report to a GRC hub, Vanta first, as evidence items linking back.
 
 Full page: https://docs.clearancehq.dev/grc-push.md
+
+---
+
+# The production prompt
+
+Source: https://docs.clearancehq.dev/ai/production-prompt.md (depth 3)
+
+A copy-paste prompt that has an assistant write your production install of Clearance as files; you review them, and Argo CD applies them.
+
+Full page: https://docs.clearancehq.dev/ai/production-prompt.md
 
 ---
 

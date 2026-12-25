@@ -98,6 +98,7 @@ nav:
   - Using Clearance with AI:
       - What an assistant can use: ai/index.md
       - The install prompt: ai/install-prompt.md
+      - The production prompt: ai/production-prompt.md
       - The docs prompt: ai/docs-prompt.md
       - The docs as an MCP server (experimental): ai/docs-mcp.md
   - Reference:
