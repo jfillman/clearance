@@ -332,6 +332,12 @@ func TestGateReadbackRecordReachesThePacket(t *testing.T) {
 		}
 	}
 	l.chainVerifies()
+
+	// The offline verifier finds nothing wrong with the packet (2: there is no checkpoint to hold it to).
+	_, dir := l.packet(idB)
+	if code, out, stderr := cliRun(t, "verify", dir); code != 2 || strings.Contains(out, "ALTERED") {
+		t.Errorf("clearance verify: exit %d\n%s\n%s", code, out, stderr)
+	}
 }
 
 // `run` records the readback as `report` does.
