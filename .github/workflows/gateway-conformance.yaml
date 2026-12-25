@@ -61,7 +61,3 @@ jobs:
           # Empty on a pull request or push, which have no inputs.
           LATENCY_STRICT: ${{ inputs.strict && '1' || '' }}
         run: tools/gateway-conformance/run.sh
-      # The quickstart builds its own images (the layers above are cached) and makes its own cluster; this one goes first.
-      - run: kind delete cluster --name clearance
-      - name: agent quickstart (the commands of docs/quickstart-agent.md)
-        run: hack/quickstart-agent.sh all

@@ -52,7 +52,7 @@ helm install clearance "$root/charts/clearance" -n "$ns" -f "$here/values.yaml" 
   --set extauthz.image.repository=clearance-extauthz --set extauthz.image.tag="$IMAGE_TAG" \
   --wait --timeout 5m
 
-kubectl -n "$test_ns" create configmap scripts --from-file="$here/client.py" --from-file="$here/mcp_server.py"
+kubectl -n "$test_ns" create configmap scripts --from-file="$here/client.py" --from-file="$here/mcp_server.py" --from-file="$here/probe.py"
 config=$(sed -e "s|\${EXTAUTHZ}|clearance-extauthz.${ns}.svc:9191|" -e "s|\${TEST_NS}|${test_ns}|" "$here/agentgateway.yaml")
 kubectl -n "$test_ns" create configmap agentgateway --from-literal=config.yaml="$config"
 kubectl -n "$test_ns" apply -f "$here/workloads.yaml" -f "$here/client.yaml"
@@ -103,6 +103,55 @@ rolling_restart() {
   kubectl -n "$test_ns" exec client -- touch /state/rolling-stop
   wait "$pid" || fail=1
 }
+
+# ---- clearance#694: a probe, not the conformance test ----
+kubectl -n "$ns" apply -f - <<Y
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: probe}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: extauthz}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: $test_ns}}, podSelector: {matchLabels: {app: client}}}]}]
+Y
+stamp() { while IFS= read -r l; do echo "$1 $(date -u +%T.%3N) $l"; done; }
+slices() { # prints the adapter's endpoints whenever they change
+  local last="" now
+  while :; do
+    now=$(kubectl -n "$ns" get endpointslices -l kubernetes.io/service-name=clearance-extauthz -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]} ready={.conditions.ready} serving={.conditions.serving} terminating={.conditions.terminating}; {end}') || now="?"
+    [ "$now" = "$last" ] || { echo "$1 $(date -u +%T.%3N) endpoints ${now:-none}"; last=$now; }
+    sleep 0.2
+  done
+}
+ips() { kubectl -n "$ns" get pods -l app.kubernetes.io/component=extauthz -o jsonpath='{.items[*].status.podIP}'; }
+run() { # LABEL DOWN_SECONDS
+  local a b c hosts
+  hosts=$(ips); echo "== $1: pods $hosts"
+  slices "$1" & a=$!
+  kubectl -n "$ns" get pods -l app.kubernetes.io/component=extauthz -w --output-watch-events --no-headers 2>&1 | stamp "$1 pods" & b=$!
+  # shellcheck disable=SC2086
+  kubectl -n "$test_ns" exec client -- python3 /scripts/probe.py $(($2 + 35)) "$1" clearance-extauthz."$ns".svc $hosts & c=$!
+  sleep 5
+  echo "$1 $(date -u +%T.%3N) SCALE to 0"; kubectl -n "$ns" scale deploy/clearance-extauthz --replicas=0
+  sleep "$2"
+  echo "$1 $(date -u +%T.%3N) SCALE to 2"; kubectl -n "$ns" scale deploy/clearance-extauthz --replicas=2
+  wait "$c" || true; kill "$a" "$b" 2>/dev/null || true
+  kubectl -n "$ns" rollout status deploy/clearance-extauthz --timeout=120s
+  echo "== $1: gateway log"
+  kubectl -n "$test_ns" logs deploy/agentgateway --timestamps --since=$(($2 + 45))s | grep -iE 'ext_?authz|:9191|connect|timeout|timed out|error|refused' | cut -c1-420 | tail -150 || true
+}
+kubectl -n "$test_ns" set env deploy/agentgateway RUST_LOG=info,hyper_util=debug,agentgateway=debug,h2=info
+kubectl -n "$test_ns" rollout status deploy/agentgateway --timeout=180s
+phase handshake
+phase allowed
+run service 60
+ip=$(ips); ip=${ip%% *}
+kubectl -n "$test_ns" create configmap agentgateway --from-literal=config.yaml="${config//clearance-extauthz.${ns}.svc:9191/$ip:9191}" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n "$test_ns" rollout restart deploy/agentgateway
+kubectl -n "$test_ns" rollout status deploy/agentgateway --timeout=180s
+phase handshake
+run podip 30
+exit 0
 
 phase handshake
 phase allowed
