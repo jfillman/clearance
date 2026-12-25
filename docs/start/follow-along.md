@@ -1,9 +1,9 @@
 ---
-summary: "Nine steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production."
+summary: "Ten steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production."
 brief: >-
-  Follow nine steps in order, from an empty kind cluster to a protected app and a first evidence packet. Try the
+  Follow ten steps in order, from an empty kind cluster to a protected app and a first evidence packet. Try the
   quickstart, get a cluster and a Git repository ready, install the core with Argo CD, connect sign-in, protect a first
-  app in warn mode, clear its first change, turn protection on, add a witness and a backup, and make a first packet. Each
+  app in warn mode, clear its first change, turn protection on, add a witness and a backup, make a first packet, and remove it all. Each
   step has the same four parts: what you do, what you should see, what to do if you do not, and one link to read more. It is
   a practice install: the cluster, the database, the sign-in service and the witness beside the core are not for production.
   For the real one, go on to the production prompt and to level 2 of the settings page. CI runs the
@@ -16,13 +16,15 @@ ids: [DOC-19]
 
 # Follow along
 
-Nine steps, in order, from nothing to a protected app and a first evidence packet. Each one says what to do, what you
+Ten steps, in order, from nothing to a protected app and a first evidence packet. Each one says what to do, what you
 should see, and what to do if you do not. Use one terminal for all of them. You need Git, `kind`, `kubectl`, `helm`, Go, `openssl`, `perl`, `python3`, `curl`, and Docker or
 Podman. In the outputs, `<...>` is a value that is different for you, and `...` is text left out.
 
-**This is practice, and it ends with step 9.** The cluster, the database, the sign-in and the witness beside the core are not for
+**This is practice, and it ends with step 10.** The cluster, the database, the sign-in and the witness beside the core are not for
 production. For the real install, go on to [the production prompt](../ai/production-prompt.md), which has an assistant write it with you as
 files, and to [what to set before production](../install/settings.md#level-2-before-production).
+In step 6 you approve a change that you pushed yourself. In production the author of a change must be refused, and that works only
+when [the names match](../install/settings.md#names-that-match).
 
 Start in a new folder:
 
@@ -59,8 +61,18 @@ yours. Argo CD must be able to read it, and you must be able to push to it witho
 
 ```shell
 clearance/hack/quickstart-kind.sh cleanup
+export KUBECONFIG="$PWD/kubeconfig"
 kind create cluster --name follow-along
-export GITOPS_URL=https://git.example.com/platform/gitops.git   # your repository
+```
+
+The second line keeps every command away from your other clusters. In a new terminal, run it again first, in the folder
+`follow-along`. Now name your repository; change the address before you run this:
+
+```shell
+export GITOPS_URL=https://git.example.com/platform/gitops.git
+```
+
+```shell
 git clone "$GITOPS_URL" gitops && cd gitops
 cp -R ../clearance/docs/examples/follow-along clearance
 find clearance -type f -exec perl -pi -e 's|https://git\.example\.com/platform/gitops\.git|$ENV{GITOPS_URL}|g; s|CLEARANCE_VERSION|{{ clearance_version }}|g' {} +
@@ -189,7 +201,8 @@ the list of codes.
 
 ## 6. Clear the first change {#step-6}
 
-**What you do.** Find the change that waits for you, look at it, and clear it.
+**What you do.** Find the change that waits for you, look at it, and clear it. You pushed it yourself, so this is for practice only: in
+production, Clearance must refuse the author of a change.
 
 ```shell
 clearance inbox -o table
@@ -281,7 +294,9 @@ kubectl -n clearance exec -i deploy/postgres -- pg_restore --list < "$KEEP/clear
 ...TABLE DATA public clearance_evidence...
 ```
 
-**If you do not.** `kubectl -n clearance logs deploy/clearance-core | grep ledger` says what the core is waiting for. Check that
+**If you do not.** If something exists already, an earlier try made it. Remove it and start this step again: `rm -r ~/clearance-practice;
+git restore clearance/steps; kubectl delete namespace clearance-witness --ignore-not-found; kubectl -n clearance delete secret
+clearance-ledger-key --ignore-not-found`. Otherwise, `kubectl -n clearance logs deploy/clearance-core | grep ledger` says what the core is waiting for. Check that
 `clearance/steps/8-ledger.yaml` holds your witness's public key, the one in `witness.pub`.
 
 **Read more:** [what to set before production](../install/settings.md)
@@ -323,3 +338,27 @@ NOT FULLY VERIFIED: nothing failed, but these could not be established: ...
 shows what it should, and make a new packet.
 
 **Read more:** [the evidence chain and packets in five minutes](evidence-and-packets.md)
+
+## 10. Remove it all {#step-10}
+
+**What you do.** Sign out, close the connections, and delete the cluster and the practice keys. What you pushed stays in your Git
+repository, and the folder `follow-along` stays on this computer: delete them yourself.
+
+```shell
+clearance logout
+clearance/connect.sh stop
+kind delete cluster --name follow-along
+rm -r ~/clearance-practice
+unset KUBECONFIG
+```
+
+**What you should see.** The cluster is gone.
+
+```text
+...
+Deleted nodes: ["follow-along-control-plane"]
+```
+
+**If you do not.** `kind get clusters` lists the clusters that are left. If `follow-along` is one of them, run the third line again.
+
+**Read more:** [the prompt that writes your production install](../ai/production-prompt.md)

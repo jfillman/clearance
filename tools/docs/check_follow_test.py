@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import check_follow as cf  # noqa: E402
 
 PARTS = {
-    "do": "**What you do.** Run it.\n\n```shell\nmake it\n## not a heading\n```\n",
-    "see": "**What you should see.** One line.\n\n```shell\nshow it\n```\n\n```text\nok <n>\n```\n",
+    "do": "**What you do.** Run it.\n\n```shell\nmake it\n```\n",
+    "see": "**What you should see.** One line.\n\n```shell\nshow it\n```\n\n```text\nok <n>\n## not a heading\n```\n",
     "fix": "**If you do not.** Run `make it` again.\n",
     "more": "**Read more:** [the page](../page.md)\n",
 }
@@ -63,6 +63,13 @@ class CheckFollow(unittest.TestCase):
     def test_a_command_is_followed_by_what_it_prints(self):
         bad = "**What you should see.** It.\n\n```text\nok\n```\n\n```shell\nshow it\n```\n"
         self.finds(self.run_check(follow=step(see=bad)), "is followed by the text block it prints")
+
+    def test_a_comment_in_a_command_fails(self):
+        for command in ("make it   # your name here", "# first\nmake it"):
+            do = "**What you do.** Run it.\n\n```shell\n%s\n```\n" % command
+            self.finds(self.run_check(follow=step(do=do)), "has a comment (#) in a command in **What you do.**")
+        fine = "**What you do.** Run it.\n\n```shell\nmake it#1 '#x' ${#y}\n```\n"
+        self.assertEqual(self.run_check(follow=step(do=fine)), [])
 
     def test_other_text_and_another_order_fail(self):
         first = step().replace("**What you do.**", "Some words first.\n\n**What you do.**")

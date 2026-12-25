@@ -15,7 +15,8 @@ Checked on every run:
   2. a step is at most STEP_MAX_LINES lines that are not blank, so that it fits on one screen;
   3. the steps of follow-along.md are numbered 1, 2, 3 ... with the anchors #step-1, #step-2 ...;
   4. the page a step links to says, before its first `##`, how to get back to that step;
-  5. the home page links follow-along.md above its doors.
+  5. the home page links follow-along.md above its doors;
+  6. no command has a comment: zsh, the shell of macOS, does not treat `#` as one at its prompt, so a pasted comment fails.
 
 `steps()` is also what CI reads the commands and outputs with, to run them (tools/chart-install-test/follow_along.py), so
 the check and the test cannot disagree about what a step is.
@@ -35,6 +36,7 @@ DO_LANGS = ("shell", "yaml", "json")
 FENCE = re.compile(r"^(`{3,})(\w*)[ \t]*$")
 HEADING = re.compile(r"^## (?:(\d+)\. )?(.+?)(?: \{#([\w-]+)\})?$")
 LABEL = re.compile(r"^\*\*([^*]+[.:])\*\*[ \t]*(.*)$")
+COMMENT = re.compile(r"(?:^|\s)#(?:\s|$)", re.M)
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
 
 
@@ -130,6 +132,9 @@ def check_step(step):
             out.append("%s shows no output in **%s** (a text block)" % (step.name, SEE))
         elif set(langs) - {"shell", "text"} or any(a == "shell" and b != "text" for a, b in zip(langs, langs[1:] + [""])):
             out.append("%s: in **%s** each shell block is followed by the text block it prints" % (step.name, SEE))
+    for label in (DO, SEE):
+        if any(lang == "shell" and COMMENT.search(code) for lang, code in step.blocks(label)):
+            out.append("%s has a comment (#) in a command in **%s**: zsh does not know it when pasted; write it in the sentence" % (step.name, label))
     if step.blocks(IF_NOT):
         out.append("%s has a code block in **%s**: write the command in the sentence" % (step.name, IF_NOT))
     if MORE in step.parts:

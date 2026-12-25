@@ -1462,11 +1462,11 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 
 ---
 
-# Follow along, nine steps on a practice cluster
+# Follow along, ten steps on a practice cluster
 
 Source: https://docs.clearancehq.dev/start/follow-along.md (depth 3)
 
-Nine steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production.
+Ten steps on a practice cluster, from nothing to a protected app and a first evidence packet, and where to go then for production.
 
 Full page: https://docs.clearancehq.dev/start/follow-along.md
 

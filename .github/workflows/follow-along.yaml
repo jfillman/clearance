@@ -1,7 +1,7 @@
 name: follow-along
 # DOC-19: the page docs/start/follow-along.md, done as written. The commands and the outputs are read from the page, so the two
 # cannot drift, and the log is the transcript. One run does step 1, the quickstart; the other goes from no cluster to a
-# cleared change (steps 2 to 6), and on through protection, the witness, the backup and the first packet (7 to 9). The page and
+# cleared change (steps 2 to 6), and on through protection, the witness, the backup, the first packet and the removal (7 to 10). The page and
 # the example files are this checkout's; the charts, images and the clearance command are those of the latest release, as a
 # reader's are. tools/chart-install-test/follow-along.sh says what stands in for the reader's Git host, browser and keychain,
 # and what is not covered: a real identity provider, a private repository, a database of one's own, and restoring the backup.
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        steps: ["1", "2-9"]
+        steps: ["1", "2-10"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

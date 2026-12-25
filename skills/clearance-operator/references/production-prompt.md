@@ -8,6 +8,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # The production prompt
 
+*Following along? Go back to [step 10](https://docs.clearancehq.dev/start/follow-along.md#step-10).*
+
 A prompt for an assistant that can write files and run commands (Claude Code or another). **The assistant writes the
 files. You review and merge them, and Argo CD changes the cluster.** It is for Clearance **{{ clearance_tag }}**, the release
 these docs were built for. To try Clearance on a test cluster, use [the install prompt](https://docs.clearancehq.dev/ai/install-prompt.md).

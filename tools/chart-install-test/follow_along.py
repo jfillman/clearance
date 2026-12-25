@@ -13,7 +13,7 @@ of one step is there in the next. The log is the transcript.
 
 What differs from a reader's run is in SUBSTITUTE and `Browser`, and in tools/chart-install-test/follow-along.sh.
 
-Usage: follow_along.py --release X.Y.Z --steps 2-9 [--git-url URL]    in the directory the reader starts in
+Usage: follow_along.py --release X.Y.Z --steps 2-10 [--git-url URL]    in the directory the reader starts in
 """
 import argparse
 import http.cookiejar
@@ -37,7 +37,7 @@ DO_TIMEOUT = 1500
 WAIT = re.compile(r"ask again\b.*?\bfor up to (\d+) minutes?\b")   # the page's words for a wait, in **What you should see**
 SEE_EVERY = 5
 # The one value of the page that a reader replaces: the address of their Git repository.
-SUBSTITUTE = "https://git.example.com/platform/gitops.git   # your repository"
+SUBSTITUTE = "https://git.example.com/platform/gitops.git"
 
 
 def pattern(expected):

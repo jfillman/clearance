@@ -14,7 +14,7 @@
 # the reader's own, a witness in another place, restoring the backup, and every "If you do not".
 #
 #   RELEASE   a published release (X.Y.Z), the one the page names in this run
-#   STEPS     the steps to do: 1, or 2-9. Steps 2 to 9 need each other; step 1 stands alone
+#   STEPS     the steps to do: 1, or 2-10. Steps 2 to 10 need each other; step 1 stands alone
 set -euo pipefail
 
 : "${RELEASE:?}" "${STEPS:?}"
@@ -30,6 +30,7 @@ finish() {
   local rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "::group::diagnostics"
+    if [ -f "$work/reader/follow-along/kubeconfig" ]; then export KUBECONFIG="$work/reader/follow-along/kubeconfig"; fi # step 2's own
     kubectl -n argocd get applications -o yaml || true
     kubectl get pods -A -o wide || true
     kubectl get events -A --sort-by=.lastTimestamp | tail -n 60 || true
