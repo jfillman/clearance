@@ -376,22 +376,31 @@ func derive(c *ctx, doc *statement.Document) (*statement.Derived, error) {
 	if err != nil {
 		return nil, errors.New("the packet carries no packet.json")
 	}
-	rj, err := c.read(fileRecords)
-	if err != nil {
+	var recs []statement.SeqHash
+	var bad error // of the first line that is not a record; Summarize tells it in its turn
+	if err := c.eachLine(fileRecords, func(n int, ln []byte) {
+		if bad != nil {
+			return
+		}
+		var r statement.SeqHash
+		if r, bad = statement.RecordOf(n, ln); bad == nil {
+			recs = append(recs, r)
+		}
+	}); err != nil {
 		return nil, errors.New("the packet carries no records")
 	}
-	return statement.Summarize(pj, rj, doc.Profile)
+	return statement.SummarizeRecords(pj, recs, bad, doc.Profile)
 }
 
-func seqHashes(rs []rec) []statement.SeqHash {
+func seqHashes(rs []carried) []statement.SeqHash {
 	out := make([]statement.SeqHash, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, statement.SeqHash{Seq: r.seq, Hash: r.computed})
+		out = append(out, statement.SeqHash{Seq: r.seq, Hash: r.hex()})
 	}
 	return out
 }
 
-func countAfter(rs []rec, size int64) int {
+func countAfter(rs []carried, size int64) int {
 	n := 0
 	for _, r := range rs {
 		if r.seq >= size {
@@ -401,7 +410,7 @@ func countAfter(rs []rec, size int64) int {
 	return n
 }
 
-func missingSeqs(want []int64, rs []rec) []int64 {
+func missingSeqs(want []int64, rs []carried) []int64 {
 	have := map[int64]bool{}
 	for _, r := range rs {
 		have[r.seq] = true

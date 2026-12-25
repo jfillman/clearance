@@ -41,59 +41,26 @@ func (c *ctx) figuresCheck() {
 		return assRecorded
 	}
 
-	var sel []rec
-	inWin, lo, hi := 0, int64(-1), int64(-1)
-	scopeOK := map[string]bool{}
-	for _, s := range h.Scopes {
-		scopeOK[s] = true
-	}
-	observed := map[string]bool{}
-	for _, k := range evidence.ObservedKinds {
-		observed[k] = true
-	}
-	for _, r := range c.recs {
-		ts, _ := r.m["ts"].(string)
-		if !(ts >= h.From && ts < h.To) {
-			continue
-		}
-		inWin++
-		if lo < 0 {
-			lo = r.seq
-		}
-		hi = r.seq
-		tool, _ := r.m["tool"].(string)
-		if observed[tool] {
-			// The builder's scopeWanted: with scopes named, only those; a record with no scope is then out.
-			sc, _ := r.m["scope"].(string)
-			if (sc != "" && !scopeOK[sc]) || (sc == "" && h.Named) {
-				continue
-			}
-		} else if !gateMatch(r.m, h.Filter.App, h.Filter.Env, h.Filter.Cluster) {
-			continue
-		}
-		sel = append(sel, r)
-	}
-
 	eq := func(what string, stated, got any) {
 		if stated != got {
 			bad = append(bad, fmt.Sprintf("%s: the packet says %v, the records give %v", what, stated, got))
 		}
 	}
 	eq("header: records carried", h.Chain.Carried, len(c.recs))
-	eq("header: records in the window", h.Chain.Window, inWin)
-	eq("header: first seq in the window", h.Chain.FirstSeq, lo)
-	eq("header: last seq in the window", h.Chain.LastSeq, hi)
+	eq("header: records in the window", h.Chain.Window, c.facts.inWindow)
+	eq("header: first seq in the window", h.Chain.FirstSeq, c.facts.first)
+	eq("header: last seq in the window", h.Chain.LastSeq, c.facts.last)
 
 	cv := p.Coverage
-	eq("coverage: total records", cv.Total, len(sel))
+	eq("coverage: total records", cv.Total, c.facts.selected)
 	byCov, byAss := map[string]int{}, map[string]int{}
 	type cell struct{ ck, rec int }
 	mx := map[string]*cell{}
-	for _, r := range sel {
-		cov, _ := r.m["coverage"].(string)
-		if cov == "" {
-			cov = evidence.CoverageAuthorizedAndVerified
+	for _, r := range c.recs {
+		if r.coverage < 0 {
+			continue
 		}
+		cov := c.facts.coverages[r.coverage]
 		a := ass(r.seq)
 		byCov[cov]++
 		byAss[a]++
@@ -175,7 +142,7 @@ func (c *ctx) figuresCheck() {
 	if len(bad) > 0 {
 		chk.Status, chk.Detail = Fail, fmt.Sprintf("%d figure(s) no longer recompute", len(bad))
 	} else {
-		chk.Status, chk.Detail = Pass, fmt.Sprintf("totals, coverage and assurance counts, their cross and the header and verification counts all recompute (%d records in the counts)", len(sel))
+		chk.Status, chk.Detail = Pass, fmt.Sprintf("totals, coverage and assurance counts, their cross and the header and verification counts all recompute (%d records in the counts)", c.facts.selected)
 	}
 	c.rep.add(chk)
 }

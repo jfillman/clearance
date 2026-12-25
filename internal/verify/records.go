@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,7 @@ import (
 	"github.com/jfillman/clearance/internal/canon"
 )
 
-// rec is one carried record: the line it is on, its seq, the hash it states and the hash it recomputes to.
+// rec is one record as read: the line it is on, its seq, the hash it states and the hash it recomputes to.
 type rec struct {
 	line     int
 	seq      int64
@@ -19,55 +18,88 @@ type rec struct {
 	m        map[string]any
 }
 
+// carried is what is held of every carried record: its seq, the hash it recomputes to, and how the figures count it.
+type carried struct {
+	seq      int64
+	hash     [32]byte
+	coverage int32 // the place in facts.coverages of its coverage state, -1 for a record the figures leave out
+}
+
+func (r carried) hex() string { return hex.EncodeToString(r.hash[:]) }
+
+// carry is r without its body.
+func (r rec) carry() carried {
+	out := carried{seq: r.seq, coverage: -1}
+	_, _ = hex.Decode(out.hash[:], []byte(r.computed)) // it is a SHA-256 in hex
+	return out
+}
+
+// find is the place in c.recs of the carried record with this seq: the last one when several have it.
+func (c *ctx) find(seq int64) (int, bool) {
+	if c.bySeq == nil {
+		c.bySeq = make(map[int64]int, len(c.recs))
+		for i, r := range c.recs {
+			c.bySeq[r.seq] = i
+		}
+	}
+	i, ok := c.bySeq[seq]
+	return i, ok
+}
+
 // recordsCheck recomputes every carried record's hash from its original (drop "hash", canonicalize, SHA-256) and
 // checks the prev_hash links where seqs are adjacent. A line whose hash does not recompute is named; so is the
-// record on either side of a broken link.
+// record on either side of a broken link. The records are read one at a time: what a later check needs of one is taken
+// from it here (carried, facts), and its body is let go.
 func (c *ctx) recordsCheck() {
 	chk := Check{Name: "records: hashes and chain links"}
-	raw, err := c.read(fileRecords)
+	var recs []carried
+	var bad, links []string // the links are told after the lines
+	var a rec               // the record before, without its body
+	known := c.newFacts()
+	err := c.eachLine(fileRecords, func(n int, ln []byte) {
+		if n%1000 == 0 {
+			c.probe("records")
+		}
+		b, problem := parseRecordLine(n, ln)
+		if problem != "" {
+			bad = append(bad, problem)
+			if b.line == 0 {
+				return
+			}
+		}
+		if len(recs) > 0 {
+			switch {
+			case b.seq <= a.seq:
+				links = append(links, fmt.Sprintf("line %d (seq %d) does not come after seq %d: records are out of order or repeated", b.line, b.seq, a.seq))
+			case b.seq == a.seq+1 && b.prev != a.computed:
+				links = append(links, fmt.Sprintf("seq %d (line %d): its prev_hash is not the hash of seq %d (line %d): seq %d or seq %d was altered or replaced", b.seq, b.line, a.seq, a.line, a.seq, b.seq))
+			}
+		}
+		r := b.carry()
+		r.coverage = known.take(b)
+		recs = append(recs, r)
+		a, a.m = b, nil
+	})
 	if err != nil {
 		chk.Status, chk.Detail = Fail, fileRecords+" cannot be read: "+err.Error()
 		c.rep.add(chk)
 		return
 	}
-	var bad []string
-	lines := bytes.Split(bytes.TrimRight(raw, "\n"), []byte("\n"))
-	if len(raw) == 0 {
-		lines = nil
-	}
-	for i, ln := range lines {
-		r, problem := parseRecordLine(i+1, ln)
-		if problem != "" {
-			bad = append(bad, problem)
-			if r.line == 0 {
-				continue
-			}
-		}
-		c.recs = append(c.recs, r)
-	}
-	for i := 1; i < len(c.recs); i++ {
-		a, b := c.recs[i-1], c.recs[i]
-		switch {
-		case b.seq <= a.seq:
-			bad = append(bad, fmt.Sprintf("line %d (seq %d) does not come after seq %d: records are out of order or repeated", b.line, b.seq, a.seq))
-		case b.seq == a.seq+1 && b.prev != a.computed:
-			bad = append(bad, fmt.Sprintf("seq %d (line %d): its prev_hash is not the hash of seq %d (line %d): seq %d or seq %d was altered or replaced", b.seq, b.line, a.seq, a.line, a.seq, b.seq))
+	c.recs, c.facts = recs, known
+	bad = append(bad, links...)
+	if p := c.pk; p != nil && len(recs) > 0 {
+		if p.Header.Chain.Count > 0 && a.seq == p.Header.Chain.Count-1 && a.computed != p.Header.Chain.Head {
+			bad = append(bad, fmt.Sprintf("seq %d is the last record of the chain and does not hash to the head the packet states (%s)", a.seq, short8(p.Header.Chain.Head)))
 		}
 	}
-	if p := c.pk; p != nil && len(c.recs) > 0 {
-		last := c.recs[len(c.recs)-1]
-		if p.Header.Chain.Count > 0 && last.seq == p.Header.Chain.Count-1 && last.computed != p.Header.Chain.Head {
-			bad = append(bad, fmt.Sprintf("seq %d is the last record of the chain and does not hash to the head the packet states (%s)", last.seq, short8(p.Header.Chain.Head)))
-		}
-	}
-	if len(c.recs) == 0 && len(bad) == 0 {
+	if len(recs) == 0 && len(bad) == 0 {
 		bad = append(bad, "the packet carries no records")
 	}
 	chk.Findings = bad
 	if len(bad) > 0 {
-		chk.Status, chk.Detail = Fail, fmt.Sprintf("%d problem(s) in %d records", len(bad), len(c.recs))
+		chk.Status, chk.Detail = Fail, fmt.Sprintf("%d problem(s) in %d records", len(bad), len(recs))
 	} else {
-		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d records, every hash recomputes from the original, adjacent seqs are linked", len(c.recs))
+		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d records, every hash recomputes from the original, adjacent seqs are linked", len(recs))
 	}
 	c.rep.add(chk)
 }

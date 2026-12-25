@@ -133,7 +133,7 @@ func (c *ctx) sampleRecords(d *sampling.Document) {
 			bad = append(bad, fmt.Sprintf("seq %d is sampled twice", r.seq))
 		}
 		seen[r.seq] = true
-		c.recs = append(c.recs, r)
+		c.recs, c.sampled = append(c.recs, r.carry()), append(c.sampled, r)
 	}
 	if len(d.Selected) == 0 {
 		bad = append(bad, "the sample carries no record")
@@ -240,7 +240,7 @@ func (c *ctx) sampleSelection(d *sampling.Document) {
 		}
 	}
 	bySeq := map[int64]rec{}
-	for _, r := range c.recs {
+	for _, r := range c.sampled {
 		bySeq[r.seq] = r
 	}
 	for _, it := range d.Selected {
@@ -323,24 +323,28 @@ func (c *ctx) samplePacket(d *sampling.Document, dir string) {
 		bad = append(bad, fmt.Sprintf("the sampling record is %d and the packet read a chain of %d records: it was written before the packet existed", d.Recorded.Seq, pk.Header.Chain.Count))
 	}
 	// The packet's own carried records and proofs: the population is rebuilt from them, as the core rebuilt it.
-	carried := map[int64][]byte{}
-	if raw, err := pc.read(fileRecords); err == nil {
-		for i, ln := range bytes.Split(bytes.TrimRight(raw, "\n"), []byte("\n")) {
-			if r, problem := parseRecordLine(i+1, ln); problem == "" {
-				carried[r.seq] = ln
+	// Held of them are their seqs, and the lines of the sampled ones.
+	carries, lines := map[int64]bool{}, map[int64][]byte{}
+	for _, it := range d.Selected {
+		lines[it.Seq] = nil
+	}
+	if err := pc.eachLine(fileRecords, func(n int, ln []byte) {
+		if r, problem := parseRecordLine(n, ln); problem == "" {
+			carries[r.seq] = true
+			if _, ok := lines[r.seq]; ok {
+				lines[r.seq] = bytes.Clone(ln)
 			}
 		}
+	}); err != nil {
+		clear(carries)
 	}
 	proved := map[int64]bool{}
-	if raw, err := pc.read(fileProofs); err == nil {
-		var pd proofsDoc
-		if json.Unmarshal(raw, &pd) == nil {
-			for _, e := range pd.Proofs {
-				if _, ok := carried[e.Seq]; ok {
-					proved[e.Seq] = true
-				}
-			}
+	if _, err, decErr := pc.proofs(func() { clear(proved) }, func(e *proofEntry) {
+		if carries[e.Seq] {
+			proved[e.Seq] = true
 		}
+	}); err != nil || decErr != nil {
+		clear(proved)
 	}
 	rows, err := sampling.Population(pk.Changes, func(seq int64) bool { return proved[seq] })
 	switch {
@@ -350,12 +354,11 @@ func (c *ctx) samplePacket(d *sampling.Document, dir string) {
 		bad = append(bad, "the population in the sample is not the population of the packet's changes: a change was left out, added or altered")
 	}
 	for _, it := range d.Selected {
-		line, ok := carried[it.Seq]
-		if !ok {
+		if !carries[it.Seq] {
 			bad = append(bad, fmt.Sprintf("seq %d is not a record the packet carries", it.Seq))
 			continue
 		}
-		if !sameJSON(line, it.Record) {
+		if !sameJSON(lines[it.Seq], it.Record) {
 			bad = append(bad, fmt.Sprintf("seq %d: the sampled record is not the record the packet carries", it.Seq))
 		}
 	}
