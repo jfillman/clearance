@@ -198,7 +198,7 @@ clearance changes show "$CHANGE" -o table
 clearance changes clear "$CHANGE" --reason "The first change, reviewed" --yes -o table
 ```
 
-**What you should see.** The change is cleared. Then Argo CD applies the app: ask again until it is in place, for up to 3 minutes.
+**What you should see.** The change is cleared. Then Argo CD applies the app: ask again until it is in place, for up to 5 minutes.
 
 ```text
 ...
