@@ -154,7 +154,7 @@ without a kubeconfig for the cluster, and protect the branch that Argo CD follow
 ## Moving to enforce
 
 **Stay in warn mode until [issue 691](https://github.com/jfillman/clearance/issues/691) is fixed in the release you run.** Seven days after its
-last release, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write
+change was cleared, by default, an application that is still running loses its grant. In enforce, its namespace can then refuse every write
 the policy covers, until its next change is cleared.
 
 In warn mode the gate for your applications blocks nothing. Read what it reports, then move in this order, one merged
