@@ -134,8 +134,11 @@ STEP 5. Write clearance/RUNBOOK.md for a person who has not seen this conversati
    and `clearance chain verify`; then a person signs in, and an author who tries to clear their own change is refused with
    DG-PROPOSER; then a backup restored once into an empty database, where `clearance chain verify --anchor` finds the
    count and head you noted before; then what is in later/, one at a time. `clearance restore verify` is not tested
-   until a person has run it: write that.
-5. How to upgrade and how to roll back, and when a rollback needs the backup. Before a restore, Argo CD's automated sync
+   until a person has run it: write that. Write only the steps of my route. With a parent Application there is no
+   bootstrap: the merge puts the Application where the parent reads it. With Helm, `helm upgrade --install` with the
+   version and both values files, in the same order, stands in place of the bootstrap and the sync.
+5. How to upgrade, with checks that expect the new version and its own digests. How to roll back, and when that needs the
+   backup. Before a restore, Argo CD's automated sync
    is stopped in Git, or it starts the core again: https://docs.clearancehq.dev/backup.md says how.
 6. If later/ has the gate: how to move from warn to enforce. Write first that the move waits until
    https://github.com/jfillman/clearance/issues/691 is fixed in the release that runs. Then three changes, each merged
