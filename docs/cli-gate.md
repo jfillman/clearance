@@ -192,10 +192,9 @@ says the core saw the rule), and the field is claimed in the record. A later ver
 | `admission` | None | `claimed` |
 | `none` | — | `none` ("no apply path" in the packet) |
 
-**Requiring it: not available yet.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core (chart value
-`gate.requireVerifiedApplyPath`) is reserved for the targets that must show a `verified` apply path at tier 2 and above.
-The core records no apply path as `verified` yet, so a listed target would refuse every such change. The chart therefore
-does not render with a value, and the core does not start with one; both say why. Leave it unset.
+**Requiring it: not available yet.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core is reserved for the targets that must show a `verified` apply path at tier 2 and above.
+The core records no apply path as `verified` yet, so a listed target would refuse every such change. The core therefore
+does not start with a value, and says why. The chart has no setting for it. Leave it unset.
 
 **Checking it before you rely on it.** `clearance doctor gate --config gate.yaml` checks the declared path from the
 operator's side and prints `verified`, `claimed` or `failed` per item (exit 1 when one failed):

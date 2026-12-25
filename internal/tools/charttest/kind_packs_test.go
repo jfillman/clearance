@@ -70,7 +70,7 @@ func TestKindPacksRefused(t *testing.T) {
 		"signer with no field":    {[]string{"--set", "database.existingSecret=x", "--set-json", `gate.kindSigners=[{}]`}, "gate.kindSigners[0]"},
 		"identity without issuer": {[]string{"--set", "database.existingSecret=x", "--set-json", `gate.kindSigners=[{"identity":"https://example.com/w"}]`}, "gate.kindSigners[0]"},
 		"key and identity":        {[]string{"--set", "database.existingSecret=x", "--set-json", `gate.kindSigners=[{"publicKeyFile":"/k.pem","identity":"i","issuer":"https://example.com"}]`}, "gate.kindSigners[0]"},
-		"unknown field":           {[]string{"--set", "database.existingSecret=x", "--set-json", `gate.kindSigners=[{"publicKeyFile":"/k.pem","extra":"x"}]`}, "gate.kindSigners[0]"},
+		"unknown field":           {[]string{"--set", "database.existingSecret=x", "--set-json", `gate.kindSigners=[{"publicKeyFile":"/k.pem","extra":"x"}]`}, "at '/gate/kindSigners/0': additional properties 'extra' not allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, tc.args...)
