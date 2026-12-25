@@ -13,6 +13,7 @@ on:
       - "internal/core/**"
       - "charts/clearance/**"
       - "tools/upgrade-test/**"
+      - "VERSION" # a release change: the test starts from the newest tag, which may be new since the last run
       - ".github/workflows/upgrade.yaml"
   push:
     branches: [main]
@@ -21,6 +22,7 @@ on:
       - "internal/compat/**"
       - "charts/clearance/**"
       - "tools/upgrade-test/**"
+      - "VERSION" # a release change: the test starts from the newest tag, which may be new since the last run
       - ".github/workflows/upgrade.yaml"
   workflow_call:
   workflow_dispatch:
