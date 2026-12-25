@@ -40,6 +40,9 @@ import (
 //	CLEARANCE_API_SESSION_READERS       principal globs: machine callers (a gateway) that read the evidence of the tasks they
 //	                                    opened (list, by seq, counts) and nothing else; `*` or a glob with no literal
 //	                                    character is refused at start-up (GW-6)
+//	CLEARANCE_API_RECORD_READERS        principal globs (beta): machine callers that read every evidence record on the stream
+//	                                    (types=records) and nothing else; `*` or a glob with no literal character is
+//	                                    refused at start-up
 //	CLEARANCE_API_NOTIFIERS             principal globs: the notifier role (every change of the gate: the list, the counts and
 //	                                    the stream's clearance events; no token, no evidence)
 //	CLEARANCE_API_OBSERVATION_READERS   principal globs: machine pollers that read coverage, observations, observation
@@ -89,6 +92,7 @@ type Config struct {
 	Auditors, Notifiers, Delegates []string
 	ObservationReaders             []string
 	SessionReaders                 []string
+	RecordReaders                  []string
 	Admins                         []string // CLEARANCE_ADMINS, for whoami
 	FeedReaders                    []FeedReader
 	AgentsDir                      string
@@ -142,12 +146,16 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		Auditors: list(get("CLEARANCE_API_AUDITORS", "")), Notifiers: list(get("CLEARANCE_API_NOTIFIERS", "")),
 		Delegates: list(get("CLEARANCE_DELEGATES", "")), Admins: list(get("CLEARANCE_ADMINS", "")), ObservationReaders: list(get("CLEARANCE_API_OBSERVATION_READERS", "")),
 		SessionReaders: list(get("CLEARANCE_API_SESSION_READERS", "")),
+		RecordReaders:  list(get("CLEARANCE_API_RECORD_READERS", "")),
 		GatewayURL:     get("CLEARANCE_GATEWAY_URL", ""), CoreURL: get("CLEARANCE_CORE_URL", "")}
 	if cfg.DSN == "" {
 		return cfg, errors.New("CLEARANCE_API_DSN is required (the read-only role's DSN)")
 	}
 	var err error
 	if err = ValidateSessionReaders(cfg.SessionReaders); err != nil {
+		return cfg, err
+	}
+	if err = ValidateRecordReaders(cfg.RecordReaders); err != nil {
 		return cfg, err
 	}
 	if cfg.DBAuth, err = dbauth.FromEnv(getenv); err != nil {
@@ -379,7 +387,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		log.Warn("api: the stored definitions are not readable yet; retrying", "error", err.Error())
 	}
 	access := &Access{Delegates: cfg.Delegates, Notifiers: cfg.Notifiers, Auditors: cfg.Auditors,
-		ObservationReaders: cfg.ObservationReaders, SessionReaders: cfg.SessionReaders, Admins: cfg.Admins, FeedReaders: cfg.FeedReaders, Owners: defs.Owners}
+		ObservationReaders: cfg.ObservationReaders, SessionReaders: cfg.SessionReaders, RecordReaders: cfg.RecordReaders, Admins: cfg.Admins, FeedReaders: cfg.FeedReaders, Owners: defs.Owners}
 	if len(cfg.Deprecated) > 0 {
 		deprecation.Default.SetLogger(log)
 		for _, id := range cfg.Deprecated {
@@ -481,7 +489,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		log.Info("clearance api serving https", "addr", tlsLn.Addr().String())
 	}
 	log.Info("clearance api serving", "addr", first.Addr().String(), "agents", len(defs.Names()),
-		"auditors", cfg.Auditors, "notifiers", cfg.Notifiers, "observation_readers", cfg.ObservationReaders, "session_readers", cfg.SessionReaders, "delegates", cfg.Delegates, "feed_readers", len(cfg.FeedReaders),
+		"auditors", cfg.Auditors, "notifiers", cfg.Notifiers, "observation_readers", cfg.ObservationReaders, "session_readers", cfg.SessionReaders, "record_readers", cfg.RecordReaders, "delegates", cfg.Delegates, "feed_readers", len(cfg.FeedReaders),
 		"catalog", cfg.BackstageURL != "", "policy", eng.Policy().Bundle)
 	if ready != nil {
 		ready(first.Addr().String())
