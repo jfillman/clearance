@@ -55,9 +55,9 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | What | Why | Settings | How |
 |---|---|---|---|
 | People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](values.md#people-and-other-identities) |
-| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `vocabulary.approverAliases` | [Below](#names-that-match) |
-| Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `vocabulary.gateOutsideGroups` | [The group directory](../directory.md) |
-| The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `signing.existingSecret` | [Make the key](chart.md#the-clearance-token-signing-key) |
+| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `gate.approverAliases` | [Below](#names-that-match) |
+| Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `gate.outsideGroups` | [The group directory](../directory.md) |
+| The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `token.signingKey.existingSecret` | [Make the key](chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](../tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
@@ -77,7 +77,7 @@ it with the name of the person who signs in. `alice@example.com` and the Git log
 and nothing warns you. Do one of these:
 
 - set `oidc.userClaim` to a claim that holds the Git login; or
-- list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
+- list each person's names in `gate.approverAliases`, for example `alice@example.com=alice`.
 
 **Then prove it.** Let someone from the owner group write a harmless tier 2 change, such as another number of replicas, and try to
 clear it. Clearance must refuse with
@@ -124,9 +124,9 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | Feature | What it does | The sign that you need it | Turn it on with |
 |---|---|---|---|
 | [ext_authz adapter](../core/extauthz.md) | Answers an Envoy gateway's question about each agent call. | Your agent gateway speaks Envoy ext_authz and not Clearance's API. | `extauthz.enabled` |
-| [AuthZEN](values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
+| [AuthZEN](values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `core.authzen.publicURL` |
 | [Policy bundles](../core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
-| [Agent definitions](../clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
+| [Agent definitions](../clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agentDefinitions.configMap` |
 | [Business reference](values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
 
 ### Evidence
@@ -137,7 +137,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [OpenTelemetry](../core/otel.md) | Sends a span for each runtime decision to your collector. Its account can read every record. Beta. | You want agent decisions next to your traces. | `otelExport.enabled` |
 | [Sync](../sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
 | [Collectors](../observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
-| [Attestations](../core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
+| [Attestations](../core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioURL` |
 | [API readers](../clearance-api/design.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
 | [Verify page](../statement.md) | A public page that checks a statement. Do not turn it on before its security review. | People without the CLI must check a statement. | `verifyPage.enabled` |
 | [Recorder mode](chart.md#the-hosted-recorder-mode) | The core keeps records that others send, and decides nothing. | This core should only keep records that other cores send. | `mode: hosted-recorder` |
@@ -147,12 +147,12 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | Feature | What it does | The sign that you need it | Turn it on with |
 |---|---|---|---|
 | [OpenShift](../install-openshift.md) | Lets the platform choose the user ids, and opens DNS on its port. | The cluster is OpenShift. | `podSecurity.ids: platform` |
-| [Routes](values-workloads.md#routes-and-tests) | A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack. | Something outside the cluster must reach Clearance. | `httpRoutes.{core,api,web,slack}.enabled`, `route.{core,api,web,slack}.enabled`, `ingress.{core,api,web,slack}.enabled` |
+| [Routes](values-workloads.md#routes-and-tests) | A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack. | Something outside the cluster must reach Clearance. | `httpRoutes.{core,api,web,slack}.enabled`, `openshiftRoutes.{core,api,web,slack}.enabled`, `ingress.{core,api,web,slack}.enabled` |
 | [Image mirror](../verify-images.md) | Pulls every image from your own registry. | The cluster cannot reach `ghcr.io`. | `global.imageRegistry` |
 | [CloudNativePG](values.md#database) | Makes the Postgres database for you. It [stays when the release is removed](chart.md#removing-the-release-keeps-the-database), or when you turn this off. | You have the CloudNativePG operator and no database yet. | `cnpg.enabled` |
 | [IAM database sign-in](../core/decisions-and-auth.md#database-authentication) | Connects with a short-lived token and no stored password. | The database is on AWS RDS and stored passwords are not allowed. | `database.auth: iam` |
 | [External Secrets](values.md#external-secrets-operator) | Makes the chart's Secrets from your secret store. | You run the External Secrets Operator and want the chart to make its ExternalSecrets. | `externalSecrets.enabled` |
-| [Other clusters](values.md#people-and-other-identities) | Accepts workloads of another cluster as callers. | One core serves several clusters. | `foreignCluster.issuer`, `foreignClusters` |
+| [Other clusters](values.md#people-and-other-identities) | Accepts workloads of another cluster as callers. | One core serves several clusters. | `foreignClusters` |
 | [Protected environments](../gate/exceptions.md#protected-environments) | Gates only the environments you list. | Development changes are held, and you want only production held. | `gate.protectedEnvironments` |
 | [No ClusterRole](../core/decisions-and-auth.md#workload-authentication) | Checks callers' tokens without a cluster-wide permission. | You may install only into one namespace. | `auth.workload.mode: jwks` |
 | [Client certificates](../tls.md#client-certificates) | Accepts a caller's TLS certificate in place of a token. Beta. | A gateway has a SPIFFE certificate and no Kubernetes token. | `tls.clientCAConfigMap` |

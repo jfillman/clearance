@@ -146,7 +146,7 @@ func TestSlackRefusals(t *testing.T) {
 	base := []string{"-f", valuesFile("slack-values.yaml")}
 	for name, tc := range map[string]struct{ set, want string }{
 		"no secret":         {"slack.existingSecret=", "slack.existingSecret is required"},
-		"no public url":     {"slack.publicUrl=", "slack.publicUrl is required"},
+		"no public url":     {"slack.publicURL=", "slack.publicURL is required"},
 		"no slack client":   {"slack.slackClientId=", "slack.slackClientId is required"},
 		"no idp client":     {"slack.idpClientId=", "slack.idpClientId is required"},
 		"no issuer":         {"oidc.issuer=,oidc.audience=", "oidc.issuer is required"},

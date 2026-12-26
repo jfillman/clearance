@@ -1,24 +1,25 @@
+{{ include "agent.values" . -}}
 The Clearance Argo CD gate agent {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 
 Argo CD pulls two more images, which this chart does not run. Give them to Argo CD's repo-server (docs/install-argocd-plugin.md):
 
-  plugin sidecar image:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") }}
-  CLEARANCE_WAIT_IMAGE:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.waitImage "name" "clearance-wait") }}
+  plugin sidecar image:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.notes.cmpImage "name" "clearance-cmp") }}
+  CLEARANCE_WAIT_IMAGE:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.notes.waitImage "name" "clearance-wait") }}
 {{- if .Values.waitJob.image }}
   waitJob.image (this chart):  {{ include "agent.mirrorRef" (dict "ctx" $ "ref" .Values.waitJob.image) }}
 {{- end }}
 
 The plugin sidecar reads the same three names as the agent (empty settings are left out; empty means the built-in fallback):
-{{- if .Values.labels.app }}
-  CLEARANCE_APP_LABEL:         {{ .Values.labels.app }}
+{{- if .Values.applicationLabels.app }}
+  CLEARANCE_APP_LABEL:         {{ .Values.applicationLabels.app }}
 {{- end }}
-{{- if .Values.labels.env }}
-  CLEARANCE_ENV_LABEL:         {{ .Values.labels.env }}
+{{- if .Values.applicationLabels.env }}
+  CLEARANCE_ENV_LABEL:         {{ .Values.applicationLabels.env }}
 {{- end }}
-{{- if .Values.annotations.releaseId }}
-  CLEARANCE_RELEASE_ANNOTATION: {{ .Values.annotations.releaseId }}
+{{- if .Values.applicationAnnotations.releaseId }}
+  CLEARANCE_RELEASE_ANNOTATION: {{ .Values.applicationAnnotations.releaseId }}
 {{- end }}
-{{- if not (or .Values.labels.app .Values.labels.env .Values.annotations.releaseId) }}
+{{- if not (or .Values.applicationLabels.app .Values.applicationLabels.env .Values.applicationAnnotations.releaseId) }}
   (none set: the app is the Application's name, there is no environment label, the release id is the plugin's stamp)
 {{- end }}
 
@@ -55,7 +56,7 @@ spec:
   repo:
     sidecarContainers:
       - name: clearance-cmp
-        image: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") }}
+        image: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.notes.cmpImage "name" "clearance-cmp") }}
         command: [/var/run/argocd/argocd-cmp-server]
         securityContext:        # no runAsUser: the SCC assigns the uid
           runAsNonRoot: true
@@ -73,13 +74,13 @@ spec:
           - {name: CLEARANCE_CHART_REPOS, value: "<the repositories a chart may be fetched from>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
           - {name: CLEARANCE_ARGOCD_GLOB, value: {{ .Values.argocd.globEngine | default "3.5" | quote }}}
-{{- with .Values.labels.app }}
+{{- with .Values.applicationLabels.app }}
           - {name: CLEARANCE_APP_LABEL, value: {{ . | quote }}}
 {{- end }}
-{{- with .Values.labels.env }}
+{{- with .Values.applicationLabels.env }}
           - {name: CLEARANCE_ENV_LABEL, value: {{ . | quote }}}
 {{- end }}
-{{- with .Values.annotations.releaseId }}
+{{- with .Values.applicationAnnotations.releaseId }}
           - {name: CLEARANCE_RELEASE_ANNOTATION, value: {{ . | quote }}}
 {{- end }}
         resources:
@@ -100,4 +101,7 @@ spec:
 
 The full file, with the metrics container and the PreSync wait image, is docs/examples/openshift/argocd-clearance-cmp.yaml.
 Then run `clearance-cmp doctor` in the sidecar (docs/install-argocd-plugin.md, "Run doctor first").
+{{- end }}
+{{- with include "agent.renamed" . }}
+DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
 {{- end }}

@@ -14,6 +14,9 @@ component: install
 
 ## Chart value renames
 
+0.79.0 renames more settings. The old names still work; [the upgrade note](notes-by-release.md#setting-names) has the whole
+list. The renames below are older.
+
 The group directory's settings have neutral names (0.72.0, [directory.md](../directory.md#deprecated-names)): `backstage.url`,
 `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` are now `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds`, and the core's and the api's
 `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` are now `CLEARANCE_DIRECTORY_URL` and `CLEARANCE_DIRECTORY_TOKEN_FILE`. The old names

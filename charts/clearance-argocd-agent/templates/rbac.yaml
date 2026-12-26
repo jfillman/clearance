@@ -1,3 +1,4 @@
+{{- include "agent.values" . -}}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

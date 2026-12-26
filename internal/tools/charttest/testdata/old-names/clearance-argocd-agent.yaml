@@ -1,0 +1,13 @@
+# Every old setting name of charts/clearance-argocd-agent, each set away from its default.
+labels:
+  app: example.test/app
+  env: example.test/env
+annotations:
+  releaseId: example.test/release
+issuer: old-issuer
+cmpImage:
+  repository: mirror.example.test/clearance-cmp
+  tag: v9.9.9
+waitImage:
+  repository: mirror.example.test/clearance-wait
+  tag: v9.9.9

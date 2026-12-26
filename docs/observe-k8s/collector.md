@@ -285,7 +285,7 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
   `networkPolicy.metricsFrom`, when both are set); egress to DNS, the API server and the
   core. A core in the same cluster is reached by its pod addresses and container ports, never its Service ClusterIP: use
   `networkPolicy.clearancePeers` or the pod CIDR ([install.md](../install/values-workloads.md#the-other-charts-egress-to-the-core)).
-- **A TLS Secret** (`webhook.tlsSecret`: `tls.crt`, `tls.key`, `ca.crt`) the owner creates; the chart creates no key. The
+- **A TLS Secret** (`webhook.tls.existingSecret`: `tls.crt`, `tls.key`, `ca.crt`) the owner creates; the chart creates no key. The
   server certificate needs the Service's IP as an IP SAN.
 - **A Service** with a pinned `clusterIP` (the API server runs on the host network and cannot resolve cluster DNS) or a
   NodePort.

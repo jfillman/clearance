@@ -76,7 +76,7 @@ func TestJWKSRendersNoClusterScopedObject(t *testing.T) {
 			}
 			// the full and the install files turn the binding on by hand, as an operator who also sets jwks would be told to turn off
 			if b, _ := os.ReadFile(f); regexp.MustCompile(`(?m)^\s*authDelegator:\s*true`).Match(b) {
-				args = append(args, "--set", "rbac.authDelegator=null")
+				args = append(args, "--set", "auth.workload.authDelegator=null")
 			}
 			objs := render(t, args...)
 			assertNoClusterScopedObject(t, objs)
@@ -152,13 +152,13 @@ func TestTokenReviewIsTheDefaultAndKeepsItsBinding(t *testing.T) {
 		t.Fatalf("binding %v", b)
 	}
 	// an explicit tokenreview with true, and false, behave as before
-	if find(render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "auth.workload.mode=tokenreview", "--set", "rbac.authDelegator=true"),
+	if find(render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "auth.workload.mode=tokenreview", "--set", "auth.workload.authDelegator=true"),
 		"ClusterRoleBinding", "clearance-t-clearance-auth-delegator") == nil {
-		t.Error("rbac.authDelegator=true does not bind")
+		t.Error("auth.workload.authDelegator=true does not bind")
 	}
-	off := render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "rbac.authDelegator=false")
+	off := render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "auth.workload.authDelegator=false")
 	if find(off, "ClusterRoleBinding", "clearance-t-clearance-auth-delegator") != nil {
-		t.Error("rbac.authDelegator=false still binds")
+		t.Error("auth.workload.authDelegator=false still binds")
 	}
 	// jwks is the default render minus the binding: the same kinds, none of them the ClusterRoleBinding
 	jw := render(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, jwksSet...)...)
@@ -177,7 +177,7 @@ func TestJWKSRefusals(t *testing.T) {
 		"no issuer":             {[]string{"--set", "auth.workload.issuer="}, "auth.workload.issuer is required"},
 		"an http issuer":        {[]string{"--set", "auth.workload.issuer=http://k.example"}, "must be an https URL"},
 		"a bad mode":            {[]string{"--set", "auth.workload.mode=jwt"}, "tokenreview or jwks"},
-		"the binding asked for": {[]string{"--set", "rbac.authDelegator=true"}, "rbac.authDelegator=true with auth.workload.mode=jwks"},
+		"the binding asked for": {[]string{"--set", "auth.workload.authDelegator=true"}, "auth.workload.authDelegator=true with auth.workload.mode=jwks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, append(append([]string{}, base...), c.args...)...)
@@ -198,8 +198,8 @@ func TestJWKSRefusals(t *testing.T) {
 		})
 	}
 	// an explicit false is fine with jwks
-	if _, err := helm(t, append(append([]string{}, base...), "--set", "rbac.authDelegator=false")...); err != nil {
-		t.Errorf("rbac.authDelegator=false with jwks: %v", err)
+	if _, err := helm(t, append(append([]string{}, base...), "--set", "auth.workload.authDelegator=false")...); err != nil {
+		t.Errorf("auth.workload.authDelegator=false with jwks: %v", err)
 	}
 }
 
@@ -207,7 +207,7 @@ func TestJWKSRefusals(t *testing.T) {
 // default, so the coverage tests look for them in this second render.
 func jwksFullEnv(t *testing.T, deployment string) map[string]bool {
 	t.Helper()
-	objs := render(t, "-f", valuesFile("full-values.yaml"), "-f", valuesFile("jwks-values.yaml"), "--set", "rbac.authDelegator=null")
+	objs := render(t, "-f", valuesFile("full-values.yaml"), "-f", valuesFile("jwks-values.yaml"), "--set", "auth.workload.authDelegator=null")
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", deployment))) {
 		if strings.HasPrefix(k, "CLEARANCE_WORKLOAD_") {
@@ -442,6 +442,12 @@ func keySetsFullEnv(t *testing.T, deployment string) map[string]bool {
 	objs := render(t, "-f", valuesFile("keysets-values.yaml"))
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", deployment))) {
+		if strings.HasSuffix(k, "_KEY_REFRESH") || strings.HasSuffix(k, "_KEY_MAX_STALE") {
+			out[k] = true
+		}
+	}
+	// The foreignCluster block's two are in the old-names fixture only.
+	for k := range oldNamesEnv(t, deployment) {
 		if strings.HasSuffix(k, "_KEY_REFRESH") || strings.HasSuffix(k, "_KEY_MAX_STALE") {
 			out[k] = true
 		}

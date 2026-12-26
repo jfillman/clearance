@@ -1,3 +1,4 @@
+{{- include "observe-k8s.values" . -}}
 {{- /* SC-6: opt-in monitoring of what the collector finds. alerts.enabled renders a PodMonitor that scrapes the collector's metrics port
        (it needs the Prometheus Operator's CRDs, and metricsListen: without it the collector serves no /metrics, so the render is
        refused); alerts.exceptionSurge.enabled and alerts.auditDetail.enabled (SC-7) each add their alert to one PrometheusRule. With all

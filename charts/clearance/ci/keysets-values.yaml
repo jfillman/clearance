@@ -10,13 +10,12 @@ oidc:
   allowedUsers: ["*@example.test"]
   keyRefresh: 10m
   keyMaxStale: 2h
-foreignCluster:
-  issuer: https://cluster.example.test
-  cluster: cluster-a
-  serviceAccounts: ["team/caller"]
-  keyRefresh: 3m
-  keyMaxStale: 45m
 foreignClusters:
+  - cluster: cluster-a
+    issuer: https://cluster.example.test
+    serviceAccounts: ["team/caller"]
+    keyRefresh: 3m
+    keyMaxStale: 45m
   - cluster: cluster-b
     issuer: https://cluster-b.example.test
     serviceAccounts: ["team/caller"]

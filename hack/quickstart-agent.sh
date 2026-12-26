@@ -154,7 +154,7 @@ productDomain: clearance.example
 database:
   existingSecret: clearance-db
 # The agent agentgateway names: it may call the tool catalog.read and nothing else.
-agents:
+agentDefinitions:
   configMap: agents
 # Who may read the evidence: you, with a token of the ServiceAccount $ns_demo/auditor.
 api:

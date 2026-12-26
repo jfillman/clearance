@@ -242,7 +242,7 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"no cluster":              {[]string{"--set", "cluster="}, "cluster is required"},
 		"no core":                 {[]string{"--set", "coreURL="}, "coreURL is required"},
 		"no allowed client":       {[]string{"--set", "webhook.allowedClients=null"}, "allowedClients is required"},
-		"no tls secret":           {[]string{"--set", "webhook.tlsSecret="}, "tlsSecret is required"},
+		"no tls secret":           {[]string{"--set", "webhook.tls.existingSecret="}, "webhook.tls.existingSecret is required"},
 		"no namespaces":           {[]string{"--set", "protectedNamespaces=null"}, "protectedNamespaces is required"},
 		"watching secrets":        {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
 		"unknown format":          {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},

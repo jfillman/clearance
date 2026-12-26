@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if and .Values.sync.receive.enabled .Values.sync.receive.witness.keys }}
 # The witness keys the sync receiver verifies mirrored checkpoints' cosignatures against (C-25a). Public keys only.
 apiVersion: v1

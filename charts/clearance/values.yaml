@@ -9,7 +9,7 @@
 
 # The deployment mode (C-21, CLEARANCE_MODE): standard (default; the core as it has always been, nothing rendered) or
 # hosted-recorder, a validated preset for a core that keeps a verifiable record and does not decide. hosted-recorder needs
-# ledger.enabled with ledger.key.source minted and sync.receive.enabled, and no clearance token signing key (signing.*); the chart
+# ledger.enabled with ledger.key.source minted and sync.receive.enabled, and no clearance token signing key (token.signingKey.*); the chart
 # refuses a render without them, as the core refuses to start. Its clearance token routes answer 501 not-in-this-mode.
 # database.auth may be anything. docs/core.md, The hosted-recorder mode.
 # @docs level=3 feature=recorder
@@ -129,26 +129,10 @@ vocabulary:
   # CLEARANCE_BASELINE_DENY_PATHS (default CODEOWNERS, **/CODEOWNERS, .github/**) and _FIELDS (default none)
   baselineDenyPaths: []
   baselineDenyFields: []
-  # CLEARANCE_GATE_OUTSIDE_GROUPS (default none) and CLEARANCE_GATE_OWNER_FALLBACK (default none: the
-  # first outside group owns a change nobody names an owner for)
-  # @docs level=2 feature=signin
-  gateOutsideGroups: []
-  # CLEARANCE_GATE_RELEASE_STAMPS: JSON pointers of what a release stamps on its objects, not counted as changes
-  # (default the app.kubernetes.io/version label, on the object and its pod template)
-  gateReleaseStamps: []
-  gateOwnerFallback: ""
   # CLEARANCE_MONITORING_PROTECTION_OPS: globs on the observed operations that protect monitoring (a trail, an audit
   # policy, a recorder), "<api>" or "<source>:<api>"; such an observation is tier 3 and flips its scope's health
   # (default none; a provider may also mark one itself)
   monitoringProtectionOps: []
-  # CLEARANCE_AUTOMATION_SUBJECTS / CLEARANCE_AUTOMATION_ISSUERS: wildcard patterns (*) marking an approver as automation
-  # (bot, service or agent identity); a match is refused DG-APPROVER-AUTOMATION. Default: the core's product-neutral
-  # patterns (docs/gate.md, Tier 3 approvers are people). Put the platform's bot and agent names here.
-  automationSubjects: []
-  automationIssuers: []
-  # CLEARANCE_APPROVER_ALIASES: each entry names one person by all the names they sign in under, "a=b=c" (default none)
-  # @docs level=2 feature=signin
-  approverAliases: []
   # CLEARANCE_V0_PROVIDER: name/version for rows written before providers were recorded (default unrecorded/unrecorded)
   v0Provider: ""
   # CLEARANCE_AI_COAUTHORS: matchers on the Co-Authored-By, Assisted-by and Generated-by trailers an AI coding agent
@@ -157,11 +141,6 @@ vocabulary:
   # Unset (null): the core's default (Claude Code, OpenAI Codex, Copilot CLI, Cursor, aider). An empty list ([])
   # turns the check off. Unlike the other vocabulary values, [] is not "the default".
   aiCoauthors: null
-# CLEARANCE_AUDIENCE: the audience callers' projected service-account tokens carry (TokenReview), and the audience
-# of a foreign cluster's tokens.
-# @docs level=4 feature=base
-audience: clearance
-
 # The product domain (N-7, docs/product-domain.md). REQUIRED: the chart refuses to render while it is empty, and takes no
 # default. A new install sets productDomain: clearancehq.dev. An existing install sets the legacy domain by name, which
 # keeps the names it has (the line is in docs/upgrade.md, which the render's error points to). The core signs change attestations
@@ -176,6 +155,22 @@ productDomain: ""
 gate:
   # CLEARANCE_EXPIRE_SECONDS: how often holding changes past their TTL are expired.
   expireSeconds: 60
+  # CLEARANCE_GATE_OUTSIDE_GROUPS (default none) and CLEARANCE_GATE_OWNER_FALLBACK (default none: the
+  # first outside group owns a change nobody names an owner for)
+  # @docs level=2 feature=signin
+  outsideGroups: []
+  # CLEARANCE_GATE_RELEASE_STAMPS: JSON pointers of what a release stamps on its objects, not counted as changes
+  # (default the app.kubernetes.io/version label, on the object and its pod template)
+  releaseStamps: []
+  ownerFallback: ""
+  # CLEARANCE_AUTOMATION_SUBJECTS / CLEARANCE_AUTOMATION_ISSUERS: wildcard patterns (*) marking an approver as automation
+  # (bot, service or agent identity); a match is refused DG-APPROVER-AUTOMATION. Default: the core's product-neutral
+  # patterns (docs/gate.md, Tier 3 approvers are people). Put the platform's bot and agent names here.
+  automationSubjects: []
+  automationIssuers: []
+  # CLEARANCE_APPROVER_ALIASES: each entry names one person by all the names they sign in under, "a=b=c" (default none)
+  # @docs level=2 feature=signin
+  approverAliases: []
   # AGENT_LOGINS: GitHub logins agents open PRs as (empty: none; an agent PR is known by its record or trailers).
   agentLogins: []
   # MODEL_ROUTES: alias=upstream pairs a definition release may name (empty: model aliases are not checked).
@@ -239,18 +234,6 @@ gate:
   # registers for <app> only (DG-VERIFIER-APP).
   verifierAppBinding: ""
 
-# -- The clearance token (C-1; docs/core.md, The clearance token) ------------------------------------------------
-# The core signs a short-lived token for every cleared change with an ECDSA P-256 key. The key is never in this
-# file and the chart never creates its Secret: name an existing one (in the lab, made from Infisical by an
-# ExternalSecret you manage). Empty existingSecret: no tokens are issued, and a gate provider that admits on
-# a token (the Argo CD grant sync) admits nothing.
-# @docs level=2 feature=signing
-signing:
-  # An existing Secret holding the PEM private key (SEC 1 "EC PRIVATE KEY" or PKCS #8), mounted read-only for the
-  # core only at /etc/clearance/signing/<key> (CLEARANCE_SIGNING_KEY_FILE). The api never sees it.
-  existingSecret: ""
-  # @docs level=4 feature=signing
-  key: signing-key.pem
 # Change attestations (C-2): after a deploy reports an applied outcome, the core signs an in-toto statement about the
 # change (DSSE, logged in Rekor) and keeps it. Off unless one backend below is set; /readyz says which (attestation).
 # Either keyless (the deployment's: Fulcio issues a short-lived certificate for the core's OIDC identity) or a static
@@ -262,11 +245,11 @@ attestation:
   existingSecret: ""
   key: attest-key.pem
   # CLEARANCE_ATTEST_REKOR_URL: the Rekor log. Required with keyless; with a static key, optional (unlogged without).
-  rekorUrl: ""
+  rekorURL: ""
   keyless:
     # CLEARANCE_ATTEST_FULCIO_URL: the Fulcio instance (C-2a). Setting it turns the keyless backend on and projects the
     # core's service account token at /var/run/clearance-attest/oidc-token (CLEARANCE_ATTEST_OIDC_TOKEN_FILE).
-    fulcioUrl: ""
+    fulcioURL: ""
     # The projected token's audience: what the Fulcio's OIDC issuer config for this cluster expects (sigstore is
     # Fulcio's default).
     audience: sigstore
@@ -377,7 +360,7 @@ sync:
     maxRecords: 0
     # CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES: the largest record sent (0: 262144, the protocol ceiling).
     maxRecordBytes: 0
-    maxBody: 0
+    maxBodyBytes: 0
     # CLEARANCE_SYNC_SEND_INTERVAL (a Go duration, 1s to 1h; empty: 5s) and _MAX_BACKOFF (1s to 6h; empty: 15m).
     interval: ""
     maxBackoff: ""
@@ -393,12 +376,12 @@ sync:
     limits:
       # CLEARANCE_SYNC_MAX_ENTRIES (0: 100, at most 500) and CLEARANCE_SYNC_MAX_BODY (0: 1048576 bytes, at most 4194304).
       maxEntries: 0
-      maxBody: 0
+      maxBodyBytes: 0
       # The mirrored-stream routes (C-25): CLEARANCE_SYNC_MAX_RECORDS (0: 500 records per batch, at most 2000) and
       # CLEARANCE_SYNC_MAX_STREAM_BODY (0: 4194304 bytes per request, at most 16777216). Streams are registered by an admin
       # (`admins`) through PUT /v1/sync/streams/{id}, never by chart values: they carry public keys and are recorded.
       maxRecords: 0
-      maxStreamBody: 0
+      maxStreamBodyBytes: 0
     # CLEARANCE_SYNC_RATE: what one authenticated principal may sustain (0: 20 requests and 4194304 bytes per second). Over it a
     # request is 429 with Retry-After and stores nothing.
     rate:
@@ -419,17 +402,29 @@ sync:
       keys: ""
       # CLEARANCE_SYNC_WITNESS_MIN: how many distinct witnesses must have cosigned (0: 1; at most the witnesses listed).
       min: 0
+# -- The clearance token (C-1; docs/core.md, The clearance token) ------------------------------------------------
 # @docs level=4 feature=signing
 token:
   # CLEARANCE_TOKEN_TTL: each token's life, a Go duration (empty: 15m; 1m to 24h, at least 4 x gate.expireSeconds).
   ttl: ""
   # CLEARANCE_TOKEN_ISSUER: the tokens' iss, which verifiers check (empty: clearance).
   issuer: ""
+  # The core signs a short-lived token for every cleared change with an ECDSA P-256 key. The key is never in this
+  # file and the chart never creates its Secret: name an existing one (in the lab, made from Infisical by an
+  # ExternalSecret you manage). Empty existingSecret: no tokens are issued, and a gate provider that admits on
+  # a token (the Argo CD grant sync) admits nothing.
+  # @docs level=2 feature=signing
+  signingKey:
+    # An existing Secret holding the PEM private key (SEC 1 "EC PRIVATE KEY" or PKCS #8), mounted read-only for the
+    # core only at /etc/clearance/signing/<key> (CLEARANCE_SIGNING_KEY_FILE). The api never sees it.
+    existingSecret: ""
+    # @docs level=4 feature=signing
+    key: signing-key.pem
 
 # Bundled agent definitions (*.yaml) from a ConfigMap you manage, mounted at /etc/clearance/agents and named in
 # CLEARANCE_AGENTS_DIR for the core and the api. Empty: none.
 # @docs level=3 feature=agents
-agents:
+agentDefinitions:
   configMap: ""
 
 # The group directory: who is in which group, and which group owns each app (docs/directory.md). Without one, nobody is in
@@ -486,22 +481,10 @@ oidc:
   # CLEARANCE_OIDC_ALLOWED_USERS: globs on the claim. Required with an issuer.
   allowedUsers: []
 
-# Another cluster's workloads (CLEARANCE_FOREIGN_*), e.g. a portal's: its service-account issuer, its name, the <namespace>/<sa> globs it may use.
-# @docs level=3 feature=clusters
-foreignCluster:
-  issuer: ""
-  cluster: ""
-  serviceAccounts: []
-  jwksURL: ""
-  # CLEARANCE_FOREIGN_KEY_REFRESH and _KEY_MAX_STALE: as oidc.keyRefresh and keyMaxStale, for this cluster's keys.
-  keyRefresh: ""
-  keyMaxStale: ""
-
-# Several other clusters' workloads (CLEARANCE_FOREIGN_CLUSTERS, a JSON list); use it beside or instead of foreignCluster
-# above, which names one. Each entry: cluster (its name, in the caller's principal <cluster>/<namespace>/<sa>), issuer
+# Other clusters' workloads (CLEARANCE_FOREIGN_CLUSTERS, a JSON list). Each entry: cluster (its name, in the caller's principal <cluster>/<namespace>/<sa>), issuer
 # (https), serviceAccounts (<namespace>/<sa> globs), and optionally jwksURL (default <issuer>/jwks.json), and keyRefresh and
-# keyMaxStale (as foreignCluster's, per entry; strings such as "5m"). No two entries,
-# and none and foreignCluster, share an issuer or a cluster name: the core refuses to start otherwise.
+# keyMaxStale (as oidc's, per entry; strings such as "5m"). No two entries
+# share an issuer or a cluster name: the core refuses to start otherwise.
 # foreignClusters:
 #   - cluster: eks-prod
 #     issuer: https://oidc.example.com/eks-prod
@@ -558,15 +541,6 @@ githubApp:
   comments: "off"
   # CLEARANCE_GITHUB_API (empty: https://api.github.com)
   api: ""
-
-# Deprecated (D-backstage-values, docs/deprecations.md): url, tokenAudience and tokenExpirationSeconds are aliases of
-# directory.backstage.url, .tokenAudience and .tokenExpirationSeconds, which win when set. With only these set, the render
-# is as before (BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE, the projected token's life).
-# @docs level=4 feature=signin
-backstage:
-  url: ""
-  tokenAudience: backstage
-  tokenExpirationSeconds: 3600
 
 # -- Postgres ------------------------------------------------------------------------------------------------------
 # The core is the only writer of the database (an advisory writer lock); the api reads with a read-only role.
@@ -651,13 +625,6 @@ externalSecrets:
   reader:
     password: {key: "", property: ""}
 
-# The AuthZEN 1.0 metadata (GET /.well-known/authzen-configuration) a foreign gateway finds the policy decision point by.
-# @docs level=3 feature=authzen
-authzen:
-  # CLEARANCE_AUTHZEN_PUBLIC_URL: the https base URL (no path) gateways reach the core at; the document names it and
-  # <it>/access/v1/evaluation. "": the route answers 404. The core never takes it from a request.
-  publicURL: ""
-
 # -- Workloads -----------------------------------------------------------------------------------------------------
 # The core: always one replica, Recreate. Two cores would fork the evidence chain; the second fails to take the
 # writer lock and does not start.
@@ -666,6 +633,12 @@ core:
   # CLEARANCE_MAX_CLOCK_SKEW: how far an evaluation's context.now may be from the core's clock, a Go duration ("": the
   # core's default, 5m; at most 24h). The core refuses 0 (off) here: off is for `clearance core --memory` test cores.
   maxClockSkew: ""
+  # The AuthZEN 1.0 metadata (GET /.well-known/authzen-configuration) a foreign gateway finds the policy decision point by.
+  # @docs level=3 feature=authzen
+  authzen:
+    # CLEARANCE_AUTHZEN_PUBLIC_URL: the https base URL (no path) gateways reach the core at; the document names it and
+    # <it>/access/v1/evaluation. "": the route answers 404. The core never takes it from a request.
+    publicURL: ""
   # @docs level=3 feature=correlation
   correlation:
     # CLEARANCE_CORRELATION_BUSINESS_KEY (OC-1): the one W3C baggage key whose value a decision's record keeps as the claimed
@@ -833,9 +806,9 @@ api:
     identity: ""
     issuer: ""
     # CLEARANCE_API_ATTEST_REKOR_URL: Rekor's public URL, for "open in Rekor" links.
-    rekorUrl: ""
+    rekorURL: ""
   # CLEARANCE_API_DEFINITIONS_INTERVAL: seconds between re-reads of the stored agent definitions.
-  definitionsInterval: 30
+  definitionsSeconds: 30
   # GOMEMLIMIT: "" = goMemLimit.percent of the limit below; "off" = none; or a Go size such as "200MiB".
   goMemLimit: ""
   resources:
@@ -871,7 +844,7 @@ web:
   # CLEARANCE_WEB_ISSUER: the people IdP; discovery is <issuer>/.well-known/openid-configuration. Required.
   issuer: ""
   # CLEARANCE_WEB_CLIENT_ID: the confidential OIDC client registered at the IdP.
-  clientID: clearance-web
+  clientId: clearance-web
   # CLEARANCE_WEB_CLIENT_SECRET_FILE: the client secret, from an existing Secret you manage (or an ExternalSecret
   # creates), mounted read-only at /etc/clearance/web/client-secret. Never a value here. Required.
   clientSecret:
@@ -943,13 +916,13 @@ slack:
   # idp-client-secret (only when the IdP client is confidential), dsn. Mounted as files; nothing is put in env.
   existingSecret: ""
   idpClientSecret: false
-  # socket (default: no inbound Slack traffic) or events (Slack POSTs to publicUrl/slack/*; needs a route and the signing secret).
+  # socket (default: no inbound Slack traffic) or events (Slack POSTs to publicURL/slack/*; needs a route and the signing secret).
   transport: socket
   # The public https URL of this service's link pages (httpRoutes.slack, an ingress): Sign in with Slack and the IdP
-  # redirect the browser to <publicUrl>/link/slack and <publicUrl>/link/idp.
-  publicUrl: ""
+  # redirect the browser to <publicURL>/link/slack and <publicURL>/link/idp.
+  publicURL: ""
   # Where a person steps up for a tier 3 clear: "https://host/changes/{id}" ({id} is the change). Empty: the CLI.
-  webUrl: ""
+  webURL: ""
   # Sign in with Slack's client id, and the IdP client the link page uses (the issuer, claim and allowlist are oidc.*).
   slackClientId: ""
   idpClientId: ""
@@ -1048,8 +1021,8 @@ extauthz:
   tls:
     # A kubernetes.io/tls Secret (tls.crt, tls.key) for the gRPC listener. Empty: plain h2c, for a gateway in the same
     # trust domain behind a mesh or a NetworkPolicy. A renewed pair is read at the next handshake, with no restart.
-    secretName: ""
-    # A ConfigMap holding the CA that signs the gateways' client certificates. Set (with secretName), the adapter requires
+    existingSecret: ""
+    # A ConfigMap holding the CA that signs the gateways' client certificates. Set (with existingSecret), the adapter requires
     # and verifies a client certificate (mTLS) and records its URI SAN, else its common name, as the calling gateway's
     # identity, claimed. Empty: no client certificate is asked for.
     clientCAConfigMap: ""
@@ -1139,7 +1112,7 @@ grc:
   linkBase: ""
   vanta:
     # Vanta's API origin (https://api.vanta.com; https://api.vanta-gov.com for Vanta Gov).
-    baseUrl: https://api.vanta.com
+    baseURL: https://api.vanta.com
     # The private integration's client id (a Vanta developer console application), and the Resource ids of its two custom
     # resources (the developer console's Resources tab). reportResourceId empty: no coverage report.
     clientId: ""
@@ -1210,7 +1183,7 @@ verifyPage:
     hostnames: []
   # An OpenShift Route or a Kubernetes Ingress for the page, instead of or beside the HTTPRoute. Only /s/ reaches the pod. host is
   # required (never a default). The listener is plain http behind the router, so the termination is edge.
-  route:
+  openshiftRoute:
     enabled: false
     host: ""
     annotations: {}
@@ -1227,10 +1200,6 @@ verifyPage:
     annotations: {}
     tls:
       secretName: ""
-  # NetworkPolicyPeers allowed to reach the verify port: your Gateway's pods or namespace. Required when networkPolicy.enabled
-  # (an empty list would leave the page unreachable, which is not a deployment).
-  networkPolicy:
-    from: []
   # The page's trust inputs: the log's public keys (signed-note vkeys, the key in use first), which the page's checks 3 and 4 verify
   # the checkpoint with. Empty: those checks are NOT CHECKED. The witness policy is the ledger's own (ledger.witnessPolicy).
   logKeys: ""
@@ -1301,12 +1270,21 @@ tls:
   # @docs level=3 feature=clientcerts
   clientCAConfigMap: ""
 
-# How the core and the api authenticate in-cluster callers (their projected service-account tokens, audience `audience`).
+# How the core and the api authenticate in-cluster callers (their projected service-account tokens, audience `auth.workload.audience`).
 # @docs level=3 feature=jwks
 auth:
   workload:
+    # CLEARANCE_AUDIENCE: the audience callers' projected service-account tokens carry (TokenReview), and the audience
+    # of a foreign cluster's tokens.
+    # @docs level=4 feature=base
+    audience: clearance
+    # The core and the api authenticate in-cluster callers by TokenReview, which needs the system:auth-delegator
+    # ClusterRole. Unset (null): bound with auth.workload.mode=tokenreview, not bound with jwks (which needs no
+    # cluster-scoped object; an explicit true with jwks is refused). false: you bind it yourself.
+    # @docs level=3 feature=jwks
+    authDelegator: null
     # tokenreview (default): the API server reviews each token. It needs create on tokenreviews, which only a ClusterRole
-    #   can grant, so the chart binds the core's and the api's service accounts to system:auth-delegator (rbac.authDelegator).
+    #   can grant, so the chart binds the core's and the api's service accounts to system:auth-delegator (auth.workload.authDelegator).
     # jwks: each token is verified here, as a JWT, against this cluster's own service-account issuer keys, fetched from the
     #   API server's issuer discovery endpoints (/.well-known/openid-configuration and /openid/v1/jwks, which every service
     #   account may read by default). No authentication API is called and the chart renders no cluster-scoped object, so a
@@ -1334,18 +1312,16 @@ auth:
     keyRefresh: ""
     keyMaxStale: ""
 
-# The core and the api authenticate in-cluster callers by TokenReview, which needs the system:auth-delegator
-# ClusterRole. Unset (null): bound with auth.workload.mode=tokenreview, not bound with jwks (which needs no cluster-scoped
-# object; an explicit true with jwks is refused). false: you bind it yourself.
-# @docs level=3 feature=jwks
-rbac:
-  authDelegator: null
-
 # -- NetworkPolicy -----------------------------------------------------------------------------------------------
 # Default-deny ingress and egress for every pod of the release, then only what each needs.
 # @docs level=4 feature=base
 networkPolicy:
   enabled: true
+  # The hosted verify page's port (verifyPage).
+  verifyPage:
+    # NetworkPolicyPeers allowed to reach the verify port: your Gateway's pods or namespace. Required with verifyPage.enabled
+    # (an empty list would leave the page unreachable, which is not a deployment).
+    from: []
   core:
     # NetworkPolicyPeers allowed to call the core on its port: providers, verifiers, the Gateway's namespace for
     # the GitHub App webhook. Empty: no pod may (the core is unreachable).
@@ -1469,7 +1445,7 @@ httpRoutes:
 # With networkPolicy.enabled, allow the router in networkPolicy.<component>.from, e.g. a namespaceSelector on
 # network.openshift.io/policy-group: ingress.
 # @docs level=3 feature=routes
-route:
+openshiftRoutes:
   core: &routeDefaults
     enabled: false
     host: ""

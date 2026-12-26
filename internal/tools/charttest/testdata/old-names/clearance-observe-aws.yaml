@@ -1,0 +1,5 @@
+# Every old setting name of charts/clearance-observe-aws, each set away from its default.
+rules: [old-rule]
+ruleRegions: [us-east-1, eu-west-1]
+rules_bundle: |
+  example: bundle

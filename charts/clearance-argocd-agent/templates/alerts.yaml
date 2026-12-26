@@ -1,3 +1,4 @@
+{{- include "agent.values" . -}}
 {{- if .Values.alerts.enabled }}
 {{- /* I-44, option 0: alerts on a stalled expiry pass. The grant-expiry pods export the grant times (the agent cannot
        report its own stall), and the agent's status heartbeat (statusHeartbeat) keeps status.checkedAt moving while its

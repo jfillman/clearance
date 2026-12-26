@@ -56,7 +56,7 @@ More: [Callers and policy](../values.md#callers-and-policy).
 | `verifiers` | list | `[]`, nobody may register a change | 1 | Who may register a change, such as a CI job: `<namespace>/<serviceaccount>`, with `*` allowed. |
 | `admins` | list | `[]`, nobody may break glass | 2, sign-in | People who may deny any held change and open break-glass: `user:<login>`. |
 | `delegates` | list | `[]`, no service may | 3, Your own portal | Services that may act for a person they name, such as a portal. |
-| `audience` | text | `clearance` | 4 | The audience a caller's token must carry. |
+| `auth.workload.audience` | text | `clearance` | 4 | The audience a caller's token must carry. |
 
 ## Policy bundles
 
@@ -83,13 +83,13 @@ More: [Configuration](../../core/configuration.md#configuration).
 | `vocabulary.runIdentityNamespace` | text | `""`, then `agent-runs` | 4 | The namespace that agents' service accounts live in. |
 | `vocabulary.baselineDenyPaths` | list | `[]`, then `CODEOWNERS`, `**/CODEOWNERS`, `.github/**` | 4 | Files no agent may change. |
 | `vocabulary.baselineDenyFields` | list | `[]`, not used until you set it | 4 | Fields no agent may change. |
-| `vocabulary.gateOutsideGroups` | list | `[]`, nobody can give that second approval, so a tier 3 change cannot be cleared | 2, sign-in | Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`. |
-| `vocabulary.gateOwnerFallback` | text | `""`, the first of `vocabulary.gateOutsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner. It must have people in it. |
-| `vocabulary.gateReleaseStamps` | list | `[]`, then the `app.kubernetes.io/version` label, on the object and its pod template | 4 | Fields a release stamps on its objects, as JSON pointers. They do not count as a change. |
+| `gate.outsideGroups` | list | `[]`, nobody can give that second approval, so a tier 3 change cannot be cleared | 2, sign-in | Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`. |
+| `gate.ownerFallback` | text | `""`, the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner. It must have people in it. |
+| `gate.releaseStamps` | list | `[]`, then the `app.kubernetes.io/version` label, on the object and its pod template | 4 | Fields a release stamps on its objects, as JSON pointers. They do not count as a change. |
 | `vocabulary.monitoringProtectionOps` | list | `[]`, not used until you set it | 4 | Observed operations that touch monitoring itself. Each is tier 3. |
-| `vocabulary.automationSubjects` | list | `[]`, then a built-in list, such as `*[bot]`, `svc-*` and `system:*` | 4 | Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off. |
-| `vocabulary.automationIssuers` | list | `[]`, then a built-in list, such as `*kubernetes*` and GitHub Actions | 4 | Token issuers that never sign in a person. `none` turns the list off. |
-| `vocabulary.approverAliases` | list | `[]`, not used until you set it | 2, sign-in | One person's several names, `a=b`, so that they count as one. Needed when CI names authors differently from the sign-in name: otherwise an author can approve their own change. |
+| `gate.automationSubjects` | list | `[]`, then a built-in list, such as `*[bot]`, `svc-*` and `system:*` | 4 | Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off. |
+| `gate.automationIssuers` | list | `[]`, then a built-in list, such as `*kubernetes*` and GitHub Actions | 4 | Token issuers that never sign in a person. `none` turns the list off. |
+| `gate.approverAliases` | list | `[]`, not used until you set it | 2, sign-in | One person's several names, `a=b`, so that they count as one. Needed when CI names authors differently from the sign-in name: otherwise an author can approve their own change. |
 | `vocabulary.v0Provider` | text | `""`, then `unrecorded/unrecorded` | 4 | The provider shown on records older than the provider field. |
 | `vocabulary.aiCoauthors` | list | `null`, unset, the built-in list of common tools applies; an empty list `[]` turns the check off | 4 | Commit trailers that show an AI tool wrote the commit. `[]` turns the check off. |
 
@@ -124,20 +124,20 @@ More: [The clearance token](../../core/tokens.md#the-clearance-token).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `signing.existingSecret` | text | `""`, no token is made, and a gate that needs one admits nothing | 2, the signing key | Your Secret with the private key that signs each cleared change's token. |
-| `signing.key` | text | `signing-key.pem` | 4, the signing key | The key's name in that Secret. |
+| `token.signingKey.existingSecret` | text | `""`, no token is made, and a gate that needs one admits nothing | 2, the signing key | Your Secret with the private key that signs each cleared change's token. |
+| `token.signingKey.key` | text | `signing-key.pem` | 4, the signing key | The key's name in that Secret. |
 | `token.ttl` | duration | `""`, then `15m` | 4, the signing key | How long a token lives, 1m to 24h. |
 | `token.issuer` | text | `""`, then `clearance` | 4, the signing key | The issuer name in each token. Its verifiers check it. |
 | `attestation.existingSecret` | text | `""`, no attestations, unless keyless is on | 3, Attestations | Your Secret with a fixed key that signs attestations. Use this or keyless, not both. |
 | `attestation.key` | text | `attest-key.pem` | 3, Attestations | The key's name in that Secret. |
-| `attestation.rekorUrl` | text | `""`, **you fill it in**, with `attestation.keyless.fulcioUrl` | 3, Attestations | The public log that attestations go to. Keyless needs it. |
-| `attestation.keyless.fulcioUrl` | text | `""`, not used until you set it | 3, Attestations | The Fulcio that gives the core a short-lived certificate. Setting it turns keyless on. |
+| `attestation.rekorURL` | text | `""`, **you fill it in**, with `attestation.keyless.fulcioURL` | 3, Attestations | The public log that attestations go to. Keyless needs it. |
+| `attestation.keyless.fulcioURL` | text | `""`, not used until you set it | 3, Attestations | The Fulcio that gives the core a short-lived certificate. Setting it turns keyless on. |
 | `attestation.keyless.audience` | text | `sigstore` | 3, Attestations | The audience Fulcio expects in the core's token. |
 | `attestation.keyless.tokenExpirationSeconds` | number | `600` | 3, Attestations | How long that token lives, in seconds. |
 | `api.attest.configMap` | text | `""`, the API verifies no attestation | 3, Attestations | Your ConfigMap with the public files the API checks attestations with. |
 | `api.attest.key`<br>`api.attest.trustRoot`<br>`api.attest.rekorKey` | text | `""`, not used until you set it | 3, Attestations | File names in that ConfigMap: the public key, the trusted root, the log's key. |
 | `api.attest.identity`<br>`api.attest.issuer` | text | `""`, **you fill it in**, with `api.attest.trustRoot` | 3, Attestations | What a keyless certificate must name. Both go with `api.attest.trustRoot`. |
-| `api.attest.rekorUrl` | text | `""`, not used until you set it | 3, Attestations | The log's public address, for links. |
+| `api.attest.rekorURL` | text | `""`, not used until you set it | 3, Attestations | The log's public address, for links. |
 
 ## Agent definitions
 
@@ -145,7 +145,7 @@ More: [Definitions from the cluster](../../clearance-api/design.md#definitions-f
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `agents.configMap` | text | `""`, not used until you set it | 3, Agent definitions | Your ConfigMap of agent definitions. |
-| `api.definitionsInterval` | number | `30` | 4 | How often the API reads the stored definitions again, in seconds. |
+| `agentDefinitions.configMap` | text | `""`, not used until you set it | 3, Agent definitions | Your ConfigMap of agent definitions. |
+| `api.definitionsSeconds` | number | `30` | 4 | How often the API reads the stored definitions again, in seconds. |
 
 </div>

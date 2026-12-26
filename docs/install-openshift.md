@@ -113,7 +113,7 @@ read -rs SECRET && printf %s "$SECRET" | oc -n clearance create secret generic c
 ```
 
 The web UI forwards the person's ID token to the core, and the core requires its audience to be `oidc.audience`. The example
-sets `oidc.audience` to the web client's client ID (`clearance-web`, the value of `web.clientID`), which is the audience an
+sets `oidc.audience` to the web client's client ID (`clearance-web`, the value of `web.clientId`), which is the audience an
 ID token of that client carries. A provider that mints tokens for another audience through a trust setting (as Dex does,
 [web.md](web.md#the-token-the-core-accepts-dex-cross-client-trust)) can use `web.upstreamAudience` instead. Which is right for
 your provider, and whether the CLI's device-flow sign-in produces a token the core accepts, are owed live checks.
@@ -159,7 +159,7 @@ What the values do on OpenShift:
   random UID in group 0 with a read-only root
   ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#openshift-and-platform-assigned-ids)). With the default `fixed`,
   SCC admission refuses the pods.
-- **`route.web`** exposes the web UI through an OpenShift `Route` with edge termination. `route.core` and `route.api` exist
+- **`openshiftRoutes.web`** exposes the web UI through an OpenShift `Route` with edge termination. `openshiftRoutes.core` and `openshiftRoutes.api` exist
   too and are off: the plugin and the agent reach the core inside the cluster. Both HTTPRoute and `Ingress` are still
   available ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#exposure)).
 - **`gate.unknownClusterScopedTier: 3`**: a changed cluster-scoped object whose kind no table names is tier 3 (the product

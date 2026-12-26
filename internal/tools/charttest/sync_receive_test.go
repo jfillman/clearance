@@ -15,7 +15,7 @@ var receiveSet = []string{"--set", "sync.receive.enabled=true",
 func receiveFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, append([]string{"-f", valuesFile("full-values.yaml"), "--set", "sync.receive.limits.maxEntries=50",
-		"--set", "sync.receive.limits.maxBody=65536", "--set", "sync.receive.limits.maxRecords=50", "--set", "sync.receive.limits.maxStreamBody=1048576", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
+		"--set", "sync.receive.limits.maxBodyBytes=65536", "--set", "sync.receive.limits.maxRecords=50", "--set", "sync.receive.limits.maxStreamBodyBytes=1048576", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
 		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}",
 		"--set", "sync.receive.witness.keys=example+00000000+AAAA", "--set", "sync.receive.witness.min=1"}, receiveSet[:2]...)...)
 	out := map[string]bool{}
@@ -60,7 +60,7 @@ func TestSyncReceiverRendersItsSettings(t *testing.T) {
 		t.Error("the api got the receiver's settings")
 	}
 	off := render(t, "-f", valuesFile("sync-receive-values.yaml"), "--set", "sync.receive.enabled=false", "--set", "sync.receive.limits.maxEntries=0",
-		"--set", "sync.receive.limits.maxBody=0", "--set", "sync.receive.limits.maxRecords=0", "--set", "sync.receive.limits.maxStreamBody=0", "--set", "sync.receive.rate.requestsPerSecond=0", "--set", "sync.receive.rate.bytesPerSecond=0",
+		"--set", "sync.receive.limits.maxBodyBytes=0", "--set", "sync.receive.limits.maxRecords=0", "--set", "sync.receive.limits.maxStreamBodyBytes=0", "--set", "sync.receive.rate.requestsPerSecond=0", "--set", "sync.receive.rate.bytesPerSecond=0",
 		"--set", "sync.receive.maxQueue=0", "--set", "sync.receive.refusalInterval=")
 	if strings.Join(kinds(on), ",") != strings.Join(kinds(off), ",") {
 		t.Errorf("the receiver adds objects:\n%v\n%v", kinds(on), kinds(off))
@@ -88,7 +88,7 @@ func TestSyncReceiverRefusals(t *testing.T) {
 		want string
 	}{
 		"a setting with the receiver off": {[]string{"--set", "sync.receive.maxQueue=4"}, "sync.receive.enabled"},
-		"a limit with the receiver off":   {[]string{"--set", "sync.receive.limits.maxBody=65536"}, "sync.receive.enabled"},
+		"a limit with the receiver off":   {[]string{"--set", "sync.receive.limits.maxBodyBytes=65536"}, "sync.receive.enabled"},
 		"no appender and no admin":        {[]string{"--set", "sync.receive.enabled=true"}, "no one could use"},
 		"a provider that is no appender": {[]string{"--set", "sync.receive.enabled=true",
 			"--set-json", `providers=[{"name":"gw","version":"1","principals":["a/b"]}]`}, "no one could use"},

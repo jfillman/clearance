@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if and (include "clearance.directoryOn" .) (not .Values.directory.existingConfigMap) }}
 apiVersion: v1
 kind: ConfigMap

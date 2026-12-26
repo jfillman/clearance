@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: people, identities and the database
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 86 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 77 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -32,8 +32,8 @@ More: [People and other identities](../values.md#people-and-other-identities).
 | `oidc.allowedUsers` | list | `[]`, **you fill it in**, with `oidc.issuer` | 2, sign-in | Who may sign in, by the claim: `*@example.com`. |
 | `oidc.jwksURL` | text | `""`, then `<issuer>/keys` | 2, sign-in | Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`. |
 | `oidc.userClaim` | text | `""`, then `email` | 2, sign-in | The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change. |
-| `oidc.keyRefresh`<br>`foreignCluster.keyRefresh`<br>`githubActions.keyRefresh`<br>`auth.workload.keyRefresh` | duration | `""`, then `5m` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How often this issuer's public keys are read again, 1m to 1h. |
-| `oidc.keyMaxStale`<br>`foreignCluster.keyMaxStale`<br>`githubActions.keyMaxStale`<br>`auth.workload.keyMaxStale` | duration | `""`, then `1h` | 4 with sign-in; 3 with Other clusters, CI sign-in, No ClusterRole | How long the last good keys are used when the issuer does not answer, up to 24h. |
+| `oidc.keyRefresh`<br>`githubActions.keyRefresh`<br>`auth.workload.keyRefresh` | duration | `""`, then `5m` | 4 with sign-in; 3 with CI sign-in, No ClusterRole | How often this issuer's public keys are read again, 1m to 1h. |
+| `oidc.keyMaxStale`<br>`githubActions.keyMaxStale`<br>`auth.workload.keyMaxStale` | duration | `""`, then `1h` | 4 with sign-in; 3 with CI sign-in, No ClusterRole | How long the last good keys are used when the issuer does not answer, up to 24h. |
 
 ## The group directory
 
@@ -48,11 +48,8 @@ More: [The group directory](../../directory.md).
 | `directory.pollSeconds` | number | `""`, then `10` | 2, sign-in | How often the file is read again, in seconds, up to 3600. |
 | `directory.backstage.url` | text | `""`, not used until you set it | 2, sign-in | The address of a Backstage catalog, in place of the file. |
 | `directory.backstage.tokenFile` | text | `""`, then `/var/run/clearance/backstage-token` | 2, sign-in | A token file you mount, in place of the pod's own token. |
-| `directory.backstage.tokenAudience` | text | `""`, then `backstage`, from `backstage.tokenAudience` | 2, sign-in | The audience of the pod's token for the catalog. |
-| `directory.backstage.tokenExpirationSeconds` | number | `0`, then `3600`, from `backstage.tokenExpirationSeconds` | 2, sign-in | How long that token lives, in seconds. |
-| `backstage.url` | text | `""`, not used until you set it | 4, sign-in | Deprecated: use `directory.backstage.url`. |
-| `backstage.tokenAudience` | text | `backstage` | 4, sign-in | Deprecated: use `directory.backstage.tokenAudience`. |
-| `backstage.tokenExpirationSeconds` | number | `3600` | 4, sign-in | Deprecated: use `directory.backstage.tokenExpirationSeconds`. |
+| `directory.backstage.tokenAudience` | text | `""`, then ``backstage`` | 2, sign-in | The audience of the pod's token for the catalog. |
+| `directory.backstage.tokenExpirationSeconds` | number | `0`, then ``3600`` | 2, sign-in | How long that token lives, in seconds. |
 
 ## How a workload is checked
 
@@ -63,7 +60,7 @@ More: [Workload authentication](../../core/decisions-and-auth.md#workload-authen
 | `auth.workload.mode` | text | `tokenreview` | 3, No ClusterRole | `tokenreview` asks the API server about each token. `jwks` checks tokens in the core and needs no ClusterRole. |
 | `auth.workload.issuer` | text | `""`, **you fill it in**, with `auth.workload.mode: jwks` | 3, No ClusterRole | This cluster's service-account issuer, for `jwks`. |
 | `auth.workload.maxTokenAge` | duration | `""`, then `1h` | 3, No ClusterRole | The longest life a token may have, with `jwks`, up to 24h. |
-| `rbac.authDelegator` | true or false | `null`, given with `tokenreview`, not with `jwks` | 3, No ClusterRole | Gives the core and the API the right to ask the API server about tokens. `false`: you give it yourself. |
+| `auth.workload.authDelegator` | true or false | `null`, given with `tokenreview`, not with `jwks` | 3, No ClusterRole | Gives the core and the API the right to ask the API server about tokens. `false`: you give it yourself. |
 
 ## Workloads and jobs from elsewhere
 
@@ -71,11 +68,7 @@ More: [People and other identities](../values.md#people-and-other-identities).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `foreignCluster.issuer` | text | `""`, not used until you set it | 3, Other clusters | The service-account issuer of one other cluster. |
-| `foreignCluster.cluster` | text | `""`, **you fill it in**, with `foreignCluster.issuer` | 3, Other clusters | A name for that cluster. It starts its callers' names. |
-| `foreignCluster.serviceAccounts` | list | `[]`, **you fill it in**, with `foreignCluster.issuer` | 3, Other clusters | Which of its service accounts may call. |
-| `foreignCluster.jwksURL` | text | `""`, then `<issuer>/jwks.json` | 3, Other clusters | Where that cluster's public keys are. |
-| `foreignClusters` | list | `[]`, not used until you set it | 3, Other clusters | Several other clusters, each with the same keys as `foreignCluster`. |
+| `foreignClusters` | list | `[]`, not used until you set it | 3, Other clusters | Other clusters whose workloads may call: `{cluster, issuer, serviceAccounts, jwksURL}`. |
 | `githubActions.audience` | text | `""`, not used until you set it | 3, CI sign-in | The audience GitHub Actions jobs ask for. Setting it lets them call. |
 | `githubActions.allowed` | list | `[]`, then `repo:*` | 3, CI sign-in | Which repositories may call, by the token's subject. |
 | `ciIssuers` | list | `[]`, not used until you set it | 3, CI sign-in | Other CI systems, such as GitLab: `{name, issuer, audience, allowed}`. |
@@ -160,6 +153,6 @@ More: [Callers and policy](../values.md#callers-and-policy).
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `authzen.publicURL` | text | `""`, the document is not served | 3, AuthZEN | The https address at which gateways reach the core. The discovery document names it. |
+| `core.authzen.publicURL` | text | `""`, the document is not served | 3, AuthZEN | The https address at which gateways reach the core. The discovery document names it. |
 
 </div>

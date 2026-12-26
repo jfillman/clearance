@@ -60,7 +60,7 @@ kubectl -n "$ns" create secret generic clearance-db-password --from-literal=pass
 kubectl -n "$ns" create secret generic clearance-db \
   --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
 unset pw
-# The clearance token key (signing.existingSecret): a cleared change gets a token, the token goes in the signed grant
+# The clearance token key (token.signingKey.existingSecret): a cleared change gets a token, the token goes in the signed grant
 # feed, and the agent writes a grant only from that feed. A throwaway P-256 key made here.
 keyfile=$(mktemp)
 openssl ecparam -name prime256v1 -genkey -noout -out "$keyfile" 2>/dev/null
@@ -89,7 +89,7 @@ kubectl -n "$ns" apply -f "$here/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 helm install clearance "$CHART" -n "$ns" -f "$values" -f "$here/gate-core-values.yaml" \
-  --set signing.existingSecret=clearance-signing-key \
+  --set token.signingKey.existingSecret=clearance-signing-key \
   --set image.repository="$IMAGE_REPO" --set image.tag="$IMAGE_TAG" --set image.pullPolicy=Never \
   --set api.enabled=true --wait --timeout 5m
 

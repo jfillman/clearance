@@ -16,6 +16,7 @@ verifyPage:
   httpRoute:
     parentRefs: [{name: gateway, namespace: gateway-system}]
     hostnames: [verify.example.com]
-  networkPolicy:
+networkPolicy:
+  verifyPage:
     from:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway-system}}

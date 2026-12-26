@@ -42,7 +42,7 @@ rest of the collector is unchanged.
 
 - **The body.** JSON lines, a JSON array, or one record. A record that holds no audit event (no `auditID`) is refused with 400 for
   the whole batch, so a forwarder pointed at the wrong input is seen at once, not acknowledged and ignored.
-- **Authentication.** Mutual TLS, as for the webhook: a client certificate that chains to the CA in `ca.crt` of `webhook.tlsSecret`
+- **Authentication.** Mutual TLS, as for the webhook: a client certificate that chains to the CA in `ca.crt` of `webhook.tls.existingSecret`
   and names an entry of `webhook.allowedClients` (its common name or a DNS SAN). A client with no certificate fails the handshake; one
   with a certificate that chains but names another identity gets 403.
 - **Acknowledged after durable.** 200 only after the fsynced append, 503 and `Retry-After` otherwise, as for the webhook.

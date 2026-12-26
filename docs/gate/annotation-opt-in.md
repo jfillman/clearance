@@ -238,8 +238,8 @@ plugin:
   name: clearance
   parameters:
     - {name: sources, string: '<the original spec.source(s) as a JSON array, unchanged>'}
-    - {name: app, string: <the label `labels.app` names, else the Application's name>}
-    - {name: env, string: <the label `labels.env` names, else the agent's environment>}
+    - {name: app, string: <the label `applicationLabels.app` names, else the Application's name>}
+    - {name: env, string: <the label `applicationLabels.env` names, else the agent's environment>}
     - {name: cluster, string: <the agent's cluster>}
     - {name: clusterScopedKinds, string: '!Cluster,Composition'}   # only when the cluster's discovery differs from the plugin's rules
 ```
@@ -269,14 +269,14 @@ log): a source that already uses a plugin; an Application already on the plugin 
 halves" below); an Application outside the agent's `--projects` (never read into the opt-in at all); an Application whose
 `spec.destination` is not this cluster (a `server` other than `https://kubernetes.default.svc`, a `name` other than `in-cluster`);
 an Application whose destination namespace is not one the agent is configured for (`--optin-namespaces`, the chart's
-`protectedNamespaces`: it could never be labelled, and its unlabel could never be done); an Application whose environment label (`labels.env`)
+`protectedNamespaces`: it could never be labelled, and its unlabel could never be done); an Application whose environment label (`applicationLabels.env`)
 disagrees with its namespace's `clearance.hangar.io/environment` label; no destination namespace; an app, environment or cluster name that is not a DNS label (the plugin
 requires one; the pair is left out of the report too, because the core would refuse the whole report); every source a chart from
 a repository; discovery never read; a parent that would fight (below). An Application that is `blocked` is still reported as a
 protected pair: protection is not withheld because the switch was (an Application whose environment is ambiguous cannot name a pair
 and is left out of the report).
 
-**The environment an Application is cleared under.** The Application's own environment label (`labels.env`) cannot choose it: whoever can label an
+**The environment an Application is cleared under.** The Application's own environment label (`applicationLabels.env`) cannot choose it: whoever can label an
 Application could pick a laxer environment, and its tree would be cleared under that policy and merged into a namespace the operator thinks
 is prod. For an opted-in Application the environment is its **configured destination namespace's** `clearance.hangar.io/environment` label,
 and when that namespace has none, **the agent's `--environment`** (the chart's `environment`). An Application whose own label differs from that is

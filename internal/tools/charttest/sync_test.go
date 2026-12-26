@@ -12,7 +12,7 @@ func syncFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, "-f", valuesFile("full-values.yaml"), "--set", "sync.send.enabled=true", "--set", "sync.send.url=https://receiver.example.test",
 		"--set", "sync.send.stream=site-a", "--set", "sync.send.audience=receiver.example.test", "--set", "sync.send.cursorFile=/var/lib/clearance/sync/cursor",
-		"--set", "sync.send.maxRecords=100", "--set", "sync.send.maxBody=1048576", "--set", "sync.send.maxRecordBytes=131072", "--set", "sync.send.interval=10s", "--set", "sync.send.maxBackoff=5m")
+		"--set", "sync.send.maxRecords=100", "--set", "sync.send.maxBodyBytes=1048576", "--set", "sync.send.maxRecordBytes=131072", "--set", "sync.send.interval=10s", "--set", "sync.send.maxBackoff=5m")
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
 		if strings.HasPrefix(k, "CLEARANCE_SYNC_SEND") {
@@ -135,7 +135,7 @@ func TestSyncSenderRefusals(t *testing.T) {
 // plain quote rendered 1048576 as "1.048576e+06", which the core's integer parser refuses, so the core would not start.
 func TestSyncSenderSizesFromAValuesFileStayIntegers(t *testing.T) {
 	f := t.TempDir() + "/sizes.yaml"
-	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxRecords: 1000\n    maxRecordBytes: 131072\n    maxBody: 1048576\n"), 0o600); err != nil {
+	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxRecords: 1000\n    maxRecordBytes: 131072\n    maxBodyBytes: 1048576\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e := env(container(t, find(render(t, "-f", valuesFile("sync-values.yaml"), "-f", f), "Deployment", "t-clearance-core")))
@@ -150,11 +150,11 @@ func TestSyncSenderSizesFromAValuesFileStayIntegers(t *testing.T) {
 // A fractional size is refused at render, not truncated to a smaller limit than the one written.
 func TestSyncSenderRefusesAFractionalSize(t *testing.T) {
 	f := t.TempDir() + "/frac.yaml"
-	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxBody: 1048576.5\n"), 0o600); err != nil {
+	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxBodyBytes: 1048576.5\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stderr, err := helm(t, "-f", valuesFile("sync-values.yaml"), "-f", f)
-	if err == nil || !strings.Contains(stderr, "sync.send.maxBody must be a whole number") {
-		t.Fatalf("want a refusal naming sync.send.maxBody, got %v: %s", err, stderr)
+	if err == nil || !strings.Contains(stderr, "sync.send.maxBodyBytes must be a whole number") {
+		t.Fatalf("want a refusal naming sync.send.maxBodyBytes, got %v: %s", err, stderr)
 	}
 }

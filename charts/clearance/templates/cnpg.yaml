@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.cnpg.enabled }}
 # Clearance's database: one CloudNativePG Cluster. CNPG creates the database and its owner and writes the owner's
 # DSN to <name>-app (key uri), which the core reads as CLEARANCE_DSN; no credential is written by hand.

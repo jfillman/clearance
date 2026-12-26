@@ -16,6 +16,8 @@ image:
   repository: ""
   # Empty: v plus the chart's appVersion (the image's release tag).
   tag: ""
+  # sha256:... of the image index. When set it is used instead of the tag (pin by digest in production).
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ""
@@ -78,10 +80,10 @@ trail:
 
 # The buckets whose data events are assessed (state, artifact, secrets) and the rules that must be enabled.
 dataBuckets: []
-rules: [observe-aws-cloudtrail, observe-aws-config]
+eventRules: [observe-aws-cloudtrail, observe-aws-config]
 # Beta. The regions that hold these rules and an AWS Config recorder: every rule must be enabled, and a recorder recording, in
 # each of them. Empty: region alone. One queue is drained, so the rules of the other regions forward to the bus in region.
-ruleRegions: []
+eventRuleRegions: []
 # Evaluate the second wave too (VPC routing, Secrets Manager, Lambda configuration, EKS access, RDS).
 secondWave: false
 # How long an event waits for its Config item and for the apply outcome that clears it. Longer than the longest apply.
@@ -95,7 +97,7 @@ workspaces: []
 untracedEvery: 30m
 driftEvery: 24h
 
-# The collector's rule set (clearance.observe-rules/v1), rendered from files/observe-rules.yaml. rules_bundle, when set,
+# The collector's rule set (clearance.observe-rules/v1), rendered from files/observe-rules.yaml. ruleset.override, when set,
 # replaces it whole.
 ruleset:
   name: observe-aws
@@ -106,10 +108,9 @@ ruleset:
   ssoAdminRoles: []
   # Account ids governed (fnmatch). Empty: [.Values.account].
   governedAccounts: []
-
-# A complete rule set bundle (clearance.observe-rules/v1) that replaces the one rendered from ruleset.* whole. Empty: the
-# rendered one.
-rules_bundle: ""
+  # A complete rule set bundle (clearance.observe-rules/v1) that replaces the one rendered from ruleset.* whole. Empty: the
+  # rendered one.
+  override: ""
 
 # TLS to the core and the api (coreURL and apiURL as https; docs/tls.md). A private CA (cert-manager's own, or a cluster CA) is a ConfigMap in this namespace with the CA
 # certificate under key caKey; name it here and it is mounted and read as CLEARANCE_CA_FILE. Empty: the system roots only.

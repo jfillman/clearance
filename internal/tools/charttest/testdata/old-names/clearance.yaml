@@ -1,0 +1,72 @@
+# Every old setting name of charts/clearance (docs/deprecations.md), each set away from its default. names_test.go renders it
+# beside the same values under the new names. Example names only.
+audience: other-audience
+signing:
+  existingSecret: old-signing-key
+  key: old.pem
+agents:
+  configMap: old-agents
+foreignCluster:
+  issuer: https://single.example.test
+  cluster: single
+  serviceAccounts: ["team/caller"]
+  jwksURL: https://single.example.test/openid/v1/jwks
+  keyRefresh: 3m
+  keyMaxStale: 45m
+backstage:
+  url: http://backstage.example.test:7007
+  tokenAudience: old-backstage
+  tokenExpirationSeconds: 700
+authzen:
+  publicURL: https://authzen.example.test
+rbac:
+  authDelegator: false
+route:
+  core:
+    enabled: true
+    host: core.apps.example.test
+    annotations: {example.test/a: "1"}
+    tls:
+      certificate: not-a-real-certificate
+  web:
+    enabled: true
+vocabulary:
+  gateOutsideGroups: ["group:default/outside"]
+  gateOwnerFallback: group:default/owner
+  gateReleaseStamps: ["/metadata/labels/example"]
+  approverAliases: ["a=b"]
+  automationSubjects: ["robot:*"]
+  automationIssuers: ["https://robots.example.test*"]
+slack:
+  publicUrl: https://slack.example.test
+  webUrl: https://web.example.test/changes/{id}
+attestation:
+  rekorUrl: https://rekor.example.test
+  keyless:
+    fulcioUrl: https://fulcio.example.test
+api:
+  attest:
+    rekorUrl: https://public-rekor.example.test
+  definitionsInterval: 45
+grc:
+  vanta:
+    baseUrl: https://vanta.example.test
+web:
+  clientID: old-web
+verifyPage:
+  networkPolicy:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway-system}}
+  route:
+    enabled: true
+    host: verify.apps.example.test
+sync:
+  send:
+    maxBody: 1048576
+  receive:
+    limits:
+      maxBody: 2097152
+      maxStreamBody: 8388608
+extauthz:
+  tls:
+    secretName: old-extauthz-tls

@@ -94,7 +94,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
        gated controller's writes included. Only an image.tag that is a version ([v]X.Y or [v]X.Y.Z, with or without a -suffix) says
        which release it is; any other tag, or one with a digest, is taken as the operator's own. An empty tag is this chart's release. */ -}}
 {{- $tag := toString (default "" .Values.image.tag) -}}
-{{- if and $ge.enabled $needsList (regexMatch "^v?[0-9]+[.][0-9]+([.][0-9]+)?(-[0-9A-Za-z.-]+)?$" $tag) -}}
+{{- if and $ge.enabled $needsList (not .Values.image.digest) (regexMatch "^v?[0-9]+[.][0-9]+([.][0-9]+)?(-[0-9A-Za-z.-]+)?$" $tag) -}}
 {{- $part := splitList "." (first (splitList "-" (trimPrefix "v" $tag))) -}}
 {{- if and (eq (atoi (index $part 0)) 0) (lt (atoi (index $part 1)) 77) -}}
 {{- fail (printf "%s: requireGrant: true with grantExpiry.enabled needs the agent image of 0.77.0 or later, and image.tag is %s: that webhook reads the list of controllers as one name, matches none of them and checks no expiry. Leave image.tag empty (the chart's own release) or raise it" $v $tag) -}}
@@ -287,7 +287,7 @@ plugin name these keys under it. */ -}}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
 {{- end -}}
-{{- /* The plugin's and the wait Job's image references for NOTES: (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") */ -}}
+{{- /* The plugin's and the wait Job's image references for NOTES: (dict "ctx" $ "image" .Values.notes.cmpImage "name" "clearance-cmp") */ -}}
 {{- define "agent.extraImage" -}}
 {{- $r := include "agent.repo" (dict "ctx" .ctx "repo" .image.repository "name" .name) -}}
 {{- if .image.digest -}}{{ $r }}@{{ .image.digest }}{{- else -}}{{ $r }}:{{ .image.tag | default (printf "v%s" .ctx.Chart.AppVersion) }}{{- end -}}
@@ -301,4 +301,14 @@ plugin name these keys under it. */ -}}
 {{- $p := regexFind "[0-9]+$" $v | atoi -}}
 {{- if or (lt $p 1) (gt $p 65535) }}{{ fail (printf "metricsListen %q: the port must be from 1 to 65535" $v) }}{{ end -}}
 {{- $p -}}
+{{- end -}}
+{{- /* The image: by image.digest when set, else by tag (which may itself carry a digest). */ -}}
+{{- define "agent.image" -}}
+{{- $repo := include "agent.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-argocd-agent") -}}
+{{- if .Values.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) -}}{{- fail "image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (toString (.Values.image.tag | default (printf "v%s" .Chart.AppVersion))) -}}
+{{- end -}}
 {{- end -}}

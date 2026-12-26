@@ -1,3 +1,4 @@
+{{ include "clearance.values" . -}}
 Clearance {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 
   core: http://{{ include "clearance.coreName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}   (one replica: the one writer)
@@ -12,7 +13,7 @@ NOTE: clearance-otel CAN READ EVERY EVIDENCE RECORD, which names people and what
       anything else there. Guard that account and its image (docs/core/otel.md).
 {{- end }}
 
-Callers authenticate with a projected service-account token for the audience "{{ .Values.audience }}".
+Callers authenticate with a projected service-account token for the audience "{{ .Values.auth.workload.audience }}".
 {{- if not .Values.providers }}
 
 WARNING: no providers are registered (values: providers), so nobody may evaluate or record.
@@ -27,11 +28,6 @@ NOTE: the api uses the core's database credentials (opened read-only). Prefer a 
 {{- if not (or (include "clearance.backstage" . | fromYaml).url (include "clearance.directoryOn" .)) }}
 NOTE: no directory.backstage.url and no directory file, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
 {{- end }}
-{{- if include "clearance.backstageDeprecated" . }}
-DEPRECATED: backstage.url, backstage.tokenAudience and backstage.tokenExpirationSeconds are now directory.backstage.url,
-            directory.backstage.tokenAudience and directory.backstage.tokenExpirationSeconds.
-            The old names still work until their removal (docs/deprecations.md, D-backstage-values).
-{{- end }}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}
 {{- if or (kindIs "string" .Values.ledger.key) .Values.ledger.existingSecret }}
 DEPRECATED: ledger.existingSecret is now ledger.key.existingSecret, and a string ledger.key is now ledger.key.item. The old
@@ -40,6 +36,9 @@ DEPRECATED: ledger.existingSecret is now ledger.key.existingSecret, and a string
 {{- if and .Values.ledger.enabled (eq $lk.source "minted") }}
 NOTE: the core makes the ledger's log key and keeps its private half as a Secret in {{ .Release.Namespace }} (a namespaced Role lets it).
       The cluster must encrypt Secrets at rest. The public keys are served at GET /v1/ledger/keys.
+{{- end }}
+{{- with include "clearance.renamed" . }}
+DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
 {{- end }}
 Product domain: {{ include "clearance.productDomain" . }}{{ if eq (include "clearance.productDomain" .) (include "clearance.legacyDomain" .) }} (the legacy names){{ end }}. Set the same value on the agent and observe-k8s charts.
 

@@ -80,6 +80,7 @@ def release_tag(root):
     return "v" + version.lstrip("v") if version else "main"
 
 
+NAMES_SINCE = (0, 79, 0)  # the first chart with the setting names the pages use (docs/deprecations.md)
 REGISTRY = "ghcr.io/jfillman"  # where a release's images and charts are published; one place to change it
 # A known name, a typo or a spacing variant ({{clearance_tag}}, {{ clearance tag }}, {{ clearance_ tag }}): any {{ }}
 # whose first word starts with "clearance" and no letter follows it ({{ steps.hold.outputs.clearance }} is not ours).
@@ -196,6 +197,20 @@ def here_text(config, meta):
 
 def on_startup(command=None, dirty=None, **kwargs):
     _state["pages"] = []
+
+
+def names_notice(tag):
+    """The released chart version, while it does not know the setting names the pages use; else ''. The site is built
+    from main, so it can be ahead of the latest release (docs-release.yaml builds it again after each release)."""
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+    return tag[1:] if m and tuple(map(int, m.groups())) < NAMES_SINCE else ""
+
+
+def on_config(config, **kwargs):
+    # overrides/main.html draws it at the top of every page.
+    config["extra"]["clr_names_released"] = names_notice(release_tag(Path(config["config_file_path"]).parent))
+    config["extra"]["clr_names_since"] = ".".join(map(str, NAMES_SINCE))
+    return config
 
 
 def on_pre_build(config=None, **kwargs):
