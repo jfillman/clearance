@@ -13,6 +13,84 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-26
+
+### Breaking
+
+- The App's deployment protection rule rejects a commit whose clearance has ended (7 days after it was cleared, by default) when
+  Clearance knows that another version runs there. The version that runs can be deployed again at any time. What runs is known
+  from the deployment outcomes a workflow reports ([docs/provenance-app.md](docs/provenance-app.md),
+  [upgrade note](docs/upgrade/notes-by-release.md#deployment-waits-for-every-change)).
+
+- **A GitHub deployment is answered from every change of its commit.** The App's deployment protection rule approves a run when all
+  changes of the commit for the environment are cleared: one that is denied, expired, superseded, degraded or an
+  exception rejects the run, and one that holds makes it wait. The comment on the run names the changes that block. To
+  deploy two applications of one repository apart, give each its own GitHub environment.
+  A pushed commit whose tree was already cleared for another commit is answered from that change. A Terraform plan registered
+  again from another commit counts for that commit too, and only for the application, environment and cluster it was
+  registered for ([docs/provenance-app.md](docs/provenance-app.md),
+  [upgrade note](docs/upgrade/notes-by-release.md#deployment-waits-for-every-change)).
+
+### Added
+
+- `image.digest` in the `clearance-argocd-agent`, `clearance-observe-k8s` and `clearance-observe-aws` charts pins the image
+  by digest, as in the clearance chart. When set it is used instead of the tag. Default empty.
+
+- Each approval says whether the approver's name could be compared with the people behind the change, for the rule against
+  clearing your own change: `own_change_check` is `compared`, `not-comparable` or `no-person`. It is on the approval in the
+  API (contract revisions: core 1.8.0, clearance-api 1.9.0), in the packet, and in the records that list the approvals
+  (evidence schema revision 18): `deploy.clear`, and on a cleared change the GitHub App's `deploy.request` and
+  `deploy.answer`. `clearance changes show` and the packet's PDF print a line when the names were not compared. Who may clear
+  does not change, and the clearance token does not have the field. An approval recorded by an older release has none
+  ([people.md](docs/gate/people.md#own-change-check)).
+
+### Changed
+
+- An object with 400 or more changed fields, or a change with 4,000 or more changed files (agent definitions excepted), is now
+  tier 3 and needs two people. A registration lists no more than that, so a full list counts as not complete. The reason is `fields>=400` or `paths>=4000`
+  ([tiers](docs/start/tiers-and-approvals.md),
+  [upgrade note](docs/upgrade/notes-by-release.md#full-lists-of-fields)).
+
+- When policy clears a change that already had an approval, an approval by somebody who has since become an author of the
+  change no longer appears in the clearance token or in the `deploy.clear` record. The change is cleared as before
+  ([people.md](docs/gate/people.md#own-change-check)).
+
+### Deprecated
+
+- **Many chart settings have new names**, in the clearance, agent and observer charts: for example `audience` is now
+  `auth.workload.audience`, `signing` is `token.signingKey` and `route` is `openshiftRoutes`. You do not have to change
+  anything to upgrade: each old name works until the next major version of its chart, and the chart's notes list the ones
+  you use. Upgrade before you rename, because older charts refuse the new names.
+  [The whole list](docs/upgrade/notes-by-release.md#setting-names)
+
+### Fixed
+
+- A workflow run that is run again gets an answer of its own from the App's deployment protection rule, judged on the changes as
+  they are then ([docs/provenance-app.md](docs/provenance-app.md)).
+
+- `clearance gate drift` (experimental) no longer reports a cleared change as drift when the runner's clock and the core's differ:
+  it orders the applied changes by the core's record number and time. This also works after the core is restored from a
+  backup. `clearance gate report` no longer files an `untraced-apply` exception for that reason. When something differs,
+  `drift` now waits 30 seconds for an apply that is not reported yet; the wait needs 40 seconds of `--timeout`. A hand edit
+  that `drift` reads and a cleared apply then overwrites is now reported. `hold` and the first `drift` run now read the
+  applied changes too, with the same right as `report`. Without it `hold` warns and goes on, and the first `drift` run exits 1
+  and writes no baseline. [The docs](docs/cli-gate.md#readback-and-drift-sdk-11-experimental) name two cases in which a
+  change can still be left out (#679).
+
+- `clearance gate drift`, `clearance gate report` and `clearance gate run` (readback, experimental): the baseline and the
+  inventory under `--dir` now name the kind, scope and environment they are of. `drift` on a baseline of another kind or
+  target exits 2, names both, does not read the target and writes nothing. Before, it reported drift that was none and
+  replaced the baseline. `report` with an inventory of another kind records the outcome, compares nothing and exits 1; the readback is
+  on record as failed with `inventory-missing`. Files of an older gate are used as before (#743).
+
+- **A core that lost its database connection for a while now also catches up on which version each target runs.** It matters
+  only when a core before 0.78.0 recorded an outcome in that time. Until now the newer core learned of it at its next start,
+  and until then it could let the token of a running version lapse.
+
+- **`clearance web` embeds clearance-ui 0.5.0** (before: 0.4.0). The Clearances page no longer counts an approval that the core
+  set aside, so it names who is still missing, and a change's detail marks such an approval as not counting, with the
+  reason. The core counted correctly before; only the page was wrong. No API, chart value or flag changes.
+
 ## [0.78.0] - 2026-12-25
 
 0.77.0 has images and charts, but no GitHub release and none of the files attached to one. Go from 0.76.1 straight to 0.78.0,

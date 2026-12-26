@@ -15,7 +15,7 @@ func chartValue(id, chart, old, replacement string) Item {
 		Replacement:  replacement,
 		DeprecatedIn: "v0.79.0",
 		DeprecatedOn: time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
-		RemoveAfter:  time.Date(2027, 3, 26, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC),
 	}
 }
 
