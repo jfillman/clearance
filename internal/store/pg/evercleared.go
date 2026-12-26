@@ -53,23 +53,51 @@ const defaultBackfillBatch = 500
 var backfillPause = 20 * time.Millisecond
 
 type backfill struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	cancel  context.CancelFunc
+	done    chan struct{} // closed when the backfills of the start have ended
+	stopped chan struct{} // closed when the goroutine has ended
+	// wake asks for clearance_last_applied again; Open makes it. due, held by s.mu, is a wake not yet given.
+	wake chan struct{}
+	due  bool
 }
 
-// startBackfill backfills ever_cleared, then clearance_last_applied (lastapplied.go), in the background, from Open. Nothing waits for it: until a row is done LatestModel
-// reads the chain for it.
+// startBackfill backfills ever_cleared, then clearance_last_applied (lastapplied.go), in the background, from Begin. Nothing
+// waits for it: until a row is done LatestModel reads the chain for it. The goroutine then sleeps until the core has taken
+// the writer lock again (refill), or until Close.
 func (s *Store) startBackfill() {
 	if s.opt.everClearedOff && s.opt.lastAppliedOff {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.fill.cancel, s.fill.done = cancel, make(chan struct{})
+	s.fill.cancel, s.fill.done, s.fill.stopped = cancel, make(chan struct{}), make(chan struct{})
 	go func() {
-		defer close(s.fill.done)
+		defer close(s.fill.stopped)
 		_, _ = s.BackfillEverCleared(ctx) // logged; never fatal
 		s.fillLastApplied(ctx)
+		close(s.fill.done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.fill.wake:
+				s.fillLastApplied(ctx)
+			}
+		}
 	}()
+}
+
+// refill fills clearance_last_applied again, in the background, when the core has taken the writer lock again: the core that
+// held it meanwhile may have been one that does not write the table. ensureWriter calls it, with s.mu held, only once the
+// chain has verified, so a core that finds it damaged writes nothing more. It never blocks.
+func (s *Store) refill() {
+	if !s.fill.due {
+		return
+	}
+	s.fill.due = false
+	select {
+	case s.fill.wake <- struct{}{}:
+	default: // one is waiting already
+	}
 }
 
 // stopBackfill cancels a backfill in progress (the batch in flight rolls back; the next start goes on from there) and
@@ -80,7 +108,7 @@ func (s *Store) stopBackfill() {
 	}
 	s.fill.cancel()
 	select {
-	case <-s.fill.done:
+	case <-s.fill.stopped:
 	case <-time.After(5 * time.Second):
 	}
 }

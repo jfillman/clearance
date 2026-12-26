@@ -4,9 +4,9 @@ package pg
 // transaction of the deploy.outcome that moves it. It is a table of its own and not a field of the change's record, which
 // clearance-api serves as it is stored.
 //
-// A core before this migration wrote no rows. The core fills them in the background after each start, from the changes'
-// outcomes and the chain's deploy.outcome records; the scan also finds what a core of an earlier release recorded after a
-// rollback. Until a target has its row, its running version is treated as before: its token ends at the horizon, and
+// A core before this migration wrote no rows. The core fills them in the background after each start, and after it has taken
+// the writer lock again, from the changes' outcomes and the chain's deploy.outcome records; the scan also finds what a core of
+// an earlier release recorded meanwhile, or after a rollback. Until a target has its row, its running version is treated as before: its token ends at the horizon, and
 // gate.Service.RecoverLapsed gives it back once the row says that it was applied in time.
 
 import (

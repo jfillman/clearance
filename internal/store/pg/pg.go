@@ -419,6 +419,7 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.Reader.opt.lastAppliedOff = true
 	}
 	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
+	s.fill.wake = make(chan struct{}, 1)
 	if err := s.migrate(ctx, list, opt.CoreVersion); err != nil {
 		s.conn.Close(context.Background())
 		return nil, err
@@ -712,6 +713,7 @@ func (s *Store) ensureWriter(ctx context.Context) error {
 		}
 		s.stale = true
 		s.syncFill.nudge() // the core that held the lock meanwhile may have been one that does not write the stream index
+		s.fill.due = true
 	}
 	if !s.stale {
 		return nil
@@ -724,6 +726,7 @@ func (s *Store) ensureWriter(ctx context.Context) error {
 	s.committed = cp
 	s.headMu.Unlock()
 	s.stale = false
+	s.refill()
 	return nil
 }
 
