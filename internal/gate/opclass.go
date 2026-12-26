@@ -110,7 +110,7 @@ func OperationalClasses(c *Change, pol Policy) []string {
 			if ch.Op == "unchanged" {
 				continue
 			}
-			if ch.Op == "changed" && len(ch.Fields) > 0 && allMetadata(ch.Fields) {
+			if ch.Op == "changed" && len(ch.Fields) > 0 && allMetadata(ch.Fields) && !fieldsFull(ch) {
 				continue // a release stamp or metadata only: no change to the object
 			}
 			add(orFallback(kindClasses(ch)))
@@ -124,6 +124,9 @@ func OperationalClasses(c *Change, pol Policy) []string {
 				}
 			}
 		}
+	}
+	if len(c.Paths) >= MaxPaths {
+		add(opMap.Fallback) // a full list counts as not complete: never "none"
 	}
 	for _, p := range c.Paths {
 		if globs(p, pol.NonruntimePaths) {

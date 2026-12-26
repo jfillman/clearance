@@ -84,7 +84,7 @@ func whyTier(c *gate.Change) string {
 			parts = append(parts, fmt.Sprintf("and %d more", len(c.Reasons)-3))
 			break
 		}
-		parts = append(parts, fmt.Sprintf("`%s` (%s)", mrkdwn(clip(r.Subject, 80)), mrkdwn(clip(r.Rule, 60))))
+		parts = append(parts, fmt.Sprintf("`%s` (%s)", mrkdwn(clip(r.Subject, 240)), mrkdwn(clip(r.Rule, 60))))
 	}
 	return strings.Join(parts, ", ")
 }

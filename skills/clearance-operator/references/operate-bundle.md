@@ -793,6 +793,9 @@ The tier says how much attention a change needs. It is computed from the rendere
 writes. Tier 1 means **400 changed lines or fewer**; a bigger image bump is tier 2 (`lines>400`). The tier 2 and 3 holds
 last 7 days by default.
 
+A registration lists at most 400 changed fields for each object and 4,000 changed files. A full list counts as not complete, so the
+change is tier 3 (`fields>=400`, `paths>=4000`). Look at the Git diff before you clear it.
+
 | Tier | Covers | Cleared by |
 |---|---|---|
 | 0 | docs, tests, labels | policy, when the render is ok |
