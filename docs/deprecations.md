@@ -48,42 +48,42 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 | `D-backstage-values` | The clearance chart values `backstage.url`, `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` | `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([directory.md](directory.md)); the new value wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-wait-job-fixed-name` | The wait Job's single fixed name `clearance-awaiting-approval`, still accepted by the `job-controller-wait-job` rule of the `clearance-observe-k8s` chart (`files/observe-rules.yaml`) | The per-Application name `clearance-awaiting-approval-<suffix>`, which the wait Job has had since v0.71.0; the rule already accepts it | v0.74.0 | v0.76.0, and not before 2027-03-16 |
 | `D-legacy-gate-keys` | The gate's labels and annotations under the legacy product domain's prefix, read at `domainMigration.step: 3`: the namespace labels `/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected` label, and observe-k8s's own annotations (`observe-k8s.<legacy domain>/...`). Every reader still accepts them; the agent and the grant-expiry webhook log the first such read and count each one, and the admission policies keep a namespace labelled only under the legacy prefix protected ([product-domain.md](product-domain.md#the-migration-of-a-running-install)) | The same keys under the product domain: `<domain>/protected`, `<domain>/protect`, ... (writers use them alone from step 3) | v0.76.0 | v1.1.0 (the first minor release after v1.0.0, so every 1.0.x release reads them), and not before 2027-03-22 |
-| `D-values-audience` | The `clearance` chart value `audience` | `auth.workload.audience` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-signing` | The `clearance` chart value `signing` | `token.signingKey`; a mix that gives another Secret or key stops the render | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agents` | The `clearance` chart value `agents` | `agentDefinitions` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-foreign-cluster` | The `clearance` chart value `foreignCluster` | An entry of `foreignClusters`; needs https addresses and restarts the core; while the old block is set it works as before, beside the list | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-authzen` | The `clearance` chart value `authzen` | `core.authzen` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-rbac` | The `clearance` chart value `rbac` | `auth.workload.authDelegator` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-route` | The `clearance` chart value `route` | `openshiftRoutes` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-gate-outside-groups` | The `clearance` chart value `vocabulary.gateOutsideGroups` | `gate.outsideGroups` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-gate-owner-fallback` | The `clearance` chart value `vocabulary.gateOwnerFallback` | `gate.ownerFallback` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-gate-release-stamps` | The `clearance` chart value `vocabulary.gateReleaseStamps` | `gate.releaseStamps` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-approver-aliases` | The `clearance` chart value `vocabulary.approverAliases` | `gate.approverAliases` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-automation-subjects` | The `clearance` chart value `vocabulary.automationSubjects` | `gate.automationSubjects` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-vocabulary-automation-issuers` | The `clearance` chart value `vocabulary.automationIssuers` | `gate.automationIssuers` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-slack-public-url` | The `clearance` chart value `slack.publicUrl` | `slack.publicURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-slack-web-url` | The `clearance` chart value `slack.webUrl` | `slack.webURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-attestation-rekor-url` | The `clearance` chart value `attestation.rekorUrl` | `attestation.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-api-attest-rekor-url` | The `clearance` chart value `api.attest.rekorUrl` | `api.attest.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-attestation-keyless-fulcio-url` | The `clearance` chart value `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-grc-vanta-base-url` | The `clearance` chart value `grc.vanta.baseUrl` | `grc.vanta.baseURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-web-client-id` | The `clearance` chart value `web.clientID` | `web.clientId` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-api-definitions-interval` | The `clearance` chart value `api.definitionsInterval` | `api.definitionsSeconds` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-verify-page-network-policy-from` | The `clearance` chart value `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-verify-page-route` | The `clearance` chart value `verifyPage.route` | `verifyPage.openshiftRoute` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-sync-send-max-body` | The `clearance` chart value `sync.send.maxBody` | `sync.send.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-sync-receive-limits-max-body` | The `clearance` chart value `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-sync-receive-limits-max-stream-body` | The `clearance` chart value `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-extauthz-tls-secret-name` | The `clearance` chart value `extauthz.tls.secretName` | `extauthz.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agent-labels` | The `clearance-argocd-agent` chart value `labels` | `applicationLabels` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agent-annotations` | The `clearance-argocd-agent` chart value `annotations` | `applicationAnnotations` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agent-issuer` | The `clearance-argocd-agent` chart value `issuer` | `tokenIssuer` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agent-cmp-image` | The `clearance-argocd-agent` chart value `cmpImage` | `notes.cmpImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-agent-wait-image` | The `clearance-argocd-agent` chart value `waitImage` | `notes.waitImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-observe-k8s-webhook-tls-secret` | The `clearance-observe-k8s` chart value `webhook.tlsSecret` | `webhook.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-observe-aws-rules` | The `clearance-observe-aws` chart value `rules` | `eventRules` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-observe-aws-rule-regions` | The `clearance-observe-aws` chart value `ruleRegions` | `eventRuleRegions` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
-| `D-values-observe-aws-rules-bundle` | The `clearance-observe-aws` chart value `rules_bundle` | `ruleset.override` | v0.79.0 | The next major version of the chart, and not before 2027-03-25 |
+| `D-values-audience` | The `clearance` chart value `audience` | `auth.workload.audience` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-signing` | The `clearance` chart value `signing` | `token.signingKey`; a mix that gives another Secret or key stops the render | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agents` | The `clearance` chart value `agents` | `agentDefinitions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-foreign-cluster` | The `clearance` chart value `foreignCluster` | An entry of `foreignClusters`; needs https addresses and restarts the core; while the old block is set it works as before, beside the list | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-authzen` | The `clearance` chart value `authzen` | `core.authzen` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-rbac` | The `clearance` chart value `rbac` | `auth.workload.authDelegator` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-route` | The `clearance` chart value `route` | `openshiftRoutes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-outside-groups` | The `clearance` chart value `vocabulary.gateOutsideGroups` | `gate.outsideGroups` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-owner-fallback` | The `clearance` chart value `vocabulary.gateOwnerFallback` | `gate.ownerFallback` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-release-stamps` | The `clearance` chart value `vocabulary.gateReleaseStamps` | `gate.releaseStamps` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-approver-aliases` | The `clearance` chart value `vocabulary.approverAliases` | `gate.approverAliases` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-automation-subjects` | The `clearance` chart value `vocabulary.automationSubjects` | `gate.automationSubjects` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-automation-issuers` | The `clearance` chart value `vocabulary.automationIssuers` | `gate.automationIssuers` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-slack-public-url` | The `clearance` chart value `slack.publicUrl` | `slack.publicURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-slack-web-url` | The `clearance` chart value `slack.webUrl` | `slack.webURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-attestation-rekor-url` | The `clearance` chart value `attestation.rekorUrl` | `attestation.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-api-attest-rekor-url` | The `clearance` chart value `api.attest.rekorUrl` | `api.attest.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-attestation-keyless-fulcio-url` | The `clearance` chart value `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-grc-vanta-base-url` | The `clearance` chart value `grc.vanta.baseUrl` | `grc.vanta.baseURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-web-client-id` | The `clearance` chart value `web.clientID` | `web.clientId` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-api-definitions-interval` | The `clearance` chart value `api.definitionsInterval` | `api.definitionsSeconds` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-verify-page-network-policy-from` | The `clearance` chart value `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-verify-page-route` | The `clearance` chart value `verifyPage.route` | `verifyPage.openshiftRoute` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-send-max-body` | The `clearance` chart value `sync.send.maxBody` | `sync.send.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-receive-limits-max-body` | The `clearance` chart value `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-receive-limits-max-stream-body` | The `clearance` chart value `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-extauthz-tls-secret-name` | The `clearance` chart value `extauthz.tls.secretName` | `extauthz.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-labels` | The `clearance-argocd-agent` chart value `labels` | `applicationLabels` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-annotations` | The `clearance-argocd-agent` chart value `annotations` | `applicationAnnotations` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-issuer` | The `clearance-argocd-agent` chart value `issuer` | `tokenIssuer` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-cmp-image` | The `clearance-argocd-agent` chart value `cmpImage` | `notes.cmpImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-wait-image` | The `clearance-argocd-agent` chart value `waitImage` | `notes.waitImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-k8s-webhook-tls-secret` | The `clearance-observe-k8s` chart value `webhook.tlsSecret` | `webhook.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rules` | The `clearance-observe-aws` chart value `rules` | `eventRules` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rule-regions` | The `clearance-observe-aws` chart value `ruleRegions` | `eventRuleRegions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rules-bundle` | The `clearance-observe-aws` chart value `rules_bundle` | `ruleset.override` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
 
 ## Renamed chart values
 
