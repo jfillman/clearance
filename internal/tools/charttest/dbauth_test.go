@@ -114,6 +114,10 @@ func helmDir(t *testing.T, dir string, args ...string) (string, error) {
 // lastRelease is the chart of the previous release (v0.59.0), frozen under testdata, before database.auth existed.
 const lastRelease = "testdata/lastrelease/clearance"
 
+// lastReleaseForeignClusters goes over this chart's ci/full-values.yaml when its render is compared with the last release's:
+// the single foreignCluster block, which the last release's file has and the chart's own file no longer uses.
+const lastReleaseForeignClusters = "testdata/lastrelease-foreign-cluster-values.yaml"
+
 // The default render is byte-identical to the previous release's. Both charts are rendered here, by the same helm, so a
 // difference between helm versions (CI's helm is not the one on a developer's PATH) cannot show up as a chart change. A chart
 // that adds a setting must not change what an install that does not set it renders.
@@ -134,8 +138,8 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 				t.Fatalf("the last release rendered %d bytes", len(old))
 			}
 			args := []string{"-f", valuesFile(name + "-values.yaml")}
-			if name == "full" { // the single foreignCluster block, which the chart's own file no longer uses
-				args = append(args, "-f", "testdata/lastrelease-foreign-cluster-values.yaml")
+			if name == "full" {
+				args = append(args, "-f", lastReleaseForeignClusters)
 			}
 			got, err := helm(t, args...)
 			if err != nil {

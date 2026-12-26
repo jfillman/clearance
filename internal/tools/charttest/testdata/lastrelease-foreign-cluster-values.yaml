@@ -1,4 +1,4 @@
-# Over ci/full-values.yaml, for TestDefaultRenderIsByteIdenticalToTheLastRelease only: the two foreign cluster settings as the
+# Over ci/full-values.yaml, only where its render is compared with the last release's: the two foreign cluster settings as the
 # last release's full values have them. The chart's own file has both clusters in the list; the single block is an old name
 # that keeps its own variables, so its render is compared with the last release here.
 foreignCluster:

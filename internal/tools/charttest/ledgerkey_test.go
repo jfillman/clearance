@@ -22,9 +22,9 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ before, now []string }{
 		"minimal": {previous("minimal-values.yaml"), []string{"-f", valuesFile("minimal-values.yaml")}},
-		"full":    {previous("full-values.yaml"), []string{"-f", valuesFile("full-values.yaml")}},
+		"full":    {previous("full-values.yaml"), []string{"-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters}},
 		// A string ledger.key other than the default is the item (file name) in the Secret, as it always was.
-		"full with a key item": {previous("full-values.yaml", "--set", "ledger.key=my-item"), []string{"-f", valuesFile("full-values.yaml"), "--set", "ledger.key=my-item"}},
+		"full with a key item": {previous("full-values.yaml", "--set", "ledger.key=my-item"), []string{"-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters, "--set", "ledger.key=my-item"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			args := c.now
@@ -47,7 +47,7 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 	}
 	// Negative: the comparison can fail (a changed item is a different render).
 	want, _ := helmDir(t, old, previous("full-values.yaml")...)
-	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "--set", "ledger.key=other-item")
+	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters, "--set", "ledger.key=other-item")
 	if got == want {
 		t.Fatal("a changed key item rendered the same: the comparison cannot fail")
 	}
