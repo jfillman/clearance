@@ -394,6 +394,8 @@ name still works until the next major version of its chart, and renders what it 
 **Upgrade first, rename afterwards.** The chart before 0.79.0 refuses the new names. When you rename, do not leave the old
 name behind: if both are set, the new one wins. In a map with several members, that is decided for each member, and a list
 or a map with names of your own is taken whole. A new name set to its default counts as not set.
+For example, with the old `route.core.enabled: true` still in your file, `openshiftRoutes.core.enabled: false` does not turn the
+route off: remove the old name.
 
 **The signing key is the exception.** If `signing` and `token.signingKey` are both set and would mount another Secret or
 use another key, the chart stops and names both. That includes a half-moved key, such as `token.signingKey.existingSecret`
