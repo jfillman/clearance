@@ -187,7 +187,8 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
 ### Own change check
 
 Each approval says whether the rule above could compare the approver's name with the names behind the change:
-`own_change_check`, on the approval in the API and in the `deploy.clear` record.
+`own_change_check`, on the approval in the API and in the records that list the approvals: `deploy.clear`, and on a cleared
+change the GitHub App's `deploy.request` and `deploy.answer`.
 
 | Value | Meaning |
 |---|---|

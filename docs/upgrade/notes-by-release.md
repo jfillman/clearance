@@ -513,8 +513,10 @@ environment must be cleared: one that is denied or expired rejects the deploymen
 This is for every install that uses the gate. A registration lists at most 400 changed fields for an object and at most 4,000 changed
 files. From 0.79.0 a full list counts as not complete, so the change is tier 3 and needs two people.
 
-- **An object with 400 or more changed fields**, labels and annotations included, has the reason `fields>=400`. **A change with 4,000
-  or more changed files** has the reason `paths>=4000`. Look at the Git diff before you clear such a change.
+- **An object with 400 or more changed fields**, labels and annotations included, has the reason `fields>=400`, unless it is
+  tier 3 for another reason, which is then shown instead. **A change with 4,000 or more changed files** has the reason
+  `paths>=4000`. This does not apply to an agent definition: its tier comes from its two documents, not from the list of files.
+  Look at the Git diff before you clear such a change.
 - **To need fewer people**, split a very large change into smaller ones.
 - **A change that holds** gets the new tier when it is registered again. A change that is cleared stays cleared until it expires.
 - **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
