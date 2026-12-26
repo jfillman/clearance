@@ -1539,8 +1539,9 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 
 The `D-values-...` rows are setting names that changed before 1.0. They differ from the other items in three ways:
 
-- Each old name works until the next major version of its chart, and never for less than one full minor release.
+- Each old name works until the next major version of its chart, and at least as long as the policy above says.
 - When both names are set, the new one wins. `signing` and `foreignCluster` are the two exceptions, as their rows say.
+  A new name set to its default counts as not set, so then the old one wins: remove the old name.
 - The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
 
 [The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-by-release.md#setting-names) has the whole list.

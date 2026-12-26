@@ -55,9 +55,9 @@ wins. Blocks go member by member, lists and free maps as a whole.
 {{- /* One entry of the list, on .Values. Renders something when the old name is in use. */ -}}
 {{- define "clearance.rename" -}}
 {{- if .r.keep -}}
-{{- /* Not moved: the templates still read the old block, so it gets the defaults values.yaml no longer holds. */ -}}
+{{- /* Not moved: the templates still read the old block, so it gets the defaults values.yaml no longer holds, also when it is null. */ -}}
 {{- $name := .r.old -}}
-{{- if not (hasKey .values $name) }}{{ $_ := set .values $name (dict) }}{{ end -}}
+{{- if not (kindIs "map" (index .values $name)) }}{{ $_ := set .values $name (dict) }}{{ end -}}
 {{- $block := index .values $name -}}
 {{- if kindIs "map" $block -}}
 {{- $used := "" -}}

@@ -335,8 +335,8 @@ fetch while the issuer answers, and for at most the stale limit after its last a
 |---|---|---|---|
 | The people's OIDC issuer (`people-oidc`) | `CLEARANCE_OIDC_KEY_REFRESH` (`oidc.keyRefresh`) | `CLEARANCE_OIDC_KEY_MAX_STALE` (`oidc.keyMaxStale`) | `CLEARANCE_OIDC_ISSUER` |
 | GitHub Actions (`github-actions`) | `CLEARANCE_GITHUB_OIDC_KEY_REFRESH` (`githubActions.keyRefresh`) | `CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE` (`githubActions.keyMaxStale`) | `CLEARANCE_GITHUB_OIDC_AUDIENCE` |
-| Another cluster (`foreign-<cluster>`) | `CLEARANCE_FOREIGN_KEY_REFRESH` (`keyRefresh` of an entry in `foreignClusters`) | `CLEARANCE_FOREIGN_KEY_MAX_STALE` (the entry's `keyMaxStale`) | `CLEARANCE_FOREIGN_ISSUER` |
-| Each entry of `CLEARANCE_FOREIGN_CLUSTERS` (`foreign-<cluster>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
+| Another cluster (`foreign-<cluster>`) | `CLEARANCE_FOREIGN_KEY_REFRESH` (`foreignCluster.keyRefresh`, a [deprecated](../deprecations.md) block) | `CLEARANCE_FOREIGN_KEY_MAX_STALE` (`foreignCluster.keyMaxStale`) | `CLEARANCE_FOREIGN_ISSUER` |
+| Each entry of `CLEARANCE_FOREIGN_CLUSTERS` (`foreignClusters`; `foreign-<cluster>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
 | Each entry of `CLEARANCE_CI_ISSUERS` (`ci-<name>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
 | The workload keys (`workload`) | `CLEARANCE_WORKLOAD_KEY_REFRESH` | `CLEARANCE_WORKLOAD_KEY_MAX_STALE` | `CLEARANCE_WORKLOAD_AUTH=jwks` |
 

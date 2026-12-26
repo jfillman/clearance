@@ -478,6 +478,20 @@ func TestOldDefaultsChangeAndListNothing(t *testing.T) {
 	}
 }
 
+// An old block set to null counts as not set: also foreignCluster and backstage, which the templates still read.
+func TestAnOldBlockSetToNullChangesNothing(t *testing.T) {
+	dir := probeChart(t, "clearance", nil)
+	want, _ := mustRenderNames(t, dir)
+	for _, name := range []string{"foreignCluster", "backstage", "signing", "agents", "authzen", "rbac", "route"} {
+		t.Run(name, func(t *testing.T) {
+			got, list := mustRenderNames(t, dir, obj{name: nil})
+			if got != want || len(list) != 0 {
+				t.Errorf("%s: null changes the render (%v) or is listed: %v", name, got != want, list)
+			}
+		})
+	}
+}
+
 // The table, each chart's list and docs/deprecations.md name the same settings.
 func TestTheNameTableEqualsTheChartsAndTheDocs(t *testing.T) {
 	line := func(chart, old, new string) string { return chart + ": " + old + " -> " + new }

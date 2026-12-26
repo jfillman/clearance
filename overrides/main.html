@@ -9,3 +9,10 @@
   {{ super() }}
   {% include "partials/clr-scheme-switch.html" %}
 {% endblock %}
+{#- While the released chart does not know the setting names the pages use (names_notice in tools/docs/hooks.py). -#}
+{% block announce -%}
+  {%- if config.extra.clr_names_released -%}
+  <strong>The chart settings on this site have the names of chart {{ config.extra.clr_names_since }}, which is not released yet.</strong>
+  Chart {{ config.extra.clr_names_released }} refuses the new names. Use the old ones: <a href="{{ 'upgrade/notes-by-release/' | url }}#setting-names">old and new names</a>.
+  {%- endif -%}
+{%- endblock %}

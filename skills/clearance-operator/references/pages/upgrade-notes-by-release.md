@@ -395,6 +395,10 @@ or a map with names of your own is taken whole. A new name set to its default co
 For example, with the old `route.core.enabled: true` still in your file, `openshiftRoutes.core.enabled: false` does not turn the
 route off: remove the old name.
 
+**With `helm upgrade --reuse-values`, an old name stays in the release after you remove it from your file.** Look with
+`helm get values <release>`. To remove it, pass your complete values file with `--reset-values`. Settings that are not in that
+file go back to their defaults.
+
 **The signing key is the exception.** If `signing` and `token.signingKey` are both set and would mount another Secret or
 use another key, the chart stops and names both. That includes a half-moved key, such as `token.signingKey.existingSecret`
 with `signing.key`. Move the whole of `signing` to `token.signingKey` at once. The clearance token key does not change.
