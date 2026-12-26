@@ -306,7 +306,8 @@ func TestGateReadbackSensitiveValueSendsNothing(t *testing.T) {
 		}
 		rec.mu.Lock()
 		for _, r := range rec.bodies {
-			if !strings.HasPrefix(r, "GET /v1/clearances ") { // the applied changes, read before the target is
+			// Only the applied changes are read, before the target is, and without the sensitive value (SQL).
+			if !strings.HasPrefix(r, "GET /v1/clearances?") || strings.Contains(r, "SQL") {
 				t.Errorf("%s: hold sent %s", state, r)
 			}
 		}
