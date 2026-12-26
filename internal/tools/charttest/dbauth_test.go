@@ -133,7 +133,11 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 			if len(old) < 1000 {
 				t.Fatalf("the last release rendered %d bytes", len(old))
 			}
-			got, err := helm(t, "-f", valuesFile(name+"-values.yaml"))
+			args := []string{"-f", valuesFile(name + "-values.yaml")}
+			if name == "full" { // the single foreignCluster block, which the chart's own file no longer uses
+				args = append(args, "-f", "testdata/lastrelease-foreign-cluster-values.yaml")
+			}
+			got, err := helm(t, args...)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}

@@ -1,0 +1,12 @@
+# Over ci/full-values.yaml, for TestDefaultRenderIsByteIdenticalToTheLastRelease only: the two foreign cluster settings as the
+# last release's full values have them. The chart's own file has both clusters in the list; the single block is an old name
+# that keeps its own variables, so its render is compared with the last release here.
+foreignCluster:
+  issuer: https://tower.example.test
+  cluster: hangar-prod
+  serviceAccounts: ["backstage/backstage"]
+  jwksURL: https://tower.example.test/openid/v1/jwks
+foreignClusters:
+  - cluster: eks-prod
+    issuer: https://prod.example.test
+    serviceAccounts: ["clearance-system/clearance-argocd-agent", "argocd-apps/argocd-apps-repo-server"]
