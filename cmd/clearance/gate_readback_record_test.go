@@ -49,6 +49,11 @@ type readbackLab struct {
 	// readback, when set, runs in place of the readback command after an apply.
 	readback func(ctx context.Context) ([]byte, error)
 	applied  bool // an apply happened: the next command is the readback, not hold's
+	// ahead is how far the core's clock is ahead of the runner's.
+	ahead atomic.Int64
+	// waiting, when set, is what happens while drift waits; waits are how long it waited, each time.
+	waiting func()
+	waits   []time.Duration
 }
 
 func newReadbackLab(t *testing.T, edited map[string][]byte) *readbackLab {
@@ -62,13 +67,14 @@ func newReadbackLab(t *testing.T, edited map[string][]byte) *readbackLab {
 	}
 	cfg.Memory, cfg.Auth, cfg.Version = true, core.DevAuthenticator(), "test"
 	ctx, cancel := context.WithCancel(context.Background())
-	c, err := core.Build(ctx, cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	l := &readbackLab{t: t, rec: &recorder{}, db: &fakeFlyway{}}
+	c, err := core.Build(ctx, cfg, func() time.Time { return time.Now().Add(time.Duration(l.ahead.Load())) }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cancel(); c.Close() })
-	l := &readbackLab{t: t, st: c.Store, rec: &recorder{}, db: &fakeFlyway{}}
+	l.st = c.Store
 	h := c.Server.Handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -94,6 +100,11 @@ func (l *readbackLab) deps() gateDeps {
 			return l.readback(ctx)
 		}
 		return run(ctx, dir, argv, w)
+	}, wait: func(_ context.Context, d time.Duration) {
+		l.waits = append(l.waits, d)
+		if l.waiting != nil {
+			l.waiting()
+		}
 	}}
 }
 
