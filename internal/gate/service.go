@@ -546,6 +546,11 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			w.record("policy", nil, "deploy.deny", ch, "deny", c.Rule, c.Why, map[string]any{"rule": strOrNil(c.Rule)})
 		case "clear":
 			ch.ClearedBy, ch.DecidedAt = strp("policy"), &now
+			// The approvals a held change already had, against the people of the change itself: the token and the record list
+			// those that still count. Not recheckPeople: its window of other changes can refuse, and policy needs no person.
+			if err := s.setAside(w, ch, false); err != nil {
+				return err
+			}
 			nonce, err := w.issue(ch, "")
 			if err != nil {
 				return err
@@ -787,7 +792,7 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		}
 		names = compareNames(person, who.sub, c)
 		now := PyTime{w.now}
-		c.Approvals = append(c.Approvals, Approval{person, via, role, pycompat.ISO(w.now), who.sub, who.iss, KindPerson, sessionDigest(who.iss, who.sid), ""})
+		c.Approvals = append(c.Approvals, Approval{person, via, role, pycompat.ISO(w.now), who.sub, who.iss, KindPerson, sessionDigest(who.iss, who.sid), "", names})
 		c.UpdatedAt = now
 		req := c.RequirementObj()
 		done := req != nil && req.Satisfied(c.Approvals)
@@ -1114,7 +1119,8 @@ func (w *writer) takeTree(ch *Change, req ChangeRequest, pol Policy) {
 	}
 }
 
-// setAside marks each approval from a person now behind c, and persists c when it (or the people) changed.
+// setAside marks each approval from a person now behind c, takes OwnChangeCheck again for each that still counts (the
+// people or the aliases may have changed since; an approval without one keeps none), and persists c when something changed.
 func (s *Service) setAside(w *writer, c *Change, changed bool) error {
 	for i := range c.Approvals {
 		a := &c.Approvals[i]
@@ -1125,6 +1131,13 @@ func (s *Service) setAside(w *writer, c *Change, changed bool) error {
 			a.SetAside = a.Person + " is " + strings.Join(roles, " and ") + " of this change since they approved"
 			changed = true
 			w.note(c, "policy", "people: approval of "+a.Person+" set aside: "+a.SetAside)
+			continue
+		}
+		if a.OwnChangeCheck == "" {
+			continue
+		}
+		if now := compareNames(a.Person, a.Sub, c); now != a.OwnChangeCheck {
+			a.OwnChangeCheck, changed = now, true
 		}
 	}
 	if changed {

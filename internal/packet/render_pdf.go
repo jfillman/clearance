@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/jfillman/clearance/internal/gate"
 )
 
 // PDF renders the packet's presentation. It prints what the JSON says and nothing else: the same counts, the same
@@ -166,6 +168,11 @@ func PDF(pk *Packet) []byte {
 		d.table([]string{"change", "approver", "role", "kind", "at"}, []int{19, 22, 14, 14, 0}, rows)
 		for _, hc := range pk.HumanCleared {
 			d.para(hc.Change + " -> " + hc.Printed)
+			for _, a := range hc.Approvers {
+				if why := gate.OwnChangeNotCompared(a.OwnChangeCheck); why != "" {
+					d.para(hc.Change + ", " + a.Person + ": " + why)
+				}
+			}
 		}
 	}
 	if keep["ai_identities"] {

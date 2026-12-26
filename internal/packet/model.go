@@ -358,6 +358,9 @@ type Approver struct {
 	At     string `json:"at"`
 	// Kind is "person" when the approval route checked it (C-14), "" for an approval recorded before that check.
 	Kind string `json:"kind"`
+	// OwnChangeCheck is the record's own_change_check: compared, not-comparable or no-person, "" for an approval of an older
+	// core. compared does not say that the approver and the people behind the change are different people.
+	OwnChangeCheck string `json:"own_change_check,omitempty"`
 }
 
 // HumanChange is a change a person cleared.

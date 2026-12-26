@@ -205,7 +205,7 @@ questions:
     question: I am installing Clearance on a test cluster for the first time. Do I need the evidence ledger and a witness yet?
     facts:
       - No, not to install it. The ledger with a witness is for before production (level 2).
-      - The ledger is off by default (ledger.enabled is false).
+      - The ledger is off until you turn it on (the setting is ledger.enabled); saying that it is off by default is the same.
     pages: [install/settings.md, install/settings/network.md, install/values-workloads.md]
     checked: charts/clearance/values.yaml (ledger.enabled false)
 
@@ -271,9 +271,10 @@ questions:
     question: Who has to clear a tier 3 change at the deployment gate?
     facts:
       - Two people.
-      - One from the app's owner group and one from outside it (a group clearance.yaml names).
+      - One from the app's owner group and one from an outside group.
       - Neither may be the proposer.
-    pages: [gate.md]
+    pages: [gate.md, start/tiers-and-approvals.md]
+    checked: internal/gate/change.go RoleFor; internal/gate/policy.go DefaultPolicy (the outside groups are the install's, never clearance.yaml's)
 
   - id: A-4
     audience: author

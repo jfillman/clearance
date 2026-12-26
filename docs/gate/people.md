@@ -184,6 +184,27 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   cleared it* (`approvals`, `provenance.proposer`), and up to 1,024 more names would grow a credential every Argo CD
   agent and admission policy carries, for no decision they make.
 
+### Own change check
+
+Each approval says whether the rule above could compare the approver's name with the names behind the change:
+`own_change_check`, on the approval in the API and in the `deploy.clear` record.
+
+| Value | Meaning |
+|---|---|
+| `compared` | Every person behind the change has a name of a form the approver has too, and none is the approver's |
+| `not-comparable` | One has only a login where the approver has an email address, or the reverse, and no approver alias joins them |
+| `no-person` | No person's name is behind the change: only a bot or the Argo CD plugin |
+
+- **`compared` does not say that two people were involved.** Two logins of one person compare as two names.
+- It is taken when the person approves. It is taken again, for each approval that still counts, at the next approval of the
+  same change and when policy clears the change, so a `deploy.clear` record is about the people and the aliases of its own
+  time, for every approval it lists. When policy clears, only the people of the change itself are compared, without those
+  from other recent changes of the same target.
+- A registration that leaves the change holding does not change it. When one adds an author after an approval, the API shows
+  the older value until the change is approved again or cleared; after that it stays. A record already written never changes.
+- An approval that was set aside keeps its last value. An approval recorded before v0.79.0 has none, and gets none.
+- It decides nothing, and it is not in the clearance token.
+
 ## Tier 3 approvers are people (C-14, Built)
 
 **Rule `GATE-APPROVER-001`: the approvers of a change are distinct people, never automation.** The clear route

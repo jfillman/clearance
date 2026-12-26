@@ -270,6 +270,9 @@ func clearedFields(c *Change, nonce string) map[string]any {
 		if cl.Kind != "" {
 			m["kind"] = cl.Kind
 		}
+		if a.OwnChangeCheck != "" {
+			m["own_change_check"] = a.OwnChangeCheck // from the approval, not the claim: it is never in the token
+		}
 		approvals = append(approvals, m)
 	}
 	out := map[string]any{"approvals": approvals, "cleared_by": strOrNil(c.ClearedBy)}

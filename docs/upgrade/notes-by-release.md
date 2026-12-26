@@ -471,6 +471,17 @@ with `signing.key`. Move the whole of `signing` to `token.signingKey` at once. T
 The agent and observer charts also have a new setting, `image.digest`, to pin the image by digest. A digest written in
 `image.tag` still works.
 
+## 0.79.0: an approval has a new field, `own_change_check` {#own-change-check-field}
+
+This is for a program that reads changes with a Go or Python client in strict mode: `Options.StrictResponses` in Go,
+`strict_responses=True` in Python, or an old client that is [strict by default](../consumers.md#client-compatibility). Without
+one there is nothing to do.
+
+From 0.79.0 each new approval in the core's and the read API's answers has the field
+[`own_change_check`](../gate/people.md#own-change-check). A strict client of an older release does not know it, and refuses an
+answer that has such an approval. Before you upgrade the core, turn strict mode off in that program, or let an old client accept
+unknown fields. After the upgrade, move the program to the 0.79.0 client; then you can turn strict mode on again.
+
 ## Older releases
 
 The notes for 0.69.1 to 0.75.0 are on [a page of their own](notes-0-69-to-0-75.md):

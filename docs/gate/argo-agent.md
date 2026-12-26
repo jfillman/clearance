@@ -73,8 +73,11 @@ agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotation
 
 1. **The grant comes before the label.** The agent writes a namespace's grant whether or not the namespace is labelled
    `clearance.hangar.io/protected=true`. An operator labels a namespace protected only after
-   `kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true` shows one with `status.valid` true; the agent
-   never labels namespaces.
+   `kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'` shows one with `true` under `VALID`; the agent
+   never labels namespaces. `<domain>` is the install's `productDomain`, or the group that a `grantAPI` of its own names. In
+   steps 1 and 2 of [a move to a new domain](../product-domain.md#the-migration-of-a-running-install) there are grants under
+   both domains, and a policy reads each: run the command once for each domain. An empty list means that no grant was found
+   under that domain.
 2. **Exactly one active grant per namespace; rotation in a fixed order.** (The active grant also carries the other live
    trees, `spec.carried`; the grant held active until the flip keeps its carried list, so the running tree is admitted right
    up to the flip.) Write the new grant (not active), mark it
@@ -163,7 +166,8 @@ testing"). Running pods are not touched. Recovery:
   `clearance.hangar.io/protected` label from the namespace. If the grant-expiry webhook enforces (`grantExpiry.enforce: true`), Warn alone is not enough, because the webhook
   still refuses writes under an expired grant: once the binding change has synced, set `grantExpiry.enforce: false` as a second
   change ([below](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built)). Each of these is a break-glass act: undo it and confirm one active, valid grant
-  (`kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true`) before enforcing again.
+  (`kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'`, with `<domain>` as
+  [above](#the-argo-cd-agent-g-argo-3-built)) before enforcing again.
 
 The admission policy is `providers/argocd/crd/admission.yaml` and the CRD is
 `clearancegrant-crd.yaml`; both changed here (the third validation and `spec.carried`), so a deployment that renders its
@@ -212,8 +216,8 @@ The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL
 
 1. `kubectl -n clearance-system logs deploy/clearance-argocd-agent` shows a feed accepted, no `refused`.
 2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). Within 30 s
-   (plus the feed's re-sign): `kubectl get clearancegrants -A -l app.kubernetes.io/managed-by=clearance-argocd-agent
-   -L clearance.hangar.io/active` lists `<change id>` active, `status.valid` true. Record the time of the clear
+   (plus the feed's re-sign): `kubectl get clearancegrants.<domain> -A -l app.kubernetes.io/managed-by=clearance-argocd-agent
+   -L '<domain>/active'` lists `<change id>` active, `status.valid` true. Record the time of the clear
    (`GET /v1/clearances/<id>`, `decided_at`) and of the grant (`creationTimestamp`).
 3. Argo CD syncs the app (the CMP stamps); after the operation finishes, `GET /v1/evidence?tool=deploy.outcome` (as an
    auditor) shows a record whose `source.provider` is `argocd-agent/<version>`, `outcome.phase` `Succeeded`,
