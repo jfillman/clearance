@@ -28,7 +28,10 @@ work=$(mktemp -d)
 fail=0
 started=$SECONDS
 # busybox 1.37, by digest: serves the packaged chart to Argo CD.
-httpd=public.ecr.aws/docker/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+busybox=busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+mirror=public.ecr.aws/docker/library
+# shellcheck source=tools/retry.sh
+. "$root/tools/retry.sh"
 
 say() { echo "$*"; echo "- $*" >> "$summary"; }
 pass() { say "PASS $*"; }
@@ -48,6 +51,21 @@ dump() {
 }
 # shellcheck disable=SC2154 # rc is set in the trap itself
 trap 'rc=$?; if [ $rc -ne 0 ]; then dump; fi; rm -rf "$work"' EXIT
+
+# pull IMAGE: pulls an official image into the kind node, and prints the name it came under. The mirror refuses anonymous
+# runners for minutes at a time (429, issue 711): take Docker Hub's copy then, as argocd.sh does.
+pull() {
+  local node from
+  node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}') || return 1
+  for from in "$mirror" docker.io/library; do
+    if RETRY_TRIES=3 retry docker exec "$node" crictl pull "$from/$1" >/dev/null </dev/null; then
+      echo "image $1: from $from" >&2 # for the job's log
+      echo "$from/$1"; return 0
+    fi
+  done
+  echo "the registries refused the image $1: $mirror and docker.io" >&2
+  return 1
+}
 
 # until_ok SECONDS WHAT CMD...: retry CMD until it succeeds; ends the test when it does not.
 until_ok() {
@@ -140,7 +158,12 @@ chart=$root/charts/clearance
 step "the operators"
 kubectl apply --server-side -f "$CNPG_MANIFEST" >/dev/null
 kubectl create namespace argocd
-kubectl apply --server-side -n argocd -f "$ARGOCD_MANIFEST" >/dev/null
+# Its redis is the one image from the mirror, and is always pulled again: name the copy that is in the node by now.
+redis=$(sed -n "s#^ *image: $mirror/\\(redis:[^ ]*\\)\$#\\1#p" "$ARGOCD_MANIFEST")
+[ -n "$redis" ] && [ "$(grep -c "$mirror/" "$ARGOCD_MANIFEST")" = 1 ] || die "the Argo CD manifest does not name one redis image from $mirror"
+redis_from=$(pull "$redis") || die "no image for Argo CD's redis"
+sed "/image: ${mirror//\//\\/}\\//{s#image: .*#image: $redis_from#;n;s/Always/IfNotPresent/;}" "$ARGOCD_MANIFEST" > "$work/argocd.yaml"
+kubectl apply --server-side -n argocd -f "$work/argocd.yaml" >/dev/null
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=240s
 operator_answers
 
@@ -233,6 +256,7 @@ echo 'both: true' > "$work/probe/values.yaml"
 helm package "$chart" --version 0.0.1 -d "$work/repo" >/dev/null
 helm package "$work/probe" -d "$work/repo" >/dev/null
 helm repo index "$work/repo" --url http://charts.keep-charts.svc:8080
+httpd=$(pull "$busybox") || die "no image for the chart repository"
 kubectl create namespace keep-charts
 kubectl -n keep-charts create configmap repo --from-file="$work/repo"
 kubectl apply -f - <<Y
