@@ -508,6 +508,18 @@ environment must be cleared: one that is denied or expired rejects the deploymen
   you roll back, cancel the workflow runs that wait on Clearance for a commit with several changes. Start them again when this
   release is back, and until then deploy such a commit only when you have checked that all its changes are cleared.
 
+## 0.79.0: a full list of changed fields is tier 3 {#full-lists-of-fields}
+
+This is for every install that uses the gate. A registration lists at most 400 changed fields for an object and at most 4,000 changed
+files. From 0.79.0 a full list counts as not complete, so the change is tier 3 and needs two people.
+
+- **An object with 400 or more changed fields**, labels and annotations included, has the reason `fields>=400`. **A change with 4,000
+  or more changed files** has the reason `paths>=4000`. Look at the Git diff before you clear such a change.
+- **To need fewer people**, split a very large change into smaller ones.
+- **A change that holds** gets the new tier when it is registered again. A change that is cleared stays cleared until it expires.
+- **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
+- **Rollback** is open. An older core gives the tier by its own rules.
+
 ## Older releases
 
 The notes for 0.69.1 to 0.75.0 are on [a page of their own](notes-0-69-to-0-75.md):

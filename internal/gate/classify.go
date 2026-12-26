@@ -70,10 +70,11 @@ type Classification struct {
 }
 
 func objectTier(ch ObjectChange, pol Policy) Reason {
+	full := fieldsFull(ch) // read before every rule that takes the list as complete
 	// Only what the release stamps on the object's own metadata: first, because it is no change to the object, however
 	// sensitive the kind. A stamp in a pod template restarts the pods, so it never counts as nothing on its own.
 	rest := withoutStamps(ch.Fields, pol.ReleaseStamps)
-	if ch.Op == "changed" && len(ch.Fields) > 0 && len(rest) == 0 && allMetadata(ch.Fields) {
+	if ch.Op == "changed" && len(ch.Fields) > 0 && len(rest) == 0 && allMetadata(ch.Fields) && !full {
 		return Reason{ch.Subject(), "release-stamp", 0}
 	}
 	if pol.tier3Kind(ch) {
@@ -88,6 +89,9 @@ func objectTier(ch ObjectChange, pol Policy) Reason {
 				return Reason{ch.Subject(), "field:" + strings.Trim(token, "/"), 3}
 			}
 		}
+	}
+	if full {
+		return Reason{fmt.Sprintf("%s: the list of changed fields is full (%d), so some changes may be missing here: look at the Git diff", ch.Subject(), MaxFields), RuleFieldsFull, 3}
 	}
 	if ch.Op == "changed" && len(ch.Fields) > 0 {
 		if allMetadata(ch.Fields) {
@@ -122,6 +126,15 @@ func objectTier(ch ObjectChange, pol Policy) Reason {
 	}
 	return Reason{ch.Subject(), "kind:" + ch.Kind, 2}
 }
+
+// The rules of a full list, one as long as a registration may send: it counts as not complete, so the change is tier 3.
+var (
+	RuleFieldsFull = fmt.Sprintf("fields>=%d", MaxFields)
+	RulePathsFull  = fmt.Sprintf("paths>=%d", MaxPaths)
+)
+
+// fieldsFull says whether the object's list of changed fields is full.
+func fieldsFull(ch ObjectChange) bool { return len(ch.Fields) >= MaxFields }
 
 // gpuField is the JSON pointer token of a GPU request or limit ("nvidia.com/gpu", the slash escaped).
 const gpuField = "nvidia.com~1gpu"
@@ -306,6 +319,9 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 			return Classification{tier, reasons, "clear", nil, fmt.Sprintf("tier %d: cleared by policy (%s)", tier, why), nil, pol}, nil
 		}
 		return hold(tier), nil
+	}
+	if len(req.Paths) >= MaxPaths {
+		reasons = append(reasons, Reason{fmt.Sprintf("the list of changed files is full (%d), so some files may be missing here: look at the Git diff", MaxPaths), RulePathsFull, 3})
 	}
 	for _, p := range req.Paths {
 		switch {
