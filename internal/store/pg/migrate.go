@@ -76,6 +76,7 @@ var migrations = []Migration{
 	{Version: 8, Name: everClearedMigration, Kind: KindExpand, Release: "0.77.0", MinCore: "0.0.0", DDL: everClearedDDL},
 	{Version: 9, Name: syncIndexMigration, Kind: KindExpand, Release: "0.77.0", MinCore: "0.0.0", DDL: syncIndexDDL},
 	{Version: 10, Name: lastAppliedMigration, Kind: KindExpand, Release: "0.78.0", MinCore: "0.0.0", DDL: lastAppliedDDL},
+	{Version: 11, Name: commitChangesMigration, Kind: KindExpand, Release: "0.79.0", MinCore: "0.0.0", DDL: commitChangesDDL},
 }
 
 // Migrations is a copy of the migration list.

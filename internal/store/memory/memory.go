@@ -29,26 +29,28 @@ import (
 type Store struct {
 	write sync.Mutex // one Atomic at a time, like store/pg's writer connection
 
-	mu      sync.RWMutex // guards the committed state below
-	records [][]byte     // canonical record bytes, by seq
-	head    evidence.Checkpoint
-	changes map[string]store.Change
-	cleared map[string]bool // the changes ever written in store.StateCleared (CF-45: Postgres's ever_cleared column)
-	defs    []store.Definition
-	targets map[string]store.TargetSet
-	protect map[string]store.ProtectionSet
-	tokens  map[string]store.Token
-	keys    map[string]store.SigningKey
-	feeds   map[string]store.Feed
-	atts    map[string]store.Attestation
-	packets map[string]store.Packet
-	glass   map[string]store.Breakglass
-	last    map[[3]string]store.LastApplied // by cluster, env, app
-	trees   map[string]store.TreePeople
-	ledger  *store.LedgerCheckpoint // the latest witnessed checkpoint (C-3), nil when none
-	lkeys   []store.LedgerKey       // the ledger's public keys (C-19), oldest first
-	syn     map[string]*memStream   // the mirrored streams (C-25)
-	closed  bool
+	mu       sync.RWMutex // guards the committed state below
+	records  [][]byte     // canonical record bytes, by seq
+	head     evidence.Checkpoint
+	changes  map[string]store.Change
+	cleared  map[string]bool // the changes ever written in store.StateCleared (CF-45: Postgres's ever_cleared column)
+	defs     []store.Definition
+	targets  map[string]store.TargetSet
+	protect  map[string]store.ProtectionSet
+	tokens   map[string]store.Token
+	keys     map[string]store.SigningKey
+	feeds    map[string]store.Feed
+	atts     map[string]store.Attestation
+	packets  map[string]store.Packet
+	glass    map[string]store.Breakglass
+	last     map[[3]string]store.LastApplied  // by cluster, env, app
+	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
+	requests map[requestKey]store.DeploymentRequest
+	trees    map[string]store.TreePeople
+	ledger   *store.LedgerCheckpoint // the latest witnessed checkpoint (C-3), nil when none
+	lkeys    []store.LedgerKey       // the ledger's public keys (C-19), oldest first
+	syn      map[string]*memStream   // the mirrored streams (C-25)
+	closed   bool
 
 	syncNoteRows atomic.Int64 // note rows SyncNotes returned (SyncNoteRowsRead)
 
@@ -72,7 +74,7 @@ var ErrTxDone = errors.New("memory: transaction is finished")
 // New returns an empty store.
 func New() *Store {
 	return &Store{head: evidence.Start, changes: map[string]store.Change{}, cleared: map[string]bool{}, targets: map[string]store.TargetSet{}, protect: map[string]store.ProtectionSet{}, tokens: map[string]store.Token{},
-		keys: map[string]store.SigningKey{}, feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, trees: map[string]store.TreePeople{}}
+		keys: map[string]store.SigningKey{}, feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, trees: map[string]store.TreePeople{}}
 }
 
 // Load returns a store holding an existing chain, verified from genesis like store/pg's Open.
@@ -114,7 +116,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 		return ErrClosed
 	}
 	t := &tx{s: s, head: head, changes: map[string]store.Change{}, cleared: map[string]bool{}, tokens: map[string]store.Token{},
-		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, trees: map[string]store.TreePeople{}}
+		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, trees: map[string]store.TreePeople{}}
 	defer func() {
 		t.mu.Lock()
 		t.done = true
@@ -167,6 +169,12 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	for k, l := range t.last {
 		s.last[k] = l
 	}
+	for k, c := range t.commits {
+		s.commits[k] = c
+	}
+	for k, d := range t.requests {
+		s.requests[k] = d
+	}
 	for id, m := range t.syn {
 		if s.syn == nil {
 			s.syn = map[string]*memStream{}
@@ -184,27 +192,29 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 
 // tx stages writes; reads see the committed state overlaid with them.
 type tx struct {
-	s       *Store
-	mu      sync.Mutex
-	done    bool
-	head    evidence.Checkpoint
-	records [][]byte
-	written []store.WrittenKey // the labels of records, counted only if the transaction commits
-	changes map[string]store.Change
-	cleared map[string]bool
-	defs    *[]store.Definition
-	targets map[string]store.TargetSet
-	protect map[string]store.ProtectionSet
-	tokens  map[string]store.Token
-	feeds   map[string]store.Feed
-	atts    map[string]store.Attestation
-	packets map[string]store.Packet
-	keys    map[string]store.SigningKey // nil: unchanged
-	lkeys   []store.LedgerKey           // nil: unchanged
-	syn     map[string]*memStream       // the streams this transaction wrote
-	glass   map[string]store.Breakglass
-	last    map[[3]string]store.LastApplied // by cluster, env, app
-	trees   map[string]store.TreePeople
+	s        *Store
+	mu       sync.Mutex
+	done     bool
+	head     evidence.Checkpoint
+	records  [][]byte
+	written  []store.WrittenKey // the labels of records, counted only if the transaction commits
+	changes  map[string]store.Change
+	cleared  map[string]bool
+	defs     *[]store.Definition
+	targets  map[string]store.TargetSet
+	protect  map[string]store.ProtectionSet
+	tokens   map[string]store.Token
+	feeds    map[string]store.Feed
+	atts     map[string]store.Attestation
+	packets  map[string]store.Packet
+	keys     map[string]store.SigningKey // nil: unchanged
+	lkeys    []store.LedgerKey           // nil: unchanged
+	syn      map[string]*memStream       // the streams this transaction wrote
+	glass    map[string]store.Breakglass
+	last     map[[3]string]store.LastApplied  // by cluster, env, app
+	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
+	requests map[requestKey]store.DeploymentRequest
+	trees    map[string]store.TreePeople
 }
 
 func (t *tx) lock() error {
@@ -460,23 +470,25 @@ func (t *tx) change(id string) (store.Change, bool) {
 
 // view is the state a reader sees.
 type view struct {
-	head    evidence.Checkpoint
-	records [][]byte
-	changes map[string]store.Change
-	cleared map[string]bool
-	defs    []store.Definition
-	targets map[string]store.TargetSet
-	protect map[string]store.ProtectionSet
-	tokens  map[string]store.Token
-	keys    map[string]store.SigningKey
-	feeds   map[string]store.Feed
-	atts    map[string]store.Attestation
-	packets map[string]store.Packet
-	glass   map[string]store.Breakglass
-	last    map[[3]string]store.LastApplied // by cluster, env, app
-	trees   map[string]store.TreePeople
-	ledger  *store.LedgerCheckpoint
-	lkeys   []store.LedgerKey
+	head     evidence.Checkpoint
+	records  [][]byte
+	changes  map[string]store.Change
+	cleared  map[string]bool
+	defs     []store.Definition
+	targets  map[string]store.TargetSet
+	protect  map[string]store.ProtectionSet
+	tokens   map[string]store.Token
+	keys     map[string]store.SigningKey
+	feeds    map[string]store.Feed
+	atts     map[string]store.Attestation
+	packets  map[string]store.Packet
+	glass    map[string]store.Breakglass
+	last     map[[3]string]store.LastApplied  // by cluster, env, app
+	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
+	requests map[requestKey]store.DeploymentRequest
+	trees    map[string]store.TreePeople
+	ledger   *store.LedgerCheckpoint
+	lkeys    []store.LedgerKey
 }
 
 func (s *Store) view() (view, error) {
@@ -521,7 +533,15 @@ func (s *Store) view() (view, error) {
 	for k, v := range s.last {
 		last[k] = v
 	}
-	return view{last: last, packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), cleared: flags(s.cleared), defs: s.defs,
+	commits := make(map[[6]string]store.CommitChange, len(s.commits))
+	for k, v := range s.commits {
+		commits[k] = v
+	}
+	requests := make(map[requestKey]store.DeploymentRequest, len(s.requests))
+	for k, v := range s.requests {
+		requests[k] = v
+	}
+	return view{last: last, commits: commits, requests: requests, packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), cleared: flags(s.cleared), defs: s.defs,
 		tokens: tokens, keys: s.keys, lkeys: s.lkeys, feeds: feeds, atts: atts, glass: glass, trees: trees}, nil
 }
 
@@ -589,6 +609,12 @@ func (t *tx) view() (view, error) {
 	}
 	for k, l := range t.last {
 		v.last[k] = l
+	}
+	for k, c := range t.commits {
+		v.commits[k] = c
+	}
+	for k, d := range t.requests {
+		v.requests[k] = d
 	}
 	if t.keys != nil {
 		v.keys = t.keys

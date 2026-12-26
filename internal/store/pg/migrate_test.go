@@ -127,7 +127,8 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 	for _, d := range diff(before, after) {
 		if strings.Contains(d, "clearance_ledger_keys") || strings.Contains(d, "clearance_sync_") ||
 			strings.Contains(d, "clearance_verified_checkpoints") || strings.Contains(d, "clearance_chain_suspect") || strings.Contains(d, "clearance_evidence_outcome_of") || strings.Contains(d, "clearance_evidence_statement_issue") ||
-			strings.Contains(d, "ever_cleared") || strings.Contains(d, "clearance_last_applied") {
+			strings.Contains(d, "ever_cleared") || strings.Contains(d, "clearance_last_applied") ||
+			strings.Contains(d, "clearance_commit_changes") || strings.Contains(d, "clearance_deployment_requests") {
 			continue // the later migrations' own tables, columns, key constraints and indexes
 		}
 		if !isMapIndex(d) { // a MapIndexes entry (on clearance_evidence, or clearance_changes_applied), built in the background

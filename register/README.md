@@ -34,6 +34,8 @@ jobs:
 - **Cleared** (tiers 0 and 1, by policy): the deploy job starts.
 - **Holding** for people (tiers 2 and 3): `register` succeeds and the deploy job waits on the protection rule until
   they clear or deny the change.
+- **Several changes for one commit and environment** (two applications, two clusters): the deploy job starts when all of them are
+  cleared, and is rejected when one is denied or expires. Use one GitHub environment for each application to keep them apart.
 - **Denied**, or refused (`DG-REPO`: a workflow registers changes for its own repository only): `register` fails.
 
 Clearance must list the workflow as a verifier: its principal is `github:<sub>`, for example

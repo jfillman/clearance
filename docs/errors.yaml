@@ -298,8 +298,8 @@ codes:
     component: gate
     where: the answer to a deployment run
     meaning: "A deployment ran for a commit with no registered change."
-    cause: "The deploy job started before its change was registered, or it was never registered."
-    fix: "Register the change first (the CI gate check, or clearance register in the workflow before the deploy job)."
+    cause: "The deploy job started before its change was registered, or it was never registered. Or a newer commit replaced the commit's change."
+    fix: "Register the change first (the CI gate check, or clearance register in the workflow before the deploy job). If a newer commit replaced it, push a new commit."
     source: internal/gate/deploy.go
   - code: DG-VERIFIER-APP
     component: gate

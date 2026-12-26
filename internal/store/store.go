@@ -281,6 +281,11 @@ type Tx interface {
 	PutChange(ctx context.Context, c Change) error
 	// PutLastApplied writes the target's last applied change (an upsert by cluster, env and app).
 	PutLastApplied(ctx context.Context, l LastApplied) error
+	// PutCommitChange writes which change answered a commit's registration (an upsert by repo, head, env, app, cluster and target).
+	PutCommitChange(ctx context.Context, c CommitChange) error
+	// PutDeploymentRequest writes a deployment GitHub asked about. A second write of the same request replaces only the change that
+	// keeps its entry; its commit and time stay.
+	PutDeploymentRequest(ctx context.Context, d DeploymentRequest) error
 	// PutTreePeople writes the tree's people (an upsert by key; the gate only ever writes a superset).
 	PutTreePeople(ctx context.Context, t TreePeople) error
 	ReplaceDefinitions(ctx context.Context, defs []Definition) error
@@ -363,6 +368,10 @@ type Reader interface {
 	// in state cleared, and whose token is revoked: the ones whose token lapsed at the horizon in a core that did not
 	// except the running version. By id, at most limit.
 	LapsedRunning(ctx context.Context, limit int) ([]string, error)
+	// CommitChanges are the commit's rows of PutCommitChange, by env, app, cluster and target.
+	CommitChanges(ctx context.Context, repo, head string) ([]CommitChange, error)
+	// DeploymentRequests are what GitHub asked about one run and environment, oldest first.
+	DeploymentRequests(ctx context.Context, repo string, runID int64, environment string) ([]DeploymentRequest, error)
 	// CountHolding is how many changes in state holding name cluster in their record (CF-38's grant report): a count, not
 	// the records, so a report every few seconds costs one indexed read.
 	CountHolding(ctx context.Context, cluster string) (int, error)

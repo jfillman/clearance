@@ -484,6 +484,28 @@ From 0.79.0 each new approval in the core's and the read API's answers has the f
 answer that has such an approval. Before you upgrade the core, turn strict mode off in that program, or let an old client accept
 unknown fields. After the upgrade, move the program to the 0.79.0 client; then you can turn strict mode on again.
 
+## 0.79.0: a GitHub deployment waits for every change of its commit {#deployment-waits-for-every-change}
+
+This is for installs whose GitHub App answers a deployment protection rule. From 0.79.0 every change of the commit for the
+environment must be cleared: one that is denied or expired rejects the deployment, and one that holds makes it wait
+([provenance-app.md](https://docs.clearancehq.dev/provenance-app.md#built-phase-2a-v0220-the-deployment-protection-rule)).
+
+- **If a repository deploys several applications** from one commit to one GitHub environment, a deployment can now wait for the
+  other application. Give each application its own GitHub environment to keep them apart.
+- **A pushed commit whose tree was already cleared** is approved on the change that cleared it. For a commit registered before the
+  upgrade, register it again first.
+- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new tables
+  `clearance_commit_changes` and `clearance_deployment_requests`.
+- **A Terraform plan** registered again from another commit counts for that commit, with the state it has. If the plan was registered for
+  another application, environment or cluster, the deployment is rejected: make a new plan for each target and register it
+  with `clearance hold`.
+- **To go back to an old version by running its old workflow again** works for 7 days (by default) after its change was cleared. After that
+  the run is rejected when Clearance knows that another version runs there: push a new commit with the old content and have it cleared. The version that
+  runs can always be deployed again. This applies only where the workflow reports `deploy.outcome`.
+- **Rollback** is open, but this note does not apply to an older core: it answers every deployment by its own release's rule. Before
+  you roll back, cancel the workflow runs that wait on Clearance for a commit with several changes. Start them again when this
+  release is back, and until then deploy such a commit only when you have checked that all its changes are cleared.
+
 ## Older releases
 
 The notes for 0.69.1 to 0.75.0 are on [a page of their own](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md):

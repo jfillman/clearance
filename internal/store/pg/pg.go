@@ -203,15 +203,16 @@ type Options struct {
 	CheckpointKeys func(ctx context.Context) ([]CheckpointVerifier, error)
 	// BeforeWrites, when set, runs in Open once the chain is verified and before anything but the migrations is written. When
 	// it returns false Open leaves out what an open store writes on its own (Begin); an error fails the open.
-	BeforeWrites   func(ctx context.Context, s *Store) (begin bool, err error)
-	rowRead        func()            // test hook: called for every chain row the verification reads
-	verifyTo       int64             // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
-	backfillBatch  int               // rows per ever_cleared backfill statement (default defaultBackfillBatch)
-	backfillHook   func(n int) error // test hook: called before every ever_cleared backfill statement with its batch size; an error fails the batch
-	lastAppliedOff bool              // the migration list has no last-applied (a list of an earlier release): the table is not used
-	everClearedOff bool              // the migration list has no change-ever-cleared (a list of an earlier release): the column is not used
-	MaxConns       int32             // pool size (default pgxpool's)
-	Logger         *slog.Logger      // default slog.Default()
+	BeforeWrites     func(ctx context.Context, s *Store) (begin bool, err error)
+	rowRead          func()            // test hook: called for every chain row the verification reads
+	verifyTo         int64             // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
+	backfillBatch    int               // rows per ever_cleared backfill statement (default defaultBackfillBatch)
+	backfillHook     func(n int) error // test hook: called before every ever_cleared backfill statement with its batch size; an error fails the batch
+	lastAppliedOff   bool              // the migration list has no last-applied (a list of an earlier release): the table is not used
+	commitChangesOff bool              // the migration list has no commit-changes (a list of an earlier release): its two tables are not used
+	everClearedOff   bool              // the migration list has no change-ever-cleared (a list of an earlier release): the column is not used
+	MaxConns         int32             // pool size (default pgxpool's)
+	Logger           *slog.Logger      // default slog.Default()
 	// CoreVersion is the running core's release (X.Y.Z, with or without a v). The schema version guard (N-6b) refuses to
 	// open a database whose schema needs a newer core; "" or a version that is not X.Y.Z (a development build) is not guarded.
 	CoreVersion string
@@ -417,6 +418,10 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	if !hasMigration(list, lastAppliedMigration) {
 		opt.lastAppliedOff = true
 		s.Reader.opt.lastAppliedOff = true
+	}
+	if !hasMigration(list, commitChangesMigration) {
+		opt.commitChangesOff = true
+		s.Reader.opt.commitChangesOff = true
 	}
 	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
 	s.fill.wake = make(chan struct{}, 1)

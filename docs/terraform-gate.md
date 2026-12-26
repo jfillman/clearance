@@ -288,7 +288,9 @@ commit (else a digest of the run id, for a CLI-driven run); `pr` is the pull req
 is the sha256 of the plan JSON as HCP Terraform serves it (HCP Terraform does not hand out the binary plan), and the
 redacted-JSON and variable-set digests are computed as in `clearance hold`. The plan JSON is never stored and its values
 never leave the process; the registration carries digests, addresses, types, actions and changed attribute pointers.
-The same plan registered again (an HCP Terraform retry) is the same change; a new run is a new plan.
+The same plan registered again (an HCP Terraform retry) is the same change. Terraform 1.5 and later writes the time into the plan, so a
+new run is normally a new plan, and a change of its own. With a Terraform before 1.5, two runs without a difference can give the
+same plan and so the same change. If you need a new one then, use Terraform 1.5 or later, or make a change that shows in the plan.
 
 **Stages.** `post_plan` and `pre_apply` are judged. `pre_plan` has no plan: the task is answered `failed` with a message
 to attach it at post-plan. `post_apply` is answered `passed` (nothing left to gate; recording the apply's outcome for

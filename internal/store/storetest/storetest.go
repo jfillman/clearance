@@ -56,6 +56,8 @@ func Run(t *testing.T, open Opener) {
 		{"Changes", testChanges},
 		{"ChangesApplied", testChangesApplied},
 		{"LastApplied", testLastApplied},
+		{"CommitChanges", testCommitChanges},
+		{"DeploymentRequests", testDeploymentRequests},
 		{"Definitions", testDefinitions},
 		{"Targets", testTargets},
 		{"Protection", testProtection},
@@ -921,6 +923,99 @@ func testChangesApplied(t *testing.T, open Opener) {
 		return nil
 	}); err != nil || inTx != "a2 a1 " {
 		t.Fatalf("in a transaction: %q %v", inTx, err)
+	}
+}
+
+// testCommitChanges: one row per commit, env, app, cluster and target; the last registration's change is the one that stays.
+func testCommitChanges(t *testing.T, open Opener) {
+	s := open(t, nil)
+	t0 := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	row := func(head, env, app, cluster, id string, sec int) store.CommitChange {
+		return store.CommitChange{Repo: "o/r", Head: head, Env: env, App: app, Cluster: cluster, Target: "tree", ChangeID: id, At: t0.Add(time.Duration(sec) * time.Second)}
+	}
+	ids := func(cs []store.CommitChange, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, c := range cs {
+			out = append(out, c.Env+"/"+c.App+"/"+c.Cluster+"/"+c.Target+"="+c.ChangeID)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := ids(s.CommitChanges(bg, "o/r", "h1")); got != "" {
+		t.Fatal(got)
+	}
+	write := func(fail error, cs ...store.CommitChange) {
+		t.Helper()
+		if err := s.Atomic(bg, func(tx store.Tx) error {
+			for _, c := range cs {
+				if err := tx.PutCommitChange(bg, c); err != nil {
+					return err
+				}
+			}
+			if got := ids(tx.CommitChanges(bg, "o/r", cs[0].Head)); !strings.Contains(got, cs[0].ChangeID) {
+				return fmt.Errorf("in the transaction: %q", got)
+			}
+			return fail
+		}); !errors.Is(err, fail) {
+			t.Fatal(err)
+		}
+	}
+	write(nil, row("h1", "prod", "web", "k1", "c1", 1), row("h1", "prod", "api", "k2", "c2", 1), row("h1", "prod", "api", "k1", "c3", 1), row("h1", "dev", "web", "k1", "c4", 1), row("h2", "prod", "web", "k1", "c5", 1))
+	write(nil, row("h1", "prod", "web", "k1", "c6", 2))
+	plan := row("h1", "prod", "web", "k1", "c8", 2)
+	plan.Target = `["terraform-plan","s3","k","default"]`
+	write(nil, plan)
+	write(errors.New("rolled back"), row("h1", "prod", "web", "k1", "c7", 3))
+	if got := ids(s.CommitChanges(bg, "o/r", "h1")); got != "dev/web/k1/tree=c4 prod/api/k1/tree=c3 prod/api/k2/tree=c2 prod/web/k1/["+`"terraform-plan","s3","k","default"`+"]=c8 prod/web/k1/tree=c6" {
+		t.Fatal(got)
+	}
+	if got, _ := s.CommitChanges(bg, "o/r", "h2"); len(got) != 1 || got[0] != row("h2", "prod", "web", "k1", "c5", 1) {
+		t.Fatalf("%+v", got)
+	}
+	if got := ids(s.CommitChanges(bg, "o/other", "h1")); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// testDeploymentRequests: one row per request, whose second write moves its entry only, and the requests of one run and environment by age.
+func testDeploymentRequests(t *testing.T, open Opener) {
+	s := open(t, nil)
+	t0 := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	row := func(run int64, env string, dep int64, id string, sec int) store.DeploymentRequest {
+		return store.DeploymentRequest{Repo: "o/r", RunID: run, Environment: env, DeploymentID: dep, Head: "h1", ChangeID: id, At: t0.Add(time.Duration(sec) * time.Second)}
+	}
+	add := func(ds ...store.DeploymentRequest) error {
+		return s.Atomic(bg, func(tx store.Tx) error {
+			for _, d := range ds {
+				if err := tx.PutDeploymentRequest(bg, d); err != nil {
+					return err
+				}
+			}
+			got, err := tx.DeploymentRequests(bg, "o/r", ds[0].RunID, ds[0].Environment)
+			if err != nil || len(got) == 0 {
+				return fmt.Errorf("in the transaction: %v %w", got, err)
+			}
+			return nil
+		})
+	}
+	if got, err := s.DeploymentRequests(bg, "o/r", 5, "prod"); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	want := []store.DeploymentRequest{row(5, "prod", 9, "c1", 1), row(5, "prod", 7, "c2", 2)}
+	if err := add(want[1], want[0], row(5, "dev", 9, "c3", 1), row(6, "prod", 9, "c4", 1)); err != nil {
+		t.Fatal(err)
+	}
+	again := row(5, "prod", 7, "c5", 3)
+	again.Head = "h2"
+	if err := add(again); err != nil {
+		t.Fatal(err)
+	}
+	want[1].ChangeID = "c5"
+	if got, err := s.DeploymentRequests(bg, "o/r", 5, "prod"); err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 

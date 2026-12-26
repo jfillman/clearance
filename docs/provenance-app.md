@@ -174,17 +174,64 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
   (`POST /repos/{repo}/actions/runs/{run}/deployment_protection_rule`) with a token for that one repository asking only
   for deployments write, actions read and metadata read. The callback URL is used only when it is GitHub's own API
   for the same repository.
-- **The match**: the deployment gate's change for the deploying repository, the deployed commit and the environment
-  (the GitHub environment's name, lowercased, equals the change's `env`). A change may now have `pr: 0` (a pushed
-  commit, no pull request).
-- **The answer**: cleared, **approved**; denied, expired, superseded, degraded or exception, **rejected**; no change at all, **rejected**
-  (`DG-UNREGISTERED`), so a protected environment never deploys an unregistered commit; holding, the deployment
-  **waits**, with a status report on the run naming who must clear it, and is answered the moment people clear or deny
-  it, or it expires (`Gateway.deployment_listeners` pokes the App's worker).
-- **Delivery**: each waiting deployment is kept on its change (`deployments`); an answer stays undelivered until GitHub
-  takes it, retried on every poke and every 60 seconds, so a GitHub outage or a restart loses nothing.
-- **Records**: `deploy.request` (principal `app:<installation>`, `DG-UNREGISTERED` when nothing matched) and
-  `deploy.answer` once GitHub took the answer, beside the change's own `deploy.clear`, `deploy.deny` and `deploy.expire`.
+- **The match**: every change of the deploying repository, the deployed commit and the environment (the GitHub environment's
+  name, lowercased, equals the change's `env`). GitHub's event names no application, so all of them count. A change may
+  have `pr: 0` (a pushed commit, no pull request).
+- **A commit whose tree was already cleared**: a pushed commit that is registered with a tree that an earlier change cleared is
+  answered with that change and gets none of its own. So is a commit registered with a Terraform plan that was registered before.
+  Clearance remembers which change it was, and the rule counts it for the commit. Its state is read when GitHub asks. It must be cleared, not past its `expires_at` unless Clearance knows that its version runs there, and of the
+  application, environment and cluster that the commit was registered for; else the deployment is **rejected** and the comment
+  says why. That goes for a plan that still holds under the other commit too: run the workflow again once it is cleared. "Re-run failed jobs" keeps
+  the saved plan; a run that plans again has a new plan, which must be cleared itself. The records and the
+  comment say that commit B has the tree cleared as change X at commit A. A change of the commit itself counts instead, for the same application,
+  cluster and kind (for a plan also its workspace).
+  A Terraform plan is one change, for the application, environment and cluster it was first registered for. To deploy the same commit to a
+  second environment, make a new plan for that environment and register it with `clearance hold --env <env>`.
+  "Re-run failed jobs" does not help there: it takes the old plan.
+  While the remembered change is cleared, the last registration of the commit counts: its change is remembered instead, whatever its state
+  is. An expired one is replaced only by a cleared change, and a superseded one only by a change that was cleared after that. One that
+  was denied, landed while Clearance was unreachable, has an exception or still holds is not replaced.
+- **The answer**: every change must be cleared.
+
+    | Found | Answer |
+    |---|---|
+    | One that is denied, expired, superseded, degraded or an exception, or whose clearance has ended while another version runs | **rejected**, at once |
+    | Otherwise, one that holds | the deployment **waits**, with a status report on the run naming who must clear what |
+    | Otherwise: all are cleared | **approved** |
+    | None, or only superseded ones | **rejected** (`DG-UNREGISTERED`): a protected environment never deploys an unregistered commit. For a commit that a newer one replaced, the comment says so: push a new commit, because registering the old one again does not change it, also when its tree was cleared under another commit since |
+
+  An ended change no longer counts once its application, cluster and kind (for a Terraform plan also its workspace) have a newer
+  change that holds or is cleared. An older one that holds does count. A waiting deployment is answered the moment its last change is
+  cleared, or the first one is denied or expires. A change registered while it waits joins the wait; one registered after the
+  answer does not alter it, once GitHub has taken the answer.
+- **A clearance that has ended** (its [horizon](core/tokens.md#nonce-replay-and-a-new-head): 7 days after the change was cleared, by default) does not
+  approve a deployment when Clearance knows that another version runs on the change's application, environment and cluster. The run is **rejected**:
+  push a new commit and have it cleared. The version that runs stays deployable, so its workflow can be run again at any time. What runs is known from the
+  last `deploy.outcome` that says applied. A workflow that reports no outcome is not covered: without a known version a cleared change is
+  approved. Nor are a Terraform plan and a change of a pack's kind, which have no running version. The rule is the same on an install
+  that issues no tokens. The remembered change of a commit whose tree was already cleared is judged more strictly: past its `expires_at` it counts only when
+  Clearance knows that its version runs, so without a reported outcome the run is rejected.
+- **Record-only** registrations open no change, so the rule does not see them. A commit that has nothing else is rejected as
+  unregistered; beside another application's change, that change alone decides.
+- **Several applications in one repository**: one application's change can stop the other's deployment at the same commit. Give
+  each application its own GitHub environment, with the same name in the change's `env`, and check that your policy protects those names.
+- **An expired change** stays expired when the same commit is registered again. Push a new commit.
+- **Delivery**: a waiting deployment is kept on one of its changes (`deployments`), one for each request; an answer stays
+  undelivered until GitHub takes it, retried on every poke and every 60 seconds, so a GitHub outage or a restart loses nothing. An approval is judged again each time
+  before it is sent. When the rule no longer gives it, it is withdrawn, with a `deploy.request` record: the run is rejected, or it waits for the
+  change that holds.
+- **A run that is run again** has the same run id, and GitHub asks again with a new deployment id. It is a request of its own, judged on
+  the changes as they are then. Earlier requests of that run and environment that were not yet answered on GitHub are closed, with a
+  `deploy.request` record, because GitHub's answer names only the run and the environment. The same goes for two jobs of one run with
+  one environment: the answer to the last request is the answer for both. When GitHub already took an approval for
+  the run and environment, a later request that waits shows no status report. The same event delivered twice is one request. An
+  event without a deployment id counts for the run: then a run and environment get one answer, also when it is run again.
+  An answer that GitHub could not take before the run was run again may still be sent until Clearance has the new request, and GitHub then
+  takes it for that one.
+- **Records**: `deploy.request` on each change found (principal `app:<installation>`; one record with `DG-UNREGISTERED` when there
+  was none), and `deploy.answer` once GitHub took the answer: for an approval one on each change, with who cleared it, for a
+  rejection one on a change that blocks. With several changes the result says `change 2 of 3`: they are records of one run, not of
+  three. They stand beside the change's own `deploy.clear`, `deploy.deny` and `deploy.expire`.
 - **Turning it on**: the App needs the two new permissions and the event (the manifest has them; an existing App is
   updated in its settings, and each installation accepts the new permissions), then an environment adds the App under
   *Deployment protection rules*.
