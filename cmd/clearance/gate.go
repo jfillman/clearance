@@ -53,6 +53,7 @@ type gateDeps struct {
 	env      map[string]string
 	describe generic.Runner
 	apply    applyRunner
+	wait     func(context.Context, time.Duration) // drift's wait before it reports; nil: a real one
 }
 
 // applyRunner runs the apply's argv; its output is copied to out and returned as the log. A non-zero exit is the code,
@@ -320,6 +321,15 @@ func gateHold(ctx context.Context, argv []string, deps gateDeps, stdout, stderr 
 // hold describes, registers and waits; it returns the change id and the description on exit 0.
 func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, stderr io.Writer) (string, *describe.Description, int) {
 	const name = "gate hold"
+	var r *gate.Runner
+	var before mark
+	if c.g.Config.Readback != nil && !o.dryRun {
+		// Before the describe step: with inventory dryRun, that step reads the target.
+		var err error
+		if r, before, err = c.mark(ctx, markWait); err != nil {
+			fmt.Fprintf(stderr, "clearance %s: warning: the readback after the apply orders the applied changes by time, not by record: %s\n", name, err)
+		}
+	}
 	res, err := c.describeChange(ctx, deps, stderr)
 	if err != nil {
 		// A describe step that fails (its command, its output or a bind glob) refuses: exit 1, not usage.
@@ -334,13 +344,14 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		fmt.Fprintf(stdout, "%s\n", raw)
 		return "", nil, exitCleared
 	}
-	r, err := c.runner()
-	if err != nil {
-		return "", nil, exitFor(name, err, stderr)
+	if r == nil {
+		if r, err = c.runner(); err != nil {
+			return "", nil, exitFor(name, err, stderr)
+		}
 	}
-	// The pre-apply inventory (SDK-11) is read before the change is registered: its time starts the window of
-	// changes the readback after the apply folds.
-	inv, err := c.inventory(ctx, deps, res, stderr)
+	// The pre-apply inventory (SDK-11) is read before the change is registered: its mark starts the changes the
+	// readback after the apply folds.
+	inv, err := c.inventory(ctx, deps, res, before, stderr)
 	if err != nil {
 		return "", nil, exitFor(name, err, stderr)
 	}

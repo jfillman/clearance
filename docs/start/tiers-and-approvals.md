@@ -64,6 +64,12 @@ When you decide who may clear what, or a change is held and you need to know why
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
 Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
+**Who is "outside".** The second person of a tier 3 change must be in one of the outside groups. Whoever installs Clearance
+names those groups for the whole install, in `vocabulary.gateOutsideGroups`
+([the setting](../install/settings/gate.md)). A repository's `clearance.yaml` cannot name them; it can only ask for
+more people. The list is empty by default, and then nobody can clear a tier 3 change.
+[How the gate decides who clears](../gate/design.md#who-clears-and-how) has the rest.
+
 ## Three things that go wrong
 
 !!! warning "Caution: three things that go wrong"
