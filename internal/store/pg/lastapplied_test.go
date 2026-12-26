@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/storetest"
 )
@@ -201,6 +203,153 @@ func TestLastAppliedFillAtScale(t *testing.T) {
 		}
 		if took > time.Minute {
 			t.Errorf("the fill took %s, over a minute", took)
+		}
+	}
+}
+
+// syncAs records what a core of an earlier release leaves of a sync: the outcome in the chain and on the change, and no row
+// in clearance_last_applied. The change was decided an hour ago and holds for 7 days. It returns the outcome's seq.
+func syncAs(t *testing.T, s *Store, app, id string) int64 {
+	t.Helper()
+	var seq int64
+	now := time.Now().UTC()
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		rec, err := tx.Append(bg, store.Event{"tool": "deploy.outcome", "change": map[string]any{"id": id}, "outcome": map[string]any{"applied": true}}, storetest.Writer)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Sscan(fmt.Sprint(rec["seq"]), &seq); err != nil {
+			return err
+		}
+		decided, expires := now.Add(-time.Hour).Format(time.RFC3339), now.Add(7*24*time.Hour-time.Hour)
+		return tx.PutChange(bg, store.Change{ID: id, App: app, Env: "prod", State: "cleared", Repo: "o/r", Head: id, ExpiresAt: expires,
+			Record: fmt.Appendf(nil, `{"cluster":"k1","created_at":%q,"decided_at":%q,"expires_at":%q,"outcome":{"seq":%d,"applied":true}}`,
+				decided, decided, expires.Format(time.RFC3339), seq)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return seq
+}
+
+// loseWriter ends the backend of the writer connection, as a restart of Postgres does.
+func loseWriter(t *testing.T, s *Store, dsn string) {
+	t.Helper()
+	exec(t, dsn, fmt.Sprintf("SELECT pg_terminate_backend(%d)", s.conn.PgConn().PID()))
+}
+
+// Issue 754: a core that lost the writer lock and took it again fills the table again, because the core that held the lock
+// meanwhile may have been one that does not write it. It does so while it runs, not only at its next start.
+func TestLastAppliedIsFilledAgainAfterTheLockIsRetaken(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	<-s.fill.done
+	seq := syncAs(t, s, "web", "w1")
+	if l, err := s.LastApplied(bg, "k1", "prod", "web"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a row before the lock was lost, so this test shows nothing: %+v %v", l, err)
+	}
+	loseWriter(t, s, dsn)
+	var err error
+	for range 3 { // the first write may fail on the dead connection
+		if err = s.Atomic(bg, func(tx store.Tx) error {
+			_, err := tx.Append(bg, store.Event{"tool": "after"}, storetest.Writer)
+			return err
+		}); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l store.LastApplied
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if l, err = s.LastApplied(bg, "k1", "prod", "web"); err == nil {
+			break
+		}
+	}
+	if err != nil || l.ChangeID != "w1" || l.Seq != seq || l.InTime == nil || !*l.InTime {
+		t.Fatalf("%+v %v", l, err)
+	}
+	s.Close()
+	select {
+	case <-s.fill.stopped:
+	default:
+		t.Fatal("the fill still runs after Close")
+	}
+}
+
+// A core that retakes the lock and then finds the chain damaged does not start the fill: it writes nothing more.
+func TestNoFillWhenTheChainDoesNotVerifyAfterTheLockIsRetaken(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	<-s.fill.done
+	syncAs(t, s, "web", "w1")
+	appendN(t, s, 1)
+	s.mu.Lock()
+	s.headMu.Lock()
+	s.committed = evidence.Checkpoint{Count: 1, Head: s.committed.Head} // wrong on purpose: the head of another count
+	s.headMu.Unlock()
+	s.mu.Unlock()
+	loseWriter(t, s, dsn)
+	var bad *evidence.BadRecord
+	for i := 0; ; i++ {
+		err := s.Atomic(bg, func(tx store.Tx) error {
+			_, err := tx.Append(bg, store.Event{"tool": "after"}, storetest.Writer)
+			return err
+		})
+		if err == nil {
+			t.Fatal("a write on a chain that does not verify")
+		}
+		if errors.As(err, &bad) {
+			break
+		}
+		if i == 4 {
+			t.Fatalf("no refusal of the chain: %v", err)
+		}
+	}
+	s.mu.Lock()
+	due, waiting := s.fill.due, len(s.fill.wake)
+	s.mu.Unlock()
+	if !due || waiting != 0 {
+		t.Fatalf("the fill was started: due %t, waiting %d", due, waiting)
+	}
+	if l, err := s.LastApplied(bg, "k1", "prod", "web"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// Issue 758: a target whose running version another tree ended has a row that says false at the seq of its change's own last
+// applied outcome (gate's endsRun). The fill keeps it. At an older seq the fill takes that outcome for a later apply and
+// replaces the row, and it does the same for a newer outcome of another version.
+func TestTheFillKeepsARowThatAnotherTreeEnded(t *testing.T) {
+	s := open(t, newDB(t))
+	<-s.fill.done
+	at := syncAs(t, s, "level", "a1")
+	older := syncAs(t, s, "older", "b1")
+	first := syncAs(t, s, "newer", "c1")
+	second := syncAs(t, s, "newer", "c2")
+	no := false
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		for _, l := range []store.LastApplied{{App: "level", ChangeID: "a1", Seq: at}, {App: "older", ChangeID: "b1", Seq: older - 1}, {App: "newer", ChangeID: "c1", Seq: first}} {
+			l.Cluster, l.Env, l.At, l.InTime = "k1", "prod", time.Now().UTC(), &no
+			if err := tx.PutLastApplied(bg, l); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.FillLastApplied(bg); err != nil || n != 2 {
+		t.Fatalf("the fill wrote %d rows, %v, want 2", n, err)
+	}
+	for _, w := range []struct {
+		app, id string
+		seq     int64
+		in      bool
+	}{{"level", "a1", at, false}, {"older", "b1", older, true}, {"newer", "c2", second, true}} {
+		l, err := s.LastApplied(bg, "k1", "prod", w.app)
+		if err != nil || l.ChangeID != w.id || l.Seq != w.seq || l.InTime == nil || *l.InTime != w.in {
+			t.Errorf("%s: %+v %v, want %s at %d, in time %t", w.app, l, err, w.id, w.seq, w.in)
 		}
 	}
 }
