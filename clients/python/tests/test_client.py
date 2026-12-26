@@ -518,6 +518,28 @@ def test_an_unknown_field_is_ignored_by_default_and_refused_when_strict(fake):
     assert strict.breaker_state == cc.CLOSED
 
 
+def test_an_unknown_field_in_an_approval(core, fake):
+    """A field a newer core adds inside an approval: ignored by default, with the known fields around it still read, and
+    refused when strict."""
+    change = {"app": "gate-api", "env": "prod", "cluster": "hangar-prod", "repo": "jfillman/gitops-gate-api",
+              "pr": 8, "head": "6" * 40, "base": "b" * 40, "proposer": "user:dana", "proposerKind": "person",
+              "owner": "group:default/team-gate", "protected": True, "treeDigest": "e" * 64,
+              "paths": ["hangar-prod/prod/release.yaml"], "linesChanged": 4, "objects": [],
+              "checks": {"ci": "pending", "provenance": "not-agent", "render": "ok", "admission": "pass"}}
+    registered = cc.CoreClient(core.url, strict_responses=True, token=CI).register_change(change).to_dict()
+    approval = {"person": "user:erin", "role": "owner", "at": "2026-12-25T00:00:00Z", "via": None,
+                "sub": "erin@example.com", "iss": "https://idp.example", "kind": "person", "own_change_check": "compared"}
+    known = {**registered, "state": "cleared", "audit_seq": 7, "approvals": [approval]}
+    new = {**known, "approvals": [{**approval, "added_later": {"x": 1}}]}
+    for body, strict in ((known, False), (new, False), (known, True)):
+        got = cc.CoreClient(fake(answer(200, body)).url, token=GW, strict_responses=strict).clear_change("ch-1")
+        assert (got.id, got.state, got.audit_seq) == (registered["id"], "cleared", 7)
+        assert len(got.approvals) == 1
+        assert {k: getattr(got.approvals[0], k) for k in approval} == approval
+    with pytest.raises(cc.BadResponse, match="added_later"):
+        cc.CoreClient(fake(answer(200, new)).url, token=GW, strict_responses=True).clear_change("ch-1")
+
+
 def test_allow_unknown_fields_is_accepted_and_ignored(fake):
     f = fake(answer(200, {**OK_EVAL, "extra": 1}))
     assert cc.CoreClient(f.url, token=GW, allow_unknown_fields=True).evaluate(eval_req()).decision

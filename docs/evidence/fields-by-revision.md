@@ -4,7 +4,8 @@ brief: >-
   What each revision of the evidence record added: the flight recorder fields, the v1.1 observation kinds, the
   operational class, the surface of a person's write, the caller of a decision, the audit.event, sync.stream.register,
   sync.accepted and sync.refused records, the kind of a change, serving models, foreign-profile fields, trace and
-  business correlation, the CLI gate's outcome members and the apply path.
+  business correlation, the CLI gate's outcome members, the apply path, the readback of a
+  change and the own change check of an approval.
 audience: [audit, author]
 depth: 3
 component: evidence
@@ -325,3 +326,9 @@ values, and why `status` is not `verified` yet: [cli-gate.md](../cli-gate.md#the
 Only the provider that registered the change writes it (403), after an applied outcome (409), and each entry must be one of the
 change's declared values (400). It moves no state and, unlike the other `deploy.*` records, repeats no kind, class or apply path.
 The packet's lines: [packet.md](../packet.md#what-the-readback-checked).
+
+## The own change check of an approval (revision 18)
+
+One optional member of an entry in `approvals`, additive: `own_change_check` is `compared`, `not-comparable` or `no-person`. It
+says whether the approver's name could be compared with the people behind the change
+([what each value says](../gate/people.md#own-change-check)). A record written before v0.79.0 does not have it.
