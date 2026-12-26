@@ -63,7 +63,7 @@ More: [The sender](../../sync/sender-and-verifier.md#the-sender).
 | `sync.send.cursorFile` | text | `""`, the receiver is asked | 3, Sync | A file that remembers how far the copy is. |
 | `sync.send.maxRecords` | number | `0`, then `500` | 3, Sync | Records in one request, up to 2000. |
 | `sync.send.maxRecordBytes` | number | `0`, then 262144, the most there is | 3, Sync | The largest record sent, in bytes. |
-| `sync.send.maxBody` | number | `0`, then 4 MiB | 3, Sync | The largest request, in bytes, up to 16 MiB. |
+| `sync.send.maxBodyBytes` | number | `0`, then 4 MiB | 3, Sync | The largest request, in bytes, up to 16 MiB. |
 | `sync.send.interval` | duration | `""`, then `5s` | 3, Sync | How often the sender looks for new records, 1s to 1h. |
 | `sync.send.maxBackoff` | duration | `""`, then `15m` | 3, Sync | The longest wait after a failure, 1s to 6h. |
 | `sync.send.egress` | list | `[]`, not used until you set it | 3, Sync | Network rules that let the core reach the receiver. |
@@ -76,9 +76,9 @@ More: [The entries receiver](../../sync/receivers.md#the-entries-receiver).
 |---|---|---|---|---|
 | `sync.receive.enabled` | true or false | `false` | 3, Sync | Accepts records from other cores and registered senders. |
 | `sync.receive.limits.maxEntries` | number | `0`, then `100` | 3, Sync | Entries in one request, up to 500. |
-| `sync.receive.limits.maxBody` | number | `0`, then 1 MiB | 3, Sync | The largest request of entries, in bytes, up to 4 MiB. |
+| `sync.receive.limits.maxBodyBytes` | number | `0`, then 1 MiB | 3, Sync | The largest request of entries, in bytes, up to 4 MiB. |
 | `sync.receive.limits.maxRecords` | number | `0`, then `500` | 3, Sync | Records in one mirrored batch, up to 2000. |
-| `sync.receive.limits.maxStreamBody` | number | `0`, then 4 MiB | 3, Sync | The largest mirrored request, in bytes, up to 16 MiB. |
+| `sync.receive.limits.maxStreamBodyBytes` | number | `0`, then 4 MiB | 3, Sync | The largest mirrored request, in bytes, up to 16 MiB. |
 | `sync.receive.rate.requestsPerSecond` | number | `0`, then `20` | 3, Sync | Requests a second from one sender. Set it together with the next one. |
 | `sync.receive.rate.bytesPerSecond` | number | `0`, then 4 MiB | 3, Sync | Bytes a second from one sender. |
 | `sync.receive.maxQueue` | number | `0`, then `32` | 3, Sync | Requests handled at once, up to 1024. |
@@ -152,16 +152,16 @@ More: [Exposure, in the chart's README](https://github.com/jfillman/clearance/bl
 
 | Setting | Type | Default | Level | What it does |
 |---|---|---|---|---|
-| `route.core.enabled`<br>`route.api.enabled`<br>`route.web.enabled`<br>`route.slack.enabled` | true or false | `false` | 3, Routes | Makes an OpenShift Route to this service. |
-| `route.core.host`<br>`route.api.host`<br>`route.web.host`<br>`route.slack.host` | text | `""`, OpenShift gives it one | 3, Routes | The Route's host name. |
-| `route.core.path`<br>`route.api.path`<br>`route.web.path`<br>`route.slack.path` | text | `""`, every path | 3, Routes | The path it sends on. |
-| `route.core.annotations`<br>`route.api.annotations`<br>`route.web.annotations`<br>`route.slack.annotations`<br>`ingress.core.annotations`<br>`ingress.api.annotations`<br>`ingress.web.annotations`<br>`ingress.slack.annotations`<br>`verifyPage.route.annotations`<br>`verifyPage.ingress.annotations` | map | `{}`, not used until you set it | 3 with Routes, Verify page | Annotations on the object. |
-| `route.core.tls.termination`<br>`route.api.tls.termination` | `edge` or `reencrypt` | `edge` | 3, Routes | `edge` ends TLS at the router. `reencrypt` goes on to the pod's own https port, and needs `tls.enabled`. |
-| `route.web.tls.termination`<br>`route.slack.tls.termination` | `edge` or `reencrypt` | `edge` | 3, Routes | Only `edge`: these pods serve plain http. |
-| `route.core.tls.insecureEdgeTerminationPolicy`<br>`route.api.tls.insecureEdgeTerminationPolicy`<br>`route.web.tls.insecureEdgeTerminationPolicy`<br>`route.slack.tls.insecureEdgeTerminationPolicy`<br>`verifyPage.route.tls.insecureEdgeTerminationPolicy` | `Redirect` or `Allow` or `None` | `Redirect` | 3 with Routes, Verify page | What plain http gets: `Redirect`, `Allow` or `None`. |
-| `route.core.tls.certificate`<br>`route.core.tls.key`<br>`route.core.tls.caCertificate`<br>`route.api.tls.certificate`<br>`route.api.tls.key`<br>`route.api.tls.caCertificate`<br>`route.web.tls.certificate`<br>`route.web.tls.key`<br>`route.web.tls.caCertificate`<br>`route.slack.tls.certificate`<br>`route.slack.tls.key`<br>`route.slack.tls.caCertificate`<br>`verifyPage.route.tls.certificate`<br>`verifyPage.route.tls.key`<br>`verifyPage.route.tls.caCertificate` | text | `""`, the router's own certificate | 3 with Routes, Verify page | Your own certificate, as PEM text. Better: a Secret, with `externalCertificate`. |
-| `route.core.tls.destinationCACertificate`<br>`route.api.tls.destinationCACertificate`<br>`route.web.tls.destinationCACertificate`<br>`route.slack.tls.destinationCACertificate` | text | `""`, not used until you set it | 3, Routes | The CA of the pod's certificate, for `reencrypt`. |
-| `route.core.tls.externalCertificate`<br>`route.api.tls.externalCertificate`<br>`route.web.tls.externalCertificate`<br>`route.slack.tls.externalCertificate`<br>`verifyPage.route.tls.externalCertificate` | text | `""`, not used until you set it | 3 with Routes, Verify page | A TLS Secret with your certificate. |
+| `openshiftRoutes.core.enabled`<br>`openshiftRoutes.api.enabled`<br>`openshiftRoutes.web.enabled`<br>`openshiftRoutes.slack.enabled` | true or false | `false` | 3, Routes | Makes an OpenShift Route to this service. |
+| `openshiftRoutes.core.host`<br>`openshiftRoutes.api.host`<br>`openshiftRoutes.web.host`<br>`openshiftRoutes.slack.host` | text | `""`, OpenShift gives it one | 3, Routes | The Route's host name. |
+| `openshiftRoutes.core.path`<br>`openshiftRoutes.api.path`<br>`openshiftRoutes.web.path`<br>`openshiftRoutes.slack.path` | text | `""`, every path | 3, Routes | The path it sends on. |
+| `openshiftRoutes.core.annotations`<br>`openshiftRoutes.api.annotations`<br>`openshiftRoutes.web.annotations`<br>`openshiftRoutes.slack.annotations`<br>`ingress.core.annotations`<br>`ingress.api.annotations`<br>`ingress.web.annotations`<br>`ingress.slack.annotations`<br>`verifyPage.openshiftRoute.annotations`<br>`verifyPage.ingress.annotations` | map | `{}`, not used until you set it | 3 with Routes, Verify page | Annotations on the object. |
+| `openshiftRoutes.core.tls.termination`<br>`openshiftRoutes.api.tls.termination` | `edge` or `reencrypt` | `edge` | 3, Routes | `edge` ends TLS at the router. `reencrypt` goes on to the pod's own https port, and needs `tls.enabled`. |
+| `openshiftRoutes.web.tls.termination`<br>`openshiftRoutes.slack.tls.termination` | `edge` or `reencrypt` | `edge` | 3, Routes | Only `edge`: these pods serve plain http. |
+| `openshiftRoutes.core.tls.insecureEdgeTerminationPolicy`<br>`openshiftRoutes.api.tls.insecureEdgeTerminationPolicy`<br>`openshiftRoutes.web.tls.insecureEdgeTerminationPolicy`<br>`openshiftRoutes.slack.tls.insecureEdgeTerminationPolicy`<br>`verifyPage.openshiftRoute.tls.insecureEdgeTerminationPolicy` | `Redirect` or `Allow` or `None` | `Redirect` | 3 with Routes, Verify page | What plain http gets: `Redirect`, `Allow` or `None`. |
+| `openshiftRoutes.core.tls.certificate`<br>`openshiftRoutes.core.tls.key`<br>`openshiftRoutes.core.tls.caCertificate`<br>`openshiftRoutes.api.tls.certificate`<br>`openshiftRoutes.api.tls.key`<br>`openshiftRoutes.api.tls.caCertificate`<br>`openshiftRoutes.web.tls.certificate`<br>`openshiftRoutes.web.tls.key`<br>`openshiftRoutes.web.tls.caCertificate`<br>`openshiftRoutes.slack.tls.certificate`<br>`openshiftRoutes.slack.tls.key`<br>`openshiftRoutes.slack.tls.caCertificate`<br>`verifyPage.openshiftRoute.tls.certificate`<br>`verifyPage.openshiftRoute.tls.key`<br>`verifyPage.openshiftRoute.tls.caCertificate` | text | `""`, the router's own certificate | 3 with Routes, Verify page | Your own certificate, as PEM text. Better: a Secret, with `externalCertificate`. |
+| `openshiftRoutes.core.tls.destinationCACertificate`<br>`openshiftRoutes.api.tls.destinationCACertificate`<br>`openshiftRoutes.web.tls.destinationCACertificate`<br>`openshiftRoutes.slack.tls.destinationCACertificate` | text | `""`, not used until you set it | 3, Routes | The CA of the pod's certificate, for `reencrypt`. |
+| `openshiftRoutes.core.tls.externalCertificate`<br>`openshiftRoutes.api.tls.externalCertificate`<br>`openshiftRoutes.web.tls.externalCertificate`<br>`openshiftRoutes.slack.tls.externalCertificate`<br>`verifyPage.openshiftRoute.tls.externalCertificate` | text | `""`, not used until you set it | 3 with Routes, Verify page | A TLS Secret with your certificate. |
 
 ## Ingresses
 
@@ -187,9 +187,9 @@ More: [The verification statement](../../statement.md#configuration).
 | `verifyPage.publicURL` | text | `""`, the command shows a placeholder | 3, Verify page | The page's https address, printed in its command. |
 | `verifyPage.httpRoute.enabled` | true or false | `true` | 3, Verify page | Makes an HTTPRoute to the page, once the page is on. |
 | `verifyPage.httpRoute.parentRefs`<br>`verifyPage.httpRoute.hostnames` | list | `[]`, **you fill it in**, with `verifyPage.enabled`, while this route is on | 3, Verify page | The Gateway it belongs to, and its host names. |
-| `verifyPage.route.enabled`<br>`verifyPage.ingress.enabled` | true or false | `false` | 3, Verify page | Makes an OpenShift Route, or an Ingress, to the page. |
-| `verifyPage.route.host`<br>`verifyPage.ingress.host` | text | `""`, **you fill it in**, with the Route's or Ingress's own `enabled` | 3, Verify page | Its host name. |
-| `verifyPage.networkPolicy.from` | list | `[]`, **you fill it in**, with `verifyPage.enabled` | 3, Verify page | Which pods may call the page: your gateway. |
+| `verifyPage.openshiftRoute.enabled`<br>`verifyPage.ingress.enabled` | true or false | `false` | 3, Verify page | Makes an OpenShift Route, or an Ingress, to the page. |
+| `verifyPage.openshiftRoute.host`<br>`verifyPage.ingress.host` | text | `""`, **you fill it in**, with the Route's or Ingress's own `enabled` | 3, Verify page | Its host name. |
+| `networkPolicy.verifyPage.from` | list | `[]`, **you fill it in**, with `verifyPage.enabled` | 4 | Which pods may call the page: your gateway. |
 | `verifyPage.logKeys` | text | `""`, the page cannot check the log | 3, Verify page | The ledger's public keys, one on each line. |
 | `verifyPage.independentWitnesses` | list | `[]`, no statement counts as independently witnessed | 3, Verify page | Witnesses you do not run yourself. |
 | `verifyPage.directExposure` | true or false | `false` | 3, Verify page | True when there is no proxy in front of the page. |

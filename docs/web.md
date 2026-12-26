@@ -155,7 +155,7 @@ page reads `/auth/session` for the CSRF token and sends it as `X-CSRF-Token` on 
 - **The client secret is a file**: `web.clientSecret.existingSecret` (and `key`, default `client-secret`) names a Secret you
   manage or an ExternalSecret creates; it is mounted read-only (0400) at `/etc/clearance/web/client-secret` and
   `CLEARANCE_WEB_CLIENT_SECRET_FILE` points there. The chart never takes the value.
-- **Environment**: `web.publicURL`, `web.issuer`, `web.clientID` (default `clearance-web`); the API and core URLs default to this
+- **Environment**: `web.publicURL`, `web.issuer`, `web.clientId` (default `clearance-web`); the API and core URLs default to this
   release's `<release>-api` and `<release>-core` Services (`web.apiURL`, `web.coreURL` override); `web.gatewayURL` turns on
   `/api/gateway/*`; `web.sessionTTL`, `idleTimeout`, `freshMaxAge`, `requestTimeout`, `maxSessions`, `maxBodyBytes`,
   `maxResponseBytes` are optional. TLS is the Gateway's: the chart sets no `CLEARANCE_WEB_TLS_*`.

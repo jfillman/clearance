@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.tls.enabled }}
 {{- if .Values.tls.certManager.enabled }}
 {{- /* I-43: the core's and the api's serving certificates, from cert-manager; no Secret is made by hand. With

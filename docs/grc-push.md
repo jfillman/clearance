@@ -244,7 +244,7 @@ The owner's step; nothing here has been run.
 `clearance-vanta-mock` (`cmd/clearance-vanta-mock`, image `ghcr.io/jfillman/clearance-vanta-mock`, amd64 and arm64, published
 from a release tag like the other images) is a **test double of Vanta, not Vanta**. It lets the push be proven end to end,
 live, where there is no Vanta account. It is for test environments only: it holds nothing durable, validates nothing a
-real tenant validates beyond the contract above, and must never be pointed at by a production `grc.vanta.baseUrl`.
+real tenant validates beyond the contract above, and must never be pointed at by a production `grc.vanta.baseURL`.
 
 What it is:
 
@@ -272,7 +272,7 @@ Wiring it (a test cluster; the Hangar eks-dev deployment is a component in its g
    NetworkPolicy that admits only the `clearance-grc` pod.
 2. Create the Secret `grc.existingSecret` with `client-secret` set to the same value the mock reads, and a Secret with the
    issuing CA certificate at key `ca.crt`.
-3. Set `grc.vanta.baseUrl: https://vanta-mock.vanta-mock.svc:8443`, `grc.vanta.clientId` to the mock's client id,
+3. Set `grc.vanta.baseURL: https://vanta-mock.vanta-mock.svc:8443`, `grc.vanta.clientId` to the mock's client id,
    `grc.vanta.caSecret.name`, any non-empty `grc.vanta.evidenceResourceId` (and `reportResourceId`), and
    `networkPolicy.grc.extraEgress` to the mock's pod on 8443 (and `networkPolicy.grc.internet: false`).
 

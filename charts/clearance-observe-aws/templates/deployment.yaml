@@ -1,3 +1,4 @@
+{{- include "observe-aws.values" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,7 +35,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
-          image: {{ include "observe.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-observe-aws") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "observe-aws.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --config=/etc/observe-aws/config.json

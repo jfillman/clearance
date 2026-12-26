@@ -549,6 +549,50 @@ func TestTolerantDecodingIgnoresUnknownFieldsOnly(t *testing.T) {
 	}
 }
 
+// A field a newer core adds inside an approval: ignored by default, with the known fields around it still read, and
+// refused when strict.
+func TestAnUnknownFieldInAnApproval(t *testing.T) {
+	known := client.Approval{Person: "user:erin", Role: "owner", At: "2026-12-25T00:00:00Z", Sub: "erin@example.com",
+		Iss: "https://idp.example", Kind: "person", OwnChangeCheck: "compared"}
+	raw, err := json.Marshal(client.Decided{Change: client.Change{ID: "ch-1", State: "cleared", Tier: 2,
+		Approvals: []client.Approval{known}}, AuditSeq: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := string(raw)
+	extra := strings.Replace(plain, `{"person":"user:erin"`, `{"added_later":{"x":1},"person":"user:erin"`, 1)
+	if extra == plain {
+		t.Fatalf("the test body was not built: %s", plain)
+	}
+	for _, c := range []struct {
+		name, body      string
+		strict, refused bool
+	}{
+		{"default, known fields", plain, false, false},
+		{"default, a new field", extra, false, false},
+		{"strict, known fields", plain, true, false},
+		{"strict, a new field", extra, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			set := func(o *client.Options) { o.StrictResponses = c.strict }
+			got, err := newClient(t, newFake(t, status(200, c.body)).srv.URL, gw, set).Clear(context.Background(), "ch-1", "")
+			if c.refused {
+				if !errors.Is(err, client.ErrBadResponse) || !strings.Contains(err.Error(), "added_later") {
+					t.Fatalf("want a refusal that names the field, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != "ch-1" || got.State != "cleared" || got.Tier != 2 || got.AuditSeq != 7 ||
+				len(got.Approvals) != 1 || got.Approvals[0] != known {
+				t.Fatalf("a known field was lost: %+v", got)
+			}
+		})
+	}
+}
+
 // Code written against the old option still compiles and runs; the option has no effect.
 func TestDeprecatedAllowUnknownFieldsStillCompiles(t *testing.T) {
 	extra := strings.Replace(okEval, `"decision": true`, `"decision": true, "extra": 1`, 1)

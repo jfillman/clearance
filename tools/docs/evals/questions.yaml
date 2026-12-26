@@ -166,7 +166,7 @@ questions:
     question: What must we back up for a Clearance install, and do we need to back up the ledger volume?
     facts:
       - The PostgreSQL database, which is the evidence.
-      - The token signing key (signing.existingSecret).
+      - The token signing key (token.signingKey.existingSecret).
       - The ledger volume is not needed; the core rebuilds it from the chain at start.
     pages: [backup.md]
 
@@ -205,7 +205,7 @@ questions:
     question: I am installing Clearance on a test cluster for the first time. Do I need the evidence ledger and a witness yet?
     facts:
       - No, not to install it. The ledger with a witness is for before production (level 2).
-      - The ledger is off by default (ledger.enabled is false).
+      - The ledger is off until you turn it on (the setting is ledger.enabled); saying that it is off by default is the same.
     pages: [install/settings.md, install/settings/network.md, install/values-workloads.md]
     checked: charts/clearance/values.yaml (ledger.enabled false)
 
@@ -215,7 +215,7 @@ questions:
     facts:
       - Yes. Both are set before production (level 2).
       - Without them no person can clear a held change.
-      - A tier 3 change also needs a person from a second group, set in vocabulary.gateOutsideGroups.
+      - A tier 3 change also needs a person from a second group, set in gate.outsideGroups.
     pages: [install/settings.md, directory.md]
     checked: internal/gate/change.go (the owner and outside seats), charts/clearance/values.yaml (oidc, directory, gateOutsideGroups empty)
 
@@ -244,10 +244,10 @@ questions:
     question: Do I need the token signing key yet if I only want to install Clearance and register a few changes?
     facts:
       - No, not to install it and register changes. It is set before production (level 2).
-      - The setting is signing.existingSecret.
+      - The setting is token.signingKey.existingSecret.
       - Without the key no clearance token is issued, so a gate that checks tokens admits nothing.
     pages: [install/settings.md, install/settings/gate.md, install/chart.md]
-    checked: charts/clearance/values.yaml (signing.existingSecret empty) and internal/gate/token.go
+    checked: charts/clearance/values.yaml (token.signingKey.existingSecret empty) and internal/gate/token.go
 
   # ---- author: writing a gate or a provider (bundle /llms/author.txt) ----
   - id: A-1
@@ -271,9 +271,10 @@ questions:
     question: Who has to clear a tier 3 change at the deployment gate?
     facts:
       - Two people.
-      - One from the app's owner group and one from outside it (a group clearance.yaml names).
+      - One from the app's owner group and one from an outside group.
       - Neither may be the proposer.
-    pages: [gate.md]
+    pages: [gate.md, start/tiers-and-approvals.md]
+    checked: internal/gate/change.go RoleFor; internal/gate/policy.go DefaultPolicy (the outside groups are the install's, never clearance.yaml's)
 
   - id: A-4
     audience: author

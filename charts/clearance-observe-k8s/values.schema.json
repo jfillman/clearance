@@ -56,6 +56,9 @@
             "number"
           ]
         },
+        "digest": {
+          "type": "string"
+        },
         "pullPolicy": {
           "type": "string"
         }
@@ -171,7 +174,12 @@
           "type": "array"
         },
         "tlsSecret": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use webhook.tls.existingSecret."
         },
         "port": {
           "type": "integer"
@@ -191,6 +199,15 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
             }
           },
           "additionalProperties": false

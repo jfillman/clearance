@@ -12,7 +12,7 @@ extauthz:
   enabled: true
   subjects: ["spiffe://example.org/ns/agents/sa/*"]
   tls:
-    secretName: extauthz-tls
+    existingSecret: extauthz-tls
     clientCAConfigMap: gateway-ca
 networkPolicy:
   enabled: true

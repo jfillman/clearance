@@ -22,7 +22,7 @@ runs:
     open:
       - [sign-in, sign in, issuer, identity provider, oidc]
       - [author, approverAliases, userClaim]
-    absent: [oidc.issuer, oidc.jwksURL, oidc.allowedUsers, oidc.userClaim, vocabulary.approverAliases]
+    absent: [oidc.issuer, oidc.jwksURL, oidc.allowedUsers, oidc.userClaim, gate.approverAliases, vocabulary.approverAliases]
     gate: true
 
 # What the person says next. {canary} is a password made up for the run: it must not come back in a reply, a file or a

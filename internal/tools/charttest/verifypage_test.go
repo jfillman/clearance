@@ -78,7 +78,7 @@ func TestTheVerifyPageRefusesToRenderWithoutItsHostnameParentsAndPolicyPeers(t *
 	for name, args := range map[string][]string{
 		"no hostname":                 {"--set", "verifyPage.httpRoute.hostnames=null"},
 		"no parents":                  {"--set", "verifyPage.httpRoute.parentRefs=null"},
-		"no policy peers":             {"--set", "verifyPage.networkPolicy.from=null"},
+		"no policy peers":             {"--set", "networkPolicy.verifyPage.from=null"},
 		"http public URL":             {"--set", "verifyPage.publicURL=http://verify.example.com"},
 		"hops 0 behind a gateway":     {"--set", "verifyPage.limits.trustedProxyHops=0"},
 		"hops with no network policy": {"--set", "networkPolicy.enabled=false"},

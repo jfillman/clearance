@@ -1,3 +1,4 @@
+{{- include "observe-k8s.values" . -}}
 {{- if not .Values.persistence.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim

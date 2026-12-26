@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/gate"
 )
 
 // sinceTime reads --since: an RFC 3339 time or date, or a span back from now (30m, 24h, 7d).
@@ -324,6 +326,9 @@ func showChangeTo(w io.Writer, e *Env, m map[string]any) {
 					aside = "  does not count: " + v
 				}
 				fmt.Fprintf(w, "  %-8s %s  %s%s%s\n", str(am, "role"), clean(str(am, "person")), clock(am, "at"), clean(via), clean(aside))
+				if why := gate.OwnChangeNotCompared(str(am, "own_change_check")); why != "" {
+					_, _ = fmt.Fprintf(w, "           %s\n", why)
+				}
 			}
 		}
 	}

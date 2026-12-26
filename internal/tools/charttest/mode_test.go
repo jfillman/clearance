@@ -46,7 +46,7 @@ func TestHostedRecorderRefusals(t *testing.T) {
 		"ledger off":     {[]string{"--set", "ledger.enabled=false"}, "ledger.enabled"},
 		"a file key":     {[]string{"--set", "ledger.key.source=file", "--set", "ledger.key.existingSecret=k"}, "ledger.key.source minted"},
 		"receiver off":   {[]string{"--set", "sync.receive.enabled=false"}, "sync.receive.enabled"},
-		"a signing key":  {[]string{"--set", "signing.existingSecret=sk"}, "signing.existingSecret"},
+		"a signing key":  {[]string{"--set", "token.signingKey.existingSecret=sk"}, "token.signingKey.existingSecret"},
 		"the github app": {[]string{"--set", "githubApp.enabled=true"}, "githubApp"},
 		"the run task":   {[]string{"--set", "hcpRunTask.enabled=true"}, "hcpRunTask"},
 		"unknown mode":   {[]string{"--set", "mode=recorder"}, "mode is standard or hosted-recorder"},

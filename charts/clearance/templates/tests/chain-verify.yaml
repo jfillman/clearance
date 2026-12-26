@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if and .Values.tests.chainVerify (not (include "clearance.dbIAM" .)) }}
 # helm test: the evidence chain verifies from genesis, read-only (the api's DSN).
 apiVersion: v1

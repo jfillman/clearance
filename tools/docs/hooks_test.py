@@ -93,6 +93,10 @@ class Hooks(unittest.TestCase):
         finally:
             del os.environ["CLEARANCE_RELEASE_TAG"]
 
+    def test_names_notice(self):
+        for tag, want in {"v0.78.0": "0.78.0", "v0.78.9": "0.78.9", "v0.79.0": "", "v0.100.0": "", "v1.0.0": "", "main": ""}.items():
+            self.assertEqual(hooks.names_notice(tag), want, tag)
+
     def test_bundle_names_the_version(self):
         text, _, _ = hooks.build_bundle("operate", [page("b.md", 2, ["operate"], 5)], "https://x/", 1000, "v1.2.3")
         self.assertIn("Clearance version: v1.2.3", text.split("\n---\n")[0])

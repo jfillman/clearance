@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- $surge := .Values.core.alerts.exceptionSurge | default dict }}
 {{- if and $surge.enabled (not .Values.core.alerts.enabled) }}{{ fail "core.alerts.exceptionSurge.enabled needs core.alerts.enabled: the alert is a rule of the same PrometheusRule" }}{{ end }}
 {{- if .Values.core.alerts.enabled }}

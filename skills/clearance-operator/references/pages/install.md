@@ -197,7 +197,7 @@ rm signing-key.pem   # once it is in the Secret (or only in your secret store)
 ```
 
 or put the PEM in your secret store and sync it with an ExternalSecret you manage (the Secret's key must be the
-chart's `signing.key`). Then set `signing.existingSecret: clearance-signing-key`. The core logs the key's `kid` at
+chart's `token.signingKey.key`). Then set `token.signingKey.existingSecret: clearance-signing-key`. The core logs the key's `kid` at
 start and publishes the public half at `GET /v1/keys` (the core and clearance-api).
 
 - **Rotation**: replace the key in the Secret and restart the core. The live tokens are re-signed with the new key at
@@ -210,7 +210,7 @@ start and publishes the public half at `GET /v1/keys` (the core and clearance-ap
 `mode` (default `standard`: nothing is rendered and the install is as before) set to `hosted-recorder` makes the core a
 recorder: it keeps the evidence chain and ledger and takes records at the entries receiver, and issues no clearance token (its
 token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `ledger.key.source: minted`, `sync.receive.enabled`
-(with a provider that lists `sync.entries`, or `admins`), and no `signing.existingSecret`, `githubApp.enabled` or `hcpRunTask.enabled`; the chart refuses a
+(with a provider that lists `sync.entries`, or `admins`), and no `token.signingKey.existingSecret`, `githubApp.enabled` or `hcpRunTask.enabled`; the chart refuses a
 render that lacks any of them, naming the key, as the core refuses to start. Chart checks (at render): the ledger, the minted key, `sync.receive.enabled`, and no signing key, GitHub App or run task; the receiver's own way-in rule (a provider that lists `sync.entries`, or `admins`) is a chart check of the receiver too, but `admins` alone only bootstraps: submitting entries needs a provider matching the caller's principal, with `routes` including `sync.entries` and `kinds` including `audit.event`. Core-only checks (at start): `--insecure-dev-auth`, which the chart never sets, and anything set through `core.extraEnv`. `database.auth` may be either value. See
 [core.md](https://docs.clearancehq.dev/core/ledger-keys.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
 

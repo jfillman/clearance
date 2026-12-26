@@ -34,7 +34,7 @@ every request. Provider identity `argocd-agent/<version>` is in `source.provider
 | Loop | Every | Does |
 | --- | --- | --- |
 | **Grant sync** | 30 s | `GET /v1/keys` (cached 5 min, refetched on an unknown key id), `GET /v1/grant-feeds/<cluster>`; verifies the feed (signature, issuer, cluster, freshness, seq within its epoch), that the tokens beside it are exactly its entries, and each token (signature, expiry, cluster); then writes one `ClearanceGrant` (`clearance.hangar.io/v1`) per cleared change and namespace its objects name, whether or not the namespace is labelled protected yet; `spec.objects` is every object of the tree keyed `<group>/<kind>/<name>` (an empty group for core kinds) to `{rendered, changed}`; labels exactly the newest cleared grant of a namespace `clearance.hangar.io/active=true` and lists on it, in `spec.carried`, the namespace's other live cleared trees (the running tree stays admissible, [below](#the-running-tree-and-the-active-grant)); sets `status.valid` (with `reason`, `checkedAt`); and deletes the grants no entry names |
-| **Outcomes** | a watch | Lists and watches Applications in the Argo CD namespace whose project is protected; for each finished operation (`Succeeded`, `Failed`, `Error`) posts one `deploy.outcome` keyed by `<Application UID>@<operation startedAt>` (`source.operation`), carrying the sync phase, `observed_revision` and `revisions`, health and sync status, and the applied tree digest (`outcome.digests.sha256`, `change.tree`), `change.id` and `change.release.id` read from the `clearance.hangar.io/tree`, `/grant` stamps and the configured release annotation (`annotations.releaseId`) of the live objects Argo tracks to the Application (`mixed_stamps: true` and no digest when they disagree) |
+| **Outcomes** | a watch | Lists and watches Applications in the Argo CD namespace whose project is protected; for each finished operation (`Succeeded`, `Failed`, `Error`) posts one `deploy.outcome` keyed by `<Application UID>@<operation startedAt>` (`source.operation`), carrying the sync phase, `observed_revision` and `revisions`, health and sync status, and the applied tree digest (`outcome.digests.sha256`, `change.tree`), `change.id` and `change.release.id` read from the `clearance.hangar.io/tree`, `/grant` stamps and the configured release annotation (`applicationAnnotations.releaseId`) of the live objects Argo tracks to the Application (`mixed_stamps: true` and no digest when they disagree) |
 | **Exceptions** | 60 s | For every object of the scanned kinds in a protected namespace, and with the opt-in on in every namespace an Application opts into before its first clear (below) (not those a controller owns, nor `kube-root-ca.crt` and the `default` service account, nor the gate's own PreSync wait Job when it is exactly what the plugin injects: the same field allowlist as admission's exemption, against the pinned image, core URL and host alias of the chart's `waitJob` values; with `waitJob.previousImage` set, the previous pinned image too, for the one release of a wait-image rollover; a Job that only copies its name is reported): no `clearance.hangar.io/rendered` stamp; a stamp no valid grant of the namespace lists for that object; or, when Argo CD's client-side apply left `last-applied-configuration`, content whose hash (without the tracking id and the gate's annotations) is not the stamp. Posts `deploy.exception` (`out-of-band`; `result` says which) once per finding, one record per namespace, reason and writer (the newest field manager); an object with no stamp whose newest write is by a field manager listed in `exceptions.ignoreManagers` (default none) is not an exception (a stamped object is still checked against its grant, whoever wrote it), and the scan's log line counts the objects it skipped for that reason; a finding that goes away is forgotten and reported again if it returns. A failed sync whose message is the admission policy's refusal (`ValidatingAdmissionPolicy` or `clearance.hangar.io` in the operation or a resource message) is reported once per operation with `result` "sync refused by the admission policy" |
 
 **Fail closed.** With clearance-api unreachable, or a feed that fails any check (older seq in the same epoch, another
@@ -73,8 +73,11 @@ agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotation
 
 1. **The grant comes before the label.** The agent writes a namespace's grant whether or not the namespace is labelled
    `clearance.hangar.io/protected=true`. An operator labels a namespace protected only after
-   `kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true` shows one with `status.valid` true; the agent
-   never labels namespaces.
+   `kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'` shows one with `true` under `VALID`; the agent
+   never labels namespaces. `<domain>` is the install's `productDomain`, or the group that a `grantAPI` of its own names. In
+   steps 1 and 2 of [a move to a new domain](../product-domain.md#the-migration-of-a-running-install) there are grants under
+   both domains, and a policy reads each: run the command once for each domain. An empty list means that no grant was found
+   under that domain.
 2. **Exactly one active grant per namespace; rotation in a fixed order.** (The active grant also carries the other live
    trees, `spec.carried`; the grant held active until the flip keeps its carried list, so the running tree is admitted right
    up to the flip.) Write the new grant (not active), mark it
@@ -163,7 +166,8 @@ testing"). Running pods are not touched. Recovery:
   `clearance.hangar.io/protected` label from the namespace. If the grant-expiry webhook enforces (`grantExpiry.enforce: true`), Warn alone is not enough, because the webhook
   still refuses writes under an expired grant: once the binding change has synced, set `grantExpiry.enforce: false` as a second
   change ([below](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built)). Each of these is a break-glass act: undo it and confirm one active, valid grant
-  (`kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true`) before enforcing again.
+  (`kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'`, with `<domain>` as
+  [above](#the-argo-cd-agent-g-argo-3-built)) before enforcing again.
 
 The admission policy is `providers/argocd/crd/admission.yaml` and the CRD is
 `clearancegrant-crd.yaml`; both changed here (the third validation and `spec.carried`), so a deployment that renders its
@@ -212,8 +216,8 @@ The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL
 
 1. `kubectl -n clearance-system logs deploy/clearance-argocd-agent` shows a feed accepted, no `refused`.
 2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). Within 30 s
-   (plus the feed's re-sign): `kubectl get clearancegrants -A -l app.kubernetes.io/managed-by=clearance-argocd-agent
-   -L clearance.hangar.io/active` lists `<change id>` active, `status.valid` true. Record the time of the clear
+   (plus the feed's re-sign): `kubectl get clearancegrants.<domain> -A -l app.kubernetes.io/managed-by=clearance-argocd-agent
+   -L '<domain>/active'` lists `<change id>` active, `status.valid` true. Record the time of the clear
    (`GET /v1/clearances/<id>`, `decided_at`) and of the grant (`creationTimestamp`).
 3. Argo CD syncs the app (the CMP stamps); after the operation finishes, `GET /v1/evidence?tool=deploy.outcome` (as an
    auditor) shows a record whose `source.provider` is `argocd-agent/<version>`, `outcome.phase` `Succeeded`,

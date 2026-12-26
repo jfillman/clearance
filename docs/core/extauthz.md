@@ -104,12 +104,12 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   under any agent identity that `extauthz.subjects` allows. The only peer must be the gateway. With the chart's
   `networkPolicy.enabled` (the default) no pod may reach the port until `networkPolicy.extauthz.from` names the gateway;
   that holds only where the cluster's network plugin enforces NetworkPolicy. Where it does not, or the path between
-  them is not trusted, use TLS with `extauthz.tls.secretName`, and mTLS with `extauthz.tls.clientCAConfigMap` so that
+  them is not trusted, use TLS with `extauthz.tls.existingSecret`, and mTLS with `extauthz.tls.clientCAConfigMap` so that
   only the gateway is served. A renewed certificate and key are read at the next handshake, with no restart; a renewed
   client CA, or core CA, needs a restart.
 - **Stopping.** On SIGTERM the adapter drains for up to 10 seconds, then closes any stream a client still holds open
   (a health `Watch`), so a stop is never held by a client.
-- **The calling gateway.** When `extauthz.tls.secretName` and `extauthz.tls.clientCAConfigMap` are set, the adapter
+- **The calling gateway.** When `extauthz.tls.existingSecret` and `extauthz.tls.clientCAConfigMap` are set, the adapter
   requires and verifies a client certificate (mTLS) and sends its URI SAN, else its common name, as `context.gateway`.
   That is the gateway's own claim and feeds no rule: the core's record stores it as `gateway_claimed`, listed among the
   claimed fields, while the verified caller it names is the adapter.

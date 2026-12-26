@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.hcpRunTask.enabled }}
 # The HCP Terraform run task's installations (internal/hcprun Config); the HMAC keys are in the Secret, not here.
 apiVersion: v1

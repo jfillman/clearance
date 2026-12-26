@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.grc.enabled }}
 {{- $g := .Values.grc }}
 {{- $_ := required "grc.existingSecret is required (a Secret with the hub's client-secret: docs/grc-push.md)" $g.existingSecret }}
@@ -6,7 +7,7 @@
 {{- $_ := required "grc.vanta.evidenceResourceId is required" $g.vanta.evidenceResourceId }}
 {{- if not .Values.api.enabled }}{{ fail "grc.enabled needs api.enabled: the push reads the changes from clearance-api" }}{{ end }}
 {{- if not (hasPrefix "https://" $g.linkBase) }}{{ fail "grc.linkBase is an https URL" }}{{ end }}
-{{- if not (hasPrefix "https://" $g.vanta.baseUrl) }}{{ fail "grc.vanta.baseUrl is an https URL" }}{{ end }}
+{{- if not (hasPrefix "https://" $g.vanta.baseURL) }}{{ fail "grc.vanta.baseURL is an https URL" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -98,7 +99,7 @@ spec:
             sources:
               - serviceAccountToken:
                   path: clearance
-                  audience: {{ .Values.audience | quote }}
+                  audience: {{ .Values.auth.workload.audience | quote }}
                   expirationSeconds: 3600
       {{- with $g.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
@@ -121,7 +122,7 @@ spec:
             - {name: CLEARANCE_GRC_LISTEN, value: ":8080"}
             - {name: CLEARANCE_GRC_PROVIDER, value: {{ $g.providerName | quote }}}
             - {name: CLEARANCE_GRC_LINK_BASE, value: {{ $g.linkBase | quote }}}
-            - {name: CLEARANCE_GRC_VANTA_BASE_URL, value: {{ $g.vanta.baseUrl | quote }}}
+            - {name: CLEARANCE_GRC_VANTA_BASE_URL, value: {{ $g.vanta.baseURL | quote }}}
             {{- if $g.vanta.caSecret.name }}
             - {name: SSL_CERT_FILE, value: /etc/clearance-grc/ca/ca.crt}
             - {name: SSL_CERT_DIR, value: /etc/clearance-grc/ca}

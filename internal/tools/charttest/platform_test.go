@@ -173,7 +173,7 @@ func TestRoutesAndIngressesAreOffByDefault(t *testing.T) {
 
 func TestRouteAndIngressRender(t *testing.T) {
 	objs := render(t, "-f", valuesFile("minimal-values.yaml"),
-		"--set", "route.core.enabled=true", "--set", "route.core.host=clearance.apps.example.test",
+		"--set", "openshiftRoutes.core.enabled=true", "--set", "openshiftRoutes.core.host=clearance.apps.example.test",
 		"--set", "ingress.core.enabled=true", "--set", "ingress.core.host=clearance.example.test", "--set", "ingress.core.className=nginx", "--set", "ingress.core.tls.secretName=clearance-tls")
 	r := find(objs, "Route", "t-clearance-core")
 	if r == nil {
@@ -202,13 +202,13 @@ func TestRouteAndIngressRender(t *testing.T) {
 }
 
 func TestRouteRefusals(t *testing.T) {
-	base := []string{"-f", valuesFile("minimal-values.yaml"), "--set", "route.core.enabled=true"}
+	base := []string{"-f", valuesFile("minimal-values.yaml"), "--set", "openshiftRoutes.core.enabled=true"}
 	for name, c := range map[string]struct {
 		set  []string
 		want string
 	}{
-		"bad termination":  {[]string{"--set", "route.core.tls.termination=passthrough"}, "termination"},
-		"reencrypt no tls": {[]string{"--set", "route.core.tls.termination=reencrypt"}, "needs tls.enabled"},
+		"bad termination":  {[]string{"--set", "openshiftRoutes.core.tls.termination=passthrough"}, "termination"},
+		"reencrypt no tls": {[]string{"--set", "openshiftRoutes.core.tls.termination=reencrypt"}, "needs tls.enabled"},
 	} {
 		out, err := helm(t, append(slices.Clone(base), c.set...)...)
 		if err == nil || !strings.Contains(out, c.want) {
@@ -221,7 +221,7 @@ func TestVerifyPageHasThreeExposureChoices(t *testing.T) {
 	v := valuesFile("verify-values.yaml")
 	// Route only: no parentRefs or hostnames needed, no HTTPRoute.
 	objs := render(t, "-f", v, "--set", "verifyPage.httpRoute.enabled=false", "--set", "verifyPage.httpRoute.parentRefs=null", "--set", "verifyPage.httpRoute.hostnames=null",
-		"--set", "verifyPage.route.enabled=true", "--set", "verifyPage.route.host=verify.apps.example.test")
+		"--set", "verifyPage.openshiftRoute.enabled=true", "--set", "verifyPage.openshiftRoute.host=verify.apps.example.test")
 	if find(objs, "HTTPRoute", "t-clearance-verify") != nil {
 		t.Error("the HTTPRoute rendered with verifyPage.httpRoute.enabled=false")
 	}
@@ -242,7 +242,7 @@ func TestVerifyPageHasThreeExposureChoices(t *testing.T) {
 		want string
 	}{
 		"nothing exposes it":   {[]string{"--set", "verifyPage.httpRoute.enabled=false"}, "nothing would expose the page"},
-		"route without host":   {[]string{"--set", "verifyPage.httpRoute.enabled=false", "--set", "verifyPage.route.enabled=true"}, "verifyPage.route.host is required"},
+		"route without host":   {[]string{"--set", "verifyPage.httpRoute.enabled=false", "--set", "verifyPage.openshiftRoute.enabled=true"}, "verifyPage.openshiftRoute.host is required"},
 		"ingress without host": {[]string{"--set", "verifyPage.httpRoute.enabled=false", "--set", "verifyPage.ingress.enabled=true"}, "verifyPage.ingress.host is required"},
 	} {
 		out, err := helm(t, append([]string{"-f", v}, c.set...)...)

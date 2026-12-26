@@ -56,6 +56,9 @@
             "number"
           ]
         },
+        "digest": {
+          "type": "string"
+        },
         "pullPolicy": {
           "type": "string"
         }
@@ -174,9 +177,29 @@
       "type": "array"
     },
     "rules": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use eventRules."
+    },
+    "eventRules": {
       "type": "array"
     },
     "ruleRegions": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use eventRuleRegions.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "eventRuleRegions": {
       "type": "array",
       "description": "Beta. The regions that hold the rules and an AWS Config recorder. Empty: region alone.",
       "items": {
@@ -240,12 +263,20 @@
         },
         "governedAccounts": {
           "type": "array"
+        },
+        "override": {
+          "type": "string"
         }
       },
       "additionalProperties": false
     },
     "rules_bundle": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use ruleset.override."
     },
     "tls": {
       "type": "object",

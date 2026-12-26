@@ -3,6 +3,7 @@ package charttest
 import (
 	"bytes"
 	"os/exec"
+	"path/filepath"
 
 	"cel.dev/cel-go/cel"
 	"fmt"
@@ -15,14 +16,19 @@ import (
 // previous chart renders, both rendered by the same helm.
 func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 	old := lastRelease
-	for name, args := range map[string][]string{
-		"minimal": {"-f", valuesFile("minimal-values.yaml")},
-		"full":    {"-f", valuesFile("full-values.yaml")},
+	// The previous chart reads the old setting names, so it renders its own copy of the same values files.
+	previous := func(name string, extra ...string) []string {
+		return append([]string{"-f", filepath.Join(lastRelease, "ci", name), "--set", "signing.kms="}, extra...)
+	}
+	for name, c := range map[string]struct{ before, now []string }{
+		"minimal": {previous("minimal-values.yaml"), []string{"-f", valuesFile("minimal-values.yaml")}},
+		"full":    {previous("full-values.yaml"), []string{"-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters}},
 		// A string ledger.key other than the default is the item (file name) in the Secret, as it always was.
-		"full with a key item": {"-f", valuesFile("full-values.yaml"), "--set", "ledger.key=my-item"},
+		"full with a key item": {previous("full-values.yaml", "--set", "ledger.key=my-item"), []string{"-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters, "--set", "ledger.key=my-item"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			want, err := helmDir(t, old, args...)
+			args := c.now
+			want, err := helmDir(t, old, c.before...)
 			if err != nil {
 				t.Fatalf("previous chart: %v\n%s", err, want)
 			}
@@ -40,8 +46,8 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 		})
 	}
 	// Negative: the comparison can fail (a changed item is a different render).
-	want, _ := helmDir(t, old, "-f", valuesFile("full-values.yaml"))
-	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "--set", "ledger.key=other-item")
+	want, _ := helmDir(t, old, previous("full-values.yaml")...)
+	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "-f", lastReleaseForeignClusters, "--set", "ledger.key=other-item")
 	if got == want {
 		t.Fatal("a changed key item rendered the same: the comparison cannot fail")
 	}

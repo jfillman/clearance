@@ -286,7 +286,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 			continue
 		}
 		if alt == nil {
-			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), authzenEnv(t), correlationEnv(t, "t-clearance-core"), kindPacksEnv(t), clientCAEnv(t)}
+			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), authzenEnv(t), correlationEnv(t, "t-clearance-core"), kindPacksEnv(t), clientCAEnv(t), oldNamesEnv(t, "t-clearance-core")}
 		}
 		covered := false
 		for _, m := range alt {
@@ -309,8 +309,8 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	if e["CLEARANCE_ON_BEHALF_OF_HEADER"] != "X-Hangar-On-Behalf-Of" || e["CLEARANCE_ENV_LOWER_PREFIXES"] != "pr-,agent-" {
 		t.Errorf("vocabulary %q, environments %q", e["CLEARANCE_ON_BEHALF_OF_HEADER"], e["CLEARANCE_ENV_LOWER_PREFIXES"])
 	}
-	if want := `[{"cluster":"eks-prod","issuer":"https://prod.example.test","serviceAccounts":["clearance-system/clearance-argocd-agent","argocd-apps/argocd-apps-repo-server"]}]`; e["CLEARANCE_FOREIGN_CLUSTERS"] != want || e["CLEARANCE_FOREIGN_CLUSTER"] != "hangar-prod" {
-		t.Errorf("CLEARANCE_FOREIGN_CLUSTERS %s (single form %q kept)", e["CLEARANCE_FOREIGN_CLUSTERS"], e["CLEARANCE_FOREIGN_CLUSTER"])
+	if want := `[{"cluster":"hangar-prod","issuer":"https://tower.example.test","jwksURL":"https://tower.example.test/openid/v1/jwks","serviceAccounts":["backstage/backstage"]},{"cluster":"eks-prod","issuer":"https://prod.example.test","serviceAccounts":["clearance-system/clearance-argocd-agent","argocd-apps/argocd-apps-repo-server"]}]`; e["CLEARANCE_FOREIGN_CLUSTERS"] != want {
+		t.Errorf("CLEARANCE_FOREIGN_CLUSTERS %s", e["CLEARANCE_FOREIGN_CLUSTERS"])
 	}
 	if e["CLEARANCE_AI_COAUTHORS"] != "<noreply@anthropic.com>,Acme Agent <agent@acme.dev>" {
 		t.Errorf("CLEARANCE_AI_COAUTHORS %q", e["CLEARANCE_AI_COAUTHORS"])
@@ -409,7 +409,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] && !recordReadersEnv(t)[n] && !correlationEnv(t, "t-clearance-api")[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] && !recordReadersEnv(t)[n] && !correlationEnv(t, "t-clearance-api")[n] && !oldNamesEnv(t, "t-clearance-api")[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}
@@ -455,7 +455,7 @@ func TestRefused(t *testing.T) {
 		"protected env shape":               {[]string{"--set", "database.existingSecret=x", "--set", "gate.protectedEnvironments[0]=prod"}, `is not <cluster>/<env>`},
 		"bad digest":                        {[]string{"--set", "database.existingSecret=x", "--set", "image.digest=latest"}, "image.digest is sha256"},
 		"route without parent":              {[]string{"--set", "database.existingSecret=x", "--set", "httpRoutes.core.enabled=true"}, "parentRefs is required"},
-		"attestation both backends":         {[]string{"--set", "database.existingSecret=x", "--set", "attestation.existingSecret=k", "--set", "attestation.keyless.fulcioUrl=https://f"}, "not both"},
+		"attestation both backends":         {[]string{"--set", "database.existingSecret=x", "--set", "attestation.existingSecret=k", "--set", "attestation.keyless.fulcioURL=https://f"}, "not both"},
 		"web without secret":                {[]string{"--set", "database.existingSecret=x", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i"}, "web.clientSecret.existingSecret is required"},
 		"web without issuer":                {[]string{"--set", "database.existingSecret=x", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.clientSecret.existingSecret=s"}, "web.issuer is required"},
 		"web replicas":                      {[]string{"--set", "database.existingSecret=x", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s", "--set", "web.replicas=2"}, "web.replicas must be 1"},
@@ -488,14 +488,14 @@ func TestAttestationBackendsAreTheCoresAlone(t *testing.T) {
 		}
 		return false
 	}
-	off := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioUrl=", "--set", "attestation.rekorUrl=")
+	off := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioURL=", "--set", "attestation.rekorURL=")
 	for k := range env(container(t, find(off, "Deployment", "t-clearance-core"))) {
 		if strings.HasPrefix(k, "CLEARANCE_ATTEST_") {
 			t.Errorf("attestations off, but %s is set", k)
 		}
 	}
-	kl := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioUrl=https://fulcio.example",
-		"--set", "attestation.rekorUrl=https://rekor.example")
+	kl := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioURL=https://fulcio.example",
+		"--set", "attestation.rekorURL=https://rekor.example")
 	core, api := find(kl, "Deployment", "t-clearance-core"), find(kl, "Deployment", "t-clearance-api")
 	e := env(container(t, core))
 	if e["CLEARANCE_ATTEST_FULCIO_URL"] != "https://fulcio.example" || e["CLEARANCE_ATTEST_REKOR_URL"] != "https://rekor.example" ||
@@ -507,7 +507,7 @@ func TestAttestationBackendsAreTheCoresAlone(t *testing.T) {
 			t.Errorf("the OIDC token's audience: %v", v)
 		}
 	}
-	st := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioUrl=", "--set", "attestation.existingSecret=attest-key")
+	st := render(t, "-f", valuesFile("full-values.yaml"), "--set", "attestation.keyless.fulcioURL=", "--set", "attestation.existingSecret=attest-key")
 	core, api = find(st, "Deployment", "t-clearance-core"), find(st, "Deployment", "t-clearance-api")
 	if e := env(container(t, core)); e["CLEARANCE_ATTEST_KEY_FILE"] != "/etc/clearance/attest/attest-key.pem" || !has(core, "attest-key") || has(api, "attest-key") {
 		t.Errorf("static: env %v", e)

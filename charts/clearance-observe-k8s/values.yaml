@@ -18,6 +18,8 @@ image:
   repository: ""
   # Empty: v plus the chart's appVersion (the image's release tag).
   tag: ""
+  # sha256:... of the image index. When set it is used instead of the tag (pin by digest in production).
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ""
@@ -90,7 +92,8 @@ webhook:
   allowedClients: [kube-apiserver]
   # A Secret in this namespace with tls.crt and tls.key (the server certificate the API server's kubeconfig trusts)
   # and ca.crt (the CA that signed the API server's client certificate). The chart creates no certificate or key.
-  tlsSecret: clearance-observe-k8s-tls
+  tls:
+    existingSecret: clearance-observe-k8s-tls
   port: 8443
   service:
     type: ClusterIP

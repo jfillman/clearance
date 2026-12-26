@@ -3,7 +3,7 @@
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
   "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-8) declares mode and exit_code, the CLI gate's members of a deploy.outcome's outcome object, both optional and claimed, also additive. Revision 14 (CF-43) adds serving_models (on a registration record, deploy.request and deploy.recorded: per serving object of the change, its key and each model field's new value, redacted) and would_have.reasons (on deploy.recorded: the classification's reason texts at the change's tier), also additive. Revision 15 (OC-3) adds business_ref_key and makes a hashed business_ref a keyed hash, also additive. Revision 16 (SDK-10) adds apply_path (the apply path a gate declared, recorded as claimed for now) to every record of a change whose registration declared one, also additive. Revision 17 (SDK-24) adds the deploy.readback kind and its readback object (what a gate's readback checked, by name and result only), also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 17,
+  "x-clearance-revision": 18,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -655,6 +655,14 @@
           },
           "at": {
             "type": "string"
+          },
+          "own_change_check": {
+            "enum": [
+              "compared",
+              "not-comparable",
+              "no-person"
+            ],
+            "description": "Optional (revision 18): whether the approver's name could be compared with the people behind the change, for the rule against clearing one's own change. compared does not say that they are different people."
           }
         }
       },

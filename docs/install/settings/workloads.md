@@ -79,7 +79,7 @@ More: [The web UI server](../../web.md#configuration).
 | `web.replicas` | number | `1` | 3, Web UI | Leave it at 1: sessions are in memory. |
 | `web.publicURL` | text | `""`, **you fill it in**, with `web.enabled` | 3, Web UI | The https address people open. |
 | `web.issuer` | text | `""`, **you fill it in**, with `web.enabled` | 3, Web UI | The address of your identity provider. |
-| `web.clientID` | text | `clearance-web` | 3, Web UI | The web UI's client at the provider. |
+| `web.clientId` | text | `clearance-web` | 3, Web UI | The web UI's client at the provider. |
 | `web.clientSecret.existingSecret` | text | `""`, **you fill it in**, with `web.enabled` | 3, Web UI | Your Secret with that client's secret. |
 | `web.clientSecret.key` | text | `client-secret` | 3, Web UI | The client secret's name in that Secret. |
 | `web.upstreamAudience` | text | `""`, tokens name the web UI's own client, which the core refuses unless `oidc.audience` is that client | 3, Web UI | The audience the core and the API accept: the value of `oidc.audience`. |
@@ -105,8 +105,8 @@ More: [Slack: configuration](../../slack.md#configuration).
 | `slack.existingSecret` | text | `""`, **you fill it in**, with `slack.enabled` | 3, Slack | Your Secret with the Slack tokens and the service's own database string. |
 | `slack.idpClientSecret` | true or false | `false` | 3, Slack | Set it to true when the provider's client has a secret. |
 | `slack.transport` | text | `socket` | 3, Slack | `socket` needs no way in from Slack. `events` does. |
-| `slack.publicUrl` | text | `""`, **you fill it in**, with `slack.enabled` | 3, Slack | The https address of the pages that link a person's accounts. |
-| `slack.webUrl` | text | `""`, people are told to use the CLI | 3, Slack | Where a tier 3 change is cleared: `https://host/changes/{id}`. |
+| `slack.publicURL` | text | `""`, **you fill it in**, with `slack.enabled` | 3, Slack | The https address of the pages that link a person's accounts. |
+| `slack.webURL` | text | `""`, people are told to use the CLI | 3, Slack | Where a tier 3 change is cleared: `https://host/changes/{id}`. |
 | `slack.slackClientId`<br>`slack.idpClientId` | text | `""`, **you fill it in**, with `slack.enabled` | 3, Slack | The client ids at Slack and at your identity provider. |
 | `slack.clearMaxTier` | number | `2` | 3, Slack | The highest tier a person may clear from Slack, 0 to 2. |
 | `slack.forwardAuthTime` | true or false | `true` | 3, Slack | Sends the person's sign-in time to the core. |
@@ -137,7 +137,7 @@ More: [The ext\_authz adapter](../../core/extauthz.md).
 | `extauthz.agentExtension` | text | `clearance.agent` | 3, ext_authz adapter | The route setting in which the gateway names the agent. |
 | `extauthz.agentHeader` | text | `""`, no header is trusted | 3, ext_authz adapter | A header that names the agent. Only for a gateway that sets it itself. |
 | `extauthz.modelPaths` | list | `[]`, then `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses` | 3, ext_authz adapter | Paths that count as a call to a model. |
-| `extauthz.tls.secretName` | text | `""`, the port has no TLS | 3, ext_authz adapter | A TLS Secret for the adapter's own port. |
+| `extauthz.tls.existingSecret` | text | `""`, the port has no TLS | 3, ext_authz adapter | A TLS Secret for the adapter's own port. |
 | `extauthz.tls.clientCAConfigMap` | text | `""`, no client certificate is asked for | 3, ext_authz adapter | Your ConfigMap with the CA of the gateways' certificates. Set, a gateway must show one. |
 | `extauthz.tls.clientCAKey` | text | `ca.crt` | 3, ext_authz adapter | The CA's name in that ConfigMap. |
 
@@ -150,7 +150,7 @@ More: [GRC push: configuration](../../grc-push.md#configuration).
 | `grc.enabled` | true or false | `false` | 3, GRC push | Runs the push to Vanta. |
 | `grc.existingSecret` | text | `""`, **you fill it in**, with `grc.enabled` | 3, GRC push | Your Secret with the Vanta application's `client-secret`. |
 | `grc.linkBase` | text | `""`, **you fill it in**, with `grc.enabled` | 3, GRC push | The https address of your Clearance pages, for the links in each item. |
-| `grc.vanta.baseUrl` | text | `https://api.vanta.com` | 3, GRC push | Vanta's API address. |
+| `grc.vanta.baseURL` | text | `https://api.vanta.com` | 3, GRC push | Vanta's API address. |
 | `grc.vanta.clientId`<br>`grc.vanta.evidenceResourceId` | text | `""`, **you fill it in**, with `grc.enabled` | 3, GRC push | The Vanta application's client id, and the id of its evidence resource. |
 | `grc.vanta.reportResourceId` | text | `""`, no coverage report is sent | 3, GRC push | The id of its resource for the daily coverage report. |
 | `grc.vanta.caSecret.name` | text | `""`, the public CAs are trusted | 3, GRC push | A Secret with a private CA, for a test double of Vanta. |

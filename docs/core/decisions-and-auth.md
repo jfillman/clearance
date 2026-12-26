@@ -317,7 +317,7 @@ is configured explicitly is used as given.
 ### Chart
 
 With `auth.workload.mode: jwks` the chart sets the three variables on the core and the api, requires
-`auth.workload.issuer`, and does not render the `system:auth-delegator` ClusterRoleBinding. `rbac.authDelegator` is unset
+`auth.workload.issuer`, and does not render the `system:auth-delegator` ClusterRoleBinding. `auth.workload.authDelegator` is unset
 (null) by default, which means bound with `tokenreview` and not bound with `jwks`; setting it to `true` with `jwks` fails the
 render, so the unnecessary grant cannot be left behind. The pods keep their service-account token and the NetworkPolicy
 keeps its API-server egress rule (discovery uses the same endpoint). A render test asserts that the chart renders no
@@ -335,8 +335,8 @@ fetch while the issuer answers, and for at most the stale limit after its last a
 |---|---|---|---|
 | The people's OIDC issuer (`people-oidc`) | `CLEARANCE_OIDC_KEY_REFRESH` (`oidc.keyRefresh`) | `CLEARANCE_OIDC_KEY_MAX_STALE` (`oidc.keyMaxStale`) | `CLEARANCE_OIDC_ISSUER` |
 | GitHub Actions (`github-actions`) | `CLEARANCE_GITHUB_OIDC_KEY_REFRESH` (`githubActions.keyRefresh`) | `CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE` (`githubActions.keyMaxStale`) | `CLEARANCE_GITHUB_OIDC_AUDIENCE` |
-| Another cluster (`foreign-<cluster>`) | `CLEARANCE_FOREIGN_KEY_REFRESH` (`foreignCluster.keyRefresh`) | `CLEARANCE_FOREIGN_KEY_MAX_STALE` (`foreignCluster.keyMaxStale`) | `CLEARANCE_FOREIGN_ISSUER` |
-| Each entry of `CLEARANCE_FOREIGN_CLUSTERS` (`foreign-<cluster>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
+| Another cluster (`foreign-<cluster>`) | `CLEARANCE_FOREIGN_KEY_REFRESH` (`foreignCluster.keyRefresh`, a [deprecated](../deprecations.md) block) | `CLEARANCE_FOREIGN_KEY_MAX_STALE` (`foreignCluster.keyMaxStale`) | `CLEARANCE_FOREIGN_ISSUER` |
+| Each entry of `CLEARANCE_FOREIGN_CLUSTERS` (`foreignClusters`; `foreign-<cluster>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
 | Each entry of `CLEARANCE_CI_ISSUERS` (`ci-<name>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
 | The workload keys (`workload`) | `CLEARANCE_WORKLOAD_KEY_REFRESH` | `CLEARANCE_WORKLOAD_KEY_MAX_STALE` | `CLEARANCE_WORKLOAD_AUTH=jwks` |
 

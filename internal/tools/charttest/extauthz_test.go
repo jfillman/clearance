@@ -76,7 +76,7 @@ func TestExtauthzRendersHardenedWithItsTokenProjected(t *testing.T) {
 }
 
 func TestExtauthzWithoutTLSIsPlainH2C(t *testing.T) {
-	objs := render(t, "-f", valuesFile("extauthz-values.yaml"), "--set", "extauthz.tls.secretName=", "--set", "extauthz.tls.clientCAConfigMap=")
+	objs := render(t, "-f", valuesFile("extauthz-values.yaml"), "--set", "extauthz.tls.existingSecret=", "--set", "extauthz.tls.clientCAConfigMap=")
 	e := env(container(t, find(objs, "Deployment", "t-clearance-extauthz")))
 	for k := range e {
 		if strings.Contains(k, "TLS") || strings.Contains(k, "CLIENT_CA") {
@@ -117,7 +117,7 @@ func TestExtauthzRefusesWithoutSubjects(t *testing.T) {
 	if err == nil || !strings.Contains(out+err.Error(), "extauthz.subjects") {
 		t.Errorf("want a refusal naming extauthz.subjects; got %v %q", err, out)
 	}
-	out, err = helm(t, "-f", valuesFile("extauthz-values.yaml"), "--set", "extauthz.tls.secretName=")
+	out, err = helm(t, "-f", valuesFile("extauthz-values.yaml"), "--set", "extauthz.tls.existingSecret=")
 	if err == nil || !strings.Contains(out+err.Error(), "clientCAConfigMap") {
 		t.Errorf("want a refusal of a client CA without a listener certificate; got %v %q", err, out)
 	}

@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- if .Values.api.enabled }}
 apiVersion: apps/v1
 kind: Deployment
@@ -223,7 +224,7 @@ spec:
             - name: CLEARANCE_API_ATTEST_ISSUER
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.api.attest.rekorUrl }}
+            {{- with .Values.api.attest.rekorURL }}
             - name: CLEARANCE_API_ATTEST_REKOR_URL
               value: {{ . | quote }}
             {{- end }}
@@ -240,7 +241,7 @@ spec:
             - name: CLEARANCE_API_COVERAGE_CACHE_SECONDS
               value: {{ .Values.api.coverageCacheSeconds | quote }}
             - name: CLEARANCE_API_DEFINITIONS_INTERVAL
-              value: {{ .Values.api.definitionsInterval | quote }}
+              value: {{ .Values.api.definitionsSeconds | quote }}
             {{- include "clearance.sharedEnv" . | nindent 12 }}
             {{- if include "clearance.tlsOn" . }}
             {{- include "clearance.tlsEnv" (dict "ctx" . "component" "api") | trim | nindent 12 }}

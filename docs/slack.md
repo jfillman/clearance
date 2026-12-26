@@ -37,7 +37,7 @@ nothing is decided in Slack. Slack outage, a stopped service or a revoked token 
 | Action | From Slack | Why |
 |---|---|---|
 | Clear, tier 2 (one owner, not the proposer) | Yes: a form shows the change, its tier reasons and its head; the core decides | The owner group's own person, bound by the link |
-| Clear, tier 3 | **No.** The message links to the web page (`slack.webUrl`) or names the CLI command | The second approver must be a verified person with a fresh sign-in; a long-lived link cannot give that |
+| Clear, tier 3 | **No.** The message links to the web page (`slack.webURL`) or names the CLI command | The second approver must be a verified person with a fresh sign-in; a long-lived link cannot give that |
 | Deny, any tier | Yes, with a required reason | Denying cannot cause a deploy |
 | Resolve one exception | Yes, for an administrator (the core re-checks) | Append-only, newest wins, recorded |
 | Break-glass open or close, bulk resolve | **Never** from Slack | Rare, high blast radius, wants a deliberate step-up |
@@ -110,7 +110,7 @@ A deployment that renders its own manifests can do steps 4 and 5 for you (below)
    Build it from your secret store with an ExternalSecret or equivalent; the DSN key may be filled from the generated
    credential above instead of a stored value, so there need be no hand-made DSN secret.
 6. **Routes** (`slack.routes` in the chart, or `CLEARANCE_SLACK_ROUTES_FILE`): channel ids (`C...`), not names.
-7. **Enable it**: `slack.enabled: true` with `slack.publicUrl`, `slack.slackClientId`, `slack.idpClientId`, `slack.webUrl`, and a route
+7. **Enable it**: `slack.enabled: true` with `slack.publicURL`, `slack.slackClientId`, `slack.idpClientId`, `slack.webURL`, and a route
    to the service for the link pages (`httpRoutes.slack`, with `networkPolicy.slack.from` naming the gateway and `networkPolicy.slack.extraEgress` the IdP).
    The service needs **all three** lists: `delegates` (`CLEARANCE_DELEGATES`, its writes for a linked person),
    `api.notifiers` (`CLEARANCE_API_NOTIFIERS`, the change list, counts and stream) and `api.observationReaders`

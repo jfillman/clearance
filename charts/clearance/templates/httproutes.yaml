@@ -1,3 +1,4 @@
+{{- include "clearance.values" . -}}
 {{- range $component := list "core" "api" "web" "slack" }}
 {{- $r := index $.Values.httpRoutes $component }}
 {{- if and $r.enabled (or (eq $component "core") (and (eq $component "api") $.Values.api.enabled) (and (eq $component "web") $.Values.web.enabled) (and (eq $component "slack") $.Values.slack.enabled)) }}

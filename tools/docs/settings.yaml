@@ -86,7 +86,7 @@ features:
     name: AuthZEN
     does: "Publishes the document an AuthZEN 1.0 gateway finds the core by."
     sign: "Your gateway asks for an AuthZEN decision point."
-    switch: [authzen.publicURL]
+    switch: [core.authzen.publicURL]
     more: values.md#callers-and-policy
   - id: policy
     group: agents
@@ -100,7 +100,7 @@ features:
     name: Agent definitions
     does: "Gives the core a set of agent definitions from a ConfigMap."
     sign: "You release agents, and want each release reviewed like a change."
-    switch: [agents.configMap]
+    switch: [agentDefinitions.configMap]
     more: ../clearance-api/design.md#definitions-from-the-cluster-v0180
   - id: correlation
     group: agents
@@ -143,7 +143,7 @@ features:
     name: Attestations
     does: "Signs a statement about each change after it is deployed."
     sign: "Someone outside must check a deployed change without asking the core."
-    switch: [attestation.existingSecret, attestation.keyless.fulcioUrl]
+    switch: [attestation.existingSecret, attestation.keyless.fulcioURL]
     more: ../core/tokens.md#change-attestations
   - id: readers
     group: evidence
@@ -180,7 +180,7 @@ features:
     name: Routes
     does: "A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack."
     sign: "Something outside the cluster must reach Clearance."
-    switch: ["httpRoutes.{core,api,web,slack}.enabled", "route.{core,api,web,slack}.enabled", "ingress.{core,api,web,slack}.enabled"]
+    switch: ["httpRoutes.{core,api,web,slack}.enabled", "openshiftRoutes.{core,api,web,slack}.enabled", "ingress.{core,api,web,slack}.enabled"]
     more: values-workloads.md#routes-and-tests
   - id: mirror
     group: platform
@@ -216,7 +216,7 @@ features:
     name: Other clusters
     does: "Accepts workloads of another cluster as callers."
     sign: "One core serves several clusters."
-    switch: [foreignCluster.issuer, foreignClusters]
+    switch: [foreignClusters]
     more: values.md#people-and-other-identities
   - id: scope
     group: platform
@@ -319,7 +319,7 @@ pages:
           - set: delegates
             text: "Services that may act for a person they name, such as a portal."
             empty: {means: "no service may"}
-          - set: audience
+          - set: auth.workload.audience
             text: "The audience a caller's token must carry."
       - title: Policy bundles
         see: "[Policy bundles](../../core/decisions-and-auth.md#policy-bundles)"
@@ -364,25 +364,25 @@ pages:
           - set: vocabulary.baselineDenyFields
             text: "Fields no agent may change."
             empty: unused
-          - set: vocabulary.gateOutsideGroups
+          - set: gate.outsideGroups
             text: "Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`."
             empty: {means: "nobody can give that second approval, so a tier 3 change cannot be cleared"}
-          - set: vocabulary.gateOwnerFallback
+          - set: gate.ownerFallback
             text: "The group that owns a change when neither the request nor the directory names an owner. It must have people in it."
-            empty: {means: "the first of `vocabulary.gateOutsideGroups` owns such a change; with neither, nobody can give its owner clear"}
-          - set: vocabulary.gateReleaseStamps
+            empty: {means: "the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear"}
+          - set: gate.releaseStamps
             text: "Fields a release stamps on its objects, as JSON pointers. They do not count as a change."
             empty: {default: "the `app.kubernetes.io/version` label, on the object and its pod template", from: 'internal/vocab/vocab.go: GateReleaseStamps: []string{"/metadata/labels/app.kubernetes.io~1version", "/spec/template/metadata/labels/app.kubernetes.io~1version"}'}
           - set: vocabulary.monitoringProtectionOps
             text: "Observed operations that touch monitoring itself. Each is tier 3."
             empty: unused
-          - set: vocabulary.automationSubjects
+          - set: gate.automationSubjects
             text: "Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off."
             empty: {default: "a built-in list, such as `*[bot]`, `svc-*` and `system:*`", from: ['internal/vocab/vocab.go: AutomationSubjects: DefaultAutomationSubjects()', 'internal/vocab/automation.go: "*[bot]"', 'internal/vocab/automation.go: "svc-*"', 'internal/vocab/automation.go: "system:*"']}
-          - set: vocabulary.automationIssuers
+          - set: gate.automationIssuers
             text: "Token issuers that never sign in a person. `none` turns the list off."
             empty: {default: "a built-in list, such as `*kubernetes*` and GitHub Actions", from: ['internal/vocab/vocab.go: AutomationIssuers: DefaultAutomationIssuers()', 'internal/vocab/automation.go: "*kubernetes*"', 'internal/vocab/automation.go: "*token.actions.githubusercontent.com*"']}
-          - set: vocabulary.approverAliases
+          - set: gate.approverAliases
             text: "One person's several names, `a=b`, so that they count as one. Needed when CI names authors differently from the sign-in name: otherwise an author can approve their own change."
             empty: unused
           - set: vocabulary.v0Provider
@@ -453,10 +453,10 @@ pages:
       - title: Signing and attestations
         see: "[The clearance token](../../core/tokens.md#the-clearance-token)"
         settings:
-          - set: signing.existingSecret
+          - set: token.signingKey.existingSecret
             text: "Your Secret with the private key that signs each cleared change's token."
             empty: {means: "no token is made, and a gate that needs one admits nothing"}
-          - set: signing.key
+          - set: token.signingKey.key
             text: "The key's name in that Secret."
           - set: token.ttl
             type: duration
@@ -470,10 +470,10 @@ pages:
             empty: {means: "no attestations, unless keyless is on"}
           - set: attestation.key
             text: "The key's name in that Secret."
-          - set: attestation.rekorUrl
+          - set: attestation.rekorURL
             text: "The public log that attestations go to. Keyless needs it."
-            empty: {required: attestation.keyless.fulcioUrl}
-          - set: attestation.keyless.fulcioUrl
+            empty: {required: attestation.keyless.fulcioURL}
+          - set: attestation.keyless.fulcioURL
             text: "The Fulcio that gives the core a short-lived certificate. Setting it turns keyless on."
             empty: unused
           - set: attestation.keyless.audience
@@ -489,16 +489,16 @@ pages:
           - set: "api.attest.{identity,issuer}"
             text: "What a keyless certificate must name. Both go with `api.attest.trustRoot`."
             empty: {required: api.attest.trustRoot}
-          - set: api.attest.rekorUrl
+          - set: api.attest.rekorURL
             text: "The log's public address, for links."
             empty: unused
       - title: Agent definitions
         see: "[Definitions from the cluster](../../clearance-api/design.md#definitions-from-the-cluster-v0180)"
         settings:
-          - set: agents.configMap
+          - set: agentDefinitions.configMap
             text: "Your ConfigMap of agent definitions."
             empty: unused
-          - set: api.definitionsInterval
+          - set: api.definitionsSeconds
             text: "How often the API reads the stored definitions again, in seconds."
   - file: identity.md
     title: "Every setting: people, identities and the database"
@@ -522,11 +522,11 @@ pages:
           - set: oidc.userClaim
             text: "The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change."
             empty: {default: email, from: 'internal/authn/env.go: get("CLEARANCE_OIDC_USER_CLAIM", "email")'}
-          - set: ["{oidc,foreignCluster,githubActions}.keyRefresh", auth.workload.keyRefresh]
+          - set: ["{oidc,githubActions}.keyRefresh", auth.workload.keyRefresh]
             type: duration
             text: "How often this issuer's public keys are read again, 1m to 1h."
             empty: {default: 5m, from: ["internal/authn/localworkload.go: DefaultKeyRefresh = 5 * time.Minute", "internal/authn/keyset.go: KeyPolicy{RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale}"]}
-          - set: ["{oidc,foreignCluster,githubActions}.keyMaxStale", auth.workload.keyMaxStale]
+          - set: ["{oidc,githubActions}.keyMaxStale", auth.workload.keyMaxStale]
             type: duration
             text: "How long the last good keys are used when the issuer does not answer, up to 24h."
             empty: {default: 1h, from: ["internal/authn/localworkload.go: DefaultKeyMaxStale = time.Hour", "internal/authn/keyset.go: KeyPolicy{RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale}"]}
@@ -557,17 +557,10 @@ pages:
             empty: {default: /var/run/clearance/backstage-token, from: 'charts/clearance/templates/_helpers.tpl: $n.tokenFile | default "/var/run/clearance/backstage-token"'}
           - set: directory.backstage.tokenAudience
             text: "The audience of the pod's token for the catalog."
-            empty: {default: "`backstage`, from `backstage.tokenAudience`", from: "charts/clearance/templates/_helpers.tpl: $n.tokenAudience | default $old.tokenAudience"}
+            empty: {default: "`backstage`", from: "charts/clearance/templates/_helpers.tpl: $n.tokenAudience | default $old.tokenAudience"}
           - set: directory.backstage.tokenExpirationSeconds
             text: "How long that token lives, in seconds."
-            empty: {default: "`3600`, from `backstage.tokenExpirationSeconds`", from: "charts/clearance/templates/_helpers.tpl: $n.tokenExpirationSeconds | default $old.tokenExpirationSeconds | default 3600"}
-          - set: backstage.url
-            text: "Deprecated: use `directory.backstage.url`."
-            empty: unused
-          - set: backstage.tokenAudience
-            text: "Deprecated: use `directory.backstage.tokenAudience`."
-          - set: backstage.tokenExpirationSeconds
-            text: "Deprecated: use `directory.backstage.tokenExpirationSeconds`."
+            empty: {default: "`3600`", from: "charts/clearance/templates/_helpers.tpl: $n.tokenExpirationSeconds | default $old.tokenExpirationSeconds | default 3600"}
       - title: How a workload is checked
         see: "[Workload authentication](../../core/decisions-and-auth.md#workload-authentication)"
         settings:
@@ -580,27 +573,15 @@ pages:
             type: duration
             text: "The longest life a token may have, with `jwks`, up to 24h."
             empty: {default: 1h, from: "internal/authn/localworkload.go: const DefaultMaxTokenAge = time.Hour"}
-          - set: rbac.authDelegator
+          - set: auth.workload.authDelegator
             type: true or false
             text: "Gives the core and the API the right to ask the API server about tokens. `false`: you give it yourself."
             empty: {means: "given with `tokenreview`, not with `jwks`"}
       - title: Workloads and jobs from elsewhere
         see: "[People and other identities](../values.md#people-and-other-identities)"
         settings:
-          - set: foreignCluster.issuer
-            text: "The service-account issuer of one other cluster."
-            empty: unused
-          - set: foreignCluster.cluster
-            text: "A name for that cluster. It starts its callers' names."
-            empty: {required: foreignCluster.issuer}
-          - set: foreignCluster.serviceAccounts
-            text: "Which of its service accounts may call."
-            empty: {required: foreignCluster.issuer}
-          - set: foreignCluster.jwksURL
-            text: "Where that cluster's public keys are."
-            empty: {default: "<issuer>/jwks.json", from: "internal/authn/env.go: CLEARANCE_FOREIGN_JWKS_URL default <issuer>/jwks.json"}
           - set: foreignClusters
-            text: "Several other clusters, each with the same keys as `foreignCluster`."
+            text: "Other clusters whose workloads may call: `{cluster, issuer, serviceAccounts, jwksURL}`."
             empty: unused
           - set: githubActions.audience
             text: "The audience GitHub Actions jobs ask for. Setting it lets them call."
@@ -724,7 +705,7 @@ pages:
       - title: AuthZEN
         see: "[Callers and policy](../values.md#callers-and-policy)"
         settings:
-          - set: authzen.publicURL
+          - set: core.authzen.publicURL
             text: "The https address at which gateways reach the core. The discovery document names it."
             empty: {means: "the document is not served"}
   - file: workloads.md
@@ -845,7 +826,7 @@ pages:
           - set: web.issuer
             text: "The address of your identity provider."
             empty: {required: web.enabled}
-          - set: web.clientID
+          - set: web.clientId
             text: "The web UI's client at the provider."
           - set: web.clientSecret.existingSecret
             text: "Your Secret with that client's secret."
@@ -906,10 +887,10 @@ pages:
             text: "Set it to true when the provider's client has a secret."
           - set: slack.transport
             text: "`socket` needs no way in from Slack. `events` does."
-          - set: slack.publicUrl
+          - set: slack.publicURL
             text: "The https address of the pages that link a person's accounts."
             empty: {required: slack.enabled}
-          - set: slack.webUrl
+          - set: slack.webURL
             text: "Where a tier 3 change is cleared: `https://host/changes/{id}`."
             empty: {means: "people are told to use the CLI"}
           - set: "slack.{slackClientId,idpClientId}"
@@ -978,7 +959,7 @@ pages:
           - set: extauthz.modelPaths
             text: "Paths that count as a call to a model."
             empty: {default: "`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`", from: 'extauthz/mapping.go: var DefaultModelPaths = []string{"/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/messages", "/v1/responses"}'}
-          - set: extauthz.tls.secretName
+          - set: extauthz.tls.existingSecret
             text: "A TLS Secret for the adapter's own port."
             empty: {means: "the port has no TLS"}
           - set: extauthz.tls.clientCAConfigMap
@@ -997,7 +978,7 @@ pages:
           - set: grc.linkBase
             text: "The https address of your Clearance pages, for the links in each item."
             empty: {required: grc.enabled}
-          - set: grc.vanta.baseUrl
+          - set: grc.vanta.baseURL
             text: "Vanta's API address."
           - set: "grc.vanta.{clientId,evidenceResourceId}"
             text: "The Vanta application's client id, and the id of its evidence resource."
@@ -1221,7 +1202,7 @@ pages:
           - set: sync.send.maxRecordBytes
             text: "The largest record sent, in bytes."
             empty: {default: "262144, the most there is", from: ["internal/syncsend/syncsend.go: c.MaxRecordBytes = syncverify.CeilingMaxRecordBytes", "pkg/syncverify/syncverify.go: CeilingMaxRecordBytes = 256 << 10"]}
-          - set: sync.send.maxBody
+          - set: sync.send.maxBodyBytes
             text: "The largest request, in bytes, up to 16 MiB."
             empty: {default: "4 MiB", from: "internal/syncsend/syncsend.go: DefaultMaxBody = 4 << 20"}
           - set: sync.send.interval
@@ -1243,13 +1224,13 @@ pages:
           - set: sync.receive.limits.maxEntries
             text: "Entries in one request, up to 500."
             empty: {default: "100", from: "pkg/syncverify/syncverify.go: DefaultMaxEntries = 100"}
-          - set: sync.receive.limits.maxBody
+          - set: sync.receive.limits.maxBodyBytes
             text: "The largest request of entries, in bytes, up to 4 MiB."
             empty: {default: "1 MiB", from: "internal/syncrecv/config.go: DefaultMaxBody = 1 << 20"}
           - set: sync.receive.limits.maxRecords
             text: "Records in one mirrored batch, up to 2000."
             empty: {default: "500", from: "pkg/syncverify/syncverify.go: DefaultMaxRecords = 500"}
-          - set: sync.receive.limits.maxStreamBody
+          - set: sync.receive.limits.maxStreamBodyBytes
             text: "The largest mirrored request, in bytes, up to 16 MiB."
             empty: {default: "4 MiB", from: "internal/syncrecv/config.go: DefaultMaxStreamBody = 4 << 20"}
           - set: sync.receive.rate.requestsPerSecond
@@ -1380,30 +1361,30 @@ pages:
       - title: OpenShift Routes
         see: "[Exposure, in the chart's README](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#exposure)"
         settings:
-          - set: ["route.{core,api,web,slack}.enabled"]
+          - set: ["openshiftRoutes.{core,api,web,slack}.enabled"]
             text: "Makes an OpenShift Route to this service."
-          - set: "route.{core,api,web,slack}.host"
+          - set: "openshiftRoutes.{core,api,web,slack}.host"
             text: "The Route's host name."
             empty: {means: "OpenShift gives it one"}
-          - set: "route.{core,api,web,slack}.path"
+          - set: "openshiftRoutes.{core,api,web,slack}.path"
             text: "The path it sends on."
             empty: {means: "every path"}
-          - set: ["{route,ingress}.{core,api,web,slack}.annotations", "verifyPage.{route,ingress}.annotations"]
+          - set: ["{openshiftRoutes,ingress}.{core,api,web,slack}.annotations", "verifyPage.{openshiftRoute,ingress}.annotations"]
             text: "Annotations on the object."
             empty: unused
-          - set: "route.{core,api}.tls.termination"
+          - set: "openshiftRoutes.{core,api}.tls.termination"
             text: "`edge` ends TLS at the router. `reencrypt` goes on to the pod's own https port, and needs `tls.enabled`."
-          - set: "route.{web,slack}.tls.termination"
+          - set: "openshiftRoutes.{web,slack}.tls.termination"
             text: "Only `edge`: these pods serve plain http."
-          - set: ["route.{core,api,web,slack}.tls.insecureEdgeTerminationPolicy", verifyPage.route.tls.insecureEdgeTerminationPolicy]
+          - set: ["openshiftRoutes.{core,api,web,slack}.tls.insecureEdgeTerminationPolicy", verifyPage.openshiftRoute.tls.insecureEdgeTerminationPolicy]
             text: "What plain http gets: `Redirect`, `Allow` or `None`."
-          - set: ["route.{core,api,web,slack}.tls.{certificate,key,caCertificate}", "verifyPage.route.tls.{certificate,key,caCertificate}"]
+          - set: ["openshiftRoutes.{core,api,web,slack}.tls.{certificate,key,caCertificate}", "verifyPage.openshiftRoute.tls.{certificate,key,caCertificate}"]
             text: "Your own certificate, as PEM text. Better: a Secret, with `externalCertificate`."
             empty: {means: "the router's own certificate"}
-          - set: "route.{core,api,web,slack}.tls.destinationCACertificate"
+          - set: "openshiftRoutes.{core,api,web,slack}.tls.destinationCACertificate"
             text: "The CA of the pod's certificate, for `reencrypt`."
             empty: unused
-          - set: ["route.{core,api,web,slack}.tls.externalCertificate", verifyPage.route.tls.externalCertificate]
+          - set: ["openshiftRoutes.{core,api,web,slack}.tls.externalCertificate", verifyPage.openshiftRoute.tls.externalCertificate]
             text: "A TLS Secret with your certificate."
             empty: unused
       - title: Ingresses
@@ -1439,12 +1420,12 @@ pages:
           - set: "verifyPage.httpRoute.{parentRefs,hostnames}"
             text: "The Gateway it belongs to, and its host names."
             empty: {required: "verifyPage.enabled, while this route is on"}
-          - set: "verifyPage.{route,ingress}.enabled"
+          - set: "verifyPage.{openshiftRoute,ingress}.enabled"
             text: "Makes an OpenShift Route, or an Ingress, to the page."
-          - set: "verifyPage.{route,ingress}.host"
+          - set: "verifyPage.{openshiftRoute,ingress}.host"
             text: "Its host name."
             empty: {required: "the Route's or Ingress's own `enabled`"}
-          - set: verifyPage.networkPolicy.from
+          - set: networkPolicy.verifyPage.from
             text: "Which pods may call the page: your gateway."
             empty: {required: verifyPage.enabled}
           - set: verifyPage.logKeys

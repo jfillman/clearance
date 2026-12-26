@@ -179,10 +179,10 @@ func TestObserveAWSChartRulesAreTheDefaultsPlusTheValues(t *testing.T) {
 	if !reflect.DeepEqual(got["scope"], want) {
 		t.Errorf("scope %v", got["scope"])
 	}
-	// rules_bundle replaces the rendered set whole
-	got = rulesOfRender("--set-file", "rules_bundle=../../../internal/observe/pipeline/default.yaml")
+	// ruleset.override replaces the rendered set whole
+	got = rulesOfRender("--set-file", "ruleset.override=../../../internal/observe/pipeline/default.yaml")
 	if got["name"] != "observe-default" {
-		t.Errorf("rules_bundle did not replace the rendered set: %v", got["name"])
+		t.Errorf("ruleset.override did not replace the rendered set: %v", got["name"])
 	}
 }
 
@@ -192,8 +192,8 @@ func TestObserveAWSChartRequiresApplyRoles(t *testing.T) {
 		t.Fatalf("got %v %q, want a refusal naming ruleset.applyRoles", err, out)
 	}
 	if out, err := observeHelm(t, "-f", "../../../charts/clearance-observe-aws/ci/minimal-values.yaml", "--set", "ruleset.applyRoles=null",
-		"--set", "rules_bundle=x"); err != nil {
-		t.Errorf("a rules_bundle needs no applyRoles: %v %s", err, out)
+		"--set", "ruleset.override=x"); err != nil {
+		t.Errorf("a ruleset.override needs no applyRoles: %v %s", err, out)
 	}
 }
 
@@ -214,7 +214,7 @@ func TestObserveAWSReaderDefaultsRenderAsBefore(t *testing.T) {
 	for name, args := range map[string][]string{
 		"default": nil,
 		"empty": {"--set", "aws.reader.roleARN=", "--set", "aws.reader.externalId=", "--set", "aws.trailReader.roleARN=",
-			"--set", "aws.trailReader.externalId=", "--set", "ruleRegions=null"},
+			"--set", "aws.trailReader.externalId=", "--set", "eventRuleRegions=null"},
 	} {
 		got, err := observeHelm(t, append([]string{"-f", observeAWSMinimal}, args...)...)
 		if err != nil {
@@ -230,7 +230,7 @@ func TestObserveAWSReaderRendersInTheConfigMapAndNoSecret(t *testing.T) {
 	text, err := observeHelm(t, "-f", observeAWSMinimal, "--set", "aws.trailRoleARN=",
 		"--set", "aws.reader.roleARN=arn:aws:iam::111122223333:role/observe-reader", "--set", "aws.reader.externalId=reader-ext-id",
 		"--set", "aws.trailReader.roleARN=arn:aws:iam::444455556666:role/observe-trail", "--set", "aws.trailReader.externalId=trail-ext-id",
-		"--set", "ruleRegions={us-east-1,eu-west-1}")
+		"--set", "eventRuleRegions={us-east-1,eu-west-1}")
 	if err != nil {
 		t.Fatal(text)
 	}

@@ -1,3 +1,4 @@
+{{- include "agent.values" . -}}
 {{- if not .Values.cluster }}{{ fail "cluster is required (the protected cluster's name)" }}{{ end }}
 {{- if not .Values.apiURL }}{{ fail "apiURL is required (clearance-api)" }}{{ end }}
 {{- if not .Values.coreURL }}{{ fail "coreURL is required (the core)" }}{{ end }}
@@ -54,23 +55,23 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
-          image: {{ include "agent.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-argocd-agent") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "agent.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --cluster={{ .Values.cluster }}
             - --environment={{ .Values.environment }}
-            {{- with .Values.labels.app }}
+            {{- with .Values.applicationLabels.app }}
             - --app-label={{ . }}
             {{- end }}
-            {{- with .Values.labels.env }}
+            {{- with .Values.applicationLabels.env }}
             - --env-label={{ . }}
             {{- end }}
-            {{- with .Values.annotations.releaseId }}
+            {{- with .Values.applicationAnnotations.releaseId }}
             - --release-annotation={{ . }}
             {{- end }}
             - --api-url={{ .Values.apiURL }}
             - --core-url={{ .Values.coreURL }}
-            - --issuer={{ .Values.issuer }}
+            - --issuer={{ .Values.tokenIssuer }}
             - --argocd-namespace={{ .Values.argocd.namespace }}
             - --projects={{ join "," .Values.argocd.projects }}
             - --grant-api={{ include "agent.grantAPI" . }}

@@ -1,3 +1,4 @@
+{{- include "agent.values" . -}}
 {{- if .Values.grantExpiry.enabled }}
 {{- /* I-44: the grant-expiry webhook, the clock the admission policy lacks (providers/argocd/grantexpiry, docs/gate.md
        "The grant-expiry webhook"). A separate Deployment on the agent's image (command /grant-expiry), never the agent's
@@ -134,7 +135,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: grant-expiry
-          image: {{ include "agent.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-argocd-agent") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "agent.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/grant-expiry]
           args:

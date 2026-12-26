@@ -60,7 +60,7 @@ clearance gate run --config gate.yaml -- flyway migrate
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
 | `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description. The app, environment, cluster and repository are compared too, with or without a token | 0 released, 1 refused or unreachable, 2 usage |
 | `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
-| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
+| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record the differences as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage, or a baseline of another kind or target |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
 Every command takes these, except where the row names the commands:
@@ -311,7 +311,7 @@ CLEARANCE_KIND_PACKS=pack.json CLEARANCE_KIND_SIGNERS='[{"publicKeyFile": "cosig
 ## Readback and drift (SDK-11, experimental)
 
 Status: **Built, Experimental.** Tested against `clearance core --memory` with the Flyway example
-(`TestGateFlywayReadback`, `TestGateFlywayDrift`: a migration applied by hand is `untraced-apply`, a declared field
+(`gate_drift_test.go`, `TestGateFlywayReadback`, `TestGateFlywayDrift`: a migration applied by hand is `untraced-apply`, a declared field
 with another value is `digest-mismatch`, a change applied in between is folded, drift is recorded once;
 `TestGateFlywayDriftAfterACleanReadback`, `TestGateFlywayDriftDuringAnApply`).
 **Unverified** against a real database.
@@ -349,9 +349,27 @@ readback:
   the changes this readback folds. Any other field is still compared by its digest, and a changed value is still
   reported, with its address. The exception then says `its value differs`, or that the field appeared or is gone. Nothing in it
   is made from the value or its digest, and the same holds for the files in `--dir`/outbox.
-- **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change; that time starts
-  the window of changes the readback folds. With `dryRun`, `describe.map.before` gives the described items' current
-  values, and an item outside them is not compared.
+- **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change. With `dryRun`,
+  `describe.map.before` gives the described items' current values, and an item outside them is not compared.
+- **What the files are of.** The inventory and the baseline name their `kind`, `scope` and `environment`. The names stay in
+  the files and are not sent. A run for something else compares nothing:
+  - `drift` ends with exit 2 and names both. It does not read the target and writes nothing. Keep one `--dir` for each target and gate
+    configuration: two configurations with the same kind and target are not told apart. For a new name of a target, run
+    `drift` once more under the old name, then start with a new `--dir`.
+  - `report` runs after the apply, so it records the outcome first. The readback then fails with the reason
+    `inventory-missing`, and `report` exits 1. This happens when the kind in `gate.yaml` changed after `hold`.
+  - A file without the names is from an older gate and is used as it is. The next `drift` run that keeps a baseline adds them.
+- **Order by record, not by clock.** Before it reads the target, the gate asks the core which changes are applied and keeps
+  the highest record number (`seq`) and the latest time among them with the inventory or the baseline, as `appliedSeq` and
+  `appliedAt`. Both come from the core. A later readback folds the changes with a higher number or a later time. So it still
+  works after the core is restored from a backup, which gives out lower numbers again, and after the core's clock is set back.
+  A readback that starts from a file of an older gate goes by the runner's clock.
+- **What can still go wrong.** In two cases a cleared change can be left out. It is then reported as `drift` or
+  `untraced-apply`, or an edit that puts it back to the old value is missed:
+  - The core is restored from a backup, and its clock was ahead before the restore. New changes are left out until the
+    latest time in the baseline has passed.
+  - When the core records the change, its clock is more than 10 minutes behind the runner's time at the inventory or the
+    baseline, and also earlier than `appliedAt`, if there is one. The runner's clock was ahead, or the core's was set back.
 - **Expected state.** `report` (after an applied outcome) reads the target back and asks the core for every change of
   the kind recorded applied on the same scope and environment since the inventory
   (`GET /v1/clearances?applied=true`, [binary-api.md](core/binary-api.md)), then folds them over the inventory in chain
@@ -375,18 +393,25 @@ readback:
 - **Who may read.** The core answers the applied-changes read only for a principal its provider's `protection` entries
   name for the scope (`"<principal glob>=<scope>"`, as `GET /v1/protection` reads), or an admin. The read is tied to
   that protection grant: there is no separate provider field for it, so a principal that may report a scope's
-  protection may read what was applied on it, and no other may.
+  protection may read what was applied on it, and no other may. `hold` and the first `drift` run need the same right as
+  `report`. Without it `hold` warns and goes on, and `report` exits 1 after the apply. `drift` exits 1, compares nothing and
+  writes no baseline. When `hold` could not read the list and `report` can, `report` goes by the runner's clock.
 - **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, with `--dir` kept between runs (a cache): the
   first run records a baseline; each later run folds the changes applied since the baseline over it and records every
-  difference as one `drift` exception, then keeps the readback as the new baseline, so no later drift run counts the
-  same difference. The detail names the applied change that set an expectation, if one did: this is how a change made
+  difference as one `drift` exception, then keeps the readback as the new baseline. The detail names the applied change that set an expectation, if one did: this is how a change made
   by hand after that change's clean readback is found. A difference that change's readback already filed as
-  `digest-mismatch` can appear once more as `drift`. What a change applied during the readback sets is left to the next
-  run, which folds that change again. Two causes can give a `drift` that is none: an apply that is finished but whose
-  outcome is not reported yet when drift runs, and a runner clock that runs ahead of the core's. Check for both before
-  you act on one. The baseline is local while this is experimental; no chain record holds it.
+  `digest-mismatch` can appear once more as `drift`. The baseline is local while this is experimental; no chain record
+  holds it.
+- **An apply during a drift run.** `drift` lists the applied changes before and after it reads the target. What a change
+  recorded in between sets is left to the next run, if the target shows the value from before the change or the one it sets.
+  Any other value is reported at once, because the apply may already have overwritten it. An item that is gone is left to
+  the next run only if the change has the op `replace`, which may delete it and create it again.
+- **An apply that is not reported yet.** When something differs, `drift` waits 30 seconds, lists the applied changes again and
+  then decides. The wait needs 40 seconds of `--timeout` (default 5 minutes). Without that room, or when the core does not
+  answer after the wait, `drift` says so and reports what it found. An outcome that comes later than the wait still gives
+  one `drift` that is none: look for a change applied at that time before you act on one.
 - **The same drift twice.** A run that cannot record its drift keeps the old baseline, so the next run reports the difference
-  again. For a field without a digest the two exceptions read the same, also when the value changed again in between. A
+  again. A value reported during an apply is reported again if it is still there in the next run. For a field without a digest the two exceptions read the same, also when the value changed again in between. A
   field you add to `sensitive` is reported once as drift by the next run, because the baseline still holds its digest.
 - **The record.** After each readback that was due, clean or not, and after its exceptions, the gate records what it compared as `deploy.readback`
   ([evidence.md](evidence/fields-by-revision.md#the-readback-of-a-change-revision-17-sdk-24-experimental)): the items, the fields and whether each

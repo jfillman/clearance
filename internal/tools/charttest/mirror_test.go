@@ -109,8 +109,8 @@ func TestAgentNotesNameMirroredPluginAndWaitImages(t *testing.T) {
 kind: ConfigMap
 metadata: {name: probe}
 data:
-  cmp: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") | quote }}
-  wait: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.waitImage "name" "clearance-wait") | quote }}
+  cmp: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.notes.cmpImage "name" "clearance-cmp") | quote }}
+  wait: {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.notes.waitImage "name" "clearance-wait") | quote }}
 `
 	if err := os.WriteFile(filepath.Join(dir, "templates", "zz-probe.yaml"), []byte(probe), 0o600); err != nil {
 		t.Fatal(err)

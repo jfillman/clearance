@@ -425,9 +425,9 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | What | Why | Settings | How |
 |---|---|---|---|
 | People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
-| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `vocabulary.approverAliases` | [Below](#names-that-match) |
-| Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `vocabulary.gateOutsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
-| The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `signing.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
+| **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `gate.approverAliases` | [Below](#names-that-match) |
+| Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `gate.outsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
+| The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `token.signingKey.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
@@ -447,7 +447,7 @@ it with the name of the person who signs in. `alice@example.com` and the Git log
 and nothing warns you. Do one of these:
 
 - set `oidc.userClaim` to a claim that holds the Git login; or
-- list each person's names in `vocabulary.approverAliases`, for example `alice@example.com=alice`.
+- list each person's names in `gate.approverAliases`, for example `alice@example.com=alice`.
 
 **Then prove it.** Let someone from the owner group write a harmless tier 2 change, such as another number of replicas, and try to
 clear it. Clearance must refuse with
@@ -494,9 +494,9 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | Feature | What it does | The sign that you need it | Turn it on with |
 |---|---|---|---|
 | [ext_authz adapter](https://docs.clearancehq.dev/core/extauthz.md) | Answers an Envoy gateway's question about each agent call. | Your agent gateway speaks Envoy ext_authz and not Clearance's API. | `extauthz.enabled` |
-| [AuthZEN](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `authzen.publicURL` |
+| [AuthZEN](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Publishes the document an AuthZEN 1.0 gateway finds the core by. | Your gateway asks for an AuthZEN decision point. | `core.authzen.publicURL` |
 | [Policy bundles](https://docs.clearancehq.dev/core/decisions-and-auth.md#policy-bundles) | Adds your own rules to the core's. | The built-in rules allow or deny something you decide differently. | `policy.bundles` |
-| [Agent definitions](https://docs.clearancehq.dev/clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agents.configMap` |
+| [Agent definitions](https://docs.clearancehq.dev/clearance-api/design.md#definitions-from-the-cluster-v0180) | Gives the core a set of agent definitions from a ConfigMap. | You release agents, and want each release reviewed like a change. | `agentDefinitions.configMap` |
 | [Business reference](https://docs.clearancehq.dev/install/values.md#callers-and-policy) | Keeps one value from the caller's trace baggage in each record: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. | An auditor must match a decision to an order or a ticket. | `core.correlation.businessKey` |
 
 ### Evidence
@@ -507,7 +507,7 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | [OpenTelemetry](https://docs.clearancehq.dev/core/otel.md) | Sends a span for each runtime decision to your collector. Its account can read every record. Beta. | You want agent decisions next to your traces. | `otelExport.enabled` |
 | [Sync](https://docs.clearancehq.dev/sync.md) | Mirrors this core's records to another core, or receives another's. | The records must also live somewhere this cluster's owners cannot change. | `sync.send.enabled`, `sync.receive.enabled` |
 | [Collectors](https://docs.clearancehq.dev/observe-pipeline.md) | Report changes that went round the gate, in Kubernetes and AWS. | You must know about a change nobody asked for. | two charts of their own, `clearance-observe-k8s` and `clearance-observe-aws` |
-| [Attestations](https://docs.clearancehq.dev/core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioUrl` |
+| [Attestations](https://docs.clearancehq.dev/core/tokens.md#change-attestations) | Signs a statement about each change after it is deployed. | Someone outside must check a deployed change without asking the core. | `attestation.existingSecret`, `attestation.keyless.fulcioURL` |
 | [API readers](https://docs.clearancehq.dev/clearance-api/design.md#who-sees-what) | Lets auditors, exporters and other clusters read, each only its part. | A machine or an auditor must read the records. | `api.auditors`, `api.notifiers`, `api.observationReaders`, `api.sessionReaders`, `api.recordReaders`, `api.feedReaders`, `networkPolicy.api.from` |
 | [Verify page](https://docs.clearancehq.dev/statement.md) | A public page that checks a statement. Do not turn it on before its security review. | People without the CLI must check a statement. | `verifyPage.enabled` |
 | [Recorder mode](https://docs.clearancehq.dev/install/chart.md#the-hosted-recorder-mode) | The core keeps records that others send, and decides nothing. | This core should only keep records that other cores send. | `mode: hosted-recorder` |
@@ -517,12 +517,12 @@ Skip this until a sign in the third column is true for you. Each feature is off,
 | Feature | What it does | The sign that you need it | Turn it on with |
 |---|---|---|---|
 | [OpenShift](https://docs.clearancehq.dev/install-openshift.md) | Lets the platform choose the user ids, and opens DNS on its port. | The cluster is OpenShift. | `podSecurity.ids: platform` |
-| [Routes](https://docs.clearancehq.dev/install/values-workloads.md#routes-and-tests) | A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack. | Something outside the cluster must reach Clearance. | `httpRoutes.{core,api,web,slack}.enabled`, `route.{core,api,web,slack}.enabled`, `ingress.{core,api,web,slack}.enabled` |
+| [Routes](https://docs.clearancehq.dev/install/values-workloads.md#routes-and-tests) | A Gateway API route, an OpenShift Route or an Ingress for the core, the API, the web UI or Slack. | Something outside the cluster must reach Clearance. | `httpRoutes.{core,api,web,slack}.enabled`, `openshiftRoutes.{core,api,web,slack}.enabled`, `ingress.{core,api,web,slack}.enabled` |
 | [Image mirror](https://docs.clearancehq.dev/verify-images.md) | Pulls every image from your own registry. | The cluster cannot reach `ghcr.io`. | `global.imageRegistry` |
 | [CloudNativePG](https://docs.clearancehq.dev/install/values.md#database) | Makes the Postgres database for you. It [stays when the release is removed](https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database), or when you turn this off. | You have the CloudNativePG operator and no database yet. | `cnpg.enabled` |
 | [IAM database sign-in](https://docs.clearancehq.dev/core/decisions-and-auth.md#database-authentication) | Connects with a short-lived token and no stored password. | The database is on AWS RDS and stored passwords are not allowed. | `database.auth: iam` |
 | [External Secrets](https://docs.clearancehq.dev/install/values.md#external-secrets-operator) | Makes the chart's Secrets from your secret store. | You run the External Secrets Operator and want the chart to make its ExternalSecrets. | `externalSecrets.enabled` |
-| [Other clusters](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) | Accepts workloads of another cluster as callers. | One core serves several clusters. | `foreignCluster.issuer`, `foreignClusters` |
+| [Other clusters](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) | Accepts workloads of another cluster as callers. | One core serves several clusters. | `foreignClusters` |
 | [Protected environments](https://docs.clearancehq.dev/gate/exceptions.md#protected-environments) | Gates only the environments you list. | Development changes are held, and you want only production held. | `gate.protectedEnvironments` |
 | [No ClusterRole](https://docs.clearancehq.dev/core/decisions-and-auth.md#workload-authentication) | Checks callers' tokens without a cluster-wide permission. | You may install only into one namespace. | `auth.workload.mode: jwks` |
 | [Client certificates](https://docs.clearancehq.dev/tls.md#client-certificates) | Accepts a caller's TLS certificate in place of a token. Beta. | A gateway has a SPIFFE certificate and no Kubernetes token. | `tls.clientCAConfigMap` |
@@ -805,6 +805,12 @@ last 7 days by default.
 When you decide who may clear what, or a change is held and you need to know why. A repository's `clearance.yaml` can
 add paths and kinds to higher tiers, raise the people required, or shorten the TTL; it can never lower anything.
 Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
+
+**Who is "outside".** The second person of a tier 3 change must be in one of the outside groups. Whoever installs Clearance
+names those groups for the whole install, in `vocabulary.gateOutsideGroups`
+([the setting](https://docs.clearancehq.dev/install/settings/gate.md)). A repository's `clearance.yaml` cannot name them; it can only ask for
+more people. The list is empty by default, and then nobody can clear a tier 3 change.
+[How the gate decides who clears](https://docs.clearancehq.dev/gate/design.md#who-clears-and-how) has the rest.
 
 ## Three things that go wrong
 
@@ -1492,6 +1498,53 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 | `D-backstage-values` | The clearance chart values `backstage.url`, `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` | `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([directory.md](https://docs.clearancehq.dev/directory.md)); the new value wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-wait-job-fixed-name` | The wait Job's single fixed name `clearance-awaiting-approval`, still accepted by the `job-controller-wait-job` rule of the `clearance-observe-k8s` chart (`files/observe-rules.yaml`) | The per-Application name `clearance-awaiting-approval-<suffix>`, which the wait Job has had since v0.71.0; the rule already accepts it | v0.74.0 | v0.76.0, and not before 2027-03-16 |
 | `D-legacy-gate-keys` | The gate's labels and annotations under the legacy product domain's prefix, read at `domainMigration.step: 3`: the namespace labels `/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected` label, and observe-k8s's own annotations (`observe-k8s.<legacy domain>/...`). Every reader still accepts them; the agent and the grant-expiry webhook log the first such read and count each one, and the admission policies keep a namespace labelled only under the legacy prefix protected ([product-domain.md](https://docs.clearancehq.dev/product-domain.md#the-migration-of-a-running-install)) | The same keys under the product domain: `<domain>/protected`, `<domain>/protect`, ... (writers use them alone from step 3) | v0.76.0 | v1.1.0 (the first minor release after v1.0.0, so every 1.0.x release reads them), and not before 2027-03-22 |
+| `D-values-audience` | The `clearance` chart value `audience` | `auth.workload.audience` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-signing` | The `clearance` chart value `signing` | `token.signingKey`; a mix that gives another Secret or key stops the render | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agents` | The `clearance` chart value `agents` | `agentDefinitions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-foreign-cluster` | The `clearance` chart value `foreignCluster` | An entry of `foreignClusters`; needs https addresses and restarts the core; while the old block is set it works as before, beside the list | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-authzen` | The `clearance` chart value `authzen` | `core.authzen` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-rbac` | The `clearance` chart value `rbac` | `auth.workload.authDelegator` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-route` | The `clearance` chart value `route` | `openshiftRoutes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-outside-groups` | The `clearance` chart value `vocabulary.gateOutsideGroups` | `gate.outsideGroups` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-owner-fallback` | The `clearance` chart value `vocabulary.gateOwnerFallback` | `gate.ownerFallback` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-gate-release-stamps` | The `clearance` chart value `vocabulary.gateReleaseStamps` | `gate.releaseStamps` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-approver-aliases` | The `clearance` chart value `vocabulary.approverAliases` | `gate.approverAliases` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-automation-subjects` | The `clearance` chart value `vocabulary.automationSubjects` | `gate.automationSubjects` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-vocabulary-automation-issuers` | The `clearance` chart value `vocabulary.automationIssuers` | `gate.automationIssuers` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-slack-public-url` | The `clearance` chart value `slack.publicUrl` | `slack.publicURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-slack-web-url` | The `clearance` chart value `slack.webUrl` | `slack.webURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-attestation-rekor-url` | The `clearance` chart value `attestation.rekorUrl` | `attestation.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-api-attest-rekor-url` | The `clearance` chart value `api.attest.rekorUrl` | `api.attest.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-attestation-keyless-fulcio-url` | The `clearance` chart value `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-grc-vanta-base-url` | The `clearance` chart value `grc.vanta.baseUrl` | `grc.vanta.baseURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-web-client-id` | The `clearance` chart value `web.clientID` | `web.clientId` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-api-definitions-interval` | The `clearance` chart value `api.definitionsInterval` | `api.definitionsSeconds` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-verify-page-network-policy-from` | The `clearance` chart value `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-verify-page-route` | The `clearance` chart value `verifyPage.route` | `verifyPage.openshiftRoute` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-send-max-body` | The `clearance` chart value `sync.send.maxBody` | `sync.send.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-receive-limits-max-body` | The `clearance` chart value `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-sync-receive-limits-max-stream-body` | The `clearance` chart value `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-extauthz-tls-secret-name` | The `clearance` chart value `extauthz.tls.secretName` | `extauthz.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-labels` | The `clearance-argocd-agent` chart value `labels` | `applicationLabels` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-annotations` | The `clearance-argocd-agent` chart value `annotations` | `applicationAnnotations` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-issuer` | The `clearance-argocd-agent` chart value `issuer` | `tokenIssuer` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-cmp-image` | The `clearance-argocd-agent` chart value `cmpImage` | `notes.cmpImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-agent-wait-image` | The `clearance-argocd-agent` chart value `waitImage` | `notes.waitImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-k8s-webhook-tls-secret` | The `clearance-observe-k8s` chart value `webhook.tlsSecret` | `webhook.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rules` | The `clearance-observe-aws` chart value `rules` | `eventRules` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rule-regions` | The `clearance-observe-aws` chart value `ruleRegions` | `eventRuleRegions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-observe-aws-rules-bundle` | The `clearance-observe-aws` chart value `rules_bundle` | `ruleset.override` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+
+## Renamed chart values
+
+The `D-values-...` rows are setting names that changed before 1.0. They differ from the other items in three ways:
+
+- Each old name works until the next major version of its chart, and at least as long as the policy above says.
+- When both names are set, the new one wins. `signing` and `foreignCluster` are the two exceptions, as their rows say.
+  A new name set to its default counts as not set, so then the old one wins: remove the old name.
+- The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
+
+[The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-by-release.md#setting-names) has the whole list.
 
 ---
 

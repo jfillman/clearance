@@ -262,12 +262,12 @@ the age mean nothing without it, so they are refused then rather than ignored. *
 {{- end -}}
 
 {{/* "true" when the chart binds the core's and the api's service accounts to system:auth-delegator (a ClusterRoleBinding):
-rbac.authDelegator unset (null) is true with tokenreview and false with jwks, which verifies callers' tokens locally and
+auth.workload.authDelegator unset (null) is true with tokenreview and false with jwks, which verifies callers' tokens locally and
 needs no cluster-scoped object; an explicit true with jwks is refused so the grant cannot be left behind. */}}
 {{- define "clearance.authDelegator" -}}
-{{- $v := .Values.rbac.authDelegator -}}
+{{- $v := .Values.auth.workload.authDelegator -}}
 {{- if eq (include "clearance.workloadMode" .) "jwks" -}}
-{{- if and (kindIs "bool" $v) $v }}{{ fail "rbac.authDelegator=true with auth.workload.mode=jwks: jwks needs no ClusterRoleBinding; leave rbac.authDelegator unset or false" }}{{ end -}}
+{{- if and (kindIs "bool" $v) $v }}{{ fail "auth.workload.authDelegator=true with auth.workload.mode=jwks: jwks needs no ClusterRoleBinding; leave auth.workload.authDelegator unset or false" }}{{ end -}}
 {{- else if or (kindIs "invalid" $v) $v -}}true
 {{- end -}}
 {{- end -}}
@@ -277,7 +277,7 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_LISTEN
   value: {{ if include "clearance.plainOff" . }}"off"{{ else }}":8080"{{ end }}
 - name: CLEARANCE_AUDIENCE
-  value: {{ .Values.audience | quote }}
+  value: {{ .Values.auth.workload.audience | quote }}
 {{- if eq (include "clearance.workloadMode" .) "jwks" }}
 - name: CLEARANCE_WORKLOAD_AUTH
   value: "jwks"
@@ -323,9 +323,12 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
 {{- end }}
-{{- range $k, $env := dict "onBehalfOfHeader" "CLEARANCE_ON_BEHALF_OF_HEADER" "trailerPrefix" "CLEARANCE_TRAILER_PREFIX" "runIdentityNamespace" "CLEARANCE_RUN_IDENTITY_NAMESPACE" "gateOwnerFallback" "CLEARANCE_GATE_OWNER_FALLBACK" "v0Provider" "CLEARANCE_V0_PROVIDER" }}
-{{- with index $.Values.vocabulary $k }}
-- name: {{ $env }}
+{{- /* In the order of the variables before some settings moved from vocabulary to gate. */}}
+{{- $g := .Values.gate }}
+{{- $v := .Values.vocabulary }}
+{{- range $e := list (list $g "ownerFallback" "CLEARANCE_GATE_OWNER_FALLBACK") (list $v "onBehalfOfHeader" "CLEARANCE_ON_BEHALF_OF_HEADER") (list $v "runIdentityNamespace" "CLEARANCE_RUN_IDENTITY_NAMESPACE") (list $v "trailerPrefix" "CLEARANCE_TRAILER_PREFIX") (list $v "v0Provider" "CLEARANCE_V0_PROVIDER") }}
+{{- with index (index $e 0) (index $e 1) }}
+- name: {{ index $e 2 }}
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
@@ -335,13 +338,13 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_AI_COAUTHORS
   value: {{ (empty .Values.vocabulary.aiCoauthors | ternary "none" (include "clearance.csv" .Values.vocabulary.aiCoauthors)) | quote }}
 {{- end }}
-{{- with .Values.vocabulary.approverAliases }}
+{{- with .Values.gate.approverAliases }}
 - name: CLEARANCE_APPROVER_ALIASES
   value: {{ join ";" . | quote }}
 {{- end }}
-{{- range $k, $env := dict "baselineDenyPaths" "CLEARANCE_BASELINE_DENY_PATHS" "baselineDenyFields" "CLEARANCE_BASELINE_DENY_FIELDS" "gateOutsideGroups" "CLEARANCE_GATE_OUTSIDE_GROUPS" "gateReleaseStamps" "CLEARANCE_GATE_RELEASE_STAMPS" "automationSubjects" "CLEARANCE_AUTOMATION_SUBJECTS" "automationIssuers" "CLEARANCE_AUTOMATION_ISSUERS" "monitoringProtectionOps" "CLEARANCE_MONITORING_PROTECTION_OPS" }}
-{{- with index $.Values.vocabulary $k }}
-- name: {{ $env }}
+{{- range $e := list (list $g "automationIssuers" "CLEARANCE_AUTOMATION_ISSUERS") (list $g "automationSubjects" "CLEARANCE_AUTOMATION_SUBJECTS") (list $v "baselineDenyFields" "CLEARANCE_BASELINE_DENY_FIELDS") (list $v "baselineDenyPaths" "CLEARANCE_BASELINE_DENY_PATHS") (list $g "outsideGroups" "CLEARANCE_GATE_OUTSIDE_GROUPS") (list $g "releaseStamps" "CLEARANCE_GATE_RELEASE_STAMPS") (list $v "monitoringProtectionOps" "CLEARANCE_MONITORING_PROTECTION_OPS") }}
+{{- with index (index $e 0) (index $e 1) }}
+- name: {{ index $e 2 }}
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
 {{- end }}
@@ -396,7 +399,7 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_VERIFIER_APP_BINDING
   value: {{ . | quote }}
 {{- end }}
-{{- if .Values.agents.configMap }}
+{{- if .Values.agentDefinitions.configMap }}
 - name: CLEARANCE_AGENTS_DIR
   value: /etc/clearance/agents
 {{- end }}
@@ -646,10 +649,10 @@ true
   configMap:
     name: {{ include "clearance.directoryConfigMap" . }}
 {{- end }}
-{{- if .Values.agents.configMap }}
+{{- if .Values.agentDefinitions.configMap }}
 - name: agents
   configMap:
-    name: {{ .Values.agents.configMap }}
+    name: {{ .Values.agentDefinitions.configMap }}
 {{- end }}
 {{- end -}}
 {{- define "clearance.sharedMounts" -}}
@@ -680,7 +683,7 @@ true
   mountPath: /etc/clearance/directory
   readOnly: true
 {{- end }}
-{{- if .Values.agents.configMap }}
+{{- if .Values.agentDefinitions.configMap }}
 - name: agents
   mountPath: /etc/clearance/agents
   readOnly: true
@@ -926,7 +929,7 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- define "clearance.syncSendGuards" -}}
 {{- $s := .Values.sync.send -}}
 {{- if not $s.enabled }}
-{{- if or $s.url $s.stream $s.audience $s.cursorFile $s.maxRecords $s.maxRecordBytes $s.maxBody $s.interval $s.maxBackoff $s.egress (ne (toString $s.binding) "checkpoint") (ne (int $s.tokenExpirationSeconds) 3600) }}{{ fail "sync.send.* settings need sync.send.enabled (CLEARANCE_SYNC_SEND_* with the sender off would silently do nothing)" }}{{ end -}}
+{{- if or $s.url $s.stream $s.audience $s.cursorFile $s.maxRecords $s.maxRecordBytes $s.maxBodyBytes $s.interval $s.maxBackoff $s.egress (ne (toString $s.binding) "checkpoint") (ne (int $s.tokenExpirationSeconds) 3600) }}{{ fail "sync.send.* settings need sync.send.enabled (CLEARANCE_SYNC_SEND_* with the sender off would silently do nothing)" }}{{ end -}}
 {{- else }}
 {{- if not (and $s.url $s.stream $s.audience) }}{{ fail "sync.send.enabled needs sync.send.url, sync.send.stream and sync.send.audience (the receiver's CLEARANCE_AUDIENCE the projected token is bound to)" }}{{ end -}}
 {{- if not (has (toString $s.binding) (list "checkpoint" "none")) }}{{ fail "sync.send.binding is checkpoint or none" }}{{ end -}}
@@ -951,7 +954,7 @@ sets, so there is nothing to see here.)
 {{- if not .Values.sync.receive.enabled }}{{ fail "mode hosted-recorder needs sync.receive.enabled: the entries receiver is how records arrive" }}{{ end -}}
 {{- if .Values.githubApp.enabled }}{{ fail "mode hosted-recorder does not run the GitHub App: leave githubApp.enabled false (it registers changes and decides on them)" }}{{ end -}}
 {{- if .Values.hcpRunTask.enabled }}{{ fail "mode hosted-recorder does not run the HCP Terraform run task: leave hcpRunTask.enabled false (it registers changes)" }}{{ end -}}
-{{- if .Values.signing.existingSecret }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave signing.existingSecret empty" }}{{ end -}}
+{{- if .Values.token.signingKey.existingSecret }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave token.signingKey.existingSecret empty" }}{{ end -}}
 {{- end -}}
 {{- end -}}
 
@@ -959,7 +962,7 @@ sets, so there is nothing to see here.)
 {{- define "clearance.syncReceiveGuards" -}}
 {{- $r := .Values.sync.receive -}}
 {{- if not $r.enabled }}
-{{- if or $r.limits.maxEntries $r.limits.maxBody $r.limits.maxRecords $r.limits.maxStreamBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval $r.witness.keys $r.witness.min }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- if or $r.limits.maxEntries $r.limits.maxBodyBytes $r.limits.maxRecords $r.limits.maxStreamBodyBytes $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval $r.witness.keys $r.witness.min }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
 {{- else }}
 {{- if and $r.witness.min (not $r.witness.keys) }}{{ fail "sync.receive.witness.min needs sync.receive.witness.keys (CLEARANCE_SYNC_WITNESS_MIN without keys would silently do nothing)" }}{{ end -}}
 {{- $appender := false -}}

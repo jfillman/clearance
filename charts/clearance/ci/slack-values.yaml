@@ -13,8 +13,8 @@ api:
 slack:
   enabled: true
   existingSecret: clearance-slack
-  publicUrl: https://clearance-slack.example.com
-  webUrl: https://clearance.example.com/changes/{id}
+  publicURL: https://clearance-slack.example.com
+  webURL: https://clearance.example.com/changes/{id}
   slackClientId: "1234.5678"
   idpClientId: clearance-slack
   routes:

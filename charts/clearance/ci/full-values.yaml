@@ -35,17 +35,17 @@ vocabulary:
   runIdentityNamespace: autopilot-runs
   baselineDenyPaths: [".tekton/**", "**/.tekton/**", "CODEOWNERS", "**/CODEOWNERS", ".github/**", "**/appproject*.yaml", "**/AppProject*.yaml", "release.yaml", "**/release.yaml", "*.release.yaml", "**/*.release.yaml"]
   baselineDenyFields: [/extraManifests, /networkPolicy, /httpRoute, /release, /releaseTracking, /rollout/image]
-  gateOutsideGroups: ["group:default/admins"]
-  gateReleaseStamps: ["/metadata/labels/app.kubernetes.io~1version"]
-  gateOwnerFallback: "group:default/admins"
   monitoringProtectionOps: ["StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors", "StopConfigurationRecorder", "DeleteConfigRule"]
-  automationSubjects: ["*[bot]", "agent:*"]
-  automationIssuers: ["https://id-jag.acme.dev*"]
-  approverAliases: ["user:riley=riley@acme.dev"]
   v0Provider: autopilot-gateway/unrecorded
   aiCoauthors: ["<noreply@anthropic.com>", "Acme Agent <agent@acme.dev>"]
 gate:
   expireSeconds: 30
+  outsideGroups: ["group:default/admins"]
+  releaseStamps: ["/metadata/labels/app.kubernetes.io~1version"]
+  ownerFallback: "group:default/admins"
+  automationSubjects: ["*[bot]", "agent:*"]
+  automationIssuers: ["https://id-jag.acme.dev*"]
+  approverAliases: ["user:riley=riley@acme.dev"]
   agentLogins: ["hangar-autopilot-agents[bot]"]
   modelRoutes: ["sonnet=claude-sonnet-4-5"]
   runtimeImagesExtra: ["ghcr.io/jfillman/runtime-*"]
@@ -59,11 +59,8 @@ gate:
   viasExtra: ["portal"]
   unboundTree: refuse
   verifierAppBinding: "off"
-agents:
+agentDefinitions:
   configMap: clearance-agents
-signing:
-  existingSecret: clearance-signing-key
-  key: signing-key.pem
 ledger:
   enabled: true
   existingSecret: clearance-ledger-key
@@ -84,18 +81,20 @@ ledger:
 token:
   ttl: 10m
   issuer: clearance-example
+  signingKey:
+    existingSecret: clearance-signing-key
+    key: signing-key.pem
 oidc:
   issuer: https://dex.example.test
   audience: clearance
   allowedUsers: ["*@example.test"]
   userClaim: email
   jwksURL: https://dex.example.test/keys
-foreignCluster:
-  issuer: https://tower.example.test
-  cluster: hangar-prod
-  serviceAccounts: ["backstage/backstage"]
-  jwksURL: https://tower.example.test/openid/v1/jwks
 foreignClusters:
+  - cluster: hangar-prod
+    issuer: https://tower.example.test
+    serviceAccounts: ["backstage/backstage"]
+    jwksURL: https://tower.example.test/openid/v1/jwks
   - cluster: eks-prod
     issuer: https://prod.example.test
     serviceAccounts: ["clearance-system/clearance-argocd-agent", "argocd-apps/argocd-apps-repo-server"]
@@ -138,7 +137,7 @@ api:
     rekorKey: rekor.pub
     identity: https://kubernetes.io/namespaces/clearance/serviceaccounts/clearance-core
     issuer: https://kubernetes.default.svc
-    rekorUrl: https://rekor.example.test
+    rekorURL: https://rekor.example.test
 networkPolicy:
   core:
     from:
@@ -179,9 +178,9 @@ core:
   maxClockSkew: 2m
 
 attestation:
-  rekorUrl: https://rekor.example.com
+  rekorURL: https://rekor.example.com
   keyless:
-    fulcioUrl: https://fulcio.example.com
+    fulcioURL: https://fulcio.example.com
 web:
   enabled: true
   publicURL: https://clearance.example.test

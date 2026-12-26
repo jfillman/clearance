@@ -1,3 +1,4 @@
+{{- include "agent.values" . -}}
 {{- if .Values.admission.enabled -}}
 {{- include "agent.admission.guards" . -}}
 {{- /* the legacy group is the one grantAPI names (values.yaml); the policy names no domain of its own */ -}}

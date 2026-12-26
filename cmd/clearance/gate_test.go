@@ -247,7 +247,7 @@ func (r *recorder) start(t *testing.T, target string) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
 		r.mu.Lock()
-		r.bodies = append(r.bodies, req.Method+" "+req.URL.Path+" "+string(b))
+		r.bodies = append(r.bodies, req.Method+" "+req.URL.RequestURI()+" "+string(b))
 		r.mu.Unlock()
 		req.Body = io.NopCloser(bytes.NewReader(b))
 		p.ServeHTTP(w, req)

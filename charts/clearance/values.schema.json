@@ -249,25 +249,55 @@
           "type": "array"
         },
         "gateOutsideGroups": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.outsideGroups."
         },
         "gateReleaseStamps": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.releaseStamps."
         },
         "gateOwnerFallback": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.ownerFallback."
         },
         "monitoringProtectionOps": {
           "type": "array"
         },
         "automationSubjects": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.automationSubjects."
         },
         "automationIssuers": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.automationIssuers."
         },
         "approverAliases": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use gate.approverAliases."
         },
         "v0Provider": {
           "type": "string"
@@ -282,7 +312,12 @@
       "additionalProperties": false
     },
     "audience": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use auth.workload.audience."
     },
     "productDomain": {
       "type": "string"
@@ -358,18 +393,47 @@
         },
         "verifierAppBinding": {
           "type": "string"
+        },
+        "outsideGroups": {
+          "type": "array"
+        },
+        "ownerFallback": {
+          "type": "string"
+        },
+        "releaseStamps": {
+          "type": "array"
+        },
+        "approverAliases": {
+          "type": "array"
+        },
+        "automationSubjects": {
+          "type": "array"
+        },
+        "automationIssuers": {
+          "type": "array"
         }
       },
       "additionalProperties": false
     },
     "signing": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use token.signingKey.",
       "properties": {
         "existingSecret": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "key": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -384,12 +448,28 @@
           "type": "string"
         },
         "rekorUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use attestation.rekorURL."
+        },
+        "rekorURL": {
           "type": "string"
         },
         "keyless": {
           "type": "object",
           "properties": {
             "fulcioUrl": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use attestation.keyless.fulcioURL."
+            },
+            "fulcioURL": {
               "type": "string"
             },
             "audience": {
@@ -527,6 +607,14 @@
               "type": "number"
             },
             "maxBody": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use sync.send.maxBodyBytes."
+            },
+            "maxBodyBytes": {
               "type": "number"
             },
             "interval": {
@@ -554,12 +642,28 @@
                   "type": "integer"
                 },
                 "maxBody": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "deprecated": true,
+                  "description": "Deprecated: use sync.receive.limits.maxBodyBytes."
+                },
+                "maxBodyBytes": {
                   "type": "integer"
                 },
                 "maxRecords": {
                   "type": "number"
                 },
                 "maxStreamBody": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "deprecated": true,
+                  "description": "Deprecated: use sync.receive.limits.maxStreamBodyBytes."
+                },
+                "maxStreamBodyBytes": {
                   "type": "number"
                 }
               },
@@ -609,11 +713,40 @@
         },
         "issuer": {
           "type": "string"
+        },
+        "signingKey": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
     },
     "agents": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use agentDefinitions.",
+      "properties": {
+        "configMap": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "agentDefinitions": {
       "type": "object",
       "properties": {
         "configMap": {
@@ -741,19 +874,36 @@
       "additionalProperties": false
     },
     "foreignCluster": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use foreignClusters.",
       "properties": {
         "issuer": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "cluster": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "serviceAccounts": {
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "jwksURL": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "keyRefresh": {
           "type": [
@@ -955,16 +1105,30 @@
       "additionalProperties": false
     },
     "backstage": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use directory.backstage.",
       "properties": {
         "url": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tokenAudience": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tokenExpirationSeconds": {
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -1186,11 +1350,18 @@
       "additionalProperties": false
     },
     "authzen": {
-      "type": "object",
-      "description": "The AuthZEN 1.0 metadata route (CLEARANCE_AUTHZEN_PUBLIC_URL).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use core.authzen.",
       "properties": {
         "publicURL": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "The https base URL (no path) gateways reach the core at. \"\": the route answers 404.",
           "pattern": "^(https://[^/?#@\\s]+/?)?$",
           "maxLength": 200
@@ -1392,6 +1563,19 @@
         },
         "replicas": {
           "description": "Not a setting: the core is always one replica. The templates refuse it and say so."
+        },
+        "authzen": {
+          "type": "object",
+          "description": "The AuthZEN 1.0 metadata route (CLEARANCE_AUTHZEN_PUBLIC_URL).",
+          "properties": {
+            "publicURL": {
+              "type": "string",
+              "description": "The https base URL (no path) gateways reach the core at. \"\": the route answers 404.",
+              "pattern": "^(https://[^/?#@\\s]+/?)?$",
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -1507,12 +1691,28 @@
               "type": "string"
             },
             "rekorUrl": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use api.attest.rekorURL."
+            },
+            "rekorURL": {
               "type": "string"
             }
           },
           "additionalProperties": false
         },
         "definitionsInterval": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use api.definitionsSeconds."
+        },
+        "definitionsSeconds": {
           "type": "integer"
         },
         "goMemLimit": {
@@ -1588,6 +1788,14 @@
           "type": "string"
         },
         "clientID": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use web.clientId."
+        },
+        "clientId": {
           "type": "string"
         },
         "clientSecret": {
@@ -1744,9 +1952,25 @@
           "type": "string"
         },
         "publicUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use slack.publicURL."
+        },
+        "publicURL": {
           "type": "string"
         },
         "webUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use slack.webURL."
+        },
+        "webURL": {
           "type": "string"
         },
         "slackClientId": {
@@ -1936,6 +2160,14 @@
           "type": "object",
           "properties": {
             "secretName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use extauthz.tls.existingSecret."
+            },
+            "existingSecret": {
               "type": "string"
             },
             "clientCAConfigMap": {
@@ -2092,6 +2324,14 @@
           "type": "object",
           "properties": {
             "baseUrl": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use grc.vanta.baseURL."
+            },
+            "baseURL": {
               "type": "string"
             },
             "clientId": {
@@ -2233,6 +2473,80 @@
           "additionalProperties": false
         },
         "route": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use verifyPage.openshiftRoute.",
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "annotations": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tls": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None",
+                    null
+                  ]
+                },
+                "certificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "externalCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "openshiftRoute": {
           "type": "object",
           "properties": {
             "enabled": {
@@ -2310,10 +2624,20 @@
           "type": "string"
         },
         "networkPolicy": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use networkPolicy.verifyPage.",
           "properties": {
             "from": {
-              "type": "array"
+              "type": [
+                "array",
+                "null"
+              ],
+              "deprecated": true,
+              "description": "Deprecated: use networkPolicy.verifyPage.from."
             }
           },
           "additionalProperties": false
@@ -2476,6 +2800,15 @@
                 "boolean",
                 "null"
               ]
+            },
+            "audience": {
+              "type": "string"
+            },
+            "authDelegator": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           },
           "additionalProperties": false
@@ -2484,13 +2817,20 @@
       "additionalProperties": false
     },
     "rbac": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use auth.workload.authDelegator.",
       "properties": {
         "authDelegator": {
           "type": [
             "boolean",
             "null"
-          ]
+          ],
+          "deprecated": true,
+          "description": "Deprecated: use auth.workload.authDelegator."
         }
       },
       "additionalProperties": false
@@ -2659,6 +2999,15 @@
             }
           },
           "additionalProperties": false
+        },
+        "verifyPage": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -2742,6 +3091,397 @@
       "additionalProperties": false
     },
     "route": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "deprecated": true,
+      "description": "Deprecated: use openshiftRoutes.",
+      "properties": {
+        "core": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "annotations": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tls": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None",
+                    null
+                  ]
+                },
+                "certificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "externalCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "termination": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "edge",
+                    "reencrypt",
+                    null
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "api": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "annotations": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tls": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None",
+                    null
+                  ]
+                },
+                "certificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "externalCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "termination": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "edge",
+                    "reencrypt",
+                    null
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "web": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "annotations": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tls": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None",
+                    null
+                  ]
+                },
+                "certificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "externalCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "termination": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "edge",
+                    "reencrypt",
+                    null
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "slack": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "annotations": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tls": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None",
+                    null
+                  ]
+                },
+                "certificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "externalCertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "termination": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "edge",
+                    "reencrypt",
+                    null
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "openshiftRoutes": {
       "type": "object",
       "properties": {
         "core": {

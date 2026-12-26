@@ -231,7 +231,7 @@ cat > "$work/clearance.yaml" <<Y
 productDomain: clearancehq.dev
 image: {repository: "$IMAGE_REPO", tag: "$IMAGE_TAG", pullPolicy: Never}
 database: {existingSecret: clearance-db}
-signing: {existingSecret: drill-signing-key}
+token: {signingKey: {existingSecret: drill-signing-key}}
 providers:
   - {name: drill, version: "0.1.0", principals: ["clearance-test/drill"]}
 api:

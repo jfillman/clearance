@@ -1,3 +1,4 @@
+{{- include "observe-aws.values" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,7 +7,7 @@ metadata:
 data:
   config.json: |
     {{- $c := dict "account" .Values.account "region" .Values.region "queueURL" .Values.queueURL "environment" .Values.environment
-        "dataBuckets" .Values.dataBuckets "rules" .Values.rules "secondWave" .Values.secondWave "settle" .Values.settle
+        "dataBuckets" .Values.dataBuckets "rules" .Values.eventRules "secondWave" .Values.secondWave "settle" .Values.settle
         "workspaces" .Values.workspaces "untracedEvery" .Values.untracedEvery "driftEvery" .Values.driftEvery }}
     {{- if .Values.trail.bucket }}
     {{- $_ := set $c "trailBucket" .Values.trail.bucket }}
@@ -21,7 +22,7 @@ data:
     {{- $_ := set $c $k (index $.Values.aws $k) }}
     {{- end }}
     {{- end }}
-    {{- with .Values.ruleRegions }}
+    {{- with .Values.eventRuleRegions }}
     {{- $_ := set $c "ruleRegions" . }}
     {{- end }}
     {{ toJson $c }}
@@ -33,8 +34,8 @@ metadata:
   labels: {{- include "observe.labels" . | nindent 4 }}
 data:
   rules.yaml: |
-{{- if .Values.rules_bundle }}
-{{ .Values.rules_bundle | indent 4 }}
+{{- if .Values.ruleset.override }}
+{{ .Values.ruleset.override | indent 4 }}
 {{- else }}
 {{ tpl (.Files.Get "files/observe-rules.yaml") . | indent 4 }}
 {{- end }}

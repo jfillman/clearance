@@ -18,6 +18,8 @@ image:
   repository: ""
   # Empty: v plus the chart's appVersion (the image's release tag).
   tag: ""
+  # sha256:... of the image index. When set it is used instead of the tag (pin by digest in production).
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ""
@@ -41,17 +43,17 @@ environment: prod
 # label (the namespace's environment decides), and the release id is the plugin's own stamp (taken from releaseTracking.releaseId in the value files; absent when none
 # is set, and a change is then registered with no release). The plugin sidecar takes the
 # same three as CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL and CLEARANCE_RELEASE_ANNOTATION (helm install prints them).
-labels:
+applicationLabels:
   app: ""   # the Application label that names the app
   env: ""   # the Application label that names the environment
-annotations:
+applicationAnnotations:
   releaseId: ""   # the annotation a chart renders its release id under
 
 # clearance-api (the keys, the grant feed) and the core (records, break-glass), reached from this cluster.
 apiURL: ""
 coreURL: ""
 # CLEARANCE_TOKEN_ISSUER of the core (empty: clearance).
-issuer: clearance
+tokenIssuer: clearance
 # The projected token's audience: the core's CLEARANCE_FOREIGN_AUDIENCE (default clearance).
 tokenAudience: clearance
 
@@ -364,17 +366,16 @@ tolerations: []
 # Print the OpenShift GitOps ArgoCD-resource patch (the plugin sidecar) after install. values-openshift-gitops.yaml sets it.
 notes:
   openshiftGitops: false
-
-# The images Argo CD's repo-server and its PreSync wait Job use, which Argo CD pulls and this chart does not run (OS-7). They are
-# printed by `helm status` (NOTES) with global.imageRegistry applied, so a mirrored install hands Argo CD the mirror's references. An
-# empty repository is <global.imageRegistry, default ghcr.io>/jfillman/<name>; tag is empty for v plus the chart's appVersion; a digest
-# pins instead of the tag. waitJob.image above, when set, is the exact reference the policy pins: global.imageRegistry replaces its
-# registry part as well.
-cmpImage:
-  repository: ""
-  tag: ""
-  digest: ""
-waitImage:
-  repository: ""
-  tag: ""
-  digest: ""
+  # The images Argo CD's repo-server and its PreSync wait Job use, which Argo CD pulls and this chart does not run (OS-7). They are
+  # printed by `helm status` (NOTES) with global.imageRegistry applied, so a mirrored install hands Argo CD the mirror's references. An
+  # empty repository is <global.imageRegistry, default ghcr.io>/jfillman/<name>; tag is empty for v plus the chart's appVersion; a digest
+  # pins instead of the tag. waitJob.image above, when set, is the exact reference the policy pins: global.imageRegistry replaces its
+  # registry part as well.
+  cmpImage:
+    repository: ""
+    tag: ""
+    digest: ""
+  waitImage:
+    repository: ""
+    tag: ""
+    digest: ""
