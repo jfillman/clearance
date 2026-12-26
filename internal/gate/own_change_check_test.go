@@ -11,6 +11,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/token"
 	"github.com/jfillman/clearance/internal/vocab"
 	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 )
@@ -215,6 +216,126 @@ func TestAnEarlierApprovalsCheckIsTakenAgainAtTheNextClear(t *testing.T) {
 		finish(t, f, cid)
 		if got := clears(t, f.svc); !strings.HasPrefix(got, `"compared"} 2 `) {
 			t.Error(got)
+		}
+	})
+}
+
+// A held change with one approval is registered again. When policy then clears it, the record and the token are about the
+// people of that time; when it stays holding, nothing about the approval changes.
+func TestAClearByPolicyLooksAtTheEarlierApprovalsAgain(t *testing.T) {
+	const erin = "user:erin@example.com"
+	start := func(t *testing.T) (*fixture, token.KeySet, string) {
+		aliases(t)
+		f, ks := withTokens(t)
+		f.svc.Directory = mailSeats{}
+		cid := f.register(t, "ci", change(map[string]any{"objects": secret, "proposer": "user:dana@example.com"})).ID
+		if out, err := f.svc.Clear(f.ctx, person("erin@example.com"), cid, ""); err != nil || out.State != "holding" {
+			t.Fatal(out.State, err)
+		}
+		if got := f.lastClear(t); len(got) != 1 || got[erin] != gate.NamesCompared {
+			t.Fatal(got)
+		}
+		return f, ks, cid
+	}
+	again := func(t *testing.T, f *fixture, cid, state string, objects any, authors []string) {
+		t.Helper()
+		over := map[string]any{"objects": objects, "proposer": "user:dana@example.com"}
+		if authors != nil {
+			over["source"] = src(authors, nil, "")
+		}
+		out := f.register(t, "ci", change(over))
+		if out.ID != cid || out.State != state {
+			t.Fatal(out.ID, out.State, out.Tier, out.Reasons)
+		}
+		if state == "cleared" && *out.ClearedBy != "policy" {
+			t.Fatal(*out.ClearedBy)
+		}
+	}
+	inToken := func(t *testing.T, f *fixture, ks token.KeySet, cid string) int {
+		t.Helper()
+		cl, err := f.verify(t, ks, f.token(t, cid), f.svc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(cl.Approvals)
+	}
+	t.Run("a new author of another form", func(t *testing.T) {
+		f, ks, cid := start(t)
+		again(t, f, cid, "cleared", imageBump, []string{"dev"})
+		if got := f.lastClear(t); len(got) != 1 || got[erin] != gate.NamesNotComparable {
+			t.Errorf("the record says %v", got)
+		}
+		if a := f.get(t, cid).Approvals[0]; a.OwnChangeCheck != gate.NamesNotComparable || a.SetAside != "" {
+			t.Errorf("stored: %+v", a)
+		}
+		if n := inToken(t, f, ks, cid); n != 1 {
+			t.Errorf("%d approvals in the token, want 1", n)
+		}
+	})
+	t.Run("the approver has become an author", func(t *testing.T) {
+		f, ks, cid := start(t)
+		again(t, f, cid, "cleared", imageBump, []string{"erin@example.com"})
+		if got := f.lastClear(t); len(got) != 0 {
+			t.Errorf("the record lists %v", got)
+		}
+		if n := inToken(t, f, ks, cid); n != 0 {
+			t.Errorf("%d approvals in the token, want none", n)
+		}
+		if a := f.get(t, cid).Approvals[0]; a.SetAside == "" {
+			t.Errorf("stored: %+v", a)
+		}
+		setAside, cleared := -1, -1
+		for i, r := range f.changeRecords(t) {
+			switch result, _ := r["result"].(string); {
+			case r["tool"] == "deploy.people" && strings.Contains(result, "set aside"):
+				setAside = i
+			case r["tool"] == "deploy.clear":
+				cleared = i
+			}
+		}
+		if setAside < 0 || setAside > cleared {
+			t.Errorf("the approval is set aside in record %d, the change cleared in record %d", setAside, cleared)
+		}
+	})
+	t.Run("the token cannot be signed", func(t *testing.T) {
+		f, _, cid := start(t)
+		before := len(f.changeRecords(t))
+		f.svc.Tokens.Signer = failSigner{f.svc.Tokens.Signer}
+		body := change(map[string]any{"objects": imageBump, "proposer": "user:dana@example.com", "source": src([]string{"erin@example.com"}, nil, "")})
+		if _, err := f.svc.Register(f.ctx, principals["ci"], body); err == nil || !strings.Contains(err.Error(), "kms unavailable") {
+			t.Fatal(err)
+		}
+		if n := len(f.changeRecords(t)); n != before {
+			t.Errorf("a failed clear left %d records", n-before)
+		}
+		if c := f.get(t, cid); c.State != "holding" || c.Approvals[0].SetAside != "" {
+			t.Errorf("stored: %s %+v", c.State, c.Approvals[0])
+		}
+	})
+	t.Run("an approval an older release recorded", func(t *testing.T) {
+		f, _, cid := start(t)
+		c := f.get(t, cid)
+		c.Approvals[0].OwnChangeCheck = ""
+		f.seed(t, c)
+		again(t, f, cid, "cleared", imageBump, nil)
+		if got := f.lastClear(t); len(got) != 1 || got[erin] != "absent" {
+			t.Errorf("the record says %v", got)
+		}
+		if a := f.get(t, cid).Approvals[0]; a.OwnChangeCheck != "" || a.SetAside != "" {
+			t.Errorf("stored: %+v", a)
+		}
+		if got := f.records(t, "deploy.people"); len(got) != 0 {
+			t.Errorf("records about the people: %v", got)
+		}
+	})
+	t.Run("it stays holding", func(t *testing.T) {
+		f, _, cid := start(t)
+		again(t, f, cid, "holding", secret, []string{"dev"})
+		if a := f.get(t, cid).Approvals[0]; a.OwnChangeCheck != gate.NamesCompared || a.SetAside != "" {
+			t.Errorf("stored: %+v", a)
+		}
+		if n := len(f.records(t, "deploy.clear")); n != 1 {
+			t.Errorf("%d deploy.clear records, want 1", n)
 		}
 	})
 }

@@ -546,6 +546,11 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			w.record("policy", nil, "deploy.deny", ch, "deny", c.Rule, c.Why, map[string]any{"rule": strOrNil(c.Rule)})
 		case "clear":
 			ch.ClearedBy, ch.DecidedAt = strp("policy"), &now
+			// The approvals a held change already had, against the people of the change itself: the token and the record list
+			// those that still count. Not recheckPeople: its window of other changes can refuse, and policy needs no person.
+			if err := s.setAside(w, ch, false); err != nil {
+				return err
+			}
 			nonce, err := w.issue(ch, "")
 			if err != nil {
 				return err

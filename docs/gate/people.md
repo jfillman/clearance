@@ -196,10 +196,12 @@ Each approval says whether the rule above could compare the approver's name with
 | `no-person` | No person's name is behind the change: only a bot or the Argo CD plugin |
 
 - **`compared` does not say that two people were involved.** Two logins of one person compare as two names.
-- It is taken when the person approves. At the next approval of the same change it is taken again for each approval that
-  still counts, so a `deploy.clear` record is about the people and the aliases of its own time, for every approval it lists.
-- A registration alone does not change it. When one adds an author after an approval, the API shows the older value until
-  the next approval; after the last one it stays. A record already written never changes.
+- It is taken when the person approves. It is taken again, for each approval that still counts, at the next approval of the
+  same change and when policy clears the change, so a `deploy.clear` record is about the people and the aliases of its own
+  time, for every approval it lists. When policy clears, only the people of the change itself are compared, without those
+  from other recent changes of the same target.
+- A registration that leaves the change holding does not change it. When one adds an author after an approval, the API shows
+  the older value until the change is approved again or cleared; after that it stays. A record already written never changes.
 - An approval that was set aside keeps its last value. An approval recorded before v0.79.0 has none, and gets none.
 - It decides nothing, and it is not in the clearance token.
 

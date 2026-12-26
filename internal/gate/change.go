@@ -56,9 +56,9 @@ type Approval struct {
 	SetAside string `json:"set_aside,omitempty"`
 	// OwnChangeCheck is whether the rule against clearing one's own change could compare the person's name with the people
 	// behind the change (compareNames): compared, not-comparable or no-person. It is taken at the approval, and again for
-	// each approval that still counts when people are rechecked before a clear (setAside), so a clear's record says it for
-	// the people of that moment. Empty on an approval an older release recorded. Never in the token: every older verifier
-	// refuses a token with a field it does not know.
+	// each approval that still counts (setAside) before a person clears, with the people recheckPeople finds, and when
+	// policy clears a held change, with the people of the change itself. Empty on an approval an older release recorded.
+	// Never in the token: every older verifier refuses a token with a field it does not know.
 	OwnChangeCheck string `json:"own_change_check,omitempty"`
 }
 
