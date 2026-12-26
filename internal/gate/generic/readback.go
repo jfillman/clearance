@@ -212,26 +212,85 @@ func Compare(self string, exp Expected, got Snapshot, sc Scope) Findings {
 
 // Drift splits the differences a drift run found into those it records and those it leaves to the next run. A drift
 // run records every difference, whoever set the expectation (Difference.By): its readback becomes the next baseline,
-// so one left out would be lost. during are the folded changes whose outcome is not before the start of the readback:
-// their apply may not be in got yet, so what they set is not compared in this run, nor whether an item they name is
-// there at all. The next run's window starts where this readback did, so it folds them again and compares them then.
-// The lists are sorted by address.
-func Drift(exp Expected, got Snapshot, during []AppliedChange) (drift, later []Difference) {
-	ids, items := map[string]bool{}, map[ItemKey]bool{}
-	for _, c := range during {
-		ids[c.ID] = true
-		for _, it := range c.Items {
-			items[ItemKey{it.Type, it.ID}] = true
+// so one left out would be lost. before are the changes applied since the baseline and before the readback, during those
+// recorded after it began: their apply may or may not be in got, all of it or a part. So got is compared with what is
+// expected before them and after each of them in turn, and a difference is left to the next run, which folds them again,
+// only when got is what one of those says. A value none of them explains is recorded now: a change that is applied over
+// it would remove the only trace. A replace may delete the item and create it again, so an item that one of during
+// replaces may also be gone; if it still is in the next run, that run records it. The lists are sorted by address.
+func Drift(base, got Snapshot, before, during []AppliedChange) (drift, later []Difference, err error) {
+	chain := append(append([]AppliedChange(nil), before...), during...)
+	var last []Difference // against all of the chain
+	var in differing      // what differs whatever part of during is applied
+	for n := len(chain); n >= len(before) && (n == len(chain) || len(in) > 0); n-- {
+		exp, err := Fold(base, chain[:n])
+		if err != nil {
+			return nil, nil, err
 		}
-	}
-	for _, d := range differences(exp, got, Scope{Whole: true}) {
-		if ids[d.By] || (d.Pointer == "" && items[d.Item]) {
-			later = append(later, d)
+		ds := differences(exp, got, Scope{Whole: true})
+		if n == len(chain) {
+			last, in = ds, differingOf(ds)
 		} else {
-			drift = append(drift, d)
+			in = in.and(differingOf(ds))
 		}
 	}
-	return drift, later
+	for _, c := range during {
+		for _, it := range c.Items {
+			k := ItemKey{it.Type, it.ID}
+			if _, found := got[k]; !found && it.Op == describe.OpReplace {
+				delete(in, place{k, ""})
+			}
+		}
+	}
+	for _, d := range in {
+		drift = append(drift, d)
+	}
+	sort.Slice(drift, func(i, j int) bool { return drift[i].Address() < drift[j].Address() })
+	for _, d := range last {
+		if _, ok := in[place{d.Item, d.Pointer}]; !ok {
+			later = append(later, d)
+		}
+	}
+	return drift, later, nil
+}
+
+// place is where a difference is: an item, or a field of it.
+type place struct {
+	item    ItemKey
+	pointer string
+}
+
+// differing are differences by place. An item that should not be there, or is not, differs in every field.
+type differing map[place]Difference
+
+func differingOf(ds []Difference) differing {
+	m := differing{}
+	for _, d := range ds {
+		m[place{d.Item, d.Pointer}] = d
+	}
+	return m
+}
+
+func (m differing) covers(p place) bool {
+	_, field := m[p]
+	_, item := m[place{p.item, ""}]
+	return field || item
+}
+
+// and is what differs in both, as m says it where both do.
+func (m differing) and(o differing) differing {
+	out := differing{}
+	for p, d := range o {
+		if m.covers(p) {
+			out[p] = d
+		}
+	}
+	for p, d := range m {
+		if o.covers(p) {
+			out[p] = d
+		}
+	}
+	return out
 }
 
 // Checked is one value a readback compared for a change: a field of an item, whether only its presence was compared
