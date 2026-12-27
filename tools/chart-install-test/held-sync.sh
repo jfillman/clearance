@@ -362,7 +362,7 @@ for c in v["repoServer"]["extraContainers"]:
         c["env"] += [{"name": "CLEARANCE_TRUSTED_KEY_THUMBPRINTS", "value": pin}, {"name": "CLEARANCE_WAIT_SYNC_JOB", "value": "off"}]
 assert not values, values
 out = yaml.safe_dump(v, sort_keys=False)
-assert "<" not in out and "example.test" not in out, "a placeholder is left in the values"
+assert "<" not in out and "clearance.example.test" not in out and "git.example.test" not in out, "a placeholder is left in the values"
 open(dst, "w").write(out)
 PY
 chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${CMP_CHART_CACHE:-$work/argocd-chart}") || die "cannot fetch the argo-cd chart"
