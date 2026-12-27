@@ -24,14 +24,14 @@ type deployTarget struct {
 	link *store.CommitChange // nil for a change of the commit itself
 	at   time.Time           // when the commit got it: the change's registration, or the link's
 	past bool                // the commit's own clearance has ended, and another version is known to run (pastClearance)
-	runs bool                // a linked change past its expires_at is known to be the version that runs (runsTree)
+	runs bool                // a linked change past its end (ends) is known to be the version that runs (runsTree)
 }
 
-// answer is what the target alone says. A linked change counts only while it is cleared, not past its expires_at unless it is known to run, and of the
+// answer is what the target alone says. A linked change counts only while it is cleared, not past its end (ends) unless it is known to run, and of the
 // target the commit was registered for (a plan's change is found by its workspace and digest only). One that holds rejects: a deployment waits only
 // on changes of its own commit, whose clearing wakes it.
 func (t deployTarget) answer(now time.Time) string {
-	if t.link != nil && (t.State != StateCleared || !(t.ExpiresAt.After(now) || t.runs) || t.elsewhere()) {
+	if t.link != nil && (t.State != StateCleared || (!ends(t.Change).After(now) && !t.runs) || t.elsewhere()) {
 		return "rejected"
 	}
 	if t.past {
@@ -86,7 +86,7 @@ func sameTree(v, c *Change) bool {
 }
 
 // runsTree is whether c's target is known to run c's tree, applied in time for c or for another change. A linked change past its
-// expires_at counts only then. It gets no benefit of the doubt, as the commit's own change does in pastClearance: a target without
+// end counts only then. It gets no benefit of the doubt, as the commit's own change does in pastClearance: a target without
 // a row, or with one that does not say "in time", says nothing for it.
 func runsTree(ctx context.Context, r store.Reader, c *Change) (bool, error) {
 	if !isTree(c) {
@@ -225,7 +225,7 @@ func deploySetOf(ctx context.Context, r store.Reader, repo, head, env string, no
 		}
 		byID[c.ID] = c
 		t := deployTarget{Change: c, link: &l, at: l.At}
-		if c.State == StateCleared && !c.ExpiresAt.After(now) && !t.elsewhere() {
+		if c.State == StateCleared && !ends(c).After(now) && !t.elsewhere() {
 			if t.runs, err = runsTree(ctx, r, c); err != nil {
 				return d, err
 			}
@@ -447,7 +447,7 @@ func (t deployTarget) why(d deploySet) string {
 		if t.past {
 			return "its clearance has ended and another version runs there; push a new commit and have it cleared"
 		}
-		if t.link == nil || t.runs || t.ExpiresAt.After(d.now) { // the answer was given before
+		if t.link == nil || t.runs || ends(t.Change).After(d.now) { // the answer was given before
 			again := askAgain
 			if t.link != nil && t.plan() {
 				again = planClearedAgain
@@ -580,8 +580,11 @@ func (w *writer) linkCommit(req ChangeRequest, c *Change) error {
 		if err != nil {
 			return err
 		}
-		if old == nil || !linkMoves(old, c, w.now) {
+		if old == nil {
 			return nil
+		}
+		if moves, err := linkMoves(w.ctx, w.tx, old, c, w.now); err != nil || !moves {
+			return err
 		}
 	}
 	if err := w.tx.PutCommitChange(w.ctx, link); err != nil {
@@ -596,15 +599,21 @@ func (w *writer) linkCommit(req ChangeRequest, c *Change) error {
 // past its horizon only to a live, cleared one, and from a superseded one only to one cleared after that: an older clearing of the same tree
 // must not bring back a commit that a newer push had replaced. Never away from a change that people or an event stopped, or that
 // still holds.
-func linkMoves(old, c *Change, now time.Time) bool {
-	live := func(c *Change) bool { return c.State == StateCleared && c.ExpiresAt.After(now) }
+func linkMoves(ctx context.Context, r store.Reader, old, c *Change, now time.Time) (bool, error) {
+	live, err := counts(ctx, r, c, now)
+	if err != nil {
+		return false, err
+	}
 	switch old.State {
 	case StateCleared:
-		return live(old) || live(c)
+		if live {
+			return true, nil
+		}
+		return counts(ctx, r, old, now)
 	case StateExpired:
-		return live(c)
+		return live, nil
 	case StateSuperseded:
-		return live(c) && c.DecidedAt != nil && old.DecidedAt != nil && c.DecidedAt.After(old.DecidedAt.Time)
+		return live && c.DecidedAt != nil && old.DecidedAt != nil && c.DecidedAt.After(old.DecidedAt.Time), nil
 	}
-	return false
+	return false, nil
 }

@@ -20,6 +20,13 @@ const (
 	PodIDsPlatform = "platform"
 )
 
+// WaitWave is the sync wave of the wait Job. Argo CD starts the PreSync hooks wave by wave and waits for each wave to end, so the
+// Job must be in a wave before every hook of the application itself (a Helm hook's weight is its wave): those then start only after
+// the change is cleared. Without a wave the Job is in wave 0, together with theirs. The value fits an int of 32 bits, and so does its
+// difference to any usual wave: Argo CD parses it with strconv.Atoi and sorts by subtracting one wave from another, so the smallest
+// int would overflow there.
+const WaitWave = "-1000000000"
+
 // WaitJob is the PreSync hook injected while a change is held for people (providers/argocd/wait). Argo CD's UI and
 // history show it as clearance-awaiting-approval-<10 hex> (waitname.For): the hash is of the Application's app,
 // environment and cluster, so two Applications in one namespace each keep their own wait Job. It polls the
@@ -83,7 +90,8 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 	// SEP-18: the injected label (what the admission policy's exemption and the agent's scan recognise the Job by) and
 	// the Job's own annotations follow the step: the legacy keys at step 1, both at step 2, the domain's at step 3.
 	labels := map[string]any{"app.kubernetes.io/managed-by": "clearance-cmp"}
-	ann := map[string]any{"argocd.argoproj.io/hook": "PreSync", "argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded"}
+	ann := map[string]any{"argocd.argoproj.io/hook": "PreSync", "argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded",
+		"argocd.argoproj.io/sync-wave": WaitWave}
 	for _, n := range cfg.Product.WriteNames() {
 		labels[n.Key("injected")] = "wait"
 		ann[n.Key("change")] = changeID

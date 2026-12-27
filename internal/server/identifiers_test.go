@@ -49,13 +49,19 @@ func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return 
 // loggedFixture is a core whose whole log the test can read.
 func loggedFixture(t *testing.T, cfg core.Config) (*fixture, *syncBuffer) {
 	t.Helper()
+	return loggedFixtureAt(t, cfg, nil)
+}
+
+// loggedFixtureAt is loggedFixture with the core's clock (nil: the real one).
+func loggedFixtureAt(t *testing.T, cfg core.Config, clock func() time.Time) (*fixture, *syncBuffer) {
+	t.Helper()
 	log := &syncBuffer{}
-	c, err := core.Build(context.Background(), cfg, nil, slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	c, err := core.Build(context.Background(), cfg, clock, slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	srv := httptest.NewServer(c.Server.Handler())
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	return &fixture{t: t, core: c, srv: srv}, log
 }

@@ -51,6 +51,10 @@
 //	                              POST /v1/records' writes in flight: slots in the lookup and the append (default 64;
 //	                              0 is no bound) and how long a write waits for one (default 2s). Without a slot a
 //	                              write is 503 with Retry-After: 1 and writes nothing (server.ParseRecordsInflight)
+//	CLEARANCE_EVIDENCE_WARN_RECORD_BYTES, CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES
+//	                              the size of one record (default 1 MiB), and of all records of one signed-in caller in
+//	                              an hour (default 64 MiB), over which the core logs a line; 0 turns each off. Nothing is
+//	                              refused for its size (store.ParseSizeWatch)
 //	CLEARANCE_AUTHZEN_PUBLIC_URL  the https base URL (no path, query or credentials) that GET /.well-known/authzen-configuration
 //	                              names as the policy decision point; unset, that route is 404. Never taken from a
 //	                              request (ParseAuthzenPublicURL)
@@ -227,6 +231,9 @@ type Config struct {
 	// CLEARANCE_RECORDS_INFLIGHT_WAIT, SC-9): FromEnv's default is server.DefaultRecordsInflight and
 	// DefaultRecordsInflightWait; 0 slots is no bound.
 	RecordsInflight server.RecordsInflight
+	// EvidenceWarn is the evidence sizes to log a line at (CLEARANCE_EVIDENCE_WARN_RECORD_BYTES,
+	// CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES, CF-49). Build sets its clock and log. The zero value logs nothing.
+	EvidenceWarn store.SizeWatch
 	// DevRecords is server.Options.DevRecords (GET /v1/dev/records): `clearance core --memory --insecure-dev-auth`.
 	// Build refuses it without Memory.
 	DevRecords bool
@@ -428,6 +435,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, err
 	}
 	if cfg.RecordsInflight, err = server.ParseRecordsInflight(get("CLEARANCE_RECORDS_INFLIGHT", ""), get("CLEARANCE_RECORDS_INFLIGHT_WAIT", "")); err != nil {
+		return cfg, err
+	}
+	if cfg.EvidenceWarn, err = store.ParseSizeWatch(get("CLEARANCE_EVIDENCE_WARN_RECORD_BYTES", ""), get("CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES", "")); err != nil {
 		return cfg, err
 	}
 	parts := []string{get("CLEARANCE_GITHUB_APP_ID", ""), get("CLEARANCE_GITHUB_APP_KEY_FILE", ""),
@@ -849,6 +859,11 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 
 // finish wires the core over its store and writes the start checkpoint. A core that cannot be wired is closed.
 func (c *Core) finish(ctx context.Context) error {
+	if wc, ok := c.Store.(store.WrittenCounter); ok {
+		watch := c.Config.EvidenceWarn
+		watch.Now, watch.Log = c.clock, c.log
+		wc.Written().Watch(watch)
+	}
 	if err := c.wire(ctx); err != nil {
 		c.Close()
 		return err

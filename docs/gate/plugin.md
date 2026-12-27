@@ -130,8 +130,9 @@ scoped to an app, environment or cluster does not list it (`gateMatch` keeps onl
 ### The lookup by tree (core)
 
 Argo CD syncs the merge commit, not the PR head the CI check registered, so `POST /v1/clearances`
-with `pr: 0` and a bound manifest-tree digest first looks for a **cleared, unexpired change of the same app,
-environment, cluster and tree** and answers it, recording nothing; otherwise the registration proceeds as before (a
+with `pr: 0` and a bound manifest-tree digest first looks for a **cleared change of the same app,
+environment, cluster, repository and tree** and answers it, recording nothing. The change counts for as long as its token lives: until its
+[horizon](../core/tokens.md#nonce-replay-and-a-new-head), and past it while it is the version that the target runs; otherwise the registration proceeds as before (a
 new change, superseding older pushed commits of the same app, environment and cluster). A registration with a PR is
 never answered by tree. One consequence for the existing rule that a new pushed head supersedes the older ones: a
 push whose tree is already cleared no longer supersedes anything (the same tree is the same change). Memory and
@@ -185,6 +186,13 @@ container's termination message (`clearance awaiting approval: ...`, `clearance 
 history and `kubectl describe` show for the hook. The Job runs as uid 65532 with a read-only root filesystem, mounts a
 projected service-account token (audience `clearance`) and nothing else, and is deleted on success
 (`BeforeHookCreation,HookSucceeded`).
+
+The Job is in sync wave `-1000000000`, so Argo CD starts the application's own PreSync hooks (Helm's `pre-install` and `pre-upgrade`
+hooks too) after it has ended. A hook in the same wave or a lower one would not wait for the Job: give every hook a higher wave.
+
+What the Job itself needs must be in the namespace before the sync: the CA ConfigMap, when one is set, a NetworkPolicy that
+lets it reach the core, and the pull secret for its image. A PreSync hook of the application cannot create them: the Job would wait
+for them until its deadline, and the sync would then fail.
 
 **It is not a control.** `argocd app sync --strategy apply` skips hooks, and so skips the wait; the sync still meets
 admission, which refuses every object the namespace's grant does not list. The wait makes the sync readable and

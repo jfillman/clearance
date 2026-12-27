@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -39,6 +40,29 @@ func lastApplied(ctx context.Context, r store.Reader, c *Change) (*store.LastApp
 // running is whether last, a change's own row, exempts the change from its horizon: it was applied before it. One first
 // applied after it gains no token by being the newest.
 func running(last *store.LastApplied) bool { return last != nil && last.InTime != nil && *last.InTime }
+
+// ends is when c, cleared, stops counting for another commit while its target does not run it: a manifest tree at its token's
+// horizon, which is never before expires_at and later for a change that people cleared late in its hold. A Terraform plan and a
+// pack's kind keep expires_at.
+func ends(c *Change) time.Time {
+	if isTree(c) {
+		return horizon(c)
+	}
+	return c.ExpiresAt.Time
+}
+
+// counts is whether c still clears what it binds for another commit registered now. It is the rule c's token lives by: cleared,
+// and before its horizon or the version its target runs, applied in time.
+func counts(ctx context.Context, r store.Reader, c *Change, now time.Time) (bool, error) {
+	if c.State != StateCleared {
+		return false, nil
+	}
+	if ends(c).After(now) {
+		return true, nil
+	}
+	last, err := lastApplied(ctx, r, c)
+	return running(last), err
+}
 
 // runs is whether its target runs c, for a change that a new head supersedes: its token stays in the grant feed until a
 // successor is applied. The target's row decides. Without one, or when c's own outcome is newer than it (a core of an earlier

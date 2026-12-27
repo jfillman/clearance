@@ -79,38 +79,56 @@ func WrittenKeyOf(rec Record, w evidence.Writer) WrittenKey {
 // Written counts the records a store appended since it was opened, by kind and source. A store adds a transaction's
 // records once it has committed. The zero value is ready; safe for concurrent use.
 type Written struct {
-	mu sync.Mutex
-	n  map[WrittenKey]int64
+	mu    sync.Mutex
+	n     map[WrittenKey]int64
+	sizes sizes
 }
 
-// Add counts the records of one committed transaction.
-func (c *Written) Add(keys []WrittenKey) {
-	if len(keys) == 0 {
+// Watch sets the sizes to warn at. Until it is called nothing is logged; the sizes are counted all the same.
+func (c *Written) Watch(w SizeWatch) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sizes.watch = w
+}
+
+// Add counts what one committed transaction wrote.
+func (c *Written) Add(m Measured) {
+	if len(m.Records) == 0 && len(m.Changes) == 0 {
 		return
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.n == nil {
 		c.n = map[WrittenKey]int64{}
 	}
-	for _, k := range keys {
-		c.n[k]++
+	for _, r := range m.Records {
+		c.n[r.Key]++
 	}
+	notices := c.sizes.add(m)
+	watch := c.sizes.watch
+	c.mu.Unlock()
+	watch.log(notices)
 }
 
 // WriteMetrics writes the counter as Prometheus text. It reads nothing from the database.
 //
 //	clearance_records_written_total{kind,source}   counter  records appended to the evidence chain since the core started
+//
+// The sizes follow (sizes.writeMetrics).
 func (c *Written) WriteMetrics(w io.Writer) error {
 	c.mu.Lock()
 	lines := make([]string, 0, len(c.n))
 	for k, n := range c.n {
 		lines = append(lines, fmt.Sprintf("clearance_records_written_total{kind=%q,source=%q} %d\n", k.Kind, k.Source, n))
 	}
+	var sized strings.Builder
+	err := c.sizes.writeMetrics(&sized)
 	c.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	sort.Strings(lines)
-	_, err := io.WriteString(w, "# HELP clearance_records_written_total Records appended to the evidence chain since the core started, by kind and by who wrote them.\n"+
-		"# TYPE clearance_records_written_total counter\n"+strings.Join(lines, ""))
+	_, err = io.WriteString(w, "# HELP clearance_records_written_total Records appended to the evidence chain since the core started, by kind and by who wrote them.\n"+
+		"# TYPE clearance_records_written_total counter\n"+strings.Join(lines, "")+sized.String())
 	return err
 }
 

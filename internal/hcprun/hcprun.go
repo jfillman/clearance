@@ -283,7 +283,7 @@ func (s *Service) Accept(raw []byte, signature string) (int, Answer) {
 			delete(s.inflight, key2)
 			s.mu.Unlock()
 		}()
-		s.work(s.baseCtx(), in, p)
+		s.work(store.FromRequest(s.baseCtx()), in, p) // HCP Terraform caused it, not the core
 	}()
 	return http.StatusOK, Answer{Result: "accepted"}
 }

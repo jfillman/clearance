@@ -286,7 +286,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 			continue
 		}
 		if alt == nil {
-			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), authzenEnv(t), correlationEnv(t, "t-clearance-core"), kindPacksEnv(t), clientCAEnv(t), oldNamesEnv(t, "t-clearance-core")}
+			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), evidenceWarnEnv(t), authzenEnv(t), correlationEnv(t, "t-clearance-core"), kindPacksEnv(t), clientCAEnv(t), oldNamesEnv(t, "t-clearance-core")}
 		}
 		covered := false
 		for _, m := range alt {

@@ -179,7 +179,7 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
   have `pr: 0` (a pushed commit, no pull request).
 - **A commit whose tree was already cleared**: a pushed commit that is registered with a tree that an earlier change cleared is
   answered with that change and gets none of its own. So is a commit registered with a Terraform plan that was registered before.
-  Clearance remembers which change it was, and the rule counts it for the commit. Its state is read when GitHub asks. It must be cleared, not past its `expires_at` unless Clearance knows that its version runs there, and of the
+  Clearance remembers which change it was, and the rule counts it for the commit. Its state is read when GitHub asks. It must be cleared, not past its [horizon](core/tokens.md#nonce-replay-and-a-new-head) (for a Terraform plan: its `expires_at`) unless Clearance knows that its version runs there, and of the
   application, environment and cluster that the commit was registered for; else the deployment is **rejected** and the comment
   says why. That goes for a plan that still holds under the other commit too: run the workflow again once it is cleared. "Re-run failed jobs" keeps
   the saved plan; a run that plans again has a new plan, which must be cleared itself. The records and the
@@ -209,7 +209,7 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
   push a new commit and have it cleared. The version that runs stays deployable, so its workflow can be run again at any time. What runs is known from the
   last `deploy.outcome` that says applied. A workflow that reports no outcome is not covered: without a known version a cleared change is
   approved. Nor are a Terraform plan and a change of a pack's kind, which have no running version. The rule is the same on an install
-  that issues no tokens. The remembered change of a commit whose tree was already cleared is judged more strictly: past its `expires_at` it counts only when
+  that issues no tokens. The remembered change of a commit whose tree was already cleared is judged more strictly: past its horizon it counts only when
   Clearance knows that its version runs, so without a reported outcome the run is rejected.
 - **Record-only** registrations open no change, so the rule does not see them. A commit that has nothing else is rejected as
   unregistered; beside another application's change, that change alone decides.

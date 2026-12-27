@@ -73,7 +73,10 @@ func newSyncLab(t *testing.T, dsn string, rc *syncrecv.Config) *syncLab {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	srv := httptest.NewServer(c.Server.Handler())
+	if dsn == "" {
+		t.Cleanup(func() { sizedOnce(t, c) })
+	}
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	return &syncLab{fixture: &fixture{t: t, core: c, srv: srv}, clock: clk}
 }

@@ -743,6 +743,14 @@ pages:
             type: duration
             text: "How long a write waits for its turn, up to 20s."
             empty: {default: 2s, from: "internal/server/recordsinflight.go: DefaultRecordsInflightWait = 2 * time.Second"}
+          - set: core.evidenceWarn.recordBytes
+            type: number
+            text: "The size of one record, in bytes, over which the core logs a line. `0` turns it off. Nothing is refused."
+            empty: {default: 1 MiB, from: "internal/store/sizes.go: DefaultWarnRecordBytes     = 1 << 20"}
+          - set: core.evidenceWarn.senderHourBytes
+            type: number
+            text: "The size of all records of one signed-in caller in an hour, in bytes, over which the core logs a line. `0` turns it off. Nothing is refused."
+            empty: {default: 64 MiB, from: "internal/store/sizes.go: DefaultWarnSenderHourBytes = 64 << 20"}
           - set: core.correlation.businessKey
             text: "The baggage key whose value each record keeps: a keyed hash of it, or the value itself for a provider with `intent_capture: full`."
             empty: {means: "no baggage is read"}

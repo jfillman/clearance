@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: the core, the API and the optional services
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 211 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 213 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -34,6 +34,8 @@ More: [Workloads](../values-workloads.md#workloads).
 | `core.recordsRateLimit.burst` | number | `""`, then `500` | 4 | Records from one sender at once. |
 | `core.recordsInflight.max` | number | `""`, then `64` | 4 | Record writes worked on at once. `0` turns the bound off. |
 | `core.recordsInflight.wait` | duration | `""`, then `2s` | 4 | How long a write waits for its turn, up to 20s. |
+| `core.evidenceWarn.recordBytes` | number | `""`, then 1 MiB | 4 | The size of one record, in bytes, over which the core logs a line. `0` turns it off. Nothing is refused. |
+| `core.evidenceWarn.senderHourBytes` | number | `""`, then 64 MiB | 4 | The size of all records of one signed-in caller in an hour, in bytes, over which the core logs a line. `0` turns it off. Nothing is refused. |
 | `core.correlation.businessKey` | text | `""`, no baggage is read | 3, Business reference | The baggage key whose value each record keeps: a keyed hash of it, or the value itself for a provider with `intent_capture: full`. |
 | `core.correlation.hmacKey.existingSecret` | text | `""`, **you fill it in**, with `core.correlation.businessKey` | 3, Business reference | Your Secret with 32 or more random bytes, the key of that hash. |
 | `core.correlation.hmacKey.key` | text | `hmac-key` | 3, Business reference | The key's name in that Secret. |

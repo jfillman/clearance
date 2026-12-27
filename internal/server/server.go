@@ -419,7 +419,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		t0 := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		box := &principalBox{}
-		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), boxKey{}, box), handlerTimeout(r))
+		ctx, cancel := context.WithTimeout(store.FromRequest(context.WithValue(r.Context(), boxKey{}, box)), handlerTimeout(r))
 		defer cancel()
 		next.ServeHTTP(sw, r.WithContext(ctx))
 		if sw.status == 0 {

@@ -883,3 +883,32 @@ func decodeForFuzz(b []byte) (map[string]any, error) {
 	}
 	return m, nil
 }
+
+// CF-49: what a webhook writes counts as a request without a sign-in, not as the core's own.
+func TestAWebhooksRecordIsNotTheCoresOwn(t *testing.T) {
+	e := newEnv(t)
+	a := e.app(t, newFake(t, "alice", nil, head), "off")
+	body, _ := json.Marshal(map[string]any{"action": "created", "installation": map[string]any{"id": 9, "account": map[string]any{"login": "jfillman"}},
+		"repositories": []any{map[string]any{"full_name": "jfillman/flight-api"}}})
+	if code, why := a.Accept("installation", body, sign(body)); code != 202 {
+		t.Fatal(code, why)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for end := time.Now().Add(5 * time.Second); len(e.records(t, "app.installation")) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the delivery wrote no record")
+		}
+	}
+	var b strings.Builder
+	if err := e.st.Written().WriteMetrics(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`clearance_record_size_bytes_count{sender="no_sign_in"} 1`, `clearance_record_size_bytes_count{sender="core"} 0`} {
+		if !strings.Contains(b.String(), want+"\n") {
+			t.Errorf("no %q in\n%s", want, b.String())
+		}
+	}
+}

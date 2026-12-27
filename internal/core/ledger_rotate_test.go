@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 var rotT0 = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
@@ -129,6 +130,10 @@ func TestRotateRoutePublishesThePendingKey(t *testing.T) {
 	recs := rotateRecords(t, c)
 	if len(recs) != 1 || recs[0]["principal"] != "user:admin" || recs[0]["ledger_key"].(map[string]any)["key_id"] != next.KeyID {
 		t.Fatalf("the chain: %v", recs)
+	}
+	var sizes strings.Builder // CF-49: the rotation counts as the admin's, not as the core's own
+	if err := c.Store.(store.WrittenCounter).Written().WriteMetrics(&sizes); err != nil || !strings.Contains(sizes.String(), `clearance_record_size_bytes_count{sender="caller"} 1`+"\n") {
+		t.Errorf("the rotation's size: %v\n%s", err, sizes.String())
 	}
 	// Negative: a second rotation while one is pending.
 	again := call(c, "POST", "/v1/ledger/keys/rotate", "user:admin", `{}`)

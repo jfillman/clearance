@@ -240,7 +240,7 @@ func TestALongRecordIDStoredBeforeItsIndexOnPostgres(t *testing.T) {
 		t.Fatalf("the core does not start again: %v", err)
 	}
 	t.Cleanup(c.Close)
-	srv := httptest.NewServer(c.Server.Handler())
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	g := &fixture{t: t, core: c, srv: srv}
 	t.Logf("indexes after the next start: %v\n%s", waitForIndexes(t, conn, again), errorLines(again.String()))

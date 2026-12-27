@@ -200,7 +200,7 @@ def wait_job(name, image=WAIT_IMAGE, label="wait", hook="PreSync", ns="prot", ex
     ctr_extra = ctr
     """The Job exactly as providers/argocd/cmp/job.go builds it, with one deviation per call. ca: the ConfigMap the CMP mounts as
     its CA (CLEARANCE_WAIT_CA_CONFIGMAP; cmp/job.go WaitCAVolume), after the token's. mutate(spec): one change to the pod spec."""
-    md = {"name": name, "namespace": ns, "annotations": {"argocd.argoproj.io/hook": hook}}
+    md = {"name": name, "namespace": ns, "annotations": {"argocd.argoproj.io/hook": hook, "argocd.argoproj.io/sync-wave": "-1000000000"}}
     if label:
         md["labels"] = {"clearance.hangar.io/injected": label}
     ctr = {"name": "wait", "image": image,
@@ -696,6 +696,9 @@ def run(deny):
               sh(["create", "-f", "-"], wait_job("wait-ok"), ARGO))
         check("admit: the Job of a plugin with trusted keys", True,
               sh(["create", "-f", "-"], wait_job("wait-trust", args=FOUR + TRUST), ARGO))
+        doc = wait_job("wait-nowave")
+        del doc["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]
+        check("admit: the Job of an older plugin, without a sync wave", True, sh(["create", "-f", "-"], doc, ARGO))
         cases = [
             ("another image", dict(image="busybox")),
             ("an extra --url style flag in args", dict(args=["--change", "ch-1", "--timeout", "1h", "--url", "http://evil"])),

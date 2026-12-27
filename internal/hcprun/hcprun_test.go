@@ -134,6 +134,7 @@ type fakeGate struct {
 	deny       *string
 	registered []map[string]any
 	who        []authn.Principal
+	senders    []store.Sender
 	err        error
 	ch         chan struct{}
 }
@@ -145,13 +146,14 @@ func (g *fakeGate) change() *gate.Change {
 		Requirement: &gate.Requirement{Owner: 1, OwnerGroup: "group:default/platform"}}
 }
 
-func (g *fakeGate) Register(_ context.Context, p authn.Principal, body any) (*gate.Change, error) {
+func (g *fakeGate) Register(ctx context.Context, p authn.Principal, body any) (*gate.Change, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.err != nil {
 		return nil, g.err
 	}
 	g.who = append(g.who, p)
+	g.senders = append(g.senders, store.SenderOf(ctx))
 	g.registered = append(g.registered, body.(map[string]any))
 	return g.change(), nil
 }
@@ -259,6 +261,11 @@ func TestClearedPlanPasses(t *testing.T) {
 	if got := e.hcp.patches(t); len(got) != 2 || got[0] != "running" || got[1] != "passed" {
 		t.Fatalf("callbacks %v, want running then passed", got)
 	}
+	e.gate.mu.Lock()
+	if s := e.gate.senders; len(s) != 1 || s[0].Group != store.SenderNoSignIn {
+		t.Errorf("the plan's records count as %v, want %s", s, store.SenderNoSignIn) // CF-49
+	}
+	e.gate.mu.Unlock()
 	// The plan is read, and the callback made, with the run's token and the JSON:API content type, on the HCP host.
 	var sawPlan bool
 	for _, c := range e.hcp.all() {

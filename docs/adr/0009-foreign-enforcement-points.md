@@ -128,3 +128,6 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   `args` is in scope for all three and the core cannot scope a CEL expression to a tool without running it. An outcome recorded
   on a foreign decision (`POST /v1/decisions/{id}/outcome`) keeps the `principal` claimed: it is copied from the
   decision, and it is still what the gateway asserted.
+- **2026-12-26, approvals.** [0016](0016-a-person-approves-one-tool-call.md) (accepted, not built) lets a person approve a
+  refused call, which the agent then sends again. Decisions 1 to 8 stay true: a foreign call that needs a person is still
+  refused at once, and nothing is held open. Until 0016 is built, decision 5 describes all there is.

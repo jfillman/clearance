@@ -56,3 +56,4 @@ Read the ADRs here before changing anything one covers. If a change reverses a d
 | [0013](0013-docs-diagrams-are-drawn-with-diagram-design.md) | Docs diagrams are drawn with diagram-design | Accepted | 2026-12-20 |
 | [0014](0014-docs-mcp-embeds-a-generated-copy.md) | `clearance-docs mcp`: a separate module and binary, the official MCP Go SDK, and a docs copy made at build time | Accepted | 2026-12-20 |
 | [0015](0015-a-starting-core-asks-its-witnesses.md) | A starting core asks its witnesses before it writes | Accepted | 2026-12-25 |
+| [0016](0016-a-person-approves-one-tool-call.md) | A person approves one tool call | Accepted (implementation pending) | 2026-12-26 |

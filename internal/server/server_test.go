@@ -83,7 +83,10 @@ func newFixture(t testing.TB, cfg core.Config) *fixture {
 	}
 	t.Cleanup(c.Close)
 	c.Gate.Directory = groups{"user:dana": {owner}, "user:erin": {owner}}
-	srv := httptest.NewServer(c.Server.Handler())
+	if cfg.Memory {
+		t.Cleanup(func() { sizedOnce(t, c) })
+	}
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	return &fixture{t: t, core: c, srv: srv}
 }

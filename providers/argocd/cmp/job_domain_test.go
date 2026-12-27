@@ -47,7 +47,7 @@ func TestTheWaitJobKeysFollowTheStep(t *testing.T) {
 			}
 		}
 		ann := md["annotations"].(map[string]any)
-		if len(ann) != 2+2*len(prefixes) {
+		if len(ann) != 3+2*len(prefixes) {
 			t.Errorf("step %q: annotations %v", step, ann)
 		}
 		for _, p := range prefixes {

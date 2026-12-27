@@ -377,6 +377,16 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.core.evidenceWarn }}
+            {{- if not (eq (toString .recordBytes) "" "<nil>") }}
+            - name: CLEARANCE_EVIDENCE_WARN_RECORD_BYTES
+              value: {{ .recordBytes | int64 | toString | quote }}
+            {{- end }}
+            {{- if not (eq (toString .senderHourBytes) "" "<nil>") }}
+            - name: CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES
+              value: {{ .senderHourBytes | int64 | toString | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.gate.agentLogins }}
             - name: AGENT_LOGINS
               value: {{ include "clearance.csv" . | quote }}

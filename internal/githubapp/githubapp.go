@@ -268,7 +268,7 @@ func (a *App) Run(ctx context.Context) {
 				name = "_sweep"
 				_, err = a.DeliverAnswers(ctx)
 			} else {
-				_, err = a.Handle(ctx, it.event, it.payload)
+				_, err = a.Handle(store.FromRequest(ctx), it.event, it.payload) // GitHub caused it, not the core
 			}
 			if err != nil {
 				// One bad delivery must not end the worker.

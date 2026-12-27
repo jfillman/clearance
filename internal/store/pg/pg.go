@@ -649,6 +649,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err // not started: nothing was written
 	}
+	measured := store.Measured{Sender: store.SenderOf(ctx)}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opt.WriteTimeout)
 	defer cancel()
 	if err := s.ensureWriter(ctx); err != nil {
@@ -658,7 +659,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	if err != nil {
 		return fmt.Errorf("pg: begin: %w", err)
 	}
-	t := &tx{s: s, tx: pgtx, head: s.committedHead(), ctx: ctx}
+	t := &tx{s: s, tx: pgtx, head: s.committedHead(), ctx: ctx, measured: measured}
 	defer func() {
 		t.mu.Lock()
 		t.done = true
@@ -680,7 +681,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	s.headMu.Lock()
 	s.committed = t.head
 	s.headMu.Unlock()
-	s.written.Add(t.written)
+	s.written.Add(t.measured)
 	return nil
 }
 
@@ -745,8 +746,8 @@ type tx struct {
 	// ctx is Atomic's own: detached from the caller's cancellation and bounded by WriteTimeout. Every statement of the
 	// transaction runs on it, whatever context the caller passes, so a hung statement still ends at the bound.
 	ctx context.Context
-	// written is the labels of the records appended so far: counted only if the transaction commits.
-	written []store.WrittenKey
+	// measured is who writes and what was written so far: counted only if the transaction commits.
+	measured store.Measured
 }
 
 func (t *tx) lock() error {
@@ -786,7 +787,7 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 		return nil, fmt.Errorf("%w: %v", ErrRoundTrip, err)
 	}
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: hash}
-	t.written = append(t.written, store.WrittenKeyOf(rec, w))
+	t.measured.Records = append(t.measured.Records, store.WrittenRecord{Key: store.WrittenKeyOf(rec, w), Bytes: len(full)})
 	return rec, nil
 }
 
@@ -858,6 +859,7 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	if err != nil {
 		return fmt.Errorf("pg: put change: %w", err)
 	}
+	t.measured.Changes = append(t.measured.Changes, len(c.Record))
 	return nil
 }
 

@@ -311,6 +311,16 @@ files. From 0.79.0 a full list counts as not complete, so the change is tier 3 a
 - **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
 - **Rollback** is open. An older core gives the tier by its own rules.
 
+## 0.80.0: the Argo CD wait Job runs before your PreSync hooks {#wait-job-first-wave}
+
+This is for an install with the Argo CD plugin where a PreSync hook of an application (also a Helm `pre-install` or `pre-upgrade`
+hook) creates something that the wait Job needs in that namespace: its CA ConfigMap, a NetworkPolicy that lets it reach the core,
+or the pull secret for its image. Without such a hook there is nothing to do.
+
+**Create these before you upgrade the plugin, outside the application's PreSync hooks.** The wait Job is now in sync wave
+`-1000000000`, so the hooks start only after it has ended. A Job that lacks one of the three waits until its deadline (by default a
+little over 24 hours), and the sync then fails.
+
 ## Older releases
 
 The notes for 0.76.0 to 0.77.0 are on [a page of their own](notes-0-76-to-0-77.md):

@@ -77,6 +77,10 @@ func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	if !isWaitJob(waitObject(t, nil), testPin) {
 		t.Fatal("the Job as it runs on the cluster must be recognised")
 	}
+	// The plugin also names a sync wave (cmp/job.go, WaitWave); an older one does not.
+	if !isWaitJob(waitObject(t, func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/sync-wave"] = "-1000000000" }), testPin) {
+		t.Fatal("the Job with its sync wave must be recognised")
+	}
 }
 
 // The fixed name of releases before 0.71.0 was recognised up to 0.72.0, for a wait Job still running during the upgrade. It is out-of-band

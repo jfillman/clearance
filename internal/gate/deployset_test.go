@@ -369,7 +369,7 @@ func TestALinkFollowsTheLastRegistration(t *testing.T) {
 }
 
 // The registration of a manifest tree is never answered with another commit's change that is not cleared or is past its horizon:
-// clearedByTree reads the cleared changes only and asks for a horizon to come. So a tree's link is to a live, cleared change when it is
+// clearedByTree reads the cleared changes only and asks for a horizon to come, or for the version that runs (running_lookup_test.go). So a tree's link is to a live, cleared change when it is
 // written, and otherwise the commit gets a change of its own.
 func TestATreeIsNeverAnsweredWithAChangeThatIsNotCleared(t *testing.T) {
 	for _, state := range append([]string{"past its horizon", gate.StateHolding}, endedStates...) {

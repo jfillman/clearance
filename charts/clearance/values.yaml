@@ -679,6 +679,12 @@ core:
   recordsInflight:
     max: ""
     wait: ""
+  # CLEARANCE_EVIDENCE_WARN_RECORD_BYTES and CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES: sizes in bytes over which the core
+  # logs a line that names the sender. recordBytes is for one record ("": 1048576, 1 MiB), senderHourBytes for all records of
+  # one signed-in caller in an hour ("": 67108864, 64 MiB). 0 turns each off. Nothing is refused for its size.
+  evidenceWarn:
+    recordBytes: ""
+    senderHourBytes: ""
   # GOMEMLIMIT: "" = goMemLimit.percent of the limit below; "off" = none; or a Go size such as "200MiB".
   goMemLimit: ""
   # CLEARANCE_METRICS_LISTEN: host:port for /metrics (Go runtime memory, goroutines and the verify-progress gauges

@@ -50,7 +50,7 @@ func TestSyncAppenderOnlyIsNotEscapedByARepeatedKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	srv := httptest.NewServer(c.Server.Handler())
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	f := &fixture{t: t, core: c, srv: srv}
 	if a := f.do("POST", "/access/v1/evaluation", "site-1/twice", map[string]any{}); a.status != 403 {

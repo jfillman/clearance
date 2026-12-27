@@ -639,7 +639,8 @@ func warnEmptyOwnerGroup(ctx context.Context, req ChangeRequest, c *Classificati
 // clearedByTree is G-ARGO-4's lookup: a registration without a pull request (pr 0: Argo CD syncs the merge commit
 // on main, which is no PR head) for a bound manifest tree answers the live cleared change for the same app,
 // environment, cluster, repository and tree, if there is one, and registers nothing. The tree is what a grant binds to, so the
-// commit and the PR the change was cleared under do not matter. Otherwise nil: the registration is evaluated as a
+// commit and the PR the change was cleared under do not matter. It answers for as long as the change's token lives (counts), so
+// past the horizon for the version that runs. Otherwise nil: the registration is evaluated as a
 // new change (an uncovered tree is held for people unless its checks and tier let policy clear it).
 func (s *Service) clearedByTree(ctx context.Context, r store.Reader, req ChangeRequest) (*Change, error) {
 	if req.PR != 0 || req.Kind() != KindManifestTree || Unbound(req.TreeDigest) {
@@ -652,9 +653,14 @@ func (s *Service) clearedByTree(ctx context.Context, r store.Reader, req ChangeR
 	now := s.now()
 	for i := len(cleared) - 1; i >= 0; i-- { // newest first
 		c := cleared[i]
-		if (c.Subject == nil || c.Subject.Kind == KindManifestTree) && c.Cluster == req.Cluster && c.Repo == req.Repo && bareHex(c.TreeDigest) == bareHex(req.TreeDigest) &&
-			c.ExpiresAt.After(now) {
-			return c.View(), nil
+		if (c.Subject == nil || c.Subject.Kind == KindManifestTree) && c.Cluster == req.Cluster && c.Repo == req.Repo && bareHex(c.TreeDigest) == bareHex(req.TreeDigest) {
+			ok, err := counts(ctx, r, c, now)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return c.View(), nil
+			}
 		}
 	}
 	return nil, nil
