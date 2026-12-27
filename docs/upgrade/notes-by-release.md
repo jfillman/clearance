@@ -321,6 +321,24 @@ or the pull secret for its image. Without such a hook there is nothing to do.
 `-1000000000`, so the hooks start only after it has ended. A Job that lacks one of the three waits until its deadline (by default a
 little over 24 hours), and the sync then fails.
 
+## 0.81.0: the Argo CD agent chart before the plugin {#agent-chart-before-plugin}
+
+This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook
+([why](../gate/second-wait-job.md)).
+
+1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
+2. **Then the plugin image.** `clearance-cmp doctor` names the agent chart version that it needs.
+3. **To roll back**, take the plugin back first, then the agent chart.
+
+**With the new plugin and an older agent chart:**
+
+- *The policy only warns, or is off:* the sync waits as it should, but the older agent reports the second Job as an exception in the evidence.
+- *The policy is in Deny, or the grant-expiry webhook enforces:* an approved change does not sync. The sync fails with
+  `no .../rendered annotation on batch/Job/clearance-awaiting-approval-sync-...: it did not come from the Clearance plugin`. Upgrade the
+  agent chart, or set `CLEARANCE_WAIT_SYNC_JOB=off` on the plugin. Then hard-refresh the Application and sync it by hand.
+
+**A finished Job stays** in the namespace of each Application that had a held change. A quota on Jobs must have room for it.
+
 ## Older releases
 
 The notes for 0.76.0 to 0.77.0 are on [a page of their own](notes-0-76-to-0-77.md):

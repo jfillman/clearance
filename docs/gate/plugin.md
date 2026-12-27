@@ -56,13 +56,14 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 
 | The change is | The plugin | Argo CD shows |
 | --- | --- | --- |
-| `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync. For 10 minutes after a hold ended, the render still carries the wait Job (below) |
-| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
+| `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync. For 10 minutes after a hold ended, the render still carries the wait Jobs (below) |
+| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application), **and an ordinary Job** that waits for the same change, `clearance-awaiting-approval-sync-<h>` ([why](second-wait-job.md)) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
 | `denied` (tier 3 policy, a person), `expired`, `superseded`, `exception`, `degraded`; or the core unreachable with no cleared allow-and-record entry (an outage hold); or a render that fails | exits 1 with the reason on stderr | `ComparisonError` on the Application; nothing syncs |
 
 **The wait Job after the clear.** A render of a change that was held and is now cleared still carries the wait Job for 10 minutes after
 the clear. Argo CD can render again before the Job has ended (a hard refresh, an emptied manifest cache), and a running sync follows only
-the hooks that are in the render: without the Job it would leave it behind with a finalizer. The plugin compares the core's `decided_at`
+the hooks that are in the render: without the Job it would leave it behind with a finalizer. The second wait Job stays in the render
+for the same time. The plugin compares the core's `decided_at`
 with its own clock; a change that was cleared as it was registered never has the Job, nor has a render served while the core cannot be
 reached. Argo CD keeps a render for up to 24 hours by default, so a later full sync of the same revision can start the Job again. It ends
 at once, but it needs the core. A hard refresh after the 10 minutes takes the Job out of the kept render. Self-heal runs no hooks.
@@ -201,9 +202,11 @@ What the Job itself needs must be in the namespace before the sync: the CA Confi
 lets it reach the core, and the pull secret for its image. A PreSync hook of the application cannot create them: the Job would wait
 for them until its deadline, and the sync would then fail.
 
-**It is not a control.** `argocd app sync --strategy apply` skips hooks, and so skips the wait; the sync still meets
-admission, which refuses every object the namespace's grant does not list. The wait makes the sync readable and
-keeps Argo CD from applying while a person is deciding; admission is what refuses.
+**The second wait Job.** Self-heal at a gitops revision that Argo CD has already synced, and `argocd app sync --strategy apply`, run no
+hooks. For them a held render also has the wait as an ordinary Job. [What it does, what you see, and what still does not wait](second-wait-job.md).
+
+**It is not a control.** The two Jobs make the sync readable and keep Argo CD from applying while a person is deciding, but a sync can
+leave them out ([when](second-wait-job.md#what-still-does-not-wait)). Admission is what refuses: every object that the namespace's grant does not list.
 
 ### Rolling out a plugin release
 

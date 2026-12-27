@@ -75,6 +75,7 @@ nav:
           - The grant-expiry webhook: gate/grant-expiry-webhook.md
           - Platform kinds, the change id and Terraform plans: gate/subjects.md
           - The Argo CD plugin and the PreSync wait: gate/plugin.md
+          - The second wait Job: gate/second-wait-job.md
           - Plugin settings, benchmarks and parity: gate/plugin-settings.md
           - Rendering any source: gate/render-any-source.md
           - The annotation opt-in and its gate rule: gate/annotation-opt-in.md

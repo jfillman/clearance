@@ -8,7 +8,7 @@ import (
 	"github.com/jfillman/clearance/client"
 )
 
-// A render shortly after a hold ended carries the wait Job, from the core's answer and from each store; no store holds it.
+// A render shortly after a hold ended carries both wait Jobs, from the core's answer and from each store; no store holds them.
 func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 	const job = `"kind":"Job"`
 	held := func(e *env, by string) {
@@ -24,7 +24,7 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 			name  string
 			after time.Duration
 			want  int
-		}{{"the core's answer", 0, 1}, {"the caches", time.Minute, 1}, {"the core confirms", 4 * time.Minute, 1}, {"later", 5 * time.Minute, 0}} {
+		}{{"the core's answer", 0, 2}, {"the caches", time.Minute, 2}, {"the core confirms", 4 * time.Minute, 2}, {"later", 5 * time.Minute, 0}} {
 			e.now = e.now.Add(step.after)
 			if out := e.gen(t); strings.Count(out, job) != step.want {
 				t.Errorf("%s, %s: %d Jobs, want %d", by, step.name, strings.Count(out, job), step.want)

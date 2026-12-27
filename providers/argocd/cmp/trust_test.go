@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -475,6 +476,7 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 		if err != nil || o != Held {
 			t.Fatalf("%v, %v", o, err)
 		}
+		var first []string
 		for _, x := range objs {
 			if x["kind"] == "Job" {
 				ctr := x["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
@@ -495,10 +497,16 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 				if !agent.IsWaitJob("batch/v1", "Job", md["name"].(string), str(md["labels"]), str(md["annotations"]), spec, pin) {
 					t.Fatalf("the agent does not take it for the wait Job: %s", spec)
 				}
-				return out
+				if first != nil {
+					if !slices.Equal(first, out) {
+						t.Fatalf("the two Jobs differ: %q and %q", first, out)
+					}
+					return out
+				}
+				first = out
 			}
 		}
-		t.Fatal("no wait Job")
+		t.Fatal("not two wait Jobs")
 		return nil
 	}
 	e, c := pinnedEnv(t, true)

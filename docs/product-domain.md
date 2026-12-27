@@ -127,7 +127,7 @@ each can be rolled back to the one before it by setting the step back.
 | An unstamped object | refused (legacy policy) | refused (legacy policy) | refused (`D`'s policy) |
 | Namespace labels `/protected`, `/protected-by` (the agent's) and `/environment` | the agent writes legacy | both | `D` only; the agent adds `D`'s to the namespaces it labelled |
 | Application annotations `/protect` (tenants) and `/switched` (the agent's marker) | the agent writes legacy | both | `D` only; a legacy marker moves to `D` on the agent's next switch or restore |
-| The wait Job's `/injected` label (and its `/change`, `/injected` annotations) | legacy | both | `D` only |
+| The wait Job's `/injected` label (and its `/change`, `/injected`, `/wait-tree` annotations) | legacy | both | `D` only |
 | The agent pod's `/gate-rule-checksum` | legacy | both | `D` only |
 | Namespaces the gate protects (admission, webhook) | labelled `protected=true` under either prefix | the same | the same |
 | The webhook's name (its audit annotations' prefix) | the legacy name | the legacy name | `grant-expiry.D` |

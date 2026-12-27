@@ -67,11 +67,11 @@ func TestRecordOnlyNeverRefusesAndNeverStamps(t *testing.T) {
 	}
 }
 
-// Enforce, the default, is unchanged: the same held answer still gets its wait Job.
+// Enforce, the default, is unchanged: the same held answer still gets its wait Jobs.
 func TestTheDefaultModeStillHolds(t *testing.T) {
 	e := newEnv(t)
 	e.core.answer = &client.Change{ID: "ch-held", State: "holding", Tier: 2}
-	if o, objs, err := e.generate(t); err != nil || o != Held || len(objs) != 7 {
+	if o, objs, err := e.generate(t); err != nil || o != Held || len(objs) != 8 {
 		t.Fatal(o, err, len(objs))
 	}
 	if e.core.reqs[0].Enforcement != "" {
@@ -124,4 +124,4 @@ func TestParseGlobEngine(t *testing.T) {
 	}
 }
 
-func isWaitName(v any) bool { s, _ := v.(string); return waitname.Is(s) }
+func isWaitName(v any) bool { s, _ := v.(string); return waitname.Is(s) || waitname.IsSync(s) }

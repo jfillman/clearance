@@ -10,7 +10,8 @@ import (
 
 // A running sync follows its hooks by the render: if Argo CD renders again after the clear and before the wait Job has ended, and the
 // Job is not in that render, the sync neither waits for the Job nor takes its own finalizer off it. The finished Job then stays, and
-// deleting the Application or the namespace hangs on it (clearance#801). So a cleared render carries the Job for a while after a hold.
+// deleting the Application or the namespace hangs on it (clearance#801). So a cleared render carries the Job for a while after a hold,
+// and with it the Job that is no hook (syncjob.go): the running sync waits for that one in the same way.
 
 // heldJobFor is how long after a clear a cleared render still carries the wait Job of the hold that ended. The Job waits up to
 // two minutes for the agent's grant; the rest is for a pod that starts late, a core that restarts and Argo CD seeing the end.
@@ -40,16 +41,16 @@ func heldClearOf(ch *client.Change) *heldClear {
 	return &heldClear{Head: ch.Head, DecidedAt: decided}
 }
 
-// writeHeldJob adds the wait Job to a cleared stream shortly after its hold ended, so that a sync that is still running keeps the
-// Job among its hooks, waits for it and deletes it. It is written to Argo CD only, never stored. Argo CD knows the Job by its
+// writeHeldJob adds the wait Jobs to a cleared stream shortly after its hold ended, so that a sync that is still running keeps the
+// hook among its hooks, waits for it and deletes it. They are written to Argo CD only, never stored. Argo CD knows a Job by its
 // name, which is the held render's. No wait image: no Job, as the held render could not have had one either.
 func writeHeldJob(out io.Writer, h *heldClear, cfg Config, id, root string, now time.Time) error {
 	if h == nil || h.Head != cfg.Revision || cfg.WaitImage == "" || now.Sub(h.DecidedAt).Abs() > heldJobFor {
 		return nil
 	}
-	job, err := waitJobFor(cfg, id, root)
+	jobs, err := waitJobsFor(cfg, id, root)
 	if err != nil {
-		return fmt.Errorf("the wait Job of the cleared change %s: %w", id, err)
+		return fmt.Errorf("the wait Jobs of the cleared change %s: %w", id, err)
 	}
-	return WriteStream(out, []map[string]any{job})
+	return WriteStream(out, jobs)
 }

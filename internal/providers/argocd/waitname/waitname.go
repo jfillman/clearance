@@ -20,7 +20,8 @@ const (
 	Prefix = "clearance-awaiting-approval-"
 	// SyncPrefix starts the name of the Job that is not a hook. Is refuses it: the two forms are recognised apart.
 	SyncPrefix = Prefix + "sync-"
-	// Wave is the sync wave of both Jobs, before any the application is likely to use. The plugin's WaitWave says why it is this number.
+	// Wave is the sync wave of both Jobs, before any the application is likely to use. The plugin's WaitWave
+	// says why it is this number, and the agent's admission policy names it too.
 	Wave = "-1000000000"
 	// hashLen is how many hex characters of the hash the name carries: 38 characters in all, well under 63.
 	hashLen = 10

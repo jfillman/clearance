@@ -47,6 +47,7 @@ var Settings = []Setting{
 	{Name: "CLEARANCE_WAIT_CA_CONFIGMAP", Rule: RuleOptional},
 	{Name: "CLEARANCE_STATUS_URL", Rule: RuleOptional},
 	{Name: PodIDsEnv, Rule: RuleDefault, Default: PodIDsFixed},
+	{Name: SyncJobEnv, Rule: RuleDefault, Default: "on"},
 	{Name: "CLEARANCE_WAIT_TIMEOUT", Rule: RuleDefault, Default: "24h"},
 	{Name: "CLEARANCE_CMP_CACHE_DIR", Rule: RuleDefault, Default: "/tmp/clearance-cmp-cache"},
 	{Name: "CLEARANCE_CMP_CACHE_TTL", Rule: RuleDefault, Default: "2m"},

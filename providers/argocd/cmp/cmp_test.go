@@ -73,7 +73,7 @@ func gateAPIConfig() Config {
 		ValueFiles:   []string{"hangar-prod/base.yaml", "hangar-prod/prod/values.yaml", "hangar-prod/prod/release.yaml"},
 		AllowedRepos: []string{"https://github.com/jfillman/airframe.git"},
 		CoreURL:      "http://clearance.test", CacheTTL: 2 * time.Minute, WaitImage: "ghcr.io/jfillman/clearance-wait:test",
-		WaitTimeout: time.Hour}
+		WaitTimeout: time.Hour, WaitSyncJob: true}
 }
 
 // fakeExec answers git and helm the way the real tools would for the recorded render, and records every call.
@@ -261,8 +261,8 @@ func TestHeldForPeopleEmitsTheManifestsAndAPreSyncWaitJob(t *testing.T) {
 	if err != nil || o != Held {
 		t.Fatal(o, err)
 	}
-	if len(objs) != 7 {
-		t.Fatalf("%d objects: the 6 of the tree and the Job", len(objs))
+	if len(objs) != 8 {
+		t.Fatalf("%d objects: the 6 of the tree, the hook and the ordinary Job (syncjob_test.go)", len(objs))
 	}
 	for _, obj := range objs[:6] {
 		if a := ann(obj); a[AnnRendered] == nil || a[AnnGrant] != nil {
