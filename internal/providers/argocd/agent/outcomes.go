@@ -133,7 +133,8 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 	return errors.Join(errs...)
 }
 
-// tracked are the live objects Argo CD tracks to app in its destination namespace.
+// tracked are the live objects Argo CD tracks to app in its destination namespace, without the gate's own wait Job: the one that is no hook
+// stays after its sync, and it is not a part of what was deployed.
 func (a *Agent) tracked(ctx context.Context, app Application) ([]ObjectDetail, error) {
 	var out []ObjectDetail
 	for _, r := range a.cfg.Resources {
@@ -142,7 +143,7 @@ func (a *Agent) tracked(ctx context.Context, app Application) ([]ObjectDetail, e
 			return nil, fmt.Errorf("listing %s in %s: %w", r.Plural, app.DestNS, err)
 		}
 		for _, o := range objs {
-			if strings.HasPrefix(o.Annotations[AnnTracking], app.Name+":") {
+			if strings.HasPrefix(o.Annotations[AnnTracking], app.Name+":") && !isWaitJob(o, a.cfg.Wait) {
 				out = append(out, o)
 			}
 		}

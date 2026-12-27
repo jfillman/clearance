@@ -245,6 +245,17 @@ def wait_job(name, image=WAIT_IMAGE, label="wait", hook="PreSync", ns="prot", ex
     return {"apiVersion": "batch/v1", "kind": "Job", "metadata": md, "spec": jspec}
 
 
+def sync_job(suffix, ann=None, name=None, **kw):
+    """The plugin's other wait Job, the one that is no hook: another name (suffix: 10 hex characters) and no hook annotation. ann changes its
+    annotations, None takes one off."""
+    doc = wait_job(name or "clearance-awaiting-approval-sync-" + suffix, **kw)
+    a = {"argocd.argoproj.io/sync-wave": "-1000000000", "argocd.argoproj.io/sync-options": "Force=true,Replace=true",
+         "argocd.argoproj.io/compare-options": "IgnoreExtraneous", "argocd.argoproj.io/ignore-healthcheck": "true"}
+    a.update(ann or {})
+    doc["metadata"]["annotations"] = {k: v for k, v in a.items() if v is not None}
+    return doc
+
+
 # The pod securityContext of the wait Job when the plugin runs with CLEARANCE_POD_IDS=platform: no runAsUser, runAsGroup or fsGroup.
 PLATFORM_SC = {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}}
 
@@ -794,6 +805,20 @@ def run(deny):
         ]
         for i, (what, kw) in enumerate(cases):
             check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-bad{i}", **kw), ARGO),
+                  "clearance-protected-writes" if deny else None)
+            if what != "no PreSync hook annotation":  # the other form has none: its own cases are below
+                check("refuse: the ordinary Job with " + what, False, sh(["create", "-f", "-"], sync_job(f"{i:010x}", **kw), ARGO),
+                      "clearance-protected-writes" if deny else None)
+        check("admit: the wait Job that is no hook", True, sh(["create", "-f", "-"], sync_job("aaaaaaaaa0"), ARGO))
+        check("admit: the same of a plugin with trusted keys", True, sh(["create", "-f", "-"], sync_job("aaaaaaaaa1", args=FOUR + TRUST), ARGO))
+        for i, (what, kw) in enumerate([
+                ("no sync wave", dict(ann={"argocd.argoproj.io/sync-wave": None})),
+                ("another sync wave", dict(ann={"argocd.argoproj.io/sync-wave": "0"})),
+                ("a Sync hook annotation", dict(ann={"argocd.argoproj.io/hook": "Sync"})),
+                ("a Helm hook annotation", dict(ann={"helm.sh/hook": "pre-install"})),
+                ("the hook's name", dict(name="clearance-awaiting-approval-aaaaaaaaa2")),
+                ("a longer name", dict(name="clearance-awaiting-approval-sync-aaaaaaaaa22"))]):
+            check("refuse: the ordinary Job with " + what, False, sh(["create", "-f", "-"], sync_job(f"bbbbbbbbb{i}", **kw), ARGO),
                   "clearance-protected-writes" if deny else None)
         check("admit: the Job with the CMP's CA volume and mount", True, sh(["create", "-f", "-"], wait_job("wait-ca", ca=CA_CONFIGMAP), ARGO))
         check("admit: the CA volume with the API server's defaultMode 420", True, sh(["create", "-f", "-"], wait_job(

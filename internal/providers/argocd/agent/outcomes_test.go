@@ -358,6 +358,40 @@ func TestExceptionKinds(t *testing.T) {
 	}
 }
 
+// The wait Job that is no hook stays after its sync, tracked to the Application: it is neither an exception nor a part of the outcome.
+func TestTheWaitJobThatStaysIsNotReported(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	web, _ := stamped(t, "Deployment", "web", "app-a", "web", "ch-1", strings.Repeat("a", 64))
+	job := agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Namespace: "app-a", Name: waitname.ForSync("web", "prod", "hangar-prod"),
+		UID: "u-job", Manager: "argocd-controller", Labels: map[string]string{"clearance.hangar.io/injected": "wait"},
+		Annotations: map[string]string{agent.AnnTracking: "web:batch/Job:app-a/x", "argocd.argoproj.io/sync-wave": waitname.Wave}}, Spec: agent.LiveWaitSpec}
+	outcome := func(objs ...agent.ObjectDetail) string {
+		t.Helper()
+		w.kube.objs["app-a"] = objs
+		req, err := w.a.OutcomeRecord(bg, webApp(succeeded("2026-07-17T12:00:00Z")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if with, without := outcome(web, job), outcome(web); with != without || !strings.Contains(with, strings.Repeat("a", 64)) {
+		t.Errorf("the outcome with the Job\n%s\nwithout it\n%s", with, without)
+	}
+	w.kube.objs["app-a"] = []agent.ObjectDetail{job}
+	w.core.windows = nil
+	if err := w.a.ScanExceptions(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.core.of("deploy.exception"); len(got) != 0 {
+		t.Errorf("%d exceptions for the Job", len(got))
+	}
+}
+
 // The gate's own wait Job is not an exception, and neither the name nor the label alone earns that.
 func TestScanSkipsOnlyTheRealWaitJob(t *testing.T) {
 	w := newWorld(t)

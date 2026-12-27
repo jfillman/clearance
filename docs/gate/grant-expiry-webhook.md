@@ -33,7 +33,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is unexpired: the grant's own `objects[key]` (`spec.expiresAt`, and `objects[key].expiresAt` when the entry has one, as a merged grant's
   do), or a `carried[]` entry that lists the key at the hash (its `expiresAt`, and the object's own when set). An expired matching entry is
   never rescued by an unexpired entry that does not match. A missing or unreadable expiry counts as expired. As in the policy, every active
-  grant of the namespace must pass, and with none the write is refused. The gate's own PreSync wait Job is exempt exactly as in the policy
+  grant of the namespace must pass, and with none the write is refused. The gate's own wait Jobs are exempt exactly as in the policy
   (the same field allowlist, the pinned URL or the previous one, with or without the CA volume). It reads no `status`: `status.valid` stays
   the policy's check.
 - **Audit first.** `grantExpiry.enforce: false` (the default once enabled) always allows. A write enforce would refuse gets a warning, and when

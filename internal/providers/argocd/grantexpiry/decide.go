@@ -35,7 +35,7 @@ func (o Object) Key() string {
 	return agent.GrantKey(group, o.Kind, o.Name)
 }
 
-// Pins are the gate's own PreSync wait Job, as the policy's exemption pins it: the wait image, the core URL (and for one
+// Pins are the gate's own wait Jobs, as the policy's exemption pins it: the wait image, the core URL (and for one
 // release the previous one), the host alias and the CA ConfigMap. An empty Image exempts nothing.
 type Pins struct {
 	agent.WaitPin
@@ -94,7 +94,7 @@ type Verdict struct {
 // is an expired one. Decide reads no status: status.valid stays the policy's check.
 func Decide(o Object, active []agent.Grant, now time.Time, skew time.Duration, pins Pins) Verdict {
 	if pins.exempt(o) {
-		return Verdict{Allowed: true, Reason: "the gate's own PreSync wait Job (exempt, as in the admission policy)"}
+		return Verdict{Allowed: true, Reason: "the gate's own wait Job (exempt, as in the admission policy)"}
 	}
 	rendered := o.Annotations[agent.AnnRendered]
 	key := o.Key()

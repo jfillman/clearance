@@ -467,10 +467,11 @@ func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
 
 // withoutPreviousImagePin puts the policy's image test back to the one 0.66.0 rendered: since then the exemption also accepts
 // waitJob.previousImage, which that render's values set (TestAdmissionPinsThePreviousWaitImage covers it), and the
-// arguments a plugin with a trusted key adds to the wait Job (the policy's envtest suite covers them).
+// arguments a plugin with a trusted key adds to the wait Job (the policy's envtest suite covers them), and the wait Job that is no hook.
 func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
 	vars, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec", "variables").([]any)
 	for _, v := range vars {
+		withoutTheOrdinaryJob(v)
 		if o, _ := v.(obj); o != nil && o["name"] == "exempt" {
 			e, _ := o["expression"].(string)
 			o["expression"] = previousImagePin.ReplaceAllString(withoutTrustArgs(e), "variables.waitctr.image == '$1' ")
@@ -478,6 +479,17 @@ func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
 	}
 	return docs
 }
+
+// withoutTheOrdinaryJob puts the policy variable waitpod back to the hook alone (TestTheAdmissionPolicyExemptsBothWaitJobs covers the
+// second form).
+func withoutTheOrdinaryJob(v any) {
+	if o, _ := v.(obj); o != nil && o["name"] == "waitpod" {
+		e, _ := o["expression"].(string)
+		o["expression"] = ordinaryWaitJob.ReplaceAllString(e, "'argocd.argoproj.io/hook' in variables.ann && $1 && ")
+	}
+}
+
+var ordinaryWaitJob = regexp.MustCompile(`(?s)\('argocd\.argoproj\.io/hook' in variables\.ann \? (\S+ == 'PreSync') :.*?-sync-\[0-9a-f\]\{10\}\$'\)\)\) &&\s`)
 
 // withoutTrustArgs takes the arguments a plugin with a trusted key adds out of the wait Job's rule.
 func withoutTrustArgs(e string) string {

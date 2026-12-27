@@ -49,3 +49,18 @@ func TestIs(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTwoNamesAreRecognisedApart(t *testing.T) {
+	hook, sync := For("gate-api", "prod", "example-cluster"), ForSync("gate-api", "prod", "example-cluster")
+	if hook[len(Prefix):] != sync[len(SyncPrefix):] || len(sync) > 63 {
+		t.Fatalf("%q and %q", hook, sync)
+	}
+	if !Is(hook) || IsSync(hook) || Is(sync) || !IsSync(sync) {
+		t.Fatalf("%q or %q is taken for the other", hook, sync)
+	}
+	for _, n := range []string{SyncPrefix, SyncPrefix + "012345678", SyncPrefix + "0123456789a", SyncPrefix + "ABCDEF0123", SyncPrefix + "012345678x", "x" + sync, ""} {
+		if IsSync(n) {
+			t.Errorf("IsSync(%q)", n)
+		}
+	}
+}

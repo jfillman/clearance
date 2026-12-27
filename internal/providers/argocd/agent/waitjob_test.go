@@ -83,6 +83,41 @@ func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	}
 }
 
+// asSync makes o the form that is no hook.
+func asSync(o *ObjectDetail) {
+	o.Name = waitname.ForSync("gate-api", "prod", "example-cluster")
+	o.Annotations = map[string]string{"argocd.argoproj.io/sync-wave": "-1000000000", "argocd.argoproj.io/sync-options": "Force=true,Replace=true"}
+}
+
+func TestIsWaitJobAcceptsTheFormThatIsNoHook(t *testing.T) {
+	if !isWaitJob(waitObject(t, func(_ map[string]any, o *ObjectDetail) { asSync(o) }), testPin) {
+		t.Fatal("the ordinary wait Job must be recognised")
+	}
+	for what, mutate := range map[string]func(s map[string]any, o *ObjectDetail){
+		"the hook's name":         func(_ map[string]any, o *ObjectDetail) { o.Name = waitname.For("gate-api", "prod", "example-cluster") },
+		"another name":            func(_ map[string]any, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-sync-x" },
+		"no sync wave":            func(_ map[string]any, o *ObjectDetail) { delete(o.Annotations, "argocd.argoproj.io/sync-wave") },
+		"another sync wave":       func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/sync-wave"] = "0" },
+		"a PreSync hook":          func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "PreSync" },
+		"another hook":            func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "Sync" },
+		"an empty hook":           func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "" },
+		"a Helm hook":             func(_ map[string]any, o *ObjectDetail) { o.Annotations["helm.sh/hook"] = "pre-install" },
+		"no label":                func(_ map[string]any, o *ObjectDetail) { o.Labels = nil },
+		"another image":           func(s map[string]any, _ *ObjectDetail) { ctrOf(s)["image"] = "ghcr.io/evil/wait@sha256:abc" },
+		"a service account":       func(s map[string]any, _ *ObjectDetail) { podOf(s)["serviceAccountName"] = "admin" },
+		"ttlSecondsAfterFinished": func(s map[string]any, _ *ObjectDetail) { s["ttlSecondsAfterFinished"] = float64(1) },
+	} {
+		if isWaitJob(waitObject(t, func(s map[string]any, o *ObjectDetail) { asSync(o); mutate(s, o) }), testPin) {
+			t.Errorf("%s: recognised", what)
+		}
+	}
+	if isWaitJob(waitObject(t, func(_ map[string]any, o *ObjectDetail) {
+		o.Name = waitname.ForSync("gate-api", "prod", "example-cluster")
+	}), testPin) {
+		t.Error("a hook with the other form's name is recognised")
+	}
+}
+
 // The fixed name of releases before 0.71.0 was recognised up to 0.72.0, for a wait Job still running during the upgrade. It is out-of-band
 // now, for the scan and for grant-expiry's replay.
 func TestIsWaitJobRefusesTheOldFixedName(t *testing.T) {

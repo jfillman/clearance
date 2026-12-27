@@ -81,6 +81,8 @@ spec:
     # it never sets one); hostAliases exactly the pinned one (none when the pin is empty); the one mount and the one projected
     # service-account token (audience 'clearance'), BOTH required: a Job with neither is not the CMP's and is not exempt. The waiter mounts a clearance token, so anything that could
     # redirect it is refused. Only the change id and the timeout vary.
+    # The same Job is admitted in a second form, for the syncs that run no hooks: no hook annotation of Argo CD or Helm, the sync wave
+    # -1000000000 and the name clearance-awaiting-approval-sync-<10 hex>. Everything it runs is held to the same list.
     # The CMP's optional CA for an https core (I-43, docs/tls.md; cmp/job.go WaitCAVolume, CLEARANCE_WAIT_CA_CONFIGMAP) is
     # admitted too, and nothing else: a SECOND volume named clearance-ca that is exactly a ConfigMap volume of the pinned
     # ConfigMap (waitJob.caConfigMap: the name the plugin is given, e.g. a trust-manager Bundle's target) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
@@ -101,7 +103,10 @@ spec:
       expression: >-
         has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
         has(object.metadata.labels) && 'clearance.hangar.io/injected' in object.metadata.labels && object.metadata.labels['clearance.hangar.io/injected'] == 'wait' &&
-        'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
+        ('argocd.argoproj.io/hook' in variables.ann ? variables.ann['argocd.argoproj.io/hook'] == 'PreSync' :
+          (!('helm.sh/hook' in variables.ann) &&
+           'argocd.argoproj.io/sync-wave' in variables.ann && variables.ann['argocd.argoproj.io/sync-wave'] == '-1000000000' &&
+           has(object.metadata.name) && object.metadata.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$'))) &&
         has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
         has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
         ? dyn(object.spec.template.spec) : dyn({})

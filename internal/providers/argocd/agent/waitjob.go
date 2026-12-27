@@ -9,7 +9,7 @@ import (
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
-// WaitPin is what the gate's own PreSync wait Job must run: the same three values the admission policy's exemption
+// WaitPin is what the gate's own wait Jobs must run: the same three values the admission policy's exemption
 // is rendered with. An empty Image is no exemption, so the Job is reported as any other unstamped object.
 type WaitPin struct {
 	Image string // the pinned wait image, a digest reference
@@ -41,14 +41,14 @@ var (
 	waitTimeout  = regexp.MustCompile(`^[0-9hms.]{1,20}$`)
 )
 
-// isWaitJob reports whether a live object is exactly the wait Job the CMP injects (its name per waitname.Is). The Job carries no stamp and no
+// isWaitJob reports whether a live object is exactly one of the wait Jobs the CMP injects (waitForm). The Job carries no stamp and no
 // grant lists it, so without this every held release would report it as out-of-band. The name and label are free for
 // anyone to copy and the job mounts a Clearance token, so this checks the same field allowlist as the admission
 // policy's exemption (the waitjob, waitpod and exempt expressions of the clearance-protected-writes policy): keep the
 // two in step. The scan exists to catch writes admission did not stop, so it cannot rely on admission having checked.
 func isWaitJob(o ObjectDetail, pin WaitPin) bool {
-	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" || !waitname.Is(o.Name) ||
-		!injectedWait(o.Labels, pin.Product) || o.Annotations["argocd.argoproj.io/hook"] != "PreSync" {
+	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" ||
+		!injectedWait(o.Labels, pin.Product) || !waitForm(o) {
 		return false
 	}
 	var job map[string]any
@@ -62,6 +62,16 @@ func isWaitJob(o ObjectDetail, pin WaitPin) bool {
 	}
 	ctr, _ := ctrs[0].(map[string]any)
 	return waitJobFields(job) && waitPodFields(pod, pin.PlatformIDs) && waitContainer(ctr, pin) && waitHostAlias(pod, pin.HostAlias) && waitVolume(pod, pin.CAConfigMap)
+}
+
+// waitForm reports whether o is marked as one of the two Jobs of a held render: the PreSync hook, or the ordinary Job in the first wave of
+// the Sync phase, which is no hook at all. A Job between the two is neither. What the Job runs is the same in both forms.
+func waitForm(o ObjectDetail) bool {
+	if hook, ok := o.Annotations["argocd.argoproj.io/hook"]; ok {
+		return hook == "PreSync" && waitname.Is(o.Name)
+	}
+	_, helmHook := o.Annotations["helm.sh/hook"]
+	return !helmHook && o.Annotations["argocd.argoproj.io/sync-wave"] == waitname.Wave && waitname.IsSync(o.Name)
 }
 
 // IsWaitJob is isWaitJob for a caller outside the package (the grant-expiry webhook, which exempts the same Job the

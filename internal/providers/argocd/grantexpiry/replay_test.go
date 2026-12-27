@@ -58,6 +58,21 @@ func trustArgs() []any {
 		"--issuer", "https://clearance.example.test/core", "--trusted-key-thumbprints", strings.Repeat("A", 43) + "," + strings.Repeat("-", 43)}
 }
 
+// syncJob is the plugin's other wait Job, the one that is no hook, with one annotation set ("" takes it off).
+func syncJob(ann, value string, mutate func(job, pod, ctr map[string]any)) map[string]any {
+	d := waitJob(mutate)
+	a := map[string]any{"argocd.argoproj.io/sync-wave": waitname.Wave, "argocd.argoproj.io/sync-options": "Force=true,Replace=true"}
+	if ann != "" {
+		a[ann] = value
+	}
+	if value == "" {
+		delete(a, ann)
+	}
+	md := d["metadata"].(map[string]any)
+	md["name"], md["annotations"] = waitname.ForSync("app", "prod", "example-cluster"), a
+	return d
+}
+
 func withCA(_, pod, ctr map[string]any) {
 	ctr["volumeMounts"] = append(ctr["volumeMounts"].([]any), map[string]any{"name": "clearance-ca", "mountPath": "/etc/clearance-ca", "readOnly": true})
 	pod["volumes"] = append(pod["volumes"].([]any), map[string]any{"name": "clearance-ca", "configMap": map[string]any{"name": caCM,
@@ -125,6 +140,13 @@ func TestReplayTestAdmissionCases(t *testing.T) {
 		{name: "admit: the Job exactly as the CMP builds it, no stamp, no grant entry", obj: waitJob(nil), grants: []agent.Grant{g1}, vap: true, hook: true},
 		{name: "admit: the Job of a plugin with trusted keys", obj: waitJob(func(_, _, c map[string]any) { c["args"] = append(c["args"].([]any), trustArgs()...) }),
 			grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "admit: the wait Job that is no hook", obj: syncJob("", "", nil), grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "admit: the same on the previous core URL, with the CA", obj: syncJob("", "", func(j, p, c map[string]any) { onURL(prevURL)(j, p, c); withCA(j, p, c) }),
+			grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "refuse: the same without its sync wave", obj: syncJob("argocd.argoproj.io/sync-wave", "", nil), grants: []agent.Grant{g1}},
+		{name: "refuse: the same as another hook", obj: syncJob("argocd.argoproj.io/hook", "Sync", nil), grants: []agent.Grant{g1}},
+		{name: "refuse: the same as a Helm hook", obj: syncJob("helm.sh/hook", "pre-install", nil), grants: []agent.Grant{g1}},
+		{name: "refuse: the same with another image", obj: syncJob("", "", func(_, _, c map[string]any) { c["image"] = "busybox" }), grants: []agent.Grant{g1}},
 		{name: "admit: the Job with the CMP's CA volume and mount", obj: waitJob(withCA), grants: []agent.Grant{g1}, vap: true, hook: true},
 		{name: "admit: the CA volume with the API server's defaultMode 420", obj: waitJob(func(j, p, c map[string]any) {
 			withCA(j, p, c)
