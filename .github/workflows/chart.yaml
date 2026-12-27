@@ -3,7 +3,7 @@ name: chart
 # cluster with no Airframe, Glidepath or Autopilot: a plain Postgres, the chart from this checkout, the image built
 # from this checkout, and a fake provider (tools/chart-install-test). release.yaml reruns the install test on the
 # published chart and image. The argocd-install job installs and upgrades docs/examples/argocd with a real Argo CD
-# (tools/chart-install-test/argocd.sh). release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
+# (tools/chart-install-test/argocd.sh); held-sync holds a change under one. release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
 # before it builds anything.
 on:
   # A pull request runs this once, through pull_request: a push run on its branch would only repeat it. A branch without a
@@ -211,6 +211,56 @@ jobs:
           AGENT_IMAGE_REPO: clearance-argocd-agent
           AGENT_IMAGE_TAG: ci
         run: tools/chart-install-test/gate.sh
+
+  # The syncs that run no hooks (docs/gate/second-wait-job.md), with a real Argo CD, core and agent and the admission policy in Deny:
+  # held, approved by a person, granted, applied. It waits out the ten minutes in which a cleared render keeps its wait Jobs. The
+  # Argo CD is the current minor cmp.yaml tests: keep the two in step.
+  held-sync:
+    runs-on: ubuntu-latest
+    needs: render
+    timeout-minutes: 50
+    env:
+      ARGOCD_VERSION: v3.6.7
+      ARGOCD_CHART_VERSION: 10.20.14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: pip install pyyaml
+      - name: build the core, agent, plugin and wait images
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: |
+          set -euo pipefail
+          docker build --build-arg VERSION=ci -t clearance:ci .
+          docker build -f providers/argocd/agent/Dockerfile --build-arg VERSION=ci -t clearance-argocd-agent:ci .
+          docker build -f providers/argocd/cmp/Dockerfile --build-arg VERSION=ci -t clearance-cmp:ci .
+          docker build -f providers/argocd/wait/Dockerfile --build-arg VERSION=ci -t registry.example.test/clearance-wait:ci .
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - name: held-sync test
+        env:
+          CORE_IMAGE: clearance:ci
+          AGENT_IMAGE: clearance-argocd-agent:ci
+          CMP_IMAGE: clearance-cmp:ci
+          WAIT_IMAGE: registry.example.test/clearance-wait:ci
+          ARTIFACTS: ${{ runner.temp }}/held-sync
+        run: tools/chart-install-test/held-sync.sh
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: held-sync
+          path: ${{ runner.temp }}/held-sync
+          if-no-files-found: warn
 
   # DOC-16: the main way to install, as docs/install/argocd.md has it. A real Argo CD installs the example folder
   # (docs/examples/argocd) from a Git repository: first the last published release, chart and image from ghcr.io, then, by a
