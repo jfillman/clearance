@@ -44,7 +44,8 @@ revision moves.
 Only the admission policy in Deny refuses these:
 
 - A sync of chosen objects, started by hand, that leaves the Job out.
-- The retry of a self-heal sync that began before the change was held. Argo CD keeps the list of objects that it began with.
+- The retry of a self-heal sync that began before the change was held. Argo CD keeps the list of objects that it began with. If the
+  finished Job of an earlier hold is still in the namespace, it is on that list, and the retry waits.
 - A held version that comes back after two other approved versions at the same gitops revision, when its first wait never succeeded. The
   old Job then counts as already there.
 - A controller whose view of Jobs is behind just when the old Job is replaced. It can take the old, completed Job for the new one. Argo CD

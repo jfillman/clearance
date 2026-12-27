@@ -911,9 +911,10 @@ def run(deny):
         # namespace that has no grant yet is refused as a whole, and does not wait.
         for what, doc in (("the PreSync wait Job", wait_job("wait-no-grant")), ("the wait Job that is no hook", sync_job("ccccccccc0"))):
             r = sh(["create", "-f", "-"], doc, ARGO)
-            results.append(r[0] == (not deny))
-            print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}] no active grant: {what} is {'refused' if deny else 'admitted'}"
-                  + ("" if r[0] == (not deny) else "\n     " + r[1][:300]))
+            good = r[0] == (not deny) and (not deny or "clearance-protected-writes" in r[1])
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}] no active grant: {what} is {'refused' if deny else 'admitted'}"
+                  + ("" if good else "\n     " + r[1][:300]))
 
         r = sh(["create", "-f", "-"], cm("by-other-2"), OTHER)
         results.append(r[0] == (not deny))

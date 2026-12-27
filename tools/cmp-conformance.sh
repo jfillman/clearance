@@ -174,8 +174,8 @@ spec:
   ports: [{port: 99999}]
 Y
   git -C "$src/charts" "${git_id[@]}" commit -q -m broken && git -C "$src/charts" push -q "$double/repos/platform/charts.git" broken; } || die "cannot build the broken version of the chart"
-moving_apps="heal heal-ssa apply tree-moves superseded by-hand late-hold comes-back heal-flush heal-off"
-for a in $moving_apps; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
+moving_apps="heal heal-ssa apply tree-moves superseded by-hand comes-back heal-flush heal-off" # late-hold starts later, without a hold
+for a in $moving_apps late-hold; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
 chmod -R a+rX "$double/repos"
@@ -209,7 +209,7 @@ spec:
           image: $double_image
           imagePullPolicy: Never
           args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /git,
-                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,${moving_apps// /,}"]
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,late-hold,${moving_apps// /,}"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -750,7 +750,13 @@ step "what still does not wait, as the page says"
 unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
   local end=$((SECONDS + 200))
   while [ "$(version "$1")" != "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
-  [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || bad "$1: $3: version $2 was not applied in 200s; does it wait now?"
+  [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || { bad "$1: $3: version $2 was not applied in 200s; does it wait now?"; return 1; }
+  unapproved "$1"
+}
+unapproved() { # APP: what is live was rendered while its change was held. A cleared render would stamp the change
+  local cm
+  cm="$(kubectl -n "conf-$1" get configmap "$1-config" -o json 2>/dev/null)"
+  echo "$cm" | grep -q '/rendered": ' && ! echo "$cm" | grep -q '/grant": ' && ok "$1: and its change was still held" || bad "$1: the live version is a cleared one, so this shows nothing"
 }
 # The long way round, first half: the wait for version two fails; another commit's change clears it, and then version three.
 self_heal comes-back; move comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
@@ -769,11 +775,18 @@ move by-hand two; refresh by-hand hard || bad "by-hand: Argo CD did not do the h
 kubectl -n "$ns_argo" patch application by-hand --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":[{"kind":"ConfigMap","name":"by-hand-config"}]}}}' > /dev/null || bad "by-hand: cannot start a sync"
 unwaited by-hand two "a sync of chosen objects by hand"
 
+# late-hold has never been held: the finished Job of an earlier hold would be on the list of the sync, and its retry would wait.
+tell elsewhere/late-hold/on
+app late-hold "$(chart_params "$charts_url" b-late-hold)" > "$work/late-hold.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/late-hold.yaml" > /dev/null || die "cannot create late-hold"
+while [ "$(field late-hold '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')" != Synced/Healthy/Succeeded ] && [ "$SECONDS" -lt "$apps_deadline" ]; do sleep 1; done
 self_heal late-hold; point late-hold broken; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
 retrying() { field "$1" '{.status.operationState.phase} {.status.operationState.message}' | grep -q '^Running .*Retrying'; }
 end=$((SECONDS + 120)); until retrying late-hold || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
-retrying late-hold || bad "late-hold: the cleared version that cannot be applied is not being retried: $(field late-hold '{.status.operationState.phase}: {.status.operationState.message}')"
-move late-hold two; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+retrying late-hold && partial late-hold && [ -z "$(jobs_of late-hold)$(jobs_of late-hold sync)" ] && ok "late-hold: the cleared version that cannot be applied is retried, and there is no wait Job" ||
+  bad "late-hold: want a retried sync of chosen objects and no wait Job: $(field late-hold '{.status.operationState.phase}: {.status.operationState.message}')"
+tell elsewhere/late-hold/off; move late-hold two; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
 unwaited late-hold two "the retry of a self-heal sync that began before the hold"
 retried late-hold && ok "late-hold: it was a retry" || bad "late-hold: no retry, so this is not what the part is about"
 
@@ -807,7 +820,7 @@ done
 self_heal heal-off; move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
 end=$((SECONDS + 120))
 while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
-[ "$(version heal-off)" = two ] && ok "heal-off: without the ordinary Job, self-heal applies a held version" || bad "heal-off: version two was not applied in 120s: the control shows nothing"
+[ "$(version heal-off)" = two ] && unapproved heal-off && ok "heal-off: without the ordinary Job, self-heal applies a held version" || bad "heal-off: version two was not applied in 120s: the control shows nothing"
 
 echo "== clearance#801: what was seen, Argo CD ${want_argocd:-$chart_version}"
 cat "$found"
