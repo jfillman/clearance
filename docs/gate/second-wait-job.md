@@ -12,8 +12,8 @@ component: gate
 
 # The Argo CD plugin's second wait Job
 
-Some syncs run no hooks, so a PreSync Job cannot hold them: self-heal at a gitops revision that Argo CD has already synced (the render
-can still change, when a chart or another source is on a branch), and `argocd app sync --strategy apply`. For these a held render also
+Some syncs run no hooks, so a PreSync Job cannot hold them: self-heal at a gitops revision that Argo CD has already synced
+([when a render can be held there](#held-at-a-synced-revision)), and `argocd app sync --strategy apply`. For these a held render also
 has the wait as an ordinary Job, `clearance-awaiting-approval-sync-<h>`, in wave `-1000000000` of the Sync phase. Argo CD applies the next
 wave, with the application's objects, only when the Job has completed. It runs exactly what the hook runs.
 
@@ -25,6 +25,19 @@ wave, with the application's objects, only when the Job has completed. It runs e
 - **After a wait that failed** (a denial, or the wait timeout), Argo CD starts no automated sync at that revision. Sync by hand.
 - **The agent chart must know this Job**: its admission policy, its grant-expiry webhook and its exception scan. Upgrade it before the
   plugin, in every mode ([order](../install-argocd-plugin/operating.md#upgrade-and-rollback)). `CLEARANCE_WAIT_SYNC_JOB=off` leaves the Job out.
+
+## A held render at a revision that is already synced {#held-at-a-synced-revision}
+
+Two things must come together:
+
+- **The render changes while the gitops revision stays the same.** Its chart or another source is on a branch or a moved tag, or the
+  plugin image or the cluster's versions change.
+- **The revision was first cleared by a change of another commit**, as after an ordinary pull request: the change was approved for the pull
+  request's head, and the merge commit renders the same tree.
+
+If the revision has a decided change of its own, the core refuses the other tree with `DG-CHANGE-MISMATCH`
+([the change id](subjects.md#the-change-id)). The Application then shows a `ComparisonError`, and nothing is applied until the gitops
+revision moves.
 
 ## What still does not wait
 

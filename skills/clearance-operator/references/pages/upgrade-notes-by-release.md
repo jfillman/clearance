@@ -322,7 +322,8 @@ little over 24 hours), and the sync then fails.
 ## 0.81.0: the Argo CD agent chart before the plugin {#agent-chart-before-plugin}
 
 This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook
-([why](https://docs.clearancehq.dev/gate/second-wait-job.md)).
+([why](https://docs.clearancehq.dev/gate/second-wait-job.md)). It holds `argocd app sync --strategy apply`, and self-heal in
+[one case](https://docs.clearancehq.dev/gate/second-wait-job.md#held-at-a-synced-revision).
 
 1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
 2. **Then the plugin image.** `clearance-cmp doctor` names the agent chart version that it needs.
