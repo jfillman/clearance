@@ -27,7 +27,9 @@
 # trusted key's token, and fails it on another key's.
 #
 # The last parts hold changes at an unchanged gitops revision, still without a policy: the chart's branch moves, and a sync that runs no
-# hooks (self-heal, --strategy apply) must wait for the ordinary wait Job. With CLEARANCE_WAIT_SYNC_JOB=off the same sync does not wait.
+# hooks (self-heal, --strategy apply) must wait for the ordinary wait Job, also when the held change gets another tree or is superseded
+# meanwhile. Then the syncs that docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off
+# self-heal does not wait.
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
@@ -161,7 +163,18 @@ for v in two three; do
   { git -C "$src/charts" checkout -q -b "$v" main && echo "  version: $v" >> "$src/charts/charts/app/templates/configmap.yaml" &&
     git -C "$src/charts" "${git_id[@]}" commit -q -a -m "$v" && git -C "$src/charts" push -q "$double/repos/platform/charts.git" "$v"; } || die "cannot build version $v of the chart"
 done
-moving_apps="heal heal-ssa apply heal-flush heal-off"
+# And one that is cleared and cannot be applied: the API server refuses the port. Its ConfigMap comes first and is applied.
+{ git -C "$src/charts" checkout -q -b broken main && echo "  version: broken" >> "$src/charts/charts/app/templates/configmap.yaml" &&
+  write "$src/charts/charts/app/templates/service.yaml" <<'Y' && git -C "$src/charts" add . &&
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-refused
+spec:
+  ports: [{port: 99999}]
+Y
+  git -C "$src/charts" "${git_id[@]}" commit -q -m broken && git -C "$src/charts" push -q "$double/repos/platform/charts.git" broken; } || die "cannot build the broken version of the chart"
+moving_apps="heal heal-ssa apply tree-moves superseded by-hand late-hold comes-back heal-flush heal-off"
 for a in $moving_apps; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
@@ -252,7 +265,7 @@ node="$(kind get nodes --name "$cluster" | head -1)"
 images="$(helm template "${chart_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u | grep -vxF "$image")"
 [ -n "$images" ] || die "no image found in the argo-cd chart's render"
 # Bounded: every pull 180 s at most, and no new try after 6 minutes, so this, helm's 8 minutes and the Applications' TIMEOUT
-# fit in the job's 30 and leave time to collect the logs.
+# fit in the job's 45 and leave time to collect the logs.
 KIND_NODE=$node
 NODE_PULL_DEADLINE=$((SECONDS + 360))
 for img in $images; do
@@ -672,13 +685,14 @@ holds() { # APP VERSION: the sync waits for the ordinary Job, and VERSION is not
   done
   [ -z "$(jobs_of "$a")" ] && ok "$a: version $2 waits for the ordinary Job; no hook ran" || bad "$a: a hook ran, so this is not the sync that the part is about"
 }
-lets_go() { # APP VERSION: after the release VERSION is applied, Synced and Healthy; one finished Job stays
+lets_go() { # APP VERSION [NEVER]: after the release VERSION is applied, Synced and Healthy, and NEVER is not live before; one finished Job stays
   local a="$1" end=$((SECONDS + 180)) now="" left
   in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"
   while [ "$SECONDS" -lt "$end" ]; do
     now="$(version "$a") $(field "$a" '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')"
     [ "$now" = "$2 Synced/Healthy/Succeeded" ] && break
-    sleep 2
+    [ -n "${3:-}" ] && [ "${now%% *}" = "$3" ] && { bad "$a: version $3 was applied, and nobody approved it"; return 1; }
+    sleep 1
   done
   [ "$now" = "$2 Synced/Healthy/Succeeded" ] && ok "$a: version $2 is applied after the clear, Synced and Healthy" || bad "$a: 180s after the clear: $now, want version $2"
   left="$(jobs_of "$a" sync)"
@@ -698,6 +712,78 @@ move apply two; refresh apply hard || bad "apply: Argo CD did not do the hard re
 kubectl -n "$ns_argo" patch application apply --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"apply":{}}}}}' > /dev/null || bad "apply: cannot start a sync"
 holds apply two && lets_go apply two
 
+# A sync of chosen objects keeps its list of names while it retries, but renders again: the new wait must have the old one's name.
+step "the held change gets another tree, or is superseded, while its ordinary Job runs"
+point() { # APP VERSION: its chart's branch moves; what the double answers stays
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- git -c safe.directory='*' -C /git/platform/charts.git update-ref "refs/heads/b-$1" "refs/heads/$2" || bad "$1: the chart's branch did not move to $2"
+}
+tell() { in_double --post-data= "http://127.0.0.1:8080/$1" > /dev/null || bad "the double refused $1"; }
+registered() { # APP COUNT: the app was rendered again since COUNT
+  local end=$((SECONDS + 90))
+  until [ "$(renders "$1")" -gt "$2" ]; do [ "$SECONDS" -ge "$end" ] && { bad "$1: not rendered again in 90s"; return 1; }; sleep 2; done
+}
+retried() { [ "$(field "$1" '{.status.operationState.retryCount}')" -ge 1 ] 2>/dev/null; }
+for a in tree-moves superseded; do self_heal "$a"; move "$a" two; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+for a in tree-moves superseded; do holds "$a" two; done
+
+before="$(renders tree-moves)"; point tree-moves three; refresh tree-moves hard || bad "tree-moves: Argo CD did not do the hard refresh in 90s"
+# The release is for version three, so the Job that waits for version two's tree must fail.
+registered tree-moves "$before" && lets_go tree-moves three two && { retried tree-moves && ok "tree-moves: a retry of the same sync went on" || bad "tree-moves: no retry, so this is not what the part is about"; }
+
+point superseded three; tell supersede/superseded; refresh superseded hard || bad "superseded: Argo CD did not do the hard refresh in 90s"
+next_job() { kubectl -n conf-superseded get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.metadata.name} {.spec.template.spec.containers[0].args}{"\n"}{end}' 2>/dev/null | grep '^clearance-awaiting-approval-sync-' | grep -q '"chg-held-superseded-1"'; }
+end=$((SECONDS + 180)); stays=0
+while [ "$SECONDS" -lt "$end" ] && [ "$stays" -lt 30 ]; do # until the next change's Job has run for about 30 s
+  [ -z "$(version superseded)" ] || { bad "superseded: version $(version superseded) was applied, and nobody approved it"; break; }
+  if next_job; then stays=$((stays + 1)); else stays=0; fi
+  sleep 1
+done
+if [ "$stays" = 30 ]; then
+  ok "superseded: the retry waits for the next change"
+  retried superseded && partial superseded && ok "superseded: it is a retry of the same sync of chosen objects" || bad "superseded: no retry of a sync of chosen objects, so this is not what the part is about"
+  lets_go superseded three two
+else bad "superseded: no Job waited for the next change in 180s"; fi
+
+# docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
+# Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
+step "what still does not wait, as the page says"
+unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
+  local end=$((SECONDS + 200))
+  while [ "$(version "$1")" != "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || bad "$1: $3: version $2 was not applied in 200s; does it wait now?"
+}
+# The long way round, first half: the wait for version two fails; another commit's change clears it, and then version three.
+self_heal comes-back; move comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+if holds comes-back two; then
+  tell fail/comes-back; tell elsewhere/comes-back/on; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = two ] || bad "comes-back: version two was not applied on another commit's change"
+  until_done comes-back 60 || bad "comes-back: the sync of version two did not end"
+  point comes-back three; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != three ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = three ] || bad "comes-back: version three was not applied on another commit's change"
+fi
+forgotten=$((SECONDS + 130)) # the plugin answers a cleared tree from its own cache for 2 minutes
+
+move by-hand two; refresh by-hand hard || bad "by-hand: Argo CD did not do the hard refresh in 90s"
+kubectl -n "$ns_argo" patch application by-hand --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":[{"kind":"ConfigMap","name":"by-hand-config"}]}}}' > /dev/null || bad "by-hand: cannot start a sync"
+unwaited by-hand two "a sync of chosen objects by hand"
+
+self_heal late-hold; point late-hold broken; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+retrying() { field "$1" '{.status.operationState.phase} {.status.operationState.message}' | grep -q '^Running .*Retrying'; }
+end=$((SECONDS + 120)); until retrying late-hold || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
+retrying late-hold || bad "late-hold: the cleared version that cannot be applied is not being retried: $(field late-hold '{.status.operationState.phase}: {.status.operationState.message}')"
+move late-hold two; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+unwaited late-hold two "the retry of a self-heal sync that began before the hold"
+retried late-hold && ok "late-hold: it was a retry" || bad "late-hold: no retry, so this is not what the part is about"
+
+# The second half: version two comes back, and its change is still held. Its old Job is there, failed.
+while [ "$SECONDS" -lt "$forgotten" ]; do sleep 2; done
+until_done comes-back 60 || bad "comes-back: the sync of version three did not end"
+tell elsewhere/comes-back/off; point comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+unwaited comes-back two "a held version that comes back after two approved ones"
+in_register | grep '"app":"comes-back"' | tail -1 | sed 's/^/     its last registration: /' | cut -c1-300
+
 step "the same without a hard refresh: Argo CD's manifest cache is empty"
 self_heal heal-flush; move heal-flush two
 kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
@@ -707,6 +793,8 @@ holds heal-flush two && lets_go heal-flush two
 step "deleting an Application whose ordinary Job has ended"
 kubectl -n "$ns_argo" patch application heal-ssa --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "heal-ssa: cannot set the finalizer"
 kubectl -n "$ns_argo" delete application heal-ssa --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of heal-ssa sync)" ] && ok "heal-ssa: deleted, and its Job with it" || bad "heal-ssa: not deleted in 90s, or its Job is left: $(jobs_of heal-ssa sync)"
+kubectl -n "$ns_argo" delete application heal-flush --timeout=60s > /dev/null 2>&1 || bad "heal-flush: cannot delete the Application alone"
+kubectl delete namespace conf-heal-flush --timeout=90s > /dev/null 2>&1 && ok "heal-flush: its namespace is deleted, with the finished Job in it" || bad "heal-flush: its namespace is not deleted in 90s"
 
 # The control: with the setting off the same sync does not wait. If this ever fails, Argo CD has changed and the parts above prove nothing.
 step "the control: the same with CLEARANCE_WAIT_SYNC_JOB=off"

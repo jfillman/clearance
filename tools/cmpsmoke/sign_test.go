@@ -102,3 +102,49 @@ func TestTheDoublesGap(t *testing.T) {
 	s.hold("held")
 	check("held again", "holding", "holding")
 }
+
+// A superseded change ends for its wait Job and the next render is another one; a failed wait leaves the change held for renders; and
+// another commit's change answers for a time without touching the held one.
+func TestTheDoublesOtherEnds(t *testing.T) {
+	ctx := context.Background()
+	s, err := newSigning("", "", "", "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func(wantID, wantState string) {
+		t.Helper()
+		ch := map[string]any{"id": "chg-smoke", "app": "held", "env": "ci", "cluster": "cluster-a", "repo": "acme/gitops", "head": strings.Repeat("a", 40),
+			"tree_digest": "sha256:" + strings.Repeat("ab", 32), "state": "cleared", "tier": 1}
+		if err := s.answer(ctx, ch); err != nil {
+			t.Fatal(err)
+		}
+		if ch["id"] != wantID || ch["state"] != wantState || (ch["token"] != nil) != (wantState == "cleared") {
+			t.Errorf("a render is answered %v %v, want %s %s", ch["id"], ch["state"], wantID, wantState)
+		}
+	}
+	reads := func(id, want string) {
+		t.Helper()
+		if got := s.read(id)["state"]; got != want {
+			t.Errorf("the wait Job of %s reads %v, want %s", id, got, want)
+		}
+	}
+	if s.supersede("held") == nil || s.fail("held") == nil {
+		t.Error("a change that is not there was ended")
+	}
+	render("chg-held-held", "holding")
+	if err := s.supersede("held"); err != nil {
+		t.Fatal(err)
+	}
+	reads("chg-held-held", "superseded")
+	render("chg-held-held-1", "holding")
+	reads("chg-held-held-1", "holding")
+	if err := s.fail("held"); err != nil {
+		t.Fatal(err)
+	}
+	reads("chg-held-held-1", "denied")
+	render("chg-held-held-1", "holding")
+	s.setElsewhere("held", true)
+	render("chg-elsewhere-held", "cleared")
+	s.setElsewhere("held", false)
+	render("chg-held-held-1", "holding")
+}

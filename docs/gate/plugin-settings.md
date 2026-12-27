@@ -243,6 +243,7 @@ the verdict).
 | --- | --- |
 | `BenchmarkGenerateWarm` | a whole run answered by the pre-render cache: `Canonical`, the tag lookup, the cache key, the cached entry and the stamped stream |
 | `BenchmarkGenerateCold` | a whole run that renders, from empty caches: a chart the fake clone writes, the recorded helm output, `Canonicalize`, the core's answer, the stamped stream |
+| `BenchmarkGenerateHeld` (hook, both) | a run whose change is held, with the PreSync wait Job alone and with [the second one](second-wait-job.md); `out-B` is the size of the output |
 | `BenchmarkGenerateGeneric` | the same for the generic mode (`sources` parameter) |
 | `BenchmarkClearedTreeCacheLookup` | `Cache.Get`, the cleared-tree cache lookup every run makes before it asks the core |
 | `BenchmarkParseConfig`, `BenchmarkCanonical`, `BenchmarkCanonicalize` | the parameters read into a `Config`; the repository check before anything is fetched; the tree and per-object digests of a recorded render |
