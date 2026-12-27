@@ -8,8 +8,9 @@ import (
 	"github.com/jfillman/clearance/client"
 )
 
-// PROTOTYPE for clearance#801, not for merging: it shows whether Argo CD takes the wait Job up again after a cleared render
-// that carries it.
+// A running sync follows its hooks by the render: if Argo CD renders again after the clear and before the wait Job has ended, and the
+// Job is not in that render, the sync neither waits for the Job nor takes its own finalizer off it. The finished Job then stays, and
+// deleting the Application or the namespace hangs on it (clearance#801). So a cleared render carries the Job for a while after a hold.
 
 // heldJobFor is how long after a clear a cleared render still carries the wait Job of the hold that ended. The Job waits up to
 // two minutes for the agent's grant; the rest is for a pod that starts late, a core that restarts and Argo CD seeing the end.
@@ -22,7 +23,8 @@ type heldClear struct {
 }
 
 // heldClearOf is the heldClear of the core's answer, or nil: the change is not cleared, is a pull request's (the plugin made no
-// Job for that one), was cleared as it was registered (both times are then the same), or a time cannot be read.
+// Job for that one), was cleared as it was registered (both times are then the same), or a time cannot be read. Who cleared it says
+// nothing: a held change is also cleared by policy, when it is registered again (internal/gate TestDecidedAtTellsAHeldChange).
 func heldClearOf(ch *client.Change) *heldClear {
 	if ch.State != "cleared" || ch.PR != 0 || ch.DecidedAt == nil {
 		return nil

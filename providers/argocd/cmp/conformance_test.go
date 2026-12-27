@@ -141,6 +141,21 @@ func streamObjects(stream []byte) ([]map[string]any, error) {
 	return objs, nil
 }
 
+// withoutHooks is the plugin's output as Argo CD applies it to the target: a hook runs beside the application's objects and is not one of
+// them. A render shortly after a clear still carries the wait Job (heldclear.go).
+func withoutHooks(stream string) string {
+	docs := strings.SplitAfter(stream, "\n---\n")
+	kept := docs[:0]
+	for _, doc := range docs {
+		objs, err := streamObjects([]byte(doc))
+		if err == nil && len(objs) == 1 && annotations(objs[0])["argocd.argoproj.io/hook"] != nil {
+			continue
+		}
+		kept = append(kept, doc)
+	}
+	return strings.Join(kept, "")
+}
+
 func annotations(o map[string]any) map[string]any {
 	md, _ := o["metadata"].(map[string]any)
 	ann, _ := md["annotations"].(map[string]any)
@@ -229,7 +244,7 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 				}
 
 				// Cleared: the sync applies what the plugin emitted.
-				_, aerr := ad.ApplyTarget(ctx, a, stream.String())
+				_, aerr := ad.ApplyTarget(ctx, a, withoutHooks(stream.String()))
 				if aerr != nil {
 					p.Failed("the target refused: " + aerr.Error())
 					return

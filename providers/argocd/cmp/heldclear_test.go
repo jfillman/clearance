@@ -56,6 +56,22 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 			t.Errorf("%s: the render carries the Job", name)
 		}
 	}
+	// An entry of a plugin that did not know the hold is served, without the Job.
+	old := cachedEnv(t)
+	held(old, "people")
+	old.gen(t)
+	cfg := old.cfg
+	cfg.chartCommit, cfg.chartLooked = chartSHA, true
+	ent, ok := old.d.Cache.getEntry(rendersDir, renderKey(cfg), old.now)
+	if !ok || ent.Held == nil {
+		t.Fatal("no entry that knows the hold")
+	}
+	ent.Held = nil
+	old.d.Cache.PutRender(ent, old.now)
+	asked := len(old.core.reqs)
+	if out := old.gen(t); out != string(ent.Stream) || len(old.core.reqs) != asked {
+		t.Errorf("an entry without the hold: the core was asked %d times, or the render is not the stored one", len(old.core.reqs)-asked)
+	}
 	// The outage policy serves the render without it.
 	e := cachedEnv(t)
 	held(e, "people")

@@ -560,6 +560,52 @@ func TestAHoldingChangeClearsWhenCIPassesOnReRegistration(t *testing.T) {
 	}
 }
 
+// The Argo CD plugin tells a change that was held from one that was cleared as it was registered by these two times of the core's
+// answer (providers/argocd/cmp/heldclear.go): they are equal unless the change was held first, whoever cleared it.
+func TestDecidedAtTellsAHeldChange(t *testing.T) {
+	times := func(ch *gate.Change) (created, decided time.Time) {
+		t.Helper()
+		var a struct {
+			State     string    `json:"state"`
+			CreatedAt time.Time `json:"created_at"`
+			DecidedAt time.Time `json:"decided_at"`
+		}
+		b, err := json.Marshal(ch)
+		if err == nil {
+			err = json.Unmarshal(b, &a)
+		}
+		if err != nil || a.State != "cleared" {
+			t.Fatal(a.State, err)
+		}
+		return a.CreatedAt, a.DecidedAt
+	}
+	f := newGate(t)
+	if created, decided := times(f.register(t, "ci", change(map[string]any{"objects": imageBump}))); !decided.Equal(created) {
+		t.Errorf("cleared as it was registered: decided at %s, created at %s", decided, created)
+	}
+	for by, clear := range map[string]func(f *fixture) *gate.Change{
+		"policy": func(f *fixture) *gate.Change {
+			f.register(t, "ci", change(map[string]any{"objects": imageBump, "checks": map[string]any{"ci": "pending", "provenance": "not-agent", "render": "ok"}}))
+			f.clock.advance(time.Second)
+			return f.register(t, "ci", change(map[string]any{"objects": imageBump}))
+		},
+		"people": func(f *fixture) *gate.Change {
+			id := f.register(t, "ci", change(map[string]any{"objects": replicas})).ID
+			f.clock.advance(time.Second)
+			if _, err := f.svc.Clear(f.ctx, principals["erin"], id, ""); err != nil {
+				t.Fatal(err)
+			}
+			f.clock.advance(time.Minute)
+			return f.register(t, "ci", change(map[string]any{"objects": replicas})) // the next render's answer
+		},
+	} {
+		ch := clear(newGate(t))
+		if created, decided := times(ch); decided.Sub(created) != time.Second || *ch.ClearedBy != by {
+			t.Errorf("held, then cleared by %s: decided at %s, created at %s, cleared by %s", by, decided, created, *ch.ClearedBy)
+		}
+	}
+}
+
 func TestWhoMayClearATier2Change(t *testing.T) {
 	f := newGate(t)
 	cid := f.register(t, "ci", change(map[string]any{"objects": replicas})).ID

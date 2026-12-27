@@ -31,7 +31,8 @@ const WaitWave = "-1000000000"
 // history show it as clearance-awaiting-approval-<10 hex> (waitname.For): the hash is of the Application's app,
 // environment and cluster, so two Applications in one namespace each keep their own wait Job. It polls the
 // core until the change is cleared (exit 0) or denied, expired or timed out (non-zero), so the sync reads
-// "PreSync: clearance awaiting approval" until a person clears it. The pod sets no serviceAccountName (it runs as the
+// "PreSync: clearance awaiting approval" until a person clears it. For a while after the clear a render still carries it
+// (heldclear.go). The pod sets no serviceAccountName (it runs as the
 // destination namespace's default account and only mounts the projected token, audience clearance): the admission
 // policy's exempt expression allowlists exactly these fields and refuses a serviceAccountName. It is not a control: `argocd app sync
 // --strategy apply` skips hooks, and admission (the ClearanceGrant policy) refuses the objects without a grant.

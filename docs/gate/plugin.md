@@ -56,9 +56,16 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 
 | The change is | The plugin | Argo CD shows |
 | --- | --- | --- |
-| `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync |
+| `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync. For 10 minutes after a hold ended, the render still carries the wait Job (below) |
 | `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
 | `denied` (tier 3 policy, a person), `expired`, `superseded`, `exception`, `degraded`; or the core unreachable with no cleared allow-and-record entry (an outage hold); or a render that fails | exits 1 with the reason on stderr | `ComparisonError` on the Application; nothing syncs |
+
+**The wait Job after the clear.** A render of a change that was held and is now cleared still carries the wait Job for 10 minutes after
+the clear. Argo CD can render again before the Job has ended (a hard refresh, an emptied manifest cache), and a running sync follows only
+the hooks that are in the render: without the Job it would leave it behind with a finalizer. The plugin compares the core's `decided_at`
+with its own clock; a change that was cleared as it was registered never has the Job, nor has a render served while the core cannot be
+reached. Argo CD keeps a render for up to 24 hours by default, so a later full sync of the same revision can start the Job again. It ends
+at once, but it needs the core. A hard refresh after the 10 minutes takes the Job out of the kept render. Self-heal runs no hooks.
 
 **Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
 message starts with one short line `<code>: <summary>`, then `hold: <link to the change>` for a refused or held change,

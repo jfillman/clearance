@@ -489,10 +489,10 @@ field held-other-key '{.status.operationState}' | sed 's/^/     /'; echo
 kubectl -n conf-held-other-key get configmap held-other-key-config > /dev/null 2>&1 && bad "held-other-key: applied on another key's token" || ok "held-other-key: nothing was applied"
 
 # ---- a render in the gap between the clear and the end of the wait Job (clearance#801) --------------------------------
-# With the PROTOTYPE of the fix: the sync must wait for the Job until it ends, and no Job may be left. A `find` line says what was seen.
+# The sync must wait for the Job until it ends, and no Job may be left. A `seen` line says what was seen.
 step "clearance#801: a render between the clear and the end of the wait Job"
 found="$work/findings.txt"; : > "$found"
-find_() { echo "find $*" | tee -a "$found"; }
+seen() { echo "seen $*" | tee -a "$found"; }
 gap_apps="gap-none gap-normal gap-hard gap-next gap-delete-app gap-delete-ns gap-again gap-flush"
 for a in $gap_apps; do app "$a" "$(chart_params "$charts_url")" 0; done > "$work/gap.yaml"
 apps_deadline=$((SECONDS + timeout))
@@ -538,7 +538,7 @@ gap() { # APP none|normal|hard: clear the change for renders, refresh, then let 
   until_done "$a" 120 || bad "$a: the sync had not ended 120s after the clear"
   sleep 15
   left="$(jobs_of "$a")"
-  find_ "$a: refresh=$2, renders before the Job ended $before -> $after, sync=$(field "$a" '{.status.operationState.phase}'), Jobs left: ${left:-none}"
+  seen "$a: refresh=$2, renders before the Job ended $before -> $after, sync=$(field "$a" '{.status.operationState.phase}'), Jobs left: ${left:-none}"
   [ -z "$left" ] && ok "$a: no Job is left" || bad "$a: a Job is left"
   [ "$(field "$a" '{.status.operationState.phase}')" = Succeeded ] && ok "$a: the sync succeeded" || bad "$a: the sync did not succeed: $(field "$a" '{.status.operationState.message}')"
   kubectl -n "conf-$a" get configmap "$a-config" > /dev/null 2>&1 && ok "$a: its ConfigMap is applied after the clear" || bad "$a: its ConfigMap is not applied"
@@ -547,29 +547,35 @@ gap gap-none none
 gap gap-normal normal
 for a in gap-hard gap-next gap-delete-app gap-delete-ns gap-again; do gap "$a" hard; done
 
-# Argo CD keeps the render with the Job. A second sync of the same revision (self-heal puts a deleted object back) runs the Job again.
-step "clearance#801: a second sync of the same revision from the kept render"
-cmp_runs() { kubectl -n "$ns_argo" exec deploy/argocd-repo-server -c clearance-cmp-metrics -- curl -fsS http://127.0.0.1:9464/metrics 2>/dev/null | awk '/^clearance_cmp_renders_total/ {n += $2} END {print n + 0}'; }
-hook_of() { kubectl -n "$ns_argo" get application gap-again -o json | python3 -c '
+# Argo CD keeps the render with the Job. Self-heal syncs only what differs and runs no hooks; a full sync runs the Job again, which ends at once.
+step "clearance#801: later syncs of the same revision from the kept render"
+last_sync() { kubectl -n "$ns_argo" get application gap-again -o json | python3 -c '
 import json, sys
 s = json.load(sys.stdin)["status"].get("operationState", {})
 hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job"]
 print("%s started=%s hook=%s" % (s.get("phase"), s.get("startedAt"), ",".join(r.get("hookPhase", "?") for r in hooks) or "none"))'; }
-first_sync="$(hook_of)"; runs_before="$(cmp_runs)"
+later_sync() { # NAME HOOK: the next sync has ended, its Job is as expected, no Job is left and the ConfigMap is there
+  local now="" left
+  for _ in $(seq 1 60); do
+    now="$(last_sync)"
+    case "$now" in "$previous") ;; Succeeded*|Failed*|Error*) break ;; esac
+    sleep 2
+  done
+  sleep 10
+  left="$(jobs_of gap-again)"
+  seen "gap-again, $1: $now; Jobs left: ${left:-none}"
+  if [ "$now" = "$previous" ]; then bad "gap-again, $1: no sync in 120s"; else
+    case "$now" in "Succeeded "*"hook=$2") ok "gap-again, $1: succeeded, its Job: $2" ;; *) bad "gap-again, $1: $now, want its Job: $2" ;; esac; fi
+  [ -z "$left" ] && ok "gap-again, $1: no Job is left" || bad "gap-again, $1: a Job is left"
+  kubectl -n conf-gap-again get configmap gap-again-config > /dev/null 2>&1 && ok "gap-again, $1: its ConfigMap is there" || bad "gap-again, $1: its ConfigMap is not there"
+  previous="$now"
+}
+previous="$(last_sync)"
 kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "gap-again: cannot turn self-heal on"
 kubectl -n conf-gap-again delete configmap gap-again-config > /dev/null || bad "gap-again: cannot delete its ConfigMap"
-for _ in $(seq 1 60); do
-  second_sync="$(hook_of)"
-  case "$second_sync" in "$first_sync") ;; Succeeded*|Failed*|Error*) break ;; esac
-  sleep 2
-done
-sleep 10
-again_left="$(jobs_of gap-again)"
-find_ "gap-again: first sync: $first_sync; second: $second_sync; plugin runs $runs_before -> $(cmp_runs); Jobs left: ${again_left:-none}"
-[ "$second_sync" != "$first_sync" ] || bad "gap-again: no second sync in 120s"
-case "$second_sync" in "Succeeded "*"hook=Succeeded") ok "gap-again: the second sync ran the Job and succeeded" ;; *) bad "gap-again: the second sync: $second_sync" ;; esac
-[ -z "$again_left" ] && ok "gap-again: no Job is left" || bad "gap-again: a Job is left"
-kubectl -n conf-gap-again get configmap gap-again-config > /dev/null 2>&1 && ok "gap-again: its ConfigMap is back" || bad "gap-again: its ConfigMap is not back"
+later_sync self-heal none
+kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"hook":{}}}}}' > /dev/null || bad "gap-again: cannot start a sync"
+later_sync "a full sync" Succeeded
 
 step "clearance#801: the next held change"
 old="$(jobs_of gap-next)"
@@ -583,7 +589,7 @@ for _ in $(seq 1 60); do
   case "$new" in *active=1*) break ;; esac
   sleep 2
 done
-find_ "gap-next: before the next change: ${old:-none}; 120s at most after it: ${new:-none}; sync=$(field gap-next '{.status.operationState.phase}'): $(field gap-next '{.status.operationState.message}')"
+seen "gap-next: before the next change: ${old:-none}; 120s at most after it: ${new:-none}; sync=$(field gap-next '{.status.operationState.phase}'): $(field gap-next '{.status.operationState.message}')"
 in_double --post-data= http://127.0.0.1:8080/release/gap-next > /dev/null || bad "gap-next: the double did not clear the second change"
 for _ in $(seq 1 45); do
   second="$(kubectl -n conf-gap-next get configmap gap-next-config -o jsonpath='{.data.greeting}' 2>/dev/null)"
@@ -591,21 +597,21 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 sleep 10
-find_ "gap-next: after the second clear: greeting=$second, sync=$(field gap-next '{.status.operationState.phase}'), Jobs left: $(jobs_of gap-next)"
+seen "gap-next: after the second clear: greeting=$second, sync=$(field gap-next '{.status.operationState.phase}'), Jobs left: $(jobs_of gap-next)"
 [ "$second" = from-the-second-change ] && [ -z "$(jobs_of gap-next)" ] && ok "gap-next: the second change is applied and no Job is left" || bad "gap-next: the second change"
 
 step "clearance#801: deleting the Application with its resources, and the namespace"
 kubectl -n "$ns_argo" patch application gap-delete-app --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "gap-delete-app: cannot set the finalizer"
 if kubectl -n "$ns_argo" delete application gap-delete-app --timeout=90s > /dev/null 2>&1; then gone="is gone"; else gone="is still there after 90s: $(conditions gap-delete-app)"; bad "gap-delete-app: not deleted in 90s"; fi
-find_ "gap-delete-app: the Application $gone; Jobs left: $(jobs_of gap-delete-app)"
+seen "gap-delete-app: the Application $gone; Jobs left: $(jobs_of gap-delete-app)"
 kubectl -n "$ns_argo" delete application gap-delete-ns --timeout=60s > /dev/null 2>&1 || bad "gap-delete-ns: cannot delete the Application alone"
 if kubectl delete namespace conf-gap-delete-ns --timeout=90s > /dev/null 2>&1; then gone="is gone"; else
   bad "gap-delete-ns: not deleted in 90s"; gone="is still there after 90s: $(kubectl get namespace conf-gap-delete-ns -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}: {.message}; {end}')"; fi
-find_ "gap-delete-ns: the namespace $gone"
+seen "gap-delete-ns: the namespace $gone"
 job="$(kubectl -n conf-gap-delete-ns get jobs -o name 2>/dev/null | head -1)"
 if [ -n "$job" ]; then
   kubectl -n conf-gap-delete-ns patch "$job" --type=merge -p '{"metadata":{"finalizers":null}}' > /dev/null
-  kubectl wait --for=delete namespace/conf-gap-delete-ns --timeout=60s > /dev/null 2>&1 && find_ "gap-delete-ns: gone after the Job's finalizer was taken off" || find_ "gap-delete-ns: still there without the Job's finalizer"
+  kubectl wait --for=delete namespace/conf-gap-delete-ns --timeout=60s > /dev/null 2>&1 && seen "gap-delete-ns: gone after the Job's finalizer was taken off" || seen "gap-delete-ns: still there without the Job's finalizer"
 fi
 
 # Last: it empties the manifest cache of every Application. An ordinary refresh then renders again.
