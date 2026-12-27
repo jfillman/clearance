@@ -12,7 +12,8 @@
 #   2. with the second wait Job (the default) the same sync of `moved` waits, and is never refused: a person approves, the agent
 #      grants, the version is applied;
 #   3. `early` gets a new gitops revision: a full sync, held by the hook and let through by the second Job, in Deny;
-#   4. `moved` for the ten minutes after its approval: the render has the second Job until then and not after, and neither starts a sync;
+#   4. `moved` for the ten minutes after its approval: the first render after it adds the approval's stamp in one sync, without a new
+#      wait. The render has the second Job until the ten minutes are over and not after, and neither starts a sync;
 #   5. `moved` once more at the same revision, whose own change is decided now: the core refuses the registration, nothing is applied;
 #   6. a new plugin image that renders `image` differently: that waits too;
 #   7. the agent reported no wait Job as an exception, and `moved` can be deleted with its Job.
@@ -282,12 +283,12 @@ retries() { local n; n=$(field "$1" '{.status.operationState.retryCount}'); echo
 partial() { [ -n "$(field "$1" '{.status.operationState.operation.sync.resources}')" ]; } # a sync of chosen objects: it runs no hooks
 was_refused() { field "$1" '{.status.operationState}' | grep -q clearance-protected-writes; }
 jobs_of() { # APP hook|sync: its wait Jobs of that form, one line each
-  kubectl -n "held-$1" get jobs -o json 2> /dev/null | python3 -c '
+  { kubectl -n "held-$1" get jobs -o json 2> /dev/null || echo '{"items": [{"metadata": {"name": "clearance-awaiting-approval-sync-unreadable"}}, {"metadata": {"name": "clearance-awaiting-approval-unreadable"}}]}'; } | python3 -c '
 import json, sys
 for j in json.load(sys.stdin)["items"]:
     m, s = j["metadata"], j.get("status", {})
     if m["name"].startswith("clearance-awaiting-approval-") and m["name"].startswith("clearance-awaiting-approval-sync-") == (sys.argv[1] == "sync"):
-        print("%s uid=%s active=%s succeeded=%s" % (m["name"], m["uid"][:8], s.get("active", 0), s.get("succeeded", 0)))' "$2"
+        print("%s uid=%s active=%s succeeded=%s" % (m["name"], m.get("uid", "")[:8], s.get("active", 0), s.get("succeeded", 0)))' "$2"
 }
 refresh() { # APP: a hard refresh, until Argo CD has done it (it takes the annotation off)
   local end=$((SECONDS + 90))
@@ -340,8 +341,9 @@ straight() { # APP: the last sync went through at once: no refusal and no retry
   ! was_refused "$1" && [ "$(retries "$1")" = 0 ] && ok "$1: the policy refused nothing, and Argo CD did not retry" || bad "$1: refused or retried ($(retries "$1") times)"
 }
 one_job() { # APP: its hook is gone and one finished Job stays
-  local hook sync
-  hook=$(jobs_of "$1" hook); sync=$(jobs_of "$1" sync)
+  local hook sync end=$((SECONDS + 30))
+  until hook=$(jobs_of "$1" hook) && [ -z "$hook" ] || [ "$SECONDS" -ge "$end" ]; do sleep 1; done # a deleted hook stays until its pod is gone
+  sync=$(jobs_of "$1" sync)
   case "$hook|$sync" in "|"*$'\n'* | "|") bad "$1: want one second Job, have: ${sync:-none}" ;; "|"*succeeded=1*) ok "$1: one finished second Job stays, and no hook" ;; *) bad "$1: Jobs left: $hook $sync" ;; esac
 }
 
@@ -426,8 +428,9 @@ step "1. without the second Job: the policy refuses the sync"
 for a in early late; do point platform/charts "$a" two; refresh "$a"; done
 for a in early late; do
   end=$((SECONDS + 60))
-  until was_refused "$a" || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
-  was_refused "$a" && partial "$a" && [ "$(version "$a")" = one ] && ok "$a: a sync of chosen objects was refused, version one stays" || bad "$a: want a refused sync of chosen objects: $(state "$a"): $(field "$a" '{.status.operationState.message}')"
+  refused=no # remembered: the text is gone for a moment when a retry starts
+  while [ "$refused" = no ] && [ "$SECONDS" -lt "$end" ]; do if was_refused "$a"; then refused=yes; else sleep 1; fi; done
+  [ "$refused" = yes ] && partial "$a" && [ "$(version "$a")" = one ] && ok "$a: a sync of chosen objects was refused, version one stays" || bad "$a: want a refused sync of chosen objects: $(state "$a"): $(field "$a" '{.status.operationState.message}')"
   [ -z "$(jobs_of "$a" sync)$(jobs_of "$a" hook)" ] && ok "$a: and no Job waited" || bad "$a: there is a wait Job"
 done
 first=$(operation early)
@@ -484,6 +487,13 @@ quiet() { # the last render changed nothing
 }
 until_time() { while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; }
 step "4. the ten minutes after the approval"
+stamp() { kubectl -n held-moved get configmap moved-config -o jsonpath='{.metadata.annotations.clearancehq\.dev/grant}' 2> /dev/null; }
+held_sync=$(operation moved)
+refresh moved
+end=$((SECONDS + 90)); until [ "$(stamp) $(state moved)" = "$moved Synced/Healthy/Succeeded" ] || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
+[ "$(stamp) $(state moved)" = "$moved Synced/Healthy/Succeeded" ] && [ "$(operation moved)" != "$held_sync" ] && ok "moved: the first render after the approval adds its stamp in one sync" ||
+  bad "moved: no stamp of $moved after 90s: $(stamp) $(state moved)"
+straight moved
 settled=$(operation moved)
 until_time $((before + 540)); refresh moved
 now=$(in_render); [ "$(date +%s)" -lt $((before + 595)) ] || bad "the first look came too late to say anything"
