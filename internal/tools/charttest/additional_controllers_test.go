@@ -143,7 +143,7 @@ func TestNoAdditionalControllersIsTodaysRender(t *testing.T) {
 	if err != nil || unset != empty {
 		t.Fatalf("an empty list changes the render: %v", err)
 	}
-	if strings.Contains(unset, "additionalApplicationControllers") || strings.Count(unset, "request.userInfo.username == '"+gatedUser+"'") != 3 {
+	if strings.Contains(unset, "additionalApplicationControllers") || strings.Count(unset, "request.userInfo.username == '"+gatedUser+"'") != 4 {
 		t.Fatal("the render without entries is not the single-controller form")
 	}
 	file, err := os.ReadFile(admissionFile)

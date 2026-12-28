@@ -127,11 +127,15 @@ func TestANamespaceThatIsNotProtectedNeedsNoGrant(t *testing.T) {
 	}
 }
 
+// A change that expires leaves the feed, and its Namespace leaves the grant.
 func TestAnExpiredChangeDoesNotListItsNamespace(t *testing.T) {
 	w := newWorld(t)
 	w.kube.protect("app-a", nil)
-	gone := withNS(claim(w.feeds, ch2, "", t0.Add(-time.Hour)), "app-a", hex("1"))
-	w.passes(claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a"))), gone)
+	runs := claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a")))
+	w.passes(runs, withNS(claim(w.feeds, ch2, "", t0.Add(-14*time.Minute)), "app-a", hex("1")))
+	wantEntries(t, w.active("app-a"), map[string]string{ch2: "1"})
+	w.clock.add(2 * time.Minute)
+	w.passes(runs)
 	wantEntries(t, w.active("app-a"), map[string]string{})
 }
 
