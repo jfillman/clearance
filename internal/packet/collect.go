@@ -265,7 +265,7 @@ func (c *chain) take(r Record) error {
 			c.verdict(r, seq, about)
 		}
 	case "deploy.clear":
-		if str(obj(r, "change"), "id") != "" {
+		if evidence.ClearEndedWait(r) && str(obj(r, "change"), "id") != "" {
 			key := changeKey(r)
 			for _, s := range c.waiting[key] {
 				c.recleared[s] = seq

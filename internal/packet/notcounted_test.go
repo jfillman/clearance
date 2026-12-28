@@ -2,6 +2,7 @@ package packet_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,13 @@ func outsideReports(id, why string) []store.Event {
 	}
 }
 
+// cleared is what the gate records of a waiting change when the clear ends its wait.
+func cleared(about map[string]any) map[string]any {
+	out, ch := maps.Clone(about), maps.Clone(about["change"].(map[string]any))
+	ch["state"], out["change"] = "cleared", ch
+	return out
+}
+
 // Reports from a sender that may not speak for the cluster are carried records in the coverage counts and in reports_not_counted, and
 // nothing else of the packet reflects them. A packet without one has no such member and no such file.
 func TestReportsFromOutsideTheClusterAreListedAndNotCounted(t *testing.T) {
@@ -47,7 +55,7 @@ func TestReportsFromOutsideTheClusterAreListedAndNotCounted(t *testing.T) {
 		l := &labber{t: t, st: st}
 		about := map[string]any{"change": change(id, "web", "prod", "hangar-prod", 2, "holding"), "subject": manifestSubject('b')}
 		l.add(coreW, gate("2026-11-02T10:00:00Z", "deploy.request", "web", "prod", about))
-		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", cleared(about)))
 		for _, ev := range evs {
 			l.add(argoW, ev)
 		}
@@ -128,13 +136,13 @@ func TestAReportOfAnotherDestinationDoesNotTouchTheChangeItNames(t *testing.T) {
 		l := &labber{t: t, st: st}
 		about := map[string]any{"change": change(id, "web", "prod", "hangar-prod", 2, "holding"), "subject": manifestSubject('b')}
 		l.add(coreW, gate("2026-11-02T10:00:00Z", "deploy.request", "web", "prod", about))
-		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", cleared(about)))
 		for _, ev := range outsideReports(id, why)[:n] {
 			ev["change"] = map[string]any{"id": id}
 			ev["destination"] = map[string]any{"cluster": "hangar-dev", "environment": "dev"}
 			l.add(argoW, ev)
 		}
-		l.add(coreW, gate("2026-11-04T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreW, gate("2026-11-04T10:01:00Z", "deploy.clear", "web", "prod", cleared(about)))
 		res, err := packet.Build(bg, st, params(t))
 		if err != nil {
 			t.Fatal(err)
@@ -189,7 +197,7 @@ func TestAnApplyWithAWrongChangeIDStillFailsClearedBeforeApply(t *testing.T) {
 		dest := map[string]any{"cluster": "hangar-prod", "environment": "prod"}
 		about := map[string]any{"change": change(id, "web", "prod", "hangar-prod", 2, "holding"), "subject": manifestSubject('b'), "destination": dest}
 		l.add(coreW, gate("2026-11-02T10:00:00Z", "deploy.request", "web", "prod", about))
-		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", cleared(about)))
 		apply := map[string]any{"applied": true, "digests": map[string]any{"sha256": hexOf('b')}}
 		l.add(argoW, gate("2026-11-02T10:05:00Z", "deploy.outcome", "web", "prod", map[string]any{"destination": dest, "outcome": apply, "change": map[string]any{"id": id}}))
 		if name != "" {
@@ -251,7 +259,7 @@ func TestAReportThatDoesNotCountTakesTheGoodStatusOfItsAssertions(t *testing.T) 
 		l := &labber{t: t, st: st}
 		about := map[string]any{"change": change("ch-00000000000000f6", "web", "prod", "hangar-prod", 2, "holding"), "subject": manifestSubject('b'), "destination": dest}
 		l.add(coreW, gate("2026-11-02T10:00:00Z", "deploy.request", "web", "prod", about))
-		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", cleared(about)))
 		l.add(coreMatchedW, gate("2026-11-02T10:05:00Z", "deploy.outcome", "web", "prod", map[string]any{"destination": dest, "matched": true,
 			"change": map[string]any{"id": "ch-00000000000000f6"}, "outcome": map[string]any{"applied": true}}))
 		if bad { // an apply that nobody cleared, which failed and was rolled back, and two exceptions that count

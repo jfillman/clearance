@@ -587,7 +587,7 @@ func (b *builder) changesSection() section {
 		if s := subjectOf(r); s != nil {
 			// A waiting change can take another tree, so its first record is not what was cleared. The clear that ended the
 			// wait names that; before it, the newest record of the gate does. What a provider reports replaces neither.
-			ended := tool == "deploy.clear" && str(obj(r, "change"), "state") != gate.StateHolding
+			ended := evidence.ClearEndedWait(r)
 			core := str(obj(r, "provider"), "name") == evidence.CoreProviderName
 			if c.Subject == nil || core && (ended || !cleared[key]) {
 				c.Subject = s
@@ -614,6 +614,9 @@ func (b *builder) changesSection() section {
 				c.State = "denied"
 			}
 		case "deploy.clear":
+			if !evidence.ClearEndedWait(r) {
+				break // an approval: its seq is in Seqs, and the change is as it was
+			}
 			c.Clear, c.State = ptr(seqOf(r)), "cleared"
 			if cb := str(r, "cleared_by"); cb != "" {
 				c.ClearedBy = cb
@@ -705,8 +708,8 @@ func (b *builder) outcomeOf(r Record) *Outcome {
 func (b *builder) humanCleared() section {
 	out := []HumanChange{}
 	add := func(r Record) {
-		if str(r, "tool") != "deploy.clear" {
-			return
+		if !evidence.ClearEndedWait(r) {
+			return // the clear that ends the wait lists every approval that counted
 		}
 		l, _ := r["approvals"].([]any)
 		if len(l) == 0 {
