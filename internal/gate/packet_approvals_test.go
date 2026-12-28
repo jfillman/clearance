@@ -1,6 +1,7 @@
 package gate_test
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -111,6 +112,95 @@ func wantCleared(t *testing.T, pk *packet.Packet, id string, seq int64, people i
 	}
 	if s := sampled(t, pk); !slices.Equal(s, []int64{seq}) {
 		t.Errorf("a sample can draw %v, want %d", s, seq)
+	}
+}
+
+// approvalSeqs is, by person, the approval record each approver of the one human-cleared row names: -1 for none.
+func approvalSeqs(t *testing.T, pk *packet.Packet) map[string]int64 {
+	t.Helper()
+	if len(pk.HumanCleared) != 1 {
+		t.Fatalf("human-cleared: %+v, want one row", pk.HumanCleared)
+	}
+	out := map[string]int64{}
+	for _, a := range pk.HumanCleared[0].Approvers {
+		out[a.Person] = -1
+		if a.ApprovalSeq != nil {
+			out[a.Person] = *a.ApprovalSeq
+		}
+	}
+	return out
+}
+
+// clearSeqs are the seqs of the deploy.clear records, in order.
+func (f *fixture) clearSeqs(t *testing.T) []int64 {
+	t.Helper()
+	var out []int64
+	for _, r := range f.records(t, "deploy.clear") {
+		seq, _ := gate.SeqInt(r["seq"])
+		out = append(out, seq)
+	}
+	return out
+}
+
+func TestAPacketNamesEachApproversOwnRecord(t *testing.T) {
+	first, second := treeOf("1"), treeOf("2")
+	erin, root := "user:erin", "user:root"
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, f *fixture)
+		want func(s []int64) map[string]int64 // from the seqs of the deploy.clear records
+	}{
+		{"one person", func(t *testing.T, f *fixture) {
+			f.clearedBy(t, f.register(t, "ci", change(map[string]any{"objects": replicas})).ID, "erin")
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: s[0]} }},
+		{"two people", func(t *testing.T, f *fixture) {
+			id := f.register(t, "ci", change(map[string]any{"objects": secret})).ID
+			f.clearedBy(t, id, "erin")
+			f.clock.advance(time.Minute)
+			f.clearedBy(t, id, "root")
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: s[0], root: s[1]} }},
+		{"a wait for the ledger", func(t *testing.T, f *fixture) {
+			waiting(t, f, "")
+			f.svc.Evidence.(*holdKnob).on.Store(false)
+			if ids, err := f.svc.SettleEvidence(f.ctx); err != nil || len(ids) != 1 {
+				t.Fatal(ids, err)
+			}
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: s[0], root: s[1]} }},
+		{"approved again for another tree, in the same second", func(t *testing.T, f *fixture) {
+			id := f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": first})).ID
+			f.clearedBy(t, id, "erin")
+			f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": second}))
+			f.clearedBy(t, id, "erin", "root")
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: s[1], root: s[2]} }},
+		// The two records of the first tree cannot be told apart.
+		{"approved again for the first tree, in the same second", func(t *testing.T, f *fixture) {
+			id := f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": first})).ID
+			f.clearedBy(t, id, "erin")
+			f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": second}))
+			f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": first}))
+			f.clearedBy(t, id, "erin", "root")
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: -1, root: s[2]} }},
+		{"an approval before the window", func(t *testing.T, f *fixture) {
+			f.clock.advance(-2 * time.Hour)
+			id := f.register(t, "ci", change(map[string]any{"objects": secret})).ID
+			f.clearedBy(t, id, "erin")
+			f.clock.advance(2 * time.Hour)
+			f.clearedBy(t, id, "root")
+		}, func(s []int64) map[string]int64 { return map[string]int64{erin: -1, root: s[1]} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGate(t)
+			tc.do(t, f)
+			pk := f.packetNow(t)
+			if got, want := approvalSeqs(t, pk), tc.want(f.clearSeqs(t)); !maps.Equal(got, want) {
+				t.Errorf("approval records %v, want %v", got, want)
+			}
+			for _, a := range pk.HumanCleared[0].Approvers {
+				if s := a.ApprovalSeq; s != nil && (*s < pk.Header.Chain.FirstSeq || *s > pk.Header.Chain.LastSeq) {
+					t.Errorf("%s: record %d is not among the window's %d to %d, which the packet carries", a.Person, *s, pk.Header.Chain.FirstSeq, pk.Header.Chain.LastSeq)
+				}
+			}
+		})
 	}
 }
 

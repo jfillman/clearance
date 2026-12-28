@@ -385,6 +385,9 @@ type Approver struct {
 	// OwnChangeCheck is the record's own_change_check: compared, not-comparable or no-person, "" for an approval of an older
 	// core. compared does not say that the approver and the people behind the change are different people.
 	OwnChangeCheck string `json:"own_change_check,omitempty"`
+	// ApprovalSeq is the deploy.clear record this approval wrote, which the packet carries; for the approval that ended the
+	// change's wait it is the ClearSeq. Absent when that record is before the packet's window, or cannot be told.
+	ApprovalSeq *int64 `json:"approval_seq,omitempty"`
 }
 
 // HumanChange is a change a person cleared.

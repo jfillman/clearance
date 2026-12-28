@@ -212,14 +212,23 @@ from its records, and the PDF prints `<change>: apply path <declared> (<status>)
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
 
-**Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
+**Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
 `token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
 from the records". `own_change_check` is on an approver when the record has it
 ([what it says](gate/people.md#own-change-check)). The PDF prints a line for an approval whose name could not be compared,
 or that had no person's name to compare with: "not established whether they cleared their own change". It prints nothing
 for `compared`, which does not say that two people were involved, and nothing for an approval of an older release. The CSV
-does not have the field.
+does not have `own_change_check`.
+
+`approval_seq` on an approver is the `seq` of the `deploy.clear` that the person's own approval wrote. Look it up in the
+packet's records: the packet carries every record of its window. For the approval that ended the wait it is the row's
+`clear_seq`. When the policy wrote that last clear, as after a wait for the evidence ledger, each approval has a record of
+its own before it. The field is absent when the approval was recorded before the packet's window (a packet from an earlier
+time has it), and when two records fit the approval equally. How the person signed in is in `iss` and `via`: the identity
+provider that signed them in, or `delegate:<principal>` for an approval a delegate passed on, whose word for the person
+the core took ([approvals name the person](core/tokens.md#approvals-name-the-person)). `unattested` means that no issuer was recorded. The CSV has
+`approval_seq` as its last column, and the PDF prints the record and the issuer.
 
 **AI identities.** Each agent that appears on a record in the window: principals, records, allowed and denied, the
 changes it proposed, the provenance levels, and the model versions (claimed by the runtime provider).

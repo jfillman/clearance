@@ -169,6 +169,9 @@ func PDF(pk *Packet) []byte {
 		for _, hc := range pk.HumanCleared {
 			d.para(hc.Change + " -> " + hc.Printed)
 			for _, a := range hc.Approvers {
+				if a.ApprovalSeq != nil {
+					d.para(fmt.Sprintf("%s, %s: approval record %d, sign-in issuer %s", hc.Change, a.Person, *a.ApprovalSeq, a.Iss))
+				}
 				if why := gate.OwnChangeNotCompared(a.OwnChangeCheck); why != "" {
 					d.para(hc.Change + ", " + a.Person + ": " + why)
 				}

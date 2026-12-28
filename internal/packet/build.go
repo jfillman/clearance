@@ -705,9 +705,22 @@ func (b *builder) outcomeOf(r Record) *Outcome {
 
 // ---- human-cleared ---------------------------------------------------------------------------------------------
 
+// approvalKey is what an approval's own record and the clear that lists the approval both say: the change and its tree, the
+// person, and when. The tree, because the person can approve again once the change takes another one, in the same second.
+type approvalKey struct{ change, tree, person, at string }
+
 func (b *builder) humanCleared() section {
 	out := []HumanChange{}
+	approvals := map[approvalKey][]int64{} // the deploy.clear records seen, by who wrote them and when
 	add := func(r Record) {
+		if str(r, "tool") != "deploy.clear" {
+			return
+		}
+		id, tree := str(obj(r, "change"), "id"), str(obj(r, "change"), "tree")
+		if id != "" {
+			k := approvalKey{id, tree, str(r, "principal"), str(r, "ts")}
+			approvals[k] = append(approvals[k], seqOf(r))
+		}
 		if !evidence.ClearEndedWait(r) {
 			return // the clear that ends the wait lists every approval that counted
 		}
@@ -719,8 +732,12 @@ func (b *builder) humanCleared() section {
 		var as []token.Approval
 		for _, x := range l {
 			m, _ := x.(map[string]any)
-			hc.Approvers = append(hc.Approvers, Approver{Person: str(m, "person"), Sub: str(m, "sub"), Iss: str(m, "iss"), Role: str(m, "role"),
-				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind"), OwnChangeCheck: str(m, "own_change_check")})
+			a := Approver{Person: str(m, "person"), Sub: str(m, "sub"), Iss: str(m, "iss"), Role: str(m, "role"),
+				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind"), OwnChangeCheck: str(m, "own_change_check")}
+			if seqs := approvals[approvalKey{id, tree, a.Person, a.At}]; len(seqs) == 1 { // more than one: not known which
+				a.ApprovalSeq = ptr(seqs[0])
+			}
+			hc.Approvers = append(hc.Approvers, a)
 			as = append(as, token.Approval{Sub: str(m, "sub"), Iss: str(m, "iss"), Person: str(m, "person"), Via: str(m, "via"),
 				Role: str(m, "role"), At: str(m, "at"), Kind: str(m, "kind")})
 		}
