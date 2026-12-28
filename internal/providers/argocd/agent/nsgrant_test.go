@@ -184,3 +184,30 @@ func TestTheMergedGrantCarriesTheNamespace(t *testing.T) {
 	g, _ = w.merged("app-a")
 	wantEntries(t, g, map[string]string{ch1: "1"})
 }
+
+// While the CRD's schema cannot be read, the held merged grant only loses entries (reconcileFrozen): the Namespace stays in it while
+// its change is live, and goes when the change leaves the feed.
+func TestAHeldMergedGrantKeepsTheNamespaceWhileItsChangeIsLive(t *testing.T) {
+	w := heldMerged(t)
+	owner := withNS(claim(w.feeds, ch4, "", w.clock.now()), "app-a", hex("2"))
+	owner.Target.App, owner.Expires = "platform", w.clock.now().Add(time.Hour).Unix()
+	w.feeds.claims = append(w.feeds.claims, owner)
+	w.publishSync()
+	held, _ := w.merged("app-a")
+	wantEntries(t, held, map[string]string{ch4: "2"})
+	w.kube.schemaErr = &agent.StatusError{Code: 403, Body: "customresourcedefinitions is forbidden"}
+	w.a = w.restart()
+	w.publishSync()
+	g, ok := w.merged("app-a")
+	if !ok || !g.Active() || objKeys(g) != objKeys(held) {
+		t.Fatalf("the held merged grant changed: %v %s", ok, objKeys(g))
+	}
+	wantEntries(t, g, map[string]string{ch4: "2"})
+	w.dropClaims(ch4)
+	w.publishSync()
+	g, ok = w.merged("app-a")
+	if !ok || !g.Active() || objKeys(g) != objKeys(held) {
+		t.Fatalf("only the Namespace leaves: %v %s", ok, objKeys(g))
+	}
+	wantEntries(t, g, map[string]string{})
+}

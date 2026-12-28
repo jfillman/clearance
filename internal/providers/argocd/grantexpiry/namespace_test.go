@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
@@ -16,6 +17,7 @@ type nsCase struct {
 	Name         string        `json:"name"`
 	Checked      bool          `json:"checked"`
 	StampRemoved bool          `json:"stampRemoved"`
+	Domain       bool          `json:"domain"` // a migration to clearance.example, at step 2
 	Old          NamespaceMeta `json:"old"`
 	New          NamespaceMeta `json:"new"`
 }
@@ -58,8 +60,16 @@ func nsLookup(gs ...agent.Grant) fakeLookup {
 const nsKey = "/Namespace/prot"
 
 func TestTheNamespaceRuleOverTheSharedCases(t *testing.T) {
+	n, err := product.New("clearance.example")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range nsCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
+			cfg := Config{Mode: Enforce, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now }}
+			if c.Domain {
+				cfg.Product = product.Migration{Names: n, Step: product.Step2}
+			}
 			at := c.New.Annotations[agent.AnnRendered]
 			unlisted := grant("g1", future, objs(cmKey, h1))
 			for what, x := range map[string]struct {
@@ -75,7 +85,11 @@ func TestTheNamespaceRuleOverTheSharedCases(t *testing.T) {
 				"cache not synced":  {fakeLookup{}, !c.Checked},
 				"one of two grants": {nsLookup(grant("g1", future, objs(nsKey, at)), unlisted), !c.Checked},
 			} {
-				if r := post(t, handler(t, Enforce, x.l), nsReq(c.Old, c.New, "UPDATE")); r.Allowed != x.want {
+				h, err := NewHandler(cfg, x.l, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if r := post(t, h, nsReq(c.Old, c.New, "UPDATE")); r.Allowed != x.want {
 					t.Errorf("%s: allowed %v, want %v (%+v)", what, r.Allowed, x.want, r.Status)
 				}
 			}

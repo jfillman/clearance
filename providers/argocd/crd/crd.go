@@ -200,6 +200,8 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 			cp = strings.ReplaceAll(cp, "policyName: "+x[0]+"\n", "policyName: "+PolicyName(x[1], n)+"\n")
 		}
 		cp = nsSelectorRx.ReplaceAllLiteralString(cp, selectorOnly("    ", d, old))
+		// The plugin writes D's stamps beside the legacy ones at step 2, and D's tree changes with each sync.
+		cp = ignoredRx.ReplaceAllLiteralString(cp, "      expression: \"["+stampList(d, "rendered", "tree", "grant", "release")+stampList(old, "tree", "grant", "release"))
 		domainLabel = "# SEP-18 steps 1 and 2: the legacy policies for a namespace labelled protected only under " + d + ".\n" + cp
 	}
 	// SEP-18, step 3: the selector of each of the two policies moves to two bindings, one per key.
@@ -231,11 +233,7 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 	s = activeRx.ReplaceAllString(s, `matchLabels: {`+d+`/active: "true"}`)
 	s = strings.ReplaceAll(s, product.LegacyDomain+"/rendered", d+"/rendered")
 	// The protected-namespace policy never compares the gate's stamps, those of the other prefix included.
-	var ign []string
-	for _, k := range []string{d + "/tree", d + "/grant", d + "/release", old + "/rendered", old + "/tree", old + "/grant", old + "/release"} {
-		ign = append(ign, "'"+k+"', ")
-	}
-	s = ignoredRx.ReplaceAllLiteralString(s, "      expression: \"["+strings.Join(ign, ""))
+	s = ignoredRx.ReplaceAllLiteralString(s, "      expression: \"["+stampList(d, "tree", "grant", "release")+stampList(old, "rendered", "tree", "grant", "release"))
 	if step <= product.Step2 {
 		loc := matchCondRx.FindStringIndex(s) // the protected-writes policy's, the first
 		cond := "  matchConditions:\n" +
@@ -253,4 +251,13 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		s = strings.TrimSuffix(s, "\n") + "\n---\n" + domainLabel
 	}
 	return []byte(head + s), nil
+}
+
+// stampList is the stamps under prefix as items of a CEL list, each followed by a comma.
+func stampList(prefix string, stamps ...string) string {
+	out := ""
+	for _, k := range stamps {
+		out += "'" + prefix + "/" + k + "', "
+	}
+	return out
 }

@@ -557,6 +557,9 @@ spec:
 # Namespace. parameterNotFoundAction is Allow in Deny too: the API server looks for the param before it asks who writes, so Deny
 # would refuse everybody's change to a Namespace without an active grant, an administrator's too.
 # The binding's selector sees the new labels. An update that takes the protected label off is refused by clearance-argocd-limits.
+# While a product domain D is being introduced (steps 1 and 2), the plugin writes its stamps under D too, and D/tree changes with
+# nearly every sync. This file does not know D. An installer that keeps this policy through those steps adds D/rendered, D/tree,
+# D/grant and D/release to the variable `ignored` (docs/product-domain.md), or an unchanged Namespace needs the grant.
 # The sync wave is for an Argo CD that installs this file with the agent: the new agent, which lists the Namespace in a grant,
 # runs first.
 apiVersion: admissionregistration.k8s.io/v1

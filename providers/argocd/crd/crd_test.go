@@ -137,8 +137,21 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 				sel(cp, "spec", "matchConstraints", "namespaceSelector") != sel(d[8], "spec", "matchConstraints", "namespaceSelector") ||
 				get(cp, "spec", "paramKind", "apiVersion") != "clearance.hangar.io/v1" ||
 				get(cb, "spec", "policyName") != "clearance-protected-namespace-domain-label.clearance.example" ||
-				get(cb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" || strings.Contains(fmt.Sprint(cp), "'clearance.example/rendered'") {
+				get(cb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" ||
+				!strings.Contains(sel(cp, "spec", "variables"), "expression:'clearance.hangar.io/rendered' name:stamp") {
 				t.Fatalf("step %d: the Namespace policy's copy: %v %v", step, cp, cb)
+			}
+			ignored := ""
+			for _, v := range get(cp, "spec", "variables").([]any) {
+				if v.(map[string]any)["name"] == "ignored" {
+					ignored = v.(map[string]any)["expression"].(string)
+				}
+			}
+			for _, k := range []string{"clearance.example/rendered", "clearance.example/tree", "clearance.example/grant", "clearance.example/release",
+				"clearance.hangar.io/tree", "clearance.hangar.io/grant", "clearance.hangar.io/release", "argocd.argoproj.io/tracking-id"} {
+				if !strings.Contains(ignored, "'"+k+"'") {
+					t.Errorf("step %d: the copy compares %s: %s", step, k, ignored)
+				}
 			}
 		}
 		if get(np, "spec", "paramKind", "apiVersion") != "clearance.example/v1" || !strings.Contains(sel(np, "spec", "variables"), "expression:'clearance.example/rendered' name:stamp") ||

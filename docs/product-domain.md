@@ -144,8 +144,8 @@ boundary). A failure writing the second group never holds the first.
 an object's stamp under the primary prefix first, then the other. The plugin strips both prefixes before it hashes, so
 an object's hash is the same at every step.
 
-**Why `D`'s policy checks only what carries its stamp (steps 1 and 2).** The legacy policy stays exactly the installer's
-file, and it checks every object's legacy stamp, which the plugin writes through step 2. `D`'s policy adds a second
+**Why `D`'s policy checks only what carries its stamp (steps 1 and 2).** The legacy policy stays the installer's
+file (with one list extended, see step 1 below), and it checks every object's legacy stamp, which the plugin writes through step 2. `D`'s policy adds a second
 check on objects stamped under `D`, and its binding's `parameterNotFoundAction` is `Allow`, so a namespace whose `D`
 grant the agent has not written yet is governed by the legacy policy alone, not frozen. The legacy policy was
 deliberately not given the matching "skip what carries only `D`'s stamp" condition. With that condition, a cluster that
@@ -251,6 +251,9 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
 4. **Step 1, per protected cluster.** Agent chart `productDomain: D`, `domainMigration.step: 1`. The installer renders
    `D`'s policies for step 1. Wait until the agent logs no mirror error and `D`'s grants match the legacy ones (`product-domain.json` shows no
    grant sets; it reports the step and the legacy-only count).
+   In your own legacy policies, add `D/rendered`, `D/tree`, `D/grant` and `D/release` to the variable `ignored` of
+   `clearance-protected-namespace`. The plugin writes them from step 2, and `D/tree` changes with nearly every sync: without the four
+   names, a held sync is refused even when nothing in the application's Namespace changes. It refuses; it lets nothing through.
 5. **Step 2.** The plugin sidecar `CLEARANCE_PRODUCT_DOMAIN=D`, `CLEARANCE_DOMAIN_STEP=2`. The agent chart's step is 2,
    and `D`'s policies are rendered for step 2. Move observe-k8s's values to `D`. Sync every protected app once (the hard
    refresh re-stamps), until `legacyOnlyObjects` is 0.

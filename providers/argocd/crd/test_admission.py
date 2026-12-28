@@ -1709,6 +1709,10 @@ def run_namespace(deny):
     text = (HERE / "testdata" / "namespace_cases.json").read_text().replace('"H1"', f'"{H1}"').replace('"H2"', f'"{H2}"')
     cases = json.loads(text)
     assert len(cases) >= 20, len(cases)
+    # Those of a migration to a product domain need the domain's stamps in the list of what is not compared.
+    domain_cases = [c for c in cases if c.get("domain")]
+    cases = [c for c in cases if not c.get("domain")]
+    assert len(domain_cases) >= 4, len(domain_cases)
     R = "clearance.hangar.io/rendered"
     with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
         def sh(args, doc=None, who=None):
@@ -1790,6 +1794,33 @@ def run_namespace(deny):
                     want = not c["checked"] if listed == "not listed" else not c.get("stampRemoved")
                     why = None if want else "takes the annotation" if c.get("stampRemoved") else "does not list /Namespace/prot at " + h
                     check(f"{listed}: {c['name']}", want, update("prot", c["new"]), why)
+
+        # The API server keeps the old spec on this kind of update, so the policy does not compare it.
+        put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
+        reset("prot", plain)
+        doc = ns("prot", plain)
+        doc["spec"] = {"finalizers": ["kubernetes", "example.com/more"]}
+        ok, out = sh(["replace", "--dry-run=server", "-o", "json", "-f", "-"], doc, ARGO)
+        kept = ok and "Warning:" not in out and json.loads(out)["spec"]["finalizers"] == ["kubernetes"]
+        check("a changed spec is not stored, and not refused", True, (kept, out))
+
+        # A migration's steps 1 and 2: the installer's file with the domain's four stamps added, as its comment says.
+        with_domain = load_policies(deny)
+        ignored = [v for d in with_domain if d["metadata"]["name"] == "clearance-protected-namespace" and d["kind"] == "ValidatingAdmissionPolicy"
+                   for v in d["spec"]["variables"] if v["name"] == "ignored"]
+        assert len(ignored) == 1, ignored
+        ignored[0]["expression"] = "[" + "".join(f"'clearance.example/{s}', " for s in ("rendered", "tree", "grant", "release")) + ignored[0]["expression"][1:]
+        reset("prot", domain_cases[0]["old"])
+        check("without the domain's stamps in the list, its tree counts as a change", False, update("prot", domain_cases[0]["new"]), "does not list /Namespace/prot")
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": with_domain})
+        for _ in range(60):  # until the new list takes effect
+            ok, out = update("prot", domain_cases[0]["new"])
+            if ok and "Warning:" not in out:
+                break
+            time.sleep(1)
+        for c in domain_cases:
+            reset("prot", c["old"])
+            check(f"with the domain's stamps in the list: {c['name']}", not c["checked"], update("prot", c["new"]))
 
         put_grant("prot", grant("g1", {"/Namespace/prot": H3}))
         reset("prot", plain)
