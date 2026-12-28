@@ -116,7 +116,7 @@ func TestALongListOfProblemsIsCutInTheAnswerAndTheRecord(t *testing.T) {
 	const n = 1000
 	files := make([]map[string]string, n)
 	for i := range files {
-		files[i] = map[string]string{"path": fmt.Sprintf("d%d/cicd.yaml", i), "content": "[]"}
+		files[i] = map[string]string{"path": fmt.Sprintf("d%d/cicd.yaml", i), "before": "", "content": "[]"}
 	}
 	args := quoted(t, map[string]any{"repo": "jfillman/gitops-x", "branch": "b", "title": "t", "files": files})
 	r := checkBounded(t, decidetest.Engine(t), sprintf(base, args, "repo.pr.open_upper"), "d0/cicd.yaml: the new content is not a YAML mapping; d1/cicd.yaml: ")

@@ -77,34 +77,6 @@ func (m *Map) Has(key any) bool {
 	return ok
 }
 
-// Delete removes key (Python d.pop(key, None)).
-func (m *Map) Delete(key any) {
-	h, ok := hashKey(key)
-	if !ok {
-		return
-	}
-	i, found := m.idx[h]
-	if !found {
-		return
-	}
-	delete(m.idx, h)
-	m.keys = append(m.keys[:i], m.keys[i+1:]...)
-	m.vals = append(m.vals[:i], m.vals[i+1:]...)
-	for j := i; j < len(m.keys); j++ {
-		hj, _ := hashKey(m.keys[j])
-		m.idx[hj] = j
-	}
-}
-
-// Copy is a shallow copy.
-func (m *Map) Copy() *Map {
-	out := NewMap(m.Len())
-	for i := range m.Len() {
-		out.Set(m.keys[i], m.vals[i])
-	}
-	return out
-}
-
 // Date is a PyYAML date (datetime.date).
 type Date struct{ Y, M, D int }
 

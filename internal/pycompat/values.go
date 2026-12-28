@@ -165,16 +165,24 @@ func infSign(v any) (float64, bool) {
 // Equal is Python `a == b` at the top level, over either value model: numbers by value (True == 1 == 1.0, an int
 // and a float exactly), lists in order, dicts (a *Map or a map[string]any) by key whatever their order. NaN is never
 // equal to anything at the top level.
-func Equal(a, b any) bool { return eq(a, b, true) }
+func Equal(a, b any) bool { return eq(a, b, true, false) }
 
 // EqualIn is Python's comparison of two container elements (`x is y or x == y`): PyYAML's one shared NaN object
 // equals itself there.
-func EqualIn(a, b any) bool { return eq(a, b, false) }
+func EqualIn(a, b any) bool { return eq(a, b, false, false) }
 
-func eq(a, b any, direct bool) bool {
+// Same is Equal, except that a bool is never the same as a number: `1` and `true` are two values in a file.
+func Same(a, b any) bool { return eq(a, b, true, true) }
+
+func eq(a, b any, direct, typed bool) bool {
 	if na, ok := numeric(a); ok {
 		nb, ok := numeric(b)
 		if !ok {
+			return false
+		}
+		_, aBool := a.(bool)
+		_, bBool := b.(bool)
+		if typed && aBool != bBool {
 			return false
 		}
 		fa, aF := na.(float64)
@@ -197,7 +205,7 @@ func eq(a, b any, direct bool) bool {
 			return false
 		}
 		for i := range x {
-			if !eq(x[i], y[i], false) {
+			if !eq(x[i], y[i], false, typed) {
 				return false
 			}
 		}
@@ -210,7 +218,7 @@ func eq(a, b any, direct bool) bool {
 		for i := range x.Len() {
 			k, v := x.At(i)
 			w, found := y.Get(k)
-			if !found || !eq(v, w, false) {
+			if !found || !eq(v, w, false, typed) {
 				return false
 			}
 		}
@@ -222,7 +230,7 @@ func eq(a, b any, direct bool) bool {
 		}
 		for k, v := range x {
 			w, found := y[k]
-			if !found || !eq(v, w, false) {
+			if !found || !eq(v, w, false, typed) {
 				return false
 			}
 		}

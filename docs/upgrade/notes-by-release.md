@@ -311,6 +311,25 @@ files. From 0.79.0 a full list counts as not complete, so the change is tier 3 a
 - **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
 - **Rollback** is open. An older core gives the tier by its own rules.
 
+## 0.80.0: field lists compare every YAML and JSON file {#field-lists}
+
+This is for agents with a field list: `repos.fieldAllow` or `repos.fieldDeny` in the agent's definition, or
+`vocabulary.baselineDenyFields` in the chart, which gives every agent one. Without a field list nothing changes here, except for a
+policy bundle with `documents` (last point).
+
+- **Every YAML or JSON file in a pull request call now needs `before`**: the file's current content, or an empty text (`""`) for a
+  new file. A call without it is refused with `R020`. So is a call whose `before` or `content` does not parse as YAML.
+- **Before you upgrade**, have your agents read the file first and send what they read as `before`.
+- **A denied field also counts when it comes or goes with the part around it**: a new section that holds the field, a removed one, or
+  a new entry of a list. List entries are compared by position, so an entry put in front of one with a denied field is refused too.
+- **Helm templates** (`templates/*.yaml`) usually do not parse as YAML, so an agent with a field list can no longer change or add
+  them. A person makes such a change.
+- **Files with another name** are checked against the denied fields when their content reads as YAML. For everything else use
+  `repos.denyPaths`.
+- **A policy bundle with `documents`** also refuses its file when `before` is missing or an `op` is sent, for every agent that its rules cover. Send the
+  file's whole new content.
+- **Rollback** is open. An older core decides by its own rules.
+
 ## 0.80.0: the Argo CD wait Job runs before your PreSync hooks {#wait-job-first-wave}
 
 This is for an install with the Argo CD plugin where a PreSync hook of an application (also a Helm `pre-install` or `pre-upgrade`

@@ -157,8 +157,8 @@
       "id": "R020",
       "name": "field-not-allowed",
       "expr": "ctx.field_violations > 0",
-      "message": "the change touches a field this agent may not set",
-      "hint": "Remove that field from the change and let a human or the release pipeline set it instead.",
+      "message": "the change touches a field this agent may not set, or its fields cannot be compared",
+      "hint": "Leave that field as it is and let a person or the release pipeline set it. For every YAML or JSON file send `before`: the file's current content, or an empty text for a new file. Both must be valid YAML.",
       "order": 220
     }
   ],

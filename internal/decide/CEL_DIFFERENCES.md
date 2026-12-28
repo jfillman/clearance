@@ -61,3 +61,19 @@ the corpus. The Go engine fails closed instead, and the R-1d route records the d
 | A lone surrogate (`"\ud800"`) in arguments | `UnicodeEncodeError` hashing the arguments, uncaught | encoding/json reads it as U+FFFD; decided normally |
 | `!!binary`, `!!set`, `!!omap`, `!!pairs` tags in YAML | constructed | treated as a YAML error (file unparseable for field scope; a whole-file GP-SCOPE-001 for cicd.yaml) |
 | An fnmatch class Go's regexp cannot compile (a reversed range `[z-a]`) in an app allowlist | Python drops the empty range | matches nothing (the schema forbids `[` in app patterns) |
+
+## 4. Deliberate differences since 0.80.0
+
+The Python engine compared a file only when both texts were there and each was one YAML map or list, and it named an added or
+removed part by its own pointer only. The corpus lines whose answer or text this changes were edited in the pull request that made the change.
+
+| Input | Python | Go |
+|---|---|---|
+| A YAML or JSON file without `before`, or with a text that does not parse, for an agent with a field list | not compared, allowed | deny R020 |
+| Several YAML documents in one file | not compared, allowed | compared document by document |
+| A denied field inside a part that is added, removed or replaced | not found | deny R020 |
+| A policy bundle's document without `before` | read as a new file | a finding for the whole file |
+| A policy bundle's document where a map or list takes the place of another kind of value, or the reverse | one change, at the pointer itself | that change, and one for each field that came or went |
+| `op: merge-patch` on the file of a policy bundle's document | the patch was applied to `before` | a finding for the whole file, for any `op` |
+| `1` against `true`, `0` against `false`, for an agent with a field list | equal | two values |
+| R020's message and hint | the change touches a field | also says that a file needs `before` |

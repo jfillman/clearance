@@ -47,6 +47,17 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 	if maxNodes <= 0 {
 		maxNodes = MaxNodes
 	}
+	return loadAll(text, func() *constructor { return &constructor{max: maxNodes} })
+}
+
+// SafeLoadStream is SafeLoadAll with one bound for the whole text: its documents together cause at most MaxNodes.
+func SafeLoadStream(text string) ([]any, error) {
+	c := &constructor{max: MaxNodes}
+	return loadAll(text, func() *constructor { return c })
+}
+
+// loadAll loads every document of the stream, each with the constructor that next gives for it.
+func loadAll(text string, next func() *constructor) ([]any, error) {
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var out []any
 	for {
@@ -57,8 +68,7 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 			}
 			return nil, &Error{Msg: err.Error()}
 		}
-		c := &constructor{max: maxNodes}
-		v, err := c.construct(&doc, 0)
+		v, err := next().construct(&doc, 0)
 		if err != nil {
 			return nil, err
 		}

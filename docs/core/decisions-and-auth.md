@@ -49,6 +49,27 @@ is now a regression fixture for the Go engine: the replay fails if the embedded 
 tools and rules, drift from the export on the corpus's first line, so a deliberate rule change updates the corpus
 lines it changes in the same PR.
 
+### An agent's field lists (R020) {#field-lists}
+
+A definition's `repos.fieldAllow` and `repos.fieldDeny`, and the deployment's `CLEARANCE_BASELINE_DENY_FIELDS`, name fields of the
+files in a pull request call as JSON pointer patterns. An agent with at least one of them sends two texts for each YAML or JSON
+file (`.yaml`, `.yml`, `.json`): `before`, the current content or `""` for a new file, and `content`.
+
+| A file of the call | Answer |
+|---|---|
+| a YAML or JSON file without `before` or `content` as text, or one that does not parse as YAML (a Helm template) | refused, R020 |
+| a denied field that is added, changed or removed, alone or with the part around it | refused, R020 |
+| a changed place that no allowed field covers | refused, R020 |
+| several documents in one file | compared, the first with the first and so on; an extra one with nothing |
+| a text past 200,000 nodes, or with a date that does not exist | refused, R000 |
+| a file with another name | the denied fields are looked for when the content is a YAML map or list; the allowed fields count when both texts are |
+
+- List entries are compared by position: an entry put in front of one that holds a denied field is refused, although that field
+  did not change.
+- For files that are not YAML or JSON, use `repos.denyPaths`.
+- Clearance compares the two texts that the call sends and cannot know whether `before` is what the repository holds. The program
+  that opens the pull request must check that before it writes.
+
 ## Policy bundles
 
 Built (v0.29.0). A deployment's policy is a **policy bundle**: a JSON file (`apiVersion: clearance.policy/v1`) that
@@ -71,7 +92,7 @@ loader still refuses at load. A bundle holds:
 | `sources` | Documents read at load, each `{name, version_pointer, compatible}`: the version at `version_pointer` must be one of `compatible`, or the load fails. Where each is read from is the deployment's `CLEARANCE_BUNDLE_SOURCES`. |
 | `vars` | `ctx.<name>` variables, `{name, type: bool or int, expr}`, CEL over the call, in order. |
 | `arg_checks` | `{when, checks}`: for a call `when` selects, each check that is true is one bad argument (R008). |
-| `documents` | Field scope over a file a file-writing tool carries (`internal/docscope`): the file name, pointer rules (inline, or from a source at a JSON pointer; scopes `open`, `tighten`, `human` and `propose`, the last optionally only for some kinds of change, `proposeOn`), the rule id and hint of each finding class (`whole_file`, `human`, `loosened`, and `propose`, required when a rule is propose: a change to a propose field is one only a person's merge may land, which a file-writing tool cannot mark, so the check refuses it and its hint names the tool that can), and structural invariants (a keyed collection whose attribute may not change and whose protected items may not change at all; counted items per entry that may not decrease). `ctx.<name>` is its finding count. |
+| `documents` | Field scope over a file a file-writing tool carries (`internal/docscope`): the file name, pointer rules (inline, or from a source at a JSON pointer; scopes `open`, `tighten`, `human` and `propose`, the last optionally only for some kinds of change, `proposeOn`), the rule id and hint of each finding class (`whole_file`, `human`, `loosened`, and `propose`, required when a rule is propose: a change to a propose field is one only a person's merge may land, which a file-writing tool cannot mark, so the check refuses it and its hint names the tool that can), and structural invariants (a keyed collection whose attribute may not change and whose protected items may not change at all; counted items per entry that may not decrease). A file without `before` is refused whole: send its current content, or `""` for a new file. So is one with an `op`: `content` is the file's whole new content. `ctx.<name>` is its finding count. |
 | `app` | CEL string over the call alone (no `ctx.*`): the application a call acts on, recorded as `app`; if the expression errors, the record has no `app`. |
 | `rules` | Deny-if rules (`id, name, expr, message, hint, order`, optional `problems` naming a document) placed among the core's by `order`. A rule with `problems` decides with that document's findings: the first finding's rule id and hint, every message, all of them as `problems`. |
 

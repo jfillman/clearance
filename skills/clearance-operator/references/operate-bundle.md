@@ -3588,7 +3588,7 @@ Full page: https://docs.clearancehq.dev/e/R019.md
 
 Source: https://docs.clearancehq.dev/e/R020.md (depth 3)
 
-The change touches a field this agent may not set.
+The change touches a field this agent may not set, or its fields cannot be compared.
 
 Full page: https://docs.clearancehq.dev/e/R020.md
 

@@ -979,9 +979,9 @@ The rule id of a denied agent call (R007 and the like): which rule refused it.
 ### R020
 
 - Where you see it: a denied call: context.rule in the decision, and the rule in the evidence record
-- What it means: The change touches a field this agent may not set.
-- The usual cause: The change touches a field this agent may not set.
-- The fix: Remove that field from the change and let a human or the release pipeline set it instead.
+- What it means: The change touches a field this agent may not set, or its fields cannot be compared.
+- The usual cause: A file of the change adds, changes or removes a field that the agent's field lists do not let it touch, also as part of a larger section. Or a YAML or JSON file came without `before`, or one of its two texts does not parse as YAML.
+- The fix: Leave that field as it is and let a person or the release pipeline set it. For every YAML or JSON file send `before`: the file's current content, or an empty text for a new file. Both must be valid YAML.
 - Page: https://docs.clearancehq.dev/e/R020/
 
 ### R024

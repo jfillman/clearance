@@ -847,9 +847,9 @@ codes:
   - code: R020
     component: agent-path
     where: "a denied call: context.rule in the decision, and the rule in the evidence record"
-    meaning: "The change touches a field this agent may not set."
-    cause: "The change touches a field this agent may not set."
-    fix: "Remove that field from the change and let a human or the release pipeline set it instead."
+    meaning: "The change touches a field this agent may not set, or its fields cannot be compared."
+    cause: "A file of the change adds, changes or removes a field that the agent's field lists do not let it touch, also as part of a larger section. Or a YAML or JSON file came without `before`, or one of its two texts does not parse as YAML."
+    fix: "Leave that field as it is and let a person or the release pipeline set it. For every YAML or JSON file send `before`: the file's current content, or an empty text for a new file. Both must be valid YAML."
     source: internal/decide/core.json (field-not-allowed)
   - code: R024
     component: agent-path

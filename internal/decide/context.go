@@ -217,7 +217,9 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 	return act, in, states, nil
 }
 
-// fileFieldViolations is policy._file_field_violations (AF-9a).
+// fileFieldViolations counts what the agent's field lists (AF-9a) refuse in the files of a call. A YAML or JSON file needs
+// both of its texts, `before` ("" for a new file) and `content`: one that cannot be compared counts as a violation,
+// because nobody can say which fields it changes. A file of another name counts only for what can be read from it.
 func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, error) {
 	if len(deny) == 0 && len(allow) == 0 {
 		return 0, nil
@@ -226,33 +228,81 @@ func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, er
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
+			total++
 			continue
 		}
-		before, ok1 := asString(fm.GetStr("before"))
-		content, ok2 := asString(fm.GetStr("content"))
-		if !ok1 || !ok2 {
+		strict := structuredFile(fm)
+		before, okBefore, err := documents(fm, "before")
+		if err != nil {
+			return 0, err
+		}
+		content, okContent, err := documents(fm, "content")
+		if err != nil {
+			return 0, err
+		}
+		if strict && (!okBefore || !okContent) {
+			total++
 			continue
 		}
-		b, err := pyyaml.SafeLoad(before)
-		if err == nil {
-			var a any
-			a, err = pyyaml.SafeLoad(content)
-			if err == nil {
-				if !container(b) || !container(a) {
-					continue
-				}
-				ptrs := scope.DiffPointers(b, a)
-				total += e.globs.FieldViolations(ptrs, deny) + e.globs.FieldOutsideAllow(ptrs, allow)
-				continue
+		if !strict && (!okContent || !slices.ContainsFunc(content, container)) {
+			continue
+		}
+		for i := range max(len(before), len(content)) {
+			b, a := documentAt(before, i), documentAt(content, i)
+			if b == nil {
+				b = emptyLike(a)
+			}
+			if a == nil {
+				a = emptyLike(b)
+			}
+			total += e.globs.DeniedChanges(b, a, deny)
+			if len(allow) > 0 && (strict || okBefore && container(documentAt(before, i)) && container(a)) {
+				total += e.globs.FieldOutsideAllow(scope.DiffPointers(b, a), allow)
 			}
 		}
-		var ye *pyyaml.Error
-		if errors.As(err, &ye) {
-			continue // a file that does not parse is not one field scope reasons about
-		}
-		return 0, err
 	}
 	return total, nil
+}
+
+// structuredFile says whether a file's name is that of a YAML or JSON file.
+func structuredFile(f *pycompat.Map) bool {
+	p, _ := asString(f.GetStr("path"))
+	p = strings.ToLower(strings.TrimSpace(scope.Normal(p)))
+	return strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml") || strings.HasSuffix(p, ".json")
+}
+
+// documents is the YAML documents of a file's text; ok is false when there is no text or it does not parse. An error
+// is a text no answer can be given for (too large, a date that does not exist): the call is refused (R000).
+func documents(f *pycompat.Map, field string) (docs []any, ok bool, err error) {
+	text, ok := asString(f.GetStr(field))
+	if !ok {
+		return nil, false, nil
+	}
+	docs, err = pyyaml.SafeLoadStream(text)
+	var ye *pyyaml.Error
+	if errors.As(err, &ye) {
+		return nil, false, nil
+	}
+	return docs, err == nil, err
+}
+
+func documentAt(docs []any, i int) any {
+	if i < len(docs) {
+		return docs[i]
+	}
+	return nil
+}
+
+// emptyLike is what a missing document is compared as: an empty map or list, so that every field of the other counts by
+// its own pointer.
+func emptyLike(v any) any {
+	switch v.(type) {
+	case *pycompat.Map:
+		return pycompat.NewMap(0)
+	case []any:
+		return []any{}
+	}
+	return nil
 }
 
 func container(v any) bool {

@@ -225,6 +225,27 @@ func TestSafeLoadAll(t *testing.T) {
 	}
 }
 
+// SafeLoadStream has one bound for all documents of a text, where SafeLoadAll has one for each.
+func TestSafeLoadStreamBoundsTheWholeText(t *testing.T) {
+	doc := "[" + strings.Repeat("1,", MaxNodes/2) + "1]\n"
+	if docs, err := SafeLoadStream(doc); err != nil || len(docs) != 1 {
+		t.Errorf("one document under the bound: %d documents, %v", len(docs), err)
+	}
+	two := doc + "---\n" + doc
+	if _, err := SafeLoadStream(two); kind(err) != "ValueError" {
+		t.Errorf("two documents, together past the bound: %v", err)
+	}
+	if docs, err := SafeLoadAll(two, 0); err != nil || len(docs) != 2 {
+		t.Errorf("the bound for each document: %d documents, %v", len(docs), err)
+	}
+	if docs, err := SafeLoadStream("a: 1\n---\n- x\n---\n---\n~\n"); err != nil || len(docs) != 4 {
+		t.Errorf("an ordinary stream: %v %v", docs, err)
+	}
+	if _, err := SafeLoadStream("a: 1\n---\na: ["); kind(err) != "YAMLError" {
+		t.Errorf("a later document that does not parse: %v", err)
+	}
+}
+
 func TestErrorMessages(t *testing.T) {
 	if got := (&Error{Msg: "x"}).Error(); got != "yaml: x" {
 		t.Error(got)
