@@ -193,7 +193,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 
 | Evaluator | Population and rule |
 | --- | --- |
-| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome |
+| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome and [not ended before it](#an-apply-after-the-clearance-ended) |
 | `approvals-distinct-people` | Human-cleared changes: [`token.ApproversStatement`](gate.md) holds (all approvals kind `person`, distinct subjects) |
 | `outcome-matches-cleared` | Applied outcomes: only a comparison the core made itself (a plan's verified `matched`) counts; a provider's own claim is `claimed_only` |
 | `failures-rolled-back` | Failed changes: a rollback is the deploying provider's claim, so it is `claimed_only`, never support |
@@ -212,6 +212,31 @@ from its records, and the PDF prints `<change>: apply path <declared> (<status>)
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
 
+#### An apply after the clearance ended
+
+A clearance ends with the change's own `deploy.revoke`, or with a `deploy.exception` about a cleared change. An apply after
+that, with no new `deploy.clear`, is not cleared before apply, also when it is a sync of a version that was applied while the
+clearance stood. The end changes nothing about an apply before it. The row then keeps the state that the end gave it
+(`revoked`, `exception` or `expired`) and not `applied`; its outcome still says `applied`. `clear_seq` and `clear_verified`
+stay too: they say which record cleared the change and what that record proves, not that the clearance still stood.
+
+- **A newer version is registered while this one runs.** The core writes a `deploy.expire` and keeps the token until the newer
+  one is applied. When the `deploy.clear` names a token, that `deploy.expire` alone ends nothing, and a sync of the running
+  version is cleared.
+- **No tokens** (the `deploy.clear` names none). There is no `deploy.revoke`, so the order of the records decides. After the
+  `deploy.expire`, a sync is cleared if the change was applied before it and no other change was applied on the target since.
+  It is not cleared if the change was never applied before. It is claimed only when the window does not show it: an earlier
+  outcome does not say whether it applied anything, or an apply between the two is dated outside the window.
+- **A late report.** An outcome recorded after the end whose `outcome.started_at` is after the clear and before the end is
+  claimed only. The start time is the provider's claim. Without a start time, or with one that does not fit, the order of the
+  records decides. Times are compared in whole seconds, and the same second as the clear or the end does not fit.
+- **A clearance that ran out at its horizon** has no record of its own, and the `deploy.clear` does not say when the token ends.
+  An apply after it therefore counts as cleared.
+
+The assertion's note counts the applies of each kind, and the PDF prints that note when there is one.
+
+#### Who cleared a change
+
 **Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person, subject, issuer, role, delegate, time and the
 **kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
 `token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
@@ -224,8 +249,9 @@ does not have `own_change_check`.
 `approval_seq` on an approver is the `seq` of the `deploy.clear` that the person's own approval wrote. Look it up in the
 packet's records: the packet carries every record of its window. For the approval that ended the wait it is the row's
 `clear_seq`. When the policy wrote that last clear, as after a wait for the evidence ledger, each approval has a record of
-its own before it. The field is absent when the approval was recorded before the packet's window (a packet from an earlier
-time has it), and when two records fit the approval equally. How the person signed in is in `iss` and `via`: the identity
+its own before it. The field is absent in two cases, and the row's `printed` line (in the CSV `approvers_statement`, and in
+the PDF) names the person and says which: "approval recorded before this packet's window" (a packet from an earlier time has
+the record), or "no single record of this packet fits the approval" (two records fit it equally, or none does). How the person signed in is in `iss` and `via`: the identity
 provider that signed them in, or `delegate:<principal>` for an approval a delegate passed on, whose word for the person
 the core took ([approvals name the person](core/tokens.md#approvals-name-the-person)). `unattested` means that no issuer was recorded. The CSV has
 `approval_seq` as its last column, and the PDF prints the record and the issuer.

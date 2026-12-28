@@ -549,6 +549,7 @@ func (b *builder) changesSection() section {
 	byChange := map[string]*Change{}
 	cleared := map[string]bool{} // by change key: its subject is that of the clear that ended its wait
 	var order []*Change
+	apps := applies{b: b, clears: map[*Change]*clearance{}, last: map[string]*Change{}}
 	add := func(r Record) {
 		tool := str(r, "tool")
 		if tool == gate.KindReadback && str(r, "boundary") == "deployment" {
@@ -622,14 +623,17 @@ func (b *builder) changesSection() section {
 				c.ClearedBy = cb
 			}
 			c.ClearVerified = verifiedField(r, "decision") && verifiedField(r, "tier")
+			apps.cleared(c, r)
 		case "deploy.deny":
 			c.State = "denied"
 		case "deploy.expire", "deploy.revoke":
+			apps.ended(c, r)
 			// A token revoked or lapsed after the change was applied does not undo what the outcome says.
 			if c.State == "holding" || c.State == "cleared" {
 				c.State = map[string]string{"deploy.expire": "expired", "deploy.revoke": "revoked"}[tool]
 			}
 		case gate.KindException:
+			apps.ended(c, r)
 			c.State = "exception"
 			c.Exceptions = append(c.Exceptions, seqOf(r))
 		case "deploy.outcome":
@@ -647,6 +651,9 @@ func (b *builder) changesSection() section {
 				c.State = "rolled-back"
 			case o.Applied != nil && *o.Applied:
 				c.State = "applied"
+			}
+			if word := apps.outcome(c, r); word != "" && !fail {
+				c.State = word // applied, but not under the clearance: the state stays what ended that
 			}
 		case "deploy.attestation":
 			at := obj(r, "attestation")
@@ -741,10 +748,26 @@ func (b *builder) humanCleared() section {
 			as = append(as, token.Approval{Sub: str(m, "sub"), Iss: str(m, "iss"), Person: str(m, "person"), Via: str(m, "via"),
 				Role: str(m, "role"), At: str(m, "at"), Kind: str(m, "kind")})
 		}
+		var before, unknown []string
+		for _, a := range hc.Approvers {
+			switch {
+			case a.ApprovalSeq != nil:
+			case a.At != "" && a.At < b.c.from && len(approvals[approvalKey{id, tree, a.Person, a.At}]) == 0:
+				before = append(before, a.Person)
+			default:
+				unknown = append(unknown, a.Person)
+			}
+		}
 		hc.Statement = token.ApproversStatement(as)
 		hc.Printed = hc.Statement
 		if hc.Printed == "" {
 			hc.Printed = "approvers: not provable from the records (an approval has no recorded kind, or two share a subject)"
+		}
+		if len(before) > 0 {
+			hc.Printed += "; approval recorded before this packet's window, so its record is not named: " + strings.Join(before, ", ")
+		}
+		if len(unknown) > 0 {
+			hc.Printed += "; no single record of this packet fits the approval, so none is named: " + strings.Join(unknown, ", ")
 		}
 		out = append(out, hc)
 	}
