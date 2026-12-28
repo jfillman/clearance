@@ -14,6 +14,7 @@
 package pyyaml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -51,9 +52,42 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 }
 
 // SafeLoadStream is SafeLoadAll with one bound for the whole text: its documents together cause at most MaxNodes.
-func SafeLoadStream(text string) ([]any, error) {
-	c := &constructor{max: MaxNodes}
+func SafeLoadStream(text string) ([]any, error) { return loadStream(text, nil) }
+
+func loadStream(text string, b *Budget) ([]any, error) {
+	c := &constructor{max: MaxNodes, budget: b}
 	return loadAll(text, func() *constructor { return c })
+}
+
+// Budget bounds the work that several texts cause together. Each text keeps its own bound (MaxNodes) too. It is not
+// safe for concurrent use.
+type Budget struct{ left int }
+
+// NewBudget is a budget of n nodes.
+func NewBudget(n int) *Budget { return &Budget{left: n} }
+
+// Take uses n of the budget. Past its end it is a ValueError, as a document that is too large is.
+func (b *Budget) Take(n int) error {
+	if b.left -= n; b.left < 0 {
+		return &ValueError{Msg: "documents too large together"}
+	}
+	return nil
+}
+
+// SafeLoad is SafeLoad within the budget. It reads nothing more once ctx has ended.
+func (b *Budget) SafeLoad(ctx context.Context, text string) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return load(text, b)
+}
+
+// SafeLoadStream is SafeLoadStream within the budget. It reads nothing more once ctx has ended.
+func (b *Budget) SafeLoadStream(ctx context.Context, text string) ([]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return loadStream(text, b)
 }
 
 // loadAll loads every document of the stream, each with the constructor that next gives for it.
@@ -77,7 +111,9 @@ func loadAll(text string, next func() *constructor) ([]any, error) {
 }
 
 // SafeLoad is yaml.safe_load(text).
-func SafeLoad(text string) (any, error) {
+func SafeLoad(text string) (any, error) { return load(text, nil) }
+
+func load(text string, b *Budget) (any, error) {
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -93,13 +129,24 @@ func SafeLoad(text string) (any, error) {
 		}
 		return nil, &Error{Msg: "expected a single document in the stream"}
 	}
-	c := &constructor{max: MaxNodes}
+	c := &constructor{max: MaxNodes, budget: b}
 	return c.construct(&doc, 0)
 }
 
 // constructor counts what it builds (nodes) and, apart from that, what merge keys bring together (merged): neither may
 // pass max.
-type constructor struct{ nodes, merged, max int }
+type constructor struct {
+	nodes, merged, max int
+	budget             *Budget // nil: none beyond max
+}
+
+// spend counts n of the work of this document against the budget it shares.
+func (c *constructor) spend(n int) error {
+	if c.budget == nil {
+		return nil
+	}
+	return c.budget.Take(n)
+}
 
 func (c *constructor) construct(n *yaml.Node, depth int) (any, error) {
 	c.nodes++
@@ -107,6 +154,9 @@ func (c *constructor) construct(n *yaml.Node, depth int) (any, error) {
 		// Not a YAMLError: a caller that treats an unparseable file as out of scope must not let an alias bomb
 		// through that way, so this fails closed (R000) instead.
 		return nil, &ValueError{Msg: "document too large"}
+	}
+	if err := c.spend(1); err != nil {
+		return nil, err
 	}
 	switch n.Kind {
 	case yaml.DocumentNode:
@@ -190,8 +240,12 @@ func (c *constructor) flatten(n *yaml.Node, depth int) ([]*yaml.Node, error) {
 		return nil, &ValueError{Msg: "merge nested too deeply"}
 	}
 	// Every mapping that is merged counts, also an empty one, and so does each of its pairs: aliases can repeat them.
-	if c.merged += 1 + len(n.Content)/2; c.merged > c.max {
+	size := 1 + len(n.Content)/2
+	if c.merged += size; c.merged > c.max {
 		return nil, &ValueError{Msg: "document too large"}
+	}
+	if err := c.spend(size); err != nil {
+		return nil, err
 	}
 	var merge, own []*yaml.Node
 	for i := 0; i+1 < len(n.Content); i += 2 {

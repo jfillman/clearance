@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/pyyaml"
 )
 
 // rules is the shape of a Glidepath contract's scope.rules at contract version 2: a new Flight environment's cluster is
@@ -47,7 +48,7 @@ const base = "deploy:\n  environments:\n    - {name: dev, tier: ground}\n    - {
 
 func rulesOf(t *testing.T, c *Config, before, content string) []string {
 	t.Helper()
-	ps, err := c.Problems(file(before, content))
+	ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(before, content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestAProposeFieldOnANewEnvironmentIsRefusedHereWithItsOwnRule(t *testing.T)
 	if strings.Join(got, ";") != "GP-SCOPE-004 /deploy/environments/staging/cluster" {
 		t.Fatalf("%v", got)
 	}
-	ps, _ := c.Problems(file(base, head))
+	ps, _ := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(base, head))
 	if !strings.Contains(ps[0].Message, "a propose field, which needs a person to merge") || ps[0].Hint != proposeFinding.Hint {
 		t.Fatalf("%+v", ps[0])
 	}
@@ -172,7 +173,7 @@ func TestAFileWithoutBeforeIsRefusedWhole(t *testing.T) {
 			m.Set("before", nil)
 		}
 		m.Set("content", "build: {a: 1}\n")
-		ps, err := c.Problems([]any{m})
+		ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), []any{m})
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || !strings.Contains(ps[0].Message, "no `before` was sent") {
 			t.Errorf("%s: %+v %v", name, ps, err)
 		}
@@ -209,7 +210,7 @@ func TestAFileWithAnOperationIsRefusedWhole(t *testing.T) {
 	for _, op := range []any{"merge-patch", "create", nil} {
 		files := file("build: {a: 1}\n", "build: {a: 2}\n")
 		files[0].(*pycompat.Map).Set("op", op)
-		ps, err := c.Problems(files)
+		ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), files)
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || ps[0].Message != "cicd.yaml: `op` is not supported: send the file's whole new content" {
 			t.Errorf("op %v: %+v %v", op, ps, err)
 		}

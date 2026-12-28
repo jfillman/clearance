@@ -12,6 +12,7 @@ package docscope
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -270,16 +271,17 @@ func (c *Config) wholeFile(p string, why string) Problem {
 }
 
 // loadIfStr is `yaml.safe_load(x) if isinstance(x, str) else x`.
-func loadIfStr(v any) (any, error) {
+func loadIfStr(ctx context.Context, budget *pyyaml.Budget, v any) (any, error) {
 	if s, ok := v.(string); ok {
-		return pyyaml.SafeLoad(s)
+		return budget.SafeLoad(ctx, s)
 	}
 	return v, nil
 }
 
 // Problems checks every file of a call ({path, before, content}) that is this check's file. A non-YAML error
-// from the loader (a PyYAML ValueError) is returned: the caller fails closed.
-func (c *Config) Problems(files []any) ([]Problem, error) {
+// from the loader (a PyYAML ValueError, the end of the budget or of ctx) is returned: the caller fails closed. What is
+// found counts against the budget too, because it is kept.
+func (c *Config) Problems(ctx context.Context, budget *pyyaml.Budget, files []any) ([]Problem, error) {
 	var problems []Problem
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
@@ -301,10 +303,10 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 			problems = append(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file"))
 			continue
 		}
-		base, err := loadIfStr(before)
+		base, err := loadIfStr(ctx, budget, before)
 		var head any
 		if err == nil {
-			head, err = loadIfStr(content)
+			head, err = loadIfStr(ctx, budget, content)
 		}
 		if err != nil {
 			var ye *pyyaml.Error
@@ -330,6 +332,9 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 				problems = append(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class)))
 				continue
 			}
+			return nil, err
+		}
+		if err := budget.Take(len(found)); err != nil {
 			return nil, err
 		}
 		for _, q := range found {

@@ -3,6 +3,7 @@ package decide_test
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -181,6 +182,25 @@ func TestFieldListsBoundAllDocumentsOfAText(t *testing.T) {
 	few := strings.Repeat("---\n"+aliased, 3)
 	if r := fieldListCall(t, e, host, nil, values(few, few+"---\nx: 1\n")); !r.Decision {
 		t.Errorf("a few documents: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+}
+
+// The files of one call share a budget: each may be small enough and all of them together too large.
+func TestFilesOfACallShareABudget(t *testing.T) {
+	e := engine(t)
+	text := strings.Repeat("---\n"+aliased, 10)
+	call := func(n int) []any {
+		var files []any
+		for i := range n {
+			files = append(files, sent{"path": "f" + strconv.Itoa(i) + ".yaml", "before": text, "content": text})
+		}
+		return files
+	}
+	if r := fieldListCall(t, e, host, nil, call(2)...); !r.Decision {
+		t.Errorf("two files: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+	if r := fieldListCall(t, e, host, nil, call(5)...); r.Decision || r.Context.Rule != "R000" {
+		t.Errorf("five files: allowed %v by %q", r.Decision, r.Context.Rule)
 	}
 }
 
