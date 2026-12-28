@@ -33,7 +33,10 @@ func (m *memStore) registeredBy(id string) string {
 
 func (m *memStore) GateActivity(_ context.Context, v *Viewer, from, to string) ([]GateRow, bool, error) {
 	owners := m.owners()
-	type k struct{ p, rb, b, tool, d, c, app, env, applied, matched string }
+	type k struct {
+		p, rb, b, tool, d, c, app, env, applied, matched string
+		waiting                                          bool
+	}
 	rows := map[k]*GateRow{}
 	changes := map[k]map[string]bool{}
 	var order []k
@@ -75,10 +78,10 @@ func (m *memStore) GateActivity(_ context.Context, v *Viewer, from, to string) (
 		if b, ok := r["matched"].(bool); ok {
 			matched = strconv.FormatBool(b)
 		}
-		kk := k{pn, m.registeredBy(id), boundary, tool, dec, cov, app, env, applied, matched}
+		kk := k{pn, m.registeredBy(id), boundary, tool, dec, cov, app, env, applied, matched, tool == "deploy.clear" && !evidence.ClearEndedWait(r)}
 		g := rows[kk]
 		if g == nil {
-			g = &GateRow{Provider: kk.p, RegisteredBy: kk.rb, Boundary: kk.b, Tool: kk.tool, Decision: kk.d, Coverage: kk.c, App: kk.app, Env: kk.env, Applied: kk.applied, Matched: kk.matched}
+			g = &GateRow{Provider: kk.p, RegisteredBy: kk.rb, Boundary: kk.b, Tool: kk.tool, Decision: kk.d, Coverage: kk.c, App: kk.app, Env: kk.env, Applied: kk.applied, Matched: kk.matched, Waiting: kk.waiting}
 			rows[kk], changes[kk] = g, map[string]bool{}
 			order = append(order, kk)
 		}
