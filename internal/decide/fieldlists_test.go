@@ -226,6 +226,20 @@ func TestFieldListsBoundTheNamesOfFields(t *testing.T) {
 			t.Errorf("%s list, long names in a new file: %q", name, r.Context.Rule)
 		}
 	}
+	// The files of one call share that bound: one of them fits, and several together do not.
+	long := func(n int) []any {
+		var files []any
+		for i := range n {
+			files = append(files, sent{"path": "f" + strconv.Itoa(i) + ".yaml", "before": under(2, aliased), "content": under(2, other)})
+		}
+		return files
+	}
+	if r := fieldListCall(t, e, host, nil, long(1)...); !r.Decision {
+		t.Errorf("one file with long names: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+	if r := fieldListCall(t, e, host, nil, long(4)...); r.Decision || r.Context.Rule != "R000" {
+		t.Errorf("four files with long names: allowed %v by %q", r.Decision, r.Context.Rule)
+	}
 	// A large ordinary file in which every value changes.
 	var before, after strings.Builder
 	for i := range 15000 {
