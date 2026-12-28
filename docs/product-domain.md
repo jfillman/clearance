@@ -253,7 +253,7 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
    grant sets; it reports the step and the legacy-only count).
    In your own legacy policies, add `D/rendered`, `D/tree`, `D/grant` and `D/release` to the variable `ignored` of
    `clearance-protected-namespace`. The plugin writes them from step 2, and `D/tree` changes with nearly every sync: without the four
-   names, a held sync is refused even when nothing in the application's Namespace changes. It refuses; it lets nothing through.
+   names, an unchanged Namespace then needs the grant too, and is refused when no valid active grant lists it at its hash.
 5. **Step 2.** The plugin sidecar `CLEARANCE_PRODUCT_DOMAIN=D`, `CLEARANCE_DOMAIN_STEP=2`. The agent chart's step is 2,
    and `D`'s policies are rendered for step 2. Move observe-k8s's values to `D`. Sync every protected app once (the hard
    refresh re-stamps), until `legacyOnlyObjects` is 0.
