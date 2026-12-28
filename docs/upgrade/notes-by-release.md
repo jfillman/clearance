@@ -347,7 +347,7 @@ This is for an install with the Argo CD plugin. A held change now has a second w
 [one case](../gate/second-wait-job.md#held-at-a-synced-revision).
 
 1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
-2. **An AppProject that lists the kinds it allows** must allow `ConfigMap` and `Job`.
+2. **An AppProject that lists the kinds it allows** (`namespaceResourceWhitelist`) must allow `ConfigMap` and `Job`.
 3. **Then the plugin image, best while no change is held.** `clearance-cmp doctor` names the agent chart version that it needs. This holds for every
    later change of the plugin or of its wait settings: a self-heal sync that waits meanwhile, and then retries, can apply without a wait. The
    policy in Deny refuses that.

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,5 +61,36 @@ func TestListObjectsReadsTheContentOfTheWaitsConfigMap(t *testing.T) {
 	}
 	if objs[3].Content.Data != nil {
 		t.Error("the content of another ConfigMap is kept")
+	}
+}
+
+// A list with large ConfigMaps leaves no copy of their data in memory. One with the wait's name and a field over the bound is not the wait's,
+// even when the rest is exact.
+func TestTheContentOfALargeConfigMapIsNotKept(t *testing.T) {
+	var raw RawContent
+	if err := json.Unmarshal([]byte(`{"data":{"dashboard":"`+strings.Repeat("x", 1<<20)+`"},"binaryData":{"x":"`+strings.Repeat("A", 1<<20)+`"},"immutable":false}`), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if !raw.Data.tooLong || raw.Data.raw != nil || !raw.BinaryData.tooLong || raw.BinaryData.raw != nil || string(raw.Immutable.raw) != "false" {
+		t.Errorf("kept %d and %d bytes, immutable %s", len(raw.Data.raw), len(raw.BinaryData.raw), raw.Immutable.raw)
+	}
+
+	const pre = `{"metadata":{"name":"clearance-awaiting-approval-sync-0123456789","labels":{"clearance.hangar.io/injected":"wait"},"annotations":{"argocd.argoproj.io/sync-wave":"-1000000001"}},`
+	exact := `"data":{"change":"ch-1","tree":"` + strings.Repeat("c", 64) + `"}`
+	spaces := strings.Repeat(" ", maxShortJSON)
+	objs := listed(t, Resource{Version: "v1", Plural: "configmaps"}, `{"kind":"ConfigMapList","items":[`+pre+exact+`},`+
+		pre+strings.Replace(exact, `,"tree"`, `,`+spaces+`"tree"`, 1)+`},`+ // only its length is wrong
+		pre+exact+`,"binaryData":{"x":"`+strings.Repeat("A", 1<<20)+`"}},`+
+		`{"metadata":{"name":"dashboards"},"data":{"d":"`+strings.Repeat("x", 1<<20)+`"}}]}`)
+	if len(objs) != 4 {
+		t.Fatal(len(objs))
+	}
+	for i, want := range []bool{true, false, false, false} {
+		if got := IsWaitObject(objs[i], testPin); got != want {
+			t.Errorf("object %d: recognised %v, want %v", i, got, want)
+		}
+		if !want && objs[i].Content.Data != nil {
+			t.Errorf("object %d: its data is kept", i)
+		}
 	}
 }

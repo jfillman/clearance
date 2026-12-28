@@ -77,23 +77,41 @@ type Content struct {
 // RawContent is what an object of any kind has in the fields of Content, unparsed: in another kind each can be of any type, and that must
 // fail neither a list nor a review.
 type RawContent struct {
-	Data       json.RawMessage `json:"data"`
-	BinaryData json.RawMessage `json:"binaryData"`
-	Immutable  json.RawMessage `json:"immutable"`
+	Data       shortJSON `json:"data"`
+	BinaryData shortJSON `json:"binaryData"`
+	Immutable  shortJSON `json:"immutable"`
 }
 
-// Of is the content of a ConfigMap with the name of the wait Job's. For any other object, and when a field cannot be read, it is empty, which
-// isWaitData does not recognise.
+// maxShortJSON is far above what the wait's ConfigMap has in a field (under 200 bytes).
+const maxShortJSON = 1 << 10
+
+// shortJSON is a JSON value of at most maxShortJSON bytes. Of a longer one it keeps nothing but that it was too long: a list can have
+// many large ConfigMaps, and the agent has little memory.
+type shortJSON struct {
+	raw     []byte
+	tooLong bool
+}
+
+func (s *shortJSON) UnmarshalJSON(b []byte) error {
+	*s = shortJSON{tooLong: len(b) > maxShortJSON}
+	if !s.tooLong {
+		s.raw = append(s.raw, b...) // b is the decoder's
+	}
+	return nil
+}
+
+// Of is the content of a ConfigMap with the name of the wait Job's. For any other object, and when a field is too long or cannot be read, it is
+// empty, which isWaitData does not recognise.
 func (r RawContent) Of(apiVersion, kind, name string) Content {
 	var c Content
 	if apiVersion != "v1" || kind != "ConfigMap" || !waitname.IsSync(name) {
 		return c
 	}
 	for _, f := range []struct {
-		raw  json.RawMessage
+		from shortJSON
 		into any
 	}{{r.Data, &c.Data}, {r.BinaryData, &c.BinaryData}, {r.Immutable, &c.Immutable}} {
-		if len(f.raw) > 0 && json.Unmarshal(f.raw, f.into) != nil {
+		if f.from.tooLong || len(f.from.raw) > 0 && json.Unmarshal(f.from.raw, f.into) != nil {
 			return Content{}
 		}
 	}

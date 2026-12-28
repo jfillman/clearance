@@ -169,6 +169,16 @@ func TestTheReviewReadsAnObjectWithOtherContent(t *testing.T) {
 	if r := post(t, h, reqFor(wait(false), nil)); !r.Allowed {
 		t.Errorf("the wait's ConfigMap passes: %+v", r)
 	}
+	long := wait(false)
+	long["binaryData"] = map[string]any{"x": strings.Repeat("A", 2<<10)}
+	if r := post(t, h, reqFor(long, nil)); r.Allowed {
+		t.Error("a ConfigMap with the wait's name and a field over the bound passes")
+	}
+	long = wait(false)
+	long["data"] = map[string]any{"change": strings.Repeat("c", 2<<10), "tree": strings.Repeat("c", 64)}
+	if r := post(t, h, reqFor(long, nil)); r.Allowed {
+		t.Error("a ConfigMap with the wait's name and a value over the bound passes")
+	}
 	for _, v := range []any{true, "no"} {
 		if r := post(t, h, reqFor(wait(v), nil)); r.Allowed {
 			t.Errorf("immutable %v passes", v)
