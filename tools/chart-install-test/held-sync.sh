@@ -11,7 +11,8 @@
 #      through. `late` is approved after the last retry: Argo CD does nothing more until somebody syncs by hand;
 #   2. with the second wait Job (the default) the same sync of `moved` waits, and is never refused: a person approves, the agent
 #      grants, the version is applied;
-#   3. `early` gets a new gitops revision: a full sync, held by the hook and let through by the second Job, in Deny;
+#   3. `early` gets a new gitops revision: a full sync, held by the hook and let through by the second Job, in Deny. Then another one, which
+#      replaces the finished Job and changes the ConfigMap;
 #   4. `moved` for the ten minutes after its approval: the first render after it adds the approval's stamp in one sync, without a new
 #      wait. The render has the second Job until the ten minutes are over and not after, and neither starts a sync;
 #   5. `moved` once more at the same revision, whose own change is decided now: the core refuses the registration, nothing is applied;
@@ -100,6 +101,8 @@ for v in two three; do
 done
 { git -C "$gitops" checkout -q -b next main && printf 'version: next\n' > "$gitops/values.yaml" && commit "$gitops" next; } || die "cannot make the next revision"
 next_revision=$(git -C "$gitops" rev-parse HEAD)
+{ git -C "$gitops" checkout -q -b again next && printf 'version: again\n' > "$gitops/values.yaml" && commit "$gitops" again; } || die "cannot make the revision after it"
+again_revision=$(git -C "$gitops" rev-parse HEAD)
 git -C "$charts" checkout -q main && git -C "$gitops" checkout -q main || die "cannot go back to main"
 # Each application follows branches of its own, so that one can move without the others.
 for a in $apps; do git -C "$charts" branch "b-$a" main && git -C "$gitops" branch "b-$a" main || die "cannot make the branches of $a"; done
@@ -234,10 +237,16 @@ kubectl get validatingadmissionpolicybinding "$policy" -o jsonpath='{.spec.valid
 for a in $apps; do kubectl label namespace "held-$a" "$domain/protected=true" > /dev/null || die "cannot label held-$a"; done
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
-kubectl -n clearance port-forward --address 127.0.0.1 svc/clearance-core "$port:8080" > "$work/port-forward.log" 2>&1 &
-forward=$!
-for _ in $(seq 1 30); do curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$port/healthz" 2> /dev/null && break; sleep 1; done
-curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$port/healthz" || die "no way to the core"
+reachable() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$port/healthz" 2> /dev/null; }
+way_to_core() { # the port-forward, started again when it has ended: it ends with one lost connection
+  if reachable; then return 0; fi
+  if [ -n "$forward" ]; then echo "     a new port-forward: $(tail -1 "$work/port-forward.log")"; kill "$forward" 2> /dev/null; wait "$forward" 2> /dev/null; fi
+  kubectl -n clearance port-forward --address 127.0.0.1 svc/clearance-core "$port:8080" > "$work/port-forward.log" 2>&1 &
+  forward=$!
+  for _ in $(seq 1 30); do if reachable; then return 0; fi; sleep 1; done
+  return 1
+}
+way_to_core || die "no way to the core"
 
 # ---- helpers: changes ----------------------------------------------------------------------------------------------------------
 change_id() { # PR HEAD APP: the id that the core gives a change (docs/gate/subjects.md, "The change id")
@@ -256,6 +265,7 @@ person_token() {
 }
 approve() { # CHANGE: the person clears it
   local out
+  way_to_core || { bad "no way to the core, for the approval of $1"; return 1; }
   out=$(curl -sS --max-time 30 -w '\n%{http_code}' -H "Authorization: Bearer $(person_token)" -H 'Content-Type: application/json' \
     -d '{"reason":"held-sync: reviewed"}' "http://127.0.0.1:$port/v1/clearances/$1/clear" 2>&1)
   if [ "${out##*$'\n'}" = 200 ]; then ok "$person approved $1"; else bad "the core did not take the approval of $1: $out"; return 1; fi
@@ -290,12 +300,19 @@ for j in json.load(sys.stdin)["items"]:
     if m["name"].startswith("clearance-awaiting-approval-") and m["name"].startswith("clearance-awaiting-approval-sync-") == (sys.argv[1] == "sync"):
         print("%s uid=%s active=%s succeeded=%s" % (m["name"], m.get("uid", "")[:8], s.get("active", 0), s.get("succeeded", 0)))' "$2"
 }
-refresh() { # APP: a hard refresh, until Argo CD has done it (it takes the annotation off)
-  local end=$((SECONDS + 90))
-  kubectl -n argocd annotate application "$1" argocd.argoproj.io/refresh=hard --overwrite > /dev/null || { bad "$1: cannot ask for a refresh"; return 1; }
-  while [ -n "$(field "$1" '{.metadata.annotations.argocd\.argoproj\.io/refresh}')" ]; do
-    [ "$SECONDS" -lt "$end" ] || { bad "$1: Argo CD did not do the hard refresh in 90s"; return 1; }
-    sleep 1
+refresh() { # APP: a hard refresh, until Argo CD has done it (it takes the annotation off) and has a render, or the plugin's refusal
+  local end=$((SECONDS + 90)) error
+  while :; do
+    kubectl -n argocd annotate application "$1" argocd.argoproj.io/refresh=hard --overwrite > /dev/null || { bad "$1: cannot ask for a refresh"; return 1; }
+    while [ -n "$(field "$1" '{.metadata.annotations.argocd\.argoproj\.io/refresh}')" ]; do
+      [ "$SECONDS" -lt "$end" ] || { bad "$1: Argo CD did not do the hard refresh in 90s"; return 1; }
+      sleep 1
+    done
+    error=$(field "$1" '{.status.conditions[?(@.type=="ComparisonError")].message}')
+    case "$error" in "" | *CMP-REFUSED*) return 0 ;; esac
+    echo "     $1: no render, once more: $error" # as when the new sidecar does not answer yet
+    [ "$SECONDS" -lt "$end" ] || { bad "$1: no render in 90s: $error"; return 1; }
+    sleep 5
   done
 }
 point() { # REPOSITORY APP TO: the branch that the app follows there moves
@@ -472,6 +489,19 @@ point acme/gitops early next; refresh early
 if holds early next hook; then
   partial early && bad "early: a sync of chosen objects, want a full one" || ok "early: a full sync"
   approve "$(change_id 0 "$next_revision" early)" && applied early next && straight early && one_job early
+fi
+# Once more, now over the finished Job and its ConfigMap: in Deny too, the Job is replaced and the ConfigMap gets the next change.
+reads() { kubectl -n held-early get configmaps -o json | python3 -c '
+import json, sys
+print(*[o["data"].get("change") for o in json.load(sys.stdin)["items"] if o["metadata"]["name"].startswith("clearance-awaiting-approval-sync-")])'; }
+again=$(change_id 0 "$again_revision" early)
+finished=$(jobs_of early sync)
+point acme/gitops early again; refresh early
+if holds early again hook && approve "$again" && applied early again; then
+  straight early
+  one_job early
+  [ -n "$finished" ] && [ "$(jobs_of early sync)" != "$finished" ] && ok "early: it is a new Job" || bad "early: the Job was not replaced: before $finished, now $(jobs_of early sync)"
+  [ "$(reads)" = "$again" ] && ok "early: its ConfigMap has the next change" || bad "early: the ConfigMap has $(reads), want $again"
 fi
 
 # ---- 4. ten minutes ------------------------------------------------------------------------------------------------------------------
