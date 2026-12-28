@@ -1,11 +1,9 @@
 package gate_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/packet"
 )
 
@@ -25,6 +23,15 @@ func (s step) deny(id string) {
 	s.t.Helper()
 	s.clock.advance(time.Minute)
 	if _, err := s.svc.Deny(s.ctx, principals["erin"], id, "not today", ""); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// lapse lets the time of every waiting change run out.
+func (s step) lapse() {
+	s.t.Helper()
+	s.clock.advance(30 * 24 * time.Hour)
+	if _, err := s.svc.Expire(s.ctx); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -85,6 +92,24 @@ func TestAPacketsRowHasTheGatesStateAfterAReport(t *testing.T) {
 			s.exception(id)
 			return s.state(id, "denied")
 		}, "exception", 1},
+		{"superseded, exception", func(s step) string {
+			id := s.register("a", "1", replicas)
+			s.register("b", "2", replicas)
+			s.exception(id)
+			return s.state(id, "superseded")
+		}, "expired", 0},
+		{"cleared, superseded, exception", func(s step) string {
+			id := s.register("a", "1", imageBump)
+			s.register("b", "2", replicas)
+			s.exception(id)
+			return s.state(id, "superseded")
+		}, "revoked", 0},
+		{"applied without a clearance, let through in an outage", func(s step) string {
+			id := s.register("a", "1", replicas)
+			s.apply(id, "1")
+			s.degraded("allow", id)
+			return s.state(id, "degraded")
+		}, "applied", 1},
 		{"let through in an outage", func(s step) string {
 			id := s.register("a", "1", replicas)
 			s.degraded("allow", id)
@@ -145,28 +170,62 @@ func TestAPacketsRowHasTheGatesStateAfterAReport(t *testing.T) {
 	}
 }
 
-// Whether a change still waited when an outage let it through can lie before the window.
-func TestAPacketOfAnOutageAfterTheChangesOwnRecords(t *testing.T) {
-	f, _ := withTokens(t)
-	s := step{f, t}
-	waits := s.register("a", "1", replicas)
-	cleared := s.fixture.register(t, "ci", change(map[string]any{"objects": imageBump, "head": strings.Repeat("b", 40), "pr": 99})).ID
-	f.clock.advance(time.Hour)
-	from := f.clock.now()
-	s.degraded("allow", waits)
-	s.degraded("allow", cleared)
-	s.degraded("allow", waits)
-	s.state(waits, "degraded")
-	s.state(cleared, "cleared")
-	f.clock.advance(time.Minute)
-	res, err := packet.Build(f.ctx, f.st, packet.Params{From: from, To: f.clock.now(), Now: f.clock.now(), Version: "test"})
-	if err != nil {
-		t.Fatal(err)
+// The row of a change whose own records are before the window starts at what the gate made of it by then.
+func TestAPacketsRowStartsAtTheGatesState(t *testing.T) {
+	waits := func(s step) string { return s.register("a", "1", replicas) }
+	clears := func(s step) string { return s.register("a", "1", imageBump) }
+	then := func(do func(step) string, after func(step, string)) func(step) string {
+		return func(s step) string {
+			id := do(s)
+			after(s, id)
+			return id
+		}
 	}
-	if got := rowOf(t, res.Packet, waits).State; got != gate.StateDegraded {
-		t.Errorf("the waiting change is %s", got)
-	}
-	if got := rowOf(t, res.Packet, cleared).State; got == gate.StateDegraded {
-		t.Errorf("the cleared change is %s", got)
+	refused := func(s step, id string) { s.refused(id) }
+	exception := func(s step, id string) { s.exception(id) }
+	allowed := func(s step, id string) { s.degraded("allow", id) }
+	for _, tc := range []struct {
+		name   string
+		before func(s step) string
+		in     func(s step, id string)
+		gate   string
+		want   string
+	}{
+		{"waiting, refused attempt", waits, refused, "holding", "holding"},
+		{"waiting, exception", waits, exception, "exception", "exception"},
+		{"waiting, let through in an outage", waits, allowed, "degraded", "degraded"},
+		{"one of two approvals, refused attempt", then(func(s step) string { return s.register("a", "1", secret) },
+			func(s step, id string) { s.clearedBy(s.t, id, "erin") }), refused, "holding", "holding"},
+		{"cleared by a person, refused attempt", then(waits, func(s step, id string) { s.clearedBy(s.t, id, "erin") }), refused, "cleared", "cleared"},
+		{"cleared, refused attempt", clears, refused, "cleared", "cleared"},
+		{"cleared, exception", clears, exception, "exception", "exception"},
+		{"cleared, let through in an outage", clears, allowed, "cleared", "cleared"},
+		{"cleared, held in an outage", clears, func(s step, id string) { s.degraded("deny", id) }, "cleared", "cleared"},
+		{"cleared, superseded", clears, func(s step, id string) { s.register("b", "2", replicas) }, "superseded", "revoked"},
+		{"cleared, applied", clears, func(s step, id string) { s.apply(id, "1") }, "cleared", "applied"},
+		{"applied, refused attempt", then(clears, func(s step, id string) { s.apply(id, "1") }), refused, "cleared", "cleared"},
+		{"denied, exception", then(waits, func(s step, id string) { s.deny(id) }), exception, "denied", "denied"},
+		{"expired, exception", then(waits, func(s step, id string) { s.lapse() }), exception, "expired", "expired"},
+		{"superseded, exception", then(waits, func(s step, id string) { s.register("b", "2", replicas) }), exception, "superseded", "expired"},
+		{"exception, refused attempt", then(clears, exception), refused, "exception", "exception"},
+		{"let through in an outage, exception", then(waits, allowed), exception, "degraded", "degraded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := withTokens(t)
+			s := step{f, t}
+			id := tc.before(s)
+			f.clock.advance(time.Minute)
+			from := f.clock.now()
+			tc.in(s, id)
+			s.state(id, tc.gate)
+			f.clock.advance(time.Minute)
+			res, err := packet.Build(f.ctx, f.st, packet.Params{From: from, To: f.clock.now(), Now: f.clock.now(), Version: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row := rowOf(t, res.Packet, id); row.State != tc.want || row.Request != nil {
+				t.Errorf("the row's state is %s, want %s (request %v)", row.State, tc.want, row.Request)
+			}
+		})
 	}
 }

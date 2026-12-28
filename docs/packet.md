@@ -92,7 +92,7 @@ be writing there.
 
 What memory still grows with:
 
-- **The chain**: 32 bytes a record, and about 64 more for each record a checkpoint covers.
+- **The chain**: 32 bytes a record, about 64 more for each record a checkpoint covers, and about 40 for each change.
 - **The window**: about 9 bytes for each record from its first on, a few small entries for each observation and each
   exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
   CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
@@ -214,10 +214,10 @@ readback checked of the change is [below](#what-the-readback-checked).
 
 #### The state of a change
 
-The state follows the change's records in the window; a change with none of its own there starts at `holding`. `expired` also means
-that a newer change took its place. `degraded` means that a provider let the change through while it could not reach the core
-(`deploy.degraded` with `allow`) and the change still waited: it is no clearance. An exception of kind `attempted-refused` leaves the
-state as it is, because nothing landed, and so does any exception while the state is `denied` or `degraded`.
+A row starts at what the gate had made of the change before the window, and follows the change's records in it. An apply before the window
+is not in the row. `expired` also means that a newer change took its place. `degraded` means that a provider let the change through while
+it could not reach the core (`deploy.degraded` with `allow`) and the change still waited: it is no clearance. An exception of kind
+`attempted-refused` leaves the state as it is, because nothing landed. So does any exception about a change that the gate had already closed, unless the window has an apply of it.
 
 #### An apply outside its clearance
 

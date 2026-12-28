@@ -576,7 +576,7 @@ func (b *builder) changesSection() section {
 			if env == "" {
 				env = str(ch, "env")
 			}
-			c = &Change{ID: key, App: str(r, "app"), Env: env, Place: cluster, State: "holding", FirstTS: b.ts(r)}
+			c = &Change{ID: key, App: str(r, "app"), Env: env, Place: cluster, State: orDefault(b.c.start[key], gate.StateHolding), FirstTS: b.ts(r)}
 			if c.App == "" {
 				c.App = str(ch, "app")
 			}
@@ -608,41 +608,25 @@ func (b *builder) changesSection() section {
 			// The newest record's: a re-registration of a holding change is assessed again.
 			c.ApplyPath = &ApplyPath{Declared: str(ap, "declared"), Status: str(ap, "status")}
 		}
+		c.State = stateAfter(c.State, r)
 		switch tool {
 		case "deploy.request":
 			c.Request = ptr(seqOf(r))
-			if str(r, "decision") == "deny" {
-				c.State = "denied"
-			}
 		case "deploy.clear":
 			if !evidence.ClearEndedWait(r) {
 				break // an approval: its seq is in Seqs, and the change is as it was
 			}
-			c.Clear, c.State = ptr(seqOf(r)), "cleared"
+			c.Clear = ptr(seqOf(r))
 			if cb := str(r, "cleared_by"); cb != "" {
 				c.ClearedBy = cb
 			}
 			c.ClearVerified = verifiedField(r, "decision") && verifiedField(r, "tier")
 			apps.cleared(c, r)
-		case "deploy.deny":
-			c.State = "denied"
 		case "deploy.expire", "deploy.revoke":
 			apps.ended(c, r)
-			// A token revoked or lapsed after the change was applied does not undo what the outcome says.
-			if c.State == "holding" || c.State == "cleared" {
-				c.State = map[string]string{"deploy.expire": "expired", "deploy.revoke": "revoked"}[tool]
-			}
 		case gate.KindException:
 			apps.ended(c, r)
-			// As in the gate: nothing landed after a refused attempt, and a change that was denied, or let through in an outage, stays that.
-			if str(obj(r, "exception"), "kind") != gate.KindAttemptedRefused && c.State != gate.StateDenied && c.State != gate.StateDegraded {
-				c.State = gate.StateException
-			}
 			c.Exceptions = append(c.Exceptions, seqOf(r))
-		case gate.KindDegraded:
-			if b.c.landed[seqOf(r)] {
-				c.State = gate.StateDegraded
-			}
 		case "deploy.outcome":
 			o := b.outcomeOf(r)
 			fail := o.saysFailed()
