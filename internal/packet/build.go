@@ -634,8 +634,15 @@ func (b *builder) changesSection() section {
 			}
 		case gate.KindException:
 			apps.ended(c, r)
-			c.State = "exception"
+			// As in the gate: nothing landed after a refused attempt, and a change that was denied, or let through in an outage, stays that.
+			if str(obj(r, "exception"), "kind") != gate.KindAttemptedRefused && c.State != gate.StateDenied && c.State != gate.StateDegraded {
+				c.State = gate.StateException
+			}
 			c.Exceptions = append(c.Exceptions, seqOf(r))
+		case gate.KindDegraded:
+			if b.c.landed[seqOf(r)] {
+				c.State = gate.StateDegraded
+			}
 		case "deploy.outcome":
 			o := b.outcomeOf(r)
 			fail := o.saysFailed()

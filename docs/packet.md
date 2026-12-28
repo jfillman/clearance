@@ -205,12 +205,19 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 **Changes.** One row per change from its `deploy.*` records: app, environment, cluster or Terraform workspace, the
 subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's variable-set hash), tier, the I-1
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
-`revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
+`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
+
+#### The state of a change
+
+The state follows the change's records in the window; a change with none of its own there starts at `holding`. `expired` also means
+that a newer change took its place. `degraded` means that a provider let the change through while it could not reach the core
+(`deploy.degraded` with `allow`) and the change still waited: it is no clearance. An exception of kind `attempted-refused` leaves the
+state as it is, because nothing landed, and so does any exception while the state is `denied` or `degraded`.
 
 #### An apply outside its clearance
 

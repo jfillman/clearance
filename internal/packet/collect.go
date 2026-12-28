@@ -89,6 +89,8 @@ type chain struct {
 	verdicts                     map[string][]int64 // by scope: the seqs of such records after hi, or before lo
 	waiting                      map[string][]int64 // by change: exceptions and revocations of the window with no later clearance yet
 	recleared                    map[int64]int64    // the exception or revocation -> the first clearance after it
+	holding                      map[string]bool    // the changes that wait, by the gate's records so far
+	landed                       map[int64]bool     // the deploy.degraded of the window that let a change through which waited
 	opens                        map[string]bool    // the break-glass windows opened in the window, by id
 	closes                       map[string]breakglassClose
 	receipts                     []Receipt
@@ -141,7 +143,7 @@ func newChain(p Params) (*chain, error) {
 		kept: map[int64]span{}, asRead: map[int64]span{},
 		health: observe.NewAccumulator(observe.Window{From: p.From, To: p.To}, p.Now), feeds: map[string]*feed{}, scopes: map[string]bool{},
 		assessed: map[int64]int64{}, resolved: map[int64]int64{}, verified: map[int64]int64{}, verdicts: map[string][]int64{},
-		waiting: map[string][]int64{}, recleared: map[int64]int64{}, opens: map[string]bool{}, closes: map[string]breakglassClose{},
+		waiting: map[string][]int64{}, recleared: map[int64]int64{}, holding: map[string]bool{}, landed: map[int64]bool{}, opens: map[string]bool{}, closes: map[string]breakglassClose{},
 		receiptSeen: map[string]bool{}, extra: map[int64]bool{}}
 	for _, t := range []**tempFile{&c.lines, &c.aside, &c.early} {
 		f, err := newTempFile()
@@ -256,6 +258,7 @@ func (c *chain) take(r Record) error {
 		}
 	}
 
+	c.waits(r, seq)
 	look := false
 	switch tool {
 	case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
@@ -336,6 +339,37 @@ func (c *chain) await(r Record, seq int64) {
 	c.waiting[key] = append(c.waiting[key], seq)
 }
 
+// waits follows which changes wait, from the chain's start: a change can wait since before the window when an outage lets it through.
+// It holds no more than the changes that wait at one time.
+func (c *chain) waits(r Record, seq int64) {
+	id := str(obj(r, "change"), "id")
+	if id == "" || str(r, "boundary") != "deployment" || evidence.StandingOf(r) != evidence.ReportCounts {
+		return
+	}
+	switch str(r, "tool") {
+	case "deploy.request", "deploy.clear":
+		if str(obj(r, "change"), "state") == gate.StateHolding {
+			c.holding[id] = true
+			return
+		}
+	case "deploy.deny", "deploy.expire":
+	case gate.KindException:
+		if str(obj(r, "exception"), "kind") == gate.KindAttemptedRefused {
+			return
+		}
+	case gate.KindDegraded:
+		if str(r, "decision") != "allow" {
+			return
+		}
+		if c.holding[id] && c.inWindow(str(r, "ts")) {
+			c.landed[seq] = true
+		}
+	default:
+		return
+	}
+	delete(c.holding, id)
+}
+
 // verdict notes an assessment, resolution or verification of a record of the window.
 func (c *chain) verdict(r Record, seq, about int64) {
 	switch str(r, "tool") {
@@ -390,7 +424,7 @@ func (c *chain) healthRecord(r Record, seq int64, ts string, raw []byte) {
 
 // settle decides what was left open until the whole chain was read.
 func (c *chain) settle() error {
-	c.waiting = nil
+	c.waiting, c.holding = nil, nil
 	used := map[string]bool{} // the keys the receipts were signed with
 	for _, r := range c.receipts {
 		used[r.Recipient+"\x00"+r.KeyID] = true
