@@ -328,13 +328,13 @@ trust for that cluster. If an agent's lists were refused until now, they are acc
     ```shell
     clearance evidence --tool deploy.outcome --since 720h --all -o json |
       jq -r '(.items[] | [.caller.provider, .caller.principal, (.destination.cluster // "no cluster")] | @tsv),
-             (if .next then "NOT ALL: there are older records" else empty end)' | sort | uniq -c
+             (if .next then "NOT ALL: there are records older than \(.items | map(.ts) | min)" else empty end)' | sort | uniq -c
     ```
 
     Each line is a provider, its principal and a cluster. A line without a provider is a Terraform outcome that the core wrote: leave
    it out. The command reads the
-   newest 2,000 records at most. If the list has the line `NOT ALL`, read the older ones too, with `--until` and the time of the oldest record
-   you have seen. Add a sender that you know of and that reported nothing in that time.
+   newest 2,000 records at most. If the list has the line `NOT ALL`, run the command again with `--until` and the time in that line, until
+   the line is gone. Add a sender that you know of and that reported nothing in that time.
 
 2. **Write the entries**, `<principal>=<cluster>`, both exactly as the list shows them. An entry must match one of the
    provider's `principals`, or the core does not start. Write the whole principal and not a `*`: a pattern that matches another cluster's
@@ -403,7 +403,8 @@ trust for that cluster. If an agent's lists were refused until now, they are acc
       the reason. Agents of any release then ignore the exemption: the Application is gated, also one that was released under an
       exemption before the upgrade. The agent reports `gate exemptions ignored: the core refuses the record` once and asks
       again every 5 minutes, so the exemption works again soon after you add the entry.
-- **On a cluster that nobody's entries name**, the report counts as before, and the core warns at each start.
+- **On a cluster that nobody's entries name**, the report of a sender whose provider has no entries counts as before, and the core warns at
+  each start. A provider that has entries counts only for the clusters they name, so its report for any other cluster does not count.
 
 To repair it, add the entry, then sync the application again: the core does not act later on a report it has already recorded. A sender of
 your own can instead send the report again, with the same `source.event_id` or a new one: the ignored report does not make it a
@@ -419,8 +420,8 @@ where it would have been `met` or `met-with-exceptions`
 ([which ones](https://docs.clearancehq.dev/packet.md#reports-that-are-not-counted)), and an empty exceptions list is not called clean. The AWS detector does not take a report for another's cluster as the explanation of a state write. `clearance verify` of
 an older release accepts such a packet and does not mention the list.
 
-**An assurance statement does not show these reports.** Such a report is in no count of exceptions and in no blind window of a
-[statement](https://docs.clearancehq.dev/statement.md). Look at `reports_not_counted` in the packet before you cut one: with a report listed, a statement that says
+**An assurance statement does not show a report whose sender may not speak for the cluster.** It is in no count of exceptions and in no
+blind window of a [statement](https://docs.clearancehq.dev/statement.md). Look at `reports_not_counted` in the packet before you cut one: with such a report listed, a statement that says
 0 exceptions does not mean that none was reported. So give the agent its `protection` entry **before** the upgrade: a record written without
 it stays as it is, also after you add the entry.
 
@@ -439,7 +440,9 @@ are the same, both verify, and the reason is in the `unattached` member of the r
 - **The counter** `clearance_reports_not_acted_on_total` (with `core.metricsListen` set) has no line with a `source`. If it has one, `source`
   is the provider and `reason` says why: `cluster` is a missing entry, `destination` is a report about another target than its change's.
   The log names the principal, at most once an hour. **Look again a day after the upgrade**, when each sender has reported: the counter
-  starts at zero with each start of the core, and the harm of a missing entry comes only after 7 days.
+  starts at zero with each start of the core. A repeat of an event that is already recorded is not counted, so an empty counter
+  after a restart clears nobody: also look in the evidence since the upgrade for records with `unattached`. Do not wait for harm to show: a missing entry stops exceptions and
+  exemptions at once, and only the token and the grant of a running version end later, 7 days after the clear by default.
 - **One deployment on each cluster**: `clearance changes show <id>` shows its outcome.
 
 **Rollback** is open. An older core acts on every report again.

@@ -55,6 +55,9 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 func SafeLoadStream(text string) ([]any, error) { return loadStream(text, nil) }
 
 func loadStream(text string, b *Budget) ([]any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	c := &constructor{max: MaxNodes, budget: b}
 	return loadAll(text, func() *constructor { return c })
 }
@@ -110,10 +113,32 @@ func loadAll(text string, next func() *constructor) ([]any, error) {
 	}
 }
 
+// maxMarks bounds the characters of a text that can separate two values. It is far over MaxNodes, because they are also in
+// strings and comments, and it is checked first, because the parser reads a whole document before its nodes are counted.
+const maxMarks = 5 * MaxNodes
+
+// marks are the line breaks of YAML 1.1, the marks of flow lists and maps, and the list and key marks that can follow one
+// another on a line.
+var marks = []string{"\n", "\r", "\u0085", "\u2028", "\u2029", ",", ":", "[", "{", "- ", "-\t", "? ", "?\t"}
+
+func dense(text string) error {
+	n := -strings.Count(text, "\r\n") // one line break, not two
+	for _, mark := range marks {
+		n += strings.Count(text, mark)
+	}
+	if n > maxMarks {
+		return &ValueError{Msg: "document too large"}
+	}
+	return nil
+}
+
 // SafeLoad is yaml.safe_load(text).
 func SafeLoad(text string) (any, error) { return load(text, nil) }
 
 func load(text string, b *Budget) (any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -333,6 +358,15 @@ func resolve(v string) string {
 }
 
 func (c *constructor) scalar(n *yaml.Node) (any, error) {
+	// Reading a value, hashing it as a key and comparing it take time with its length, and an alias or a merge key repeats
+	// all three, so the length counts too.
+	size := len(n.Value) / 64
+	if c.nodes += size; c.nodes > c.max {
+		return nil, &ValueError{Msg: "document too large"}
+	}
+	if err := c.spend(size); err != nil {
+		return nil, err
+	}
 	tag := "!!str"
 	switch {
 	case tagged(n):
@@ -367,6 +401,11 @@ func (c *constructor) scalar(n *yaml.Node) (any, error) {
 	return nil, unsupportedTag(n)
 }
 
+// maxDigits is Python's own limit (sys.int_info.default_max_str_digits): int() refuses a longer decimal number with a
+// ValueError, and str() a longer number of any kind, because both take time with the square of the length. Here it holds
+// for the text of every integer.
+const maxDigits = 4300
+
 func constructInt(raw string) (any, error) {
 	v := strings.ReplaceAll(raw, "_", "")
 	sign := int64(1)
@@ -375,6 +414,9 @@ func constructInt(raw string) (any, error) {
 	}
 	if v != "" && (v[0] == '-' || v[0] == '+') {
 		v = v[1:]
+	}
+	if len(v) > maxDigits {
+		return nil, &ValueError{Msg: "integer with too many digits"}
 	}
 	b := new(big.Int)
 	ok := true
@@ -388,16 +430,12 @@ func constructInt(raw string) (any, error) {
 	case v != "" && v[0] == '0':
 		_, ok = b.SetString(v, 8)
 	case strings.Contains(v, ":"):
-		parts := strings.Split(v, ":")
-		base := big.NewInt(1)
-		for i := len(parts) - 1; i >= 0; i-- {
-			d, good := new(big.Int).SetString(parts[i], 10)
-			if !good {
-				ok = false
+		sixty, d := big.NewInt(60), new(big.Int)
+		for part := range strings.SplitSeq(v, ":") {
+			if _, ok = d.SetString(part, 10); !ok {
 				break
 			}
-			b.Add(b, d.Mul(d, base))
-			base = new(big.Int).Mul(base, big.NewInt(60))
+			b.Add(b.Mul(b, sixty), d)
 		}
 	default:
 		_, ok = b.SetString(v, 10)

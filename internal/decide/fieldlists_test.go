@@ -204,6 +204,40 @@ func TestFilesOfACallShareABudget(t *testing.T) {
 	}
 }
 
+// The name of a field repeats the keys above it, so a short text can stand for very long names: they have a bound of their own.
+func TestFieldListsBoundTheNamesOfFields(t *testing.T) {
+	e := engine(t)
+	under := func(keys int, text string) string {
+		var b strings.Builder
+		for i := range keys {
+			b.WriteString(strings.Repeat(" ", i) + strings.Repeat("k", 1000) + ":\n")
+		}
+		for l := range strings.Lines(text) {
+			b.WriteString(strings.Repeat(" ", keys) + l)
+		}
+		return b.String()
+	}
+	other := strings.ReplaceAll(aliased, "1", "2")
+	for name, l := range map[string]struct{ deny, allow []string }{"deny": {host, nil}, "allow": {nil, []string{"/x"}}} {
+		if r := fieldListCall(t, e, l.deny, l.allow, values(under(20, aliased), under(20, other))); r.Decision || r.Context.Rule != "R000" {
+			t.Errorf("%s list, long names: allowed %v by %q", name, r.Decision, r.Context.Rule)
+		}
+		if r := fieldListCall(t, e, l.deny, l.allow, values("", under(20, aliased))); name == "deny" && r.Context.Rule != "R000" {
+			t.Errorf("%s list, long names in a new file: %q", name, r.Context.Rule)
+		}
+	}
+	// A large ordinary file in which every value changes.
+	var before, after strings.Builder
+	for i := range 15000 {
+		n := strconv.Itoa(i)
+		before.WriteString("service-" + n + ": {image: {repository: registry.example.com/app, tag: v1}, replicas: 1}\n")
+		after.WriteString("service-" + n + ": {image: {repository: registry.example.com/web, tag: v2}, replicas: 2}\n")
+	}
+	if r := fieldListCall(t, e, host, []string{"/*"}, values(before.String(), after.String())); !r.Decision {
+		t.Errorf("a large ordinary file: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+}
+
 // The corpus' calls that a field list refuses carry the count that this engine makes of their files.
 func TestCorpusFieldViolations(t *testing.T) {
 	data, err := os.ReadFile("../../testdata/golden/corpus.jsonl")

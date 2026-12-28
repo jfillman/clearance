@@ -13,6 +13,104 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-28
+
+### Breaking
+
+- For an agent with a field list (`repos.fieldAllow`, `repos.fieldDeny` or `vocabulary.baselineDenyFields`), every YAML or JSON file
+  in a pull request call now needs `before`: the file's current content, or an empty text for a new file. A file that cannot be
+  compared is refused with `R020`, Helm templates included, and a denied field also counts when it comes or goes with the part
+  around it. A policy bundle's `documents` need `before` too, and refuse a file with an `op`: send its whole new content. Have your
+  agents send `before` before you upgrade
+  ([upgrade note](docs/upgrade/notes-by-release.md#field-lists)).
+
+- A provider's report about a change counts only when the provider may speak for the change's cluster (its `protection` entries) and
+  the report's destination is the change's own. **Before the upgrade:** give every provider that reports for a cluster an entry for
+  it. Any other `deploy.outcome`, `deploy.exception` or `deploy.degraded` is recorded with `unattached` and the reason, and does not
+  change the change it names. One from a sender that may not speak for the cluster changes nothing at all; one about another
+  destination still counts for that destination. A provider without `protection` entries still counts for clusters that no
+  provider's entries name. A gate exemption asked for another cluster is answered 403. Evidence packets list such reports under
+  `reports_not_counted`, and neither the row of the change they name nor a Map count reflects them. **A packet made again for an old
+  period can differ from the earlier one:** releases before 0.80.0 let a `deploy.outcome` that the core had not attached (a change
+  of another destination, one it did not know, a malformed id, a Terraform plan) set the row of the change it named. It now has a
+  row of its own, and assertion results can differ with it. The records and the chain are the same in both packets, and both verify.
+  New metric: `clearance_reports_not_acted_on_total`.
+  **A new value in evidence records:** a `deploy.exception` or `deploy.degraded` that names a change the core does not know now has
+  `unattached: no such change: ...`, as a `deploy.outcome` has had. What the core does with it is the same.
+  See [the upgrade note](docs/upgrade/notes-by-release.md#reports-own-cluster).
+
+### Added
+
+- The core measures how much evidence it is sent, and refuses nothing for its size. New metrics: `clearance_record_size_bytes`,
+  `clearance_sender_hour_size_bytes`, `clearance_sender_hour_untracked_total` and `clearance_change_size_bytes`. When one record
+  is over 1 MiB, or all records of one signed-in caller in an hour are over 64 MiB, the core logs a line that names the sender,
+  the kind of record and the size. `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES` and `CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES` (chart
+  `core.evidenceWarn.recordBytes` and `.senderHourBytes`) change the two sizes; `0` turns each off.
+
+- `CLEARANCE_SYNC_REGISTRARS` (chart `sync.receive.registrars`, beta, empty by default): principal globs that may register mirrored
+  streams (`PUT /v1/sync/streams/{id}`) without being an admin. The list gives no other route. A registrar can still name itself a
+  reader or a writer of any stream and take out its sender: [registrars](docs/sync/routes.md#registrars). Only the description of
+  `streamRegistration` in `sync.schema.json` changes.
+
+- **`clearance web` embeds clearance-ui 0.6.1** (before: 0.5.0). No API, chart value or flag changes.
+  - A change's detail says at an approval when Clearance could not compare the approver's name with the names behind the
+    change, in the words of `clearance changes show`.
+  - The Coverage page shows the observed scopes of the last 30 days and the number of open exceptions. Both said "not found"
+    or "?" before. A Clearance admin can now resolve an exception there; everybody else reads it, as before, and the core
+    still decides who may resolve one.
+  - A change's detail names the delegate that passed an approval on, for example "via chat/slack". It said "via Tower" for
+    every delegate.
+
+### Changed
+
+- The plugin and the chart install are tested with Argo CD 3.4.19, 3.5.13 and 3.6.7, and the kind quickstart and the
+  follow-along install 3.6.7. Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6. These patches fix two
+  critical faults of Argo CD
+  ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw),
+  [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)).
+
+- Docs: the example values files for Argo CD, OpenShift and the follow-along use the setting names of 0.79.0, such as
+  `token.signingKey` and `gate.outsideGroups`. They need chart 0.79.0 or newer; a file with the old names keeps working.
+
+- Docs: `clearance-cmp doctor` has a page of its own, `install-argocd-plugin/doctor.md`. It was the last section of the
+  plugin's sidecar page. Links to the old section open the new page.
+
+### Fixed
+
+- The App's deployment protection rule, for a commit with several changes ([docs/provenance-app.md](docs/provenance-app.md)):
+  - An approval that GitHub did not take at once, and that stands on more changes when it is sent again, has a `deploy.answer`
+    record on each of them, and its comment names them all.
+  - A waiting run is rejected as soon as the change that its commit is answered from under another commit is denied, expires or
+    is superseded, and as soon as its commit is registered for a change that has ended. Before, it was rejected once its own
+    change was decided.
+
+- `clearance gate hold`, `gate release`, `gate run`, `hold`, `release` and `register` say why a required clearance token is missing, and what to
+  do: the core signs no tokens, or the clearance has ended (7 days after the change was cleared by default, 24 hours for a Terraform plan)
+  and needs a new commit, or a new plan. Before, no message named an ended clearance. The refusal and its exit code are the
+  same. The Argo CD wait Job's message and the page of `CMP-REFUSED-TOKEN` name an ended clearance too.
+
+- An evidence packet names the tree that was cleared. When a waiting change was registered again with another tree, the packet kept
+  the first one, and `clearance verify` could then fail a good attestation of the cleared tree. The evidence chain was right. A packet
+  made before this fix keeps the wrong tree until it is made again from the chain. The fix holds for records that the core wrote in
+  0.27.0 or later: that is the first release whose records name the core as their provider. A change that still waits after it
+  took another tree shows the earlier one until the gate writes its next record about it, such as its clear or its denial.
+
+- A version that an application already runs is no longer held for approval again when the main branch moves more than 7 days after it was
+  cleared and its manifests stay the same. The commit is answered with the change that cleared the version, for as long as that
+  version runs. A change that was cleared late in its hold now counts for a pushed commit for its full 7 days after the clear, and the
+  App's deployment protection rule uses the same moment.
+
+- A YAML text whose merge keys (`<<`) repeat mappings more often than the document limit allows is refused like any other text
+  over that limit, and so is a comparison whose field names together pass a limit.
+
+### Security
+
+- Before this release, a PreSync hook of the application (also Helm's `pre-install` and `pre-upgrade` hooks) could run while its change
+  was still held for approval, unless the admission policy refused the hook. The Argo CD plugin's wait Job is now in the first sync wave,
+  `-1000000000`, so the application's own PreSync hooks start after it has ended. Upgrade the plugin image; the agent chart needs no
+  change. If a PreSync hook of the application creates something that the wait Job needs (its CA ConfigMap, a NetworkPolicy, the pull
+  secret of its image), create that before the sync instead.
+
 ## [0.79.0] - 2026-12-26
 
 ### Breaking

@@ -231,6 +231,7 @@ func (e *engine) fileFieldViolations(ctx context.Context, budget *pyyaml.Budget,
 		return 0, nil
 	}
 	total := 0
+	room := scope.NewRoom()
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
@@ -261,9 +262,17 @@ func (e *engine) fileFieldViolations(ctx context.Context, budget *pyyaml.Budget,
 			if a == nil {
 				a = emptyLike(b)
 			}
-			total += e.globs.DeniedChanges(b, a, deny)
+			n, err := e.globs.DeniedChanges(b, a, deny, room)
+			if err != nil {
+				return 0, &EvalError{Class: ErrClassValue, Err: err}
+			}
+			total += n
 			if len(allow) > 0 && (strict || okBefore && container(documentAt(before, i)) && container(a)) {
-				total += e.globs.FieldOutsideAllow(scope.DiffPointers(b, a), allow)
+				changed, err := scope.DiffPointers(b, a, room)
+				if err != nil {
+					return 0, &EvalError{Class: ErrClassValue, Err: err}
+				}
+				total += e.globs.FieldOutsideAllow(changed, allow)
 			}
 		}
 	}

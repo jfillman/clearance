@@ -62,6 +62,19 @@ required check); a branch that conflicts gets one comment and the `needs-rebase`
 conflict is gone. To keep a pull request out of
 it, turn auto-merge off.
 
+## Using AI tools
+
+Help from AI tools is welcome here; the maintainers use them too. The same rules hold for every contributor:
+
+- **Say so.** Name the tool in the pull request description or in a commit trailer such as `Co-Authored-By`.
+- **Understand it.** The person who opens the pull request understands the change, can explain it, and is responsible
+  for it, the answers to the review included.
+- **Sign off yourself.** The `Signed-off-by` line is a person's statement, so it carries your name, not a tool's.
+- **Run the checks** your change touches, and say in the pull request which ones ran, which you skipped and which fail.
+- **Keep it targeted.** One pull request solves one real problem. Bulk or untargeted pull requests are closed.
+- **Report a suspected vulnerability privately,** as [SECURITY.md](SECURITY.md) says, never in a public issue. Confirm
+  a tool's finding yourself first.
+
 ## A new setting in the Clearance chart
 
 The docs list every setting of `charts/clearance`, and the docs check fails until a new one is described:

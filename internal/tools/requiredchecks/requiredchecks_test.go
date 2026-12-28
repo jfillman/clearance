@@ -140,7 +140,7 @@ func TestEachRequiredCheckIsOneJob(t *testing.T) {
 // The two pages that name the required checks name all of them.
 func TestThePagesNameEveryRequiredCheck(t *testing.T) {
 	for file, part := range map[string]*regexp.Regexp{
-		"CLAUDE.md":     regexp.MustCompile("(?s)Required checks on `main`.*?\n\n"),
+		"AGENTS.md":     regexp.MustCompile("(?s)Required checks on `main`.*?\n\n"),
 		"GOVERNANCE.md": regexp.MustCompile("(?s)## How changes are made.*?\n## "),
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, file))
