@@ -484,7 +484,7 @@ func testEventRecord(t *testing.T, open Opener) {
 		"another id":     {prov, "observation", "cloudtrail", "e-9", "-"},
 		"another prov":   {"someone-else", "observation", "cloudtrail", "e-1", "-"},
 	} {
-		got, err := s.EventRecord(bg, c.prov, c.kind, c.src, c.id)
+		got, err := s.EventRecord(bg, c.prov, c.kind, c.src, c.id, false)
 		switch {
 		case c.want == "-" && !errors.Is(err, store.ErrNotFound):
 			t.Errorf("%s: %v, %v", name, got, err)
@@ -495,15 +495,48 @@ func testEventRecord(t *testing.T, open Opener) {
 			t.Errorf("%s: found seq %v", name, got["seq"])
 		}
 	}
+	// A report from outside its cluster and the real one with the same event id never stand in for each other, whichever came first;
+	// a report that is unattached for another reason is one that counts here.
+	report := func(id, unattached string) store.Event {
+		e := ev("deploy.outcome", "agent", id)
+		if unattached != "" {
+			e["unattached"] = unattached
+		}
+		return e
+	}
+	const outside = evidence.NotTheSendersCluster + "recorded, not acted on"
+	for name, order := range map[string][]string{"outside first": {outside, ""}, "real first": {"", outside},
+		"other reason": {outside, "no such change: the outcome is recorded, not attached"}} {
+		id := strings.ReplaceAll(name, " ", "-")
+		var want [2]any // the real one's hash, the outside one's
+		for _, why := range order {
+			rec := appendOne(t, s, report(id, why))
+			appendOne(t, s, report(id, why)) // a later one with the same reason is not the answer
+			if why == outside {
+				want[1] = rec["hash"]
+			} else {
+				want[0] = rec["hash"]
+			}
+		}
+		for i, from := range []bool{false, true} {
+			if got, err := s.EventRecord(bg, prov, "deploy.outcome", "agent", id, from); err != nil || got["hash"] != want[i] {
+				t.Errorf("%s, outside %v: seq %v, %v", name, from, got["seq"], err)
+			}
+		}
+	}
+	appendOne(t, s, report("alone", outside))
+	if got, err := s.EventRecord(bg, prov, "deploy.outcome", "agent", "alone", false); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a report from outside its cluster answers for the real one: %v, %v", got["seq"], err)
+	}
 	// inside a transaction, its own writes are seen
 	if err := s.Atomic(bg, func(tx store.Tx) error {
-		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3"); !errors.Is(err, store.ErrNotFound) {
+		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3", false); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("before: %v", err)
 		}
 		if _, err := tx.Append(bg, ev("observation", "cloudtrail", "e-3"), Writer); err != nil {
 			return err
 		}
-		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3"); err != nil {
+		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3", false); err != nil {
 			t.Errorf("after: %v", err)
 		}
 		return nil

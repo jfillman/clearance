@@ -546,6 +546,67 @@ func Project(r map[string]any) map[string]any {
 	return out
 }
 
+// Unattached is the member of a provider's report that says why the core changed nothing for it. A provider cannot send it.
+const Unattached = "unattached"
+
+// The reasons in Unattached. A record keeps the words it was written with, so these do not change; a new reason needs a line in
+// StandingOf, and until it has one a report with it counts for nothing.
+const (
+	// NotTheSendersCluster begins the reason of a report whose sender may not speak for its cluster (internal/server).
+	NotTheSendersCluster = "not the sender's cluster: "
+	// NotTheChangesDestination is in the reason of a report that names a change of another destination or app.
+	NotTheChangesDestination = "destination or app is not the change's"
+	UnattachedMalformedID    = "malformed change id: the outcome is recorded, not attached"
+	UnattachedNoChange       = "no such change: the outcome is recorded, not attached"
+	// UnattachedReportNoChange is an exception's or an outage's, which says UnattachedNoChange of an outcome.
+	UnattachedReportNoChange = "no such change: the report is recorded, and is about its own destination only"
+	UnattachedPlan           = "terraform-plan outcomes go through POST /v1/clearances/{id}/outcome: the outcome is recorded, not attached"
+	// UnattachedState and UnattachedNotCleared are around the state of a change that takes no outcome.
+	UnattachedState      = "the change is "
+	UnattachedNotCleared = ", not cleared: the outcome is recorded, not attached"
+)
+
+// Standing is what a reader of the chain may take from a provider's report.
+type Standing int
+
+const (
+	// ReportCounts: it was made by somebody who may speak for its destination, and that is the destination of the change it names
+	// (or it names none).
+	ReportCounts Standing = iota
+	// ReportNotItsChange: nothing it says is about the change it names. What it says of its own destination stands.
+	ReportNotItsChange
+	// ReportNotCounted: it is evidence of what was sent, and nothing else.
+	ReportNotCounted
+)
+
+// StandingOf is r's Standing, by its Unattached reason. A reason it does not know is ReportNotCounted.
+func StandingOf(r map[string]any) Standing {
+	v := r[Unattached]
+	if v == nil {
+		return ReportCounts
+	}
+	why, _ := v.(string)
+	switch {
+	case strings.HasPrefix(why, UnattachedState) && strings.HasSuffix(why, UnattachedNotCleared):
+		// The destination is the change's (it is compared first): an apply of a change that was not cleared, which must be seen.
+		return ReportCounts
+	case why == UnattachedMalformedID, // names no change
+		why == UnattachedNoChange, // a change with this id may be registered later, elsewhere
+		why == UnattachedReportNoChange,
+		why == UnattachedPlan, // the sender's destination was not compared with the plan's
+		strings.HasPrefix(why, "the outcome's "+NotTheChangesDestination),
+		strings.HasPrefix(why, "the report's "+NotTheChangesDestination):
+		return ReportNotItsChange
+	}
+	return ReportNotCounted
+}
+
+// FromAnotherCluster is whether r is a claim about a cluster by somebody who may not make it (NotTheSendersCluster).
+func FromAnotherCluster(r map[string]any) bool {
+	why, _ := r[Unattached].(string)
+	return strings.HasPrefix(why, NotTheSendersCluster)
+}
+
 // Stored is Project's inverse for a hash check: the record without the read-side annotations and projected
 // fields (audit.py stored).
 func Stored(r map[string]any) map[string]any {

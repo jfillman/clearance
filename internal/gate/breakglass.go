@@ -365,9 +365,10 @@ func (s *Service) OpenBreakglassWindows(ctx context.Context, cluster string) ([]
 // windowTools are the deployment records reconciliation lists.
 var windowTools = map[string]bool{KindException: true, KindDegraded: true, "deploy.outcome": true, "deploy.clear": true}
 
-// inWindow says whether a record is about b's environment (and app, when b names one).
+// inWindow says whether a record is about b's environment (and app, when b names one). A report by a sender that may not speak
+// for the cluster is not; one that is unattached for another reason (an outcome of a change that is not cleared) is.
 func inWindow(r store.Record, b *Breakglass) bool {
-	if r["boundary"] != "deployment" || !windowTools[fmt.Sprint(r["tool"])] {
+	if r["boundary"] != "deployment" || !windowTools[fmt.Sprint(r["tool"])] || evidence.FromAnotherCluster(r) {
 		return false
 	}
 	cluster, env := "", ""

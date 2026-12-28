@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/targets"
@@ -558,5 +559,82 @@ func TestMapObserverSourceMatchesTheRecordsSourceName(t *testing.T) {
 		if !found {
 			t.Fatalf("the attention item names the mismatch: %v", kinds(m)["blind-observer"])
 		}
+	})
+}
+
+// Reports that do not count for the change they name do not move the Map: its counts and lanes are those of a world without them. A
+// target's detail lists them with the reason. A report from the change's own destination counts.
+func TestMapDoesNotCountAReportThatIsNotTheChanges(t *testing.T) {
+	report := func(tool, why, cluster, env string) store.Event {
+		return deploy("2026-11-10T09:50:00Z", tool, "gate-api", "c-1", "deny", map[string]any{"_provider": "argo-gate", "unattached": why, "matched": true,
+			"coverage": "out-of-band-detected", "outcome": map[string]any{"applied": true},
+			"destination": map[string]any{"cluster": cluster, "environment": env}})
+	}
+	view := func(t *testing.T, h *harness) (string, []any) {
+		d := h.ok("/v1/map?target=gate-api-prod", "audit")
+		m := h.ok("/v1/map", "audit")
+		for _, x := range sub(m, "registry")["sources"].([]any) {
+			delete(x.(map[string]any), "updated_at") // on Postgres, when the test wrote it
+		}
+		b, err := json.Marshal([]any{m, sub(d, "nodes"), d["edges"], sub(d, "target")["changes"]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b), sub(d, "target")["evidence"].([]any)
+	}
+	with := func(why, cluster, env string) world {
+		w := mapWorld()
+		w.events = append(w.events, report("deploy.outcome", why, cluster, env), report("deploy.exception", why, cluster, env),
+			report("deploy.degraded", why, cluster, env))
+		return w
+	}
+	plain := map[string]string{} // by backend
+	backend := func(t *testing.T) string { return t.Name()[strings.LastIndex(t.Name(), "/")+1:] }
+	t.Run("without", func(t *testing.T) {
+		mapEach(t, mapWorld(), func(t *testing.T, h *harness) { plain[backend(t)], _ = view(t, h) })
+	})
+	outside := func(t *testing.T, h *harness) {
+		got, evidence := view(t, h)
+		if want := plain[backend(t)]; want == "" || got != want {
+			t.Errorf("the Map moved:\n%s\n%s", want, got)
+		}
+		marked := 0
+		for _, x := range evidence {
+			if x.(map[string]any)["unattached"] != nil {
+				marked++
+			}
+		}
+		if marked != 2 { // the outcome and the exception
+			t.Errorf("%d marked records on the target's detail, want 2: %v", marked, evidence)
+		}
+	}
+	for name, why := range map[string]string{
+		"another cluster":            evidence.NotTheSendersCluster + "recorded, not acted on",
+		"another destination":        "the outcome's " + evidence.NotTheChangesDestination + " (hangar-prod/prod, gate-api): the outcome is recorded, not attached",
+		"no such change":             evidence.UnattachedNoChange,
+		"a report of no such change": evidence.UnattachedReportNoChange,
+		"a malformed id":             evidence.UnattachedMalformedID,
+		"a plan":                     evidence.UnattachedPlan,
+		"a later reason":             "a reason that a later core writes",
+	} {
+		t.Run(name, func(t *testing.T) { mapEach(t, with(why, "hangar-dev", "dev"), outside) })
+	}
+	t.Run("its own destination, not cleared", func(t *testing.T) {
+		mapEach(t, with(evidence.UnattachedState+"holding"+evidence.UnattachedNotCleared, "hangar-prod", "prod"), func(t *testing.T, h *harness) {
+			if got, _ := view(t, h); plain[backend(t)] == "" || got == plain[backend(t)] {
+				t.Error("a report from the change's own destination is no longer counted")
+			}
+		})
+	})
+	t.Run("its own destination, cleared", func(t *testing.T) {
+		w := mapWorld()
+		e := report("deploy.outcome", "", "hangar-prod", "prod")
+		delete(e, "unattached")
+		w.events = append(w.events, e)
+		mapEach(t, w, func(t *testing.T, h *harness) {
+			if got, _ := view(t, h); plain[backend(t)] == "" || got == plain[backend(t)] {
+				t.Error("the change's own outcome is not counted")
+			}
+		})
 	})
 }

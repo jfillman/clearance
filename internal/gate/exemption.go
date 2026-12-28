@@ -125,26 +125,34 @@ func checkExemption(ev store.Event, x map[string]any) error {
 	return nil
 }
 
+func isExemption(ev store.Event) bool {
+	x, _ := ev["exception"].(map[string]any)
+	return ev["tool"] == KindException && x["kind"] == KindGateExemption
+}
+
+// AsksExemption is whether ev is an exemption that the core's answer 200 would grant or keep: one that says it ended, or was
+// refused, asks for nothing.
+func AsksExemption(ev store.Event) bool {
+	x, _ := ev["exception"].(map[string]any)
+	m, _ := x["exemption"].(map[string]any)
+	return isExemption(ev) && m["state"] != ExemptionExpired && m["state"] != ExemptionStateRefused
+}
+
 // DecideExemption is the core's decision on a gate exemption, nil for any other record: an exemption that would
 // release an Application (requested, active, expiring) is refused when CLEARANCE_PROTECTED_ENVIRONMENTS protects its
 // environment, or when it runs past MaxExemptionDays from now. The record is checked first (CheckReport); a malformed
 // one is a *BadReport.
 func (s *Service) DecideExemption(ev store.Event) error {
-	if ev["tool"] != KindException {
-		return nil
-	}
-	x, _ := ev["exception"].(map[string]any)
-	if x["kind"] != KindGateExemption {
+	if !isExemption(ev) {
 		return nil
 	}
 	if err := CheckReport(ev, s.now()); err != nil {
 		return err
 	}
-	m := x["exemption"].(map[string]any)
-	switch m["state"] {
-	case ExemptionExpired, ExemptionStateRefused:
+	if !AsksExemption(ev) {
 		return nil
 	}
+	m := ev["exception"].(map[string]any)["exemption"].(map[string]any)
 	cluster, env, _ := where(ev)
 	if s.StaticProtects(cluster, env) {
 		return &ExemptionRefused{"static", fmt.Sprintf("%s/%s is protected by CLEARANCE_PROTECTED_ENVIRONMENTS, which no "+

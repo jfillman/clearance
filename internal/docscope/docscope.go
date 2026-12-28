@@ -259,6 +259,67 @@ var (
 	errOverflow = &pyErr{"OverflowError"}
 )
 
+// room bounds the names of fields that a call's files build here, and the text of the findings, which repeats them.
+type room struct{ *scope.Room }
+
+func (r room) take(n int) error {
+	if err := r.Take(n); err != nil {
+		return &pyyaml.ValueError{Msg: err.Error()}
+	}
+	return nil
+}
+
+func (r room) pointer(prefix string, k any) (string, error) {
+	p, err := r.Pointer(prefix, esc(k))
+	if err != nil {
+		return "", &pyyaml.ValueError{Msg: err.Error()}
+	}
+	return p, nil
+}
+
+// copies is how often the text of a finding is held until the call is answered: the finding, the joined message and the answer.
+const copies = 4
+
+// add appends q to ps when there is room for its message.
+func (r room) add(ps []Problem, q Problem) ([]Problem, error) {
+	return append(ps, q), r.take(copies * len(q.Message))
+}
+
+// fits is an error when the text of these values may not fit: a message shows a value whole, and aliases can make it long.
+func (r room) fits(vs ...any) error {
+	left := r.Left()
+	var walk func(v any) bool
+	walk = func(v any) bool {
+		left -= 8
+		switch x := v.(type) {
+		case string:
+			left -= 4 * len(x)
+		case *big.Int:
+			left -= x.BitLen() / 3
+		case []any:
+			for _, e := range x {
+				if !walk(e) {
+					return false
+				}
+			}
+		case *pycompat.Map:
+			for i := range x.Len() {
+				k, e := x.At(i)
+				if !walk(k) || !walk(e) {
+					return false
+				}
+			}
+		}
+		return left >= 0
+	}
+	for _, v := range vs {
+		if !walk(v) {
+			return &pyyaml.ValueError{Msg: scope.ErrTooManyNames.Error()}
+		}
+	}
+	return nil
+}
+
 // Applies says whether a file path is this check's file.
 func (c *Config) Applies(p any) bool {
 	n, err := scope.NormalizeAny(p)
@@ -281,6 +342,7 @@ func loadIfStr(v any) (any, error) {
 // from the loader (a PyYAML ValueError) is returned: the caller fails closed.
 func (c *Config) Problems(files []any) ([]Problem, error) {
 	var problems []Problem
+	r := room{scope.NewRoom()}
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
@@ -323,13 +385,16 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 			problems = append(problems, c.wholeFile(fp, "the new content is not a YAML mapping"))
 			continue
 		}
-		found, err := c.scopeProblems(base, hm)
+		found, err := c.scopeProblems(base, hm, r)
 		if err != nil {
 			var pe *pyErr
 			if errors.As(err, &pe) {
 				problems = append(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class)))
 				continue
 			}
+			return nil, err
+		}
+		if err := r.take(copies * len(found) * len(fp)); err != nil {
 			return nil, err
 		}
 		for _, q := range found {
@@ -513,7 +578,7 @@ func pairList(base, head []any) []pair {
 
 func itoa(i int) string { return fmt.Sprint(i) }
 
-func changes(base, head any, pointer string, depth int) ([]change, error) {
+func changes(base, head any, pointer string, depth int, r room) ([]change, error) {
 	if depth > 512 {
 		return nil, &pyErr{"RecursionError"}
 	}
@@ -532,7 +597,11 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 		}
 		var out []change
 		for _, k := range keys.Keys() {
-			c, err := changes(get(bm, k), get(hm, k), pointer+"/"+esc(k), depth+1)
+			p, err := r.pointer(pointer, k)
+			if err != nil {
+				return nil, err
+			}
+			c, err := changes(get(bm, k), get(hm, k), p, depth+1, r)
 			if err != nil {
 				return nil, err
 			}
@@ -545,7 +614,11 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 	if bIsList && hIsList {
 		var out []change
 		for _, pr := range pairList(bl, hl) {
-			c, err := changes(pr.b, pr.h, pointer+"/"+esc(pr.seg), depth+1)
+			p, err := r.pointer(pointer, pr.seg)
+			if err != nil {
+				return nil, err
+			}
+			c, err := changes(pr.b, pr.h, p, depth+1, r)
 			if err != nil {
 				return nil, err
 			}
@@ -560,7 +633,7 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 		if bIsList {
 			empty = []any{}
 		}
-		sub, err := changes(base, empty, pointer, depth+1)
+		sub, err := changes(base, empty, pointer, depth+1, r)
 		if err != nil {
 			return nil, err
 		}
@@ -578,7 +651,7 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 		if hIsList {
 			empty = []any{}
 		}
-		sub, err := changes(empty, head, pointer, depth+1)
+		sub, err := changes(empty, head, pointer, depth+1, r)
 		if err != nil {
 			return nil, err
 		}
@@ -601,7 +674,7 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 		if !side.is {
 			continue
 		}
-		sub, err := changes(side.b, side.h, pointer, depth+1)
+		sub, err := changes(side.b, side.h, pointer, depth+1, r)
 		if err != nil {
 			return nil, err
 		}
@@ -843,7 +916,7 @@ func union(a, b *pycompat.Map) *pycompat.Map {
 	return keys
 }
 
-func (k *Keyed) problems(base, head any) ([]Problem, error) {
+func (k *Keyed) problems(base, head any, r room) ([]Problem, error) {
 	bE, err := k.items(base)
 	if err != nil {
 		return nil, err
@@ -857,13 +930,19 @@ func (k *Keyed) problems(base, head any) ([]Problem, error) {
 		name := key.(string)
 		bv, bok := bE.Get(key)
 		hv, hok := hE.Get(key)
-		ptr := k.At + "/" + esc(name)
+		ptr, err := r.pointer(k.At, name)
+		if err != nil {
+			return nil, err
+		}
 		var bt, ht any
 		if bok {
 			bt, _ = bv.(*pycompat.Map).GetStr(k.Attribute)
 		}
 		if hok {
 			ht, _ = hv.(*pycompat.Map).GetStr(k.Attribute)
+		}
+		if err := r.fits(bt, ht); err != nil {
+			return nil, err
 		}
 		protected := false
 		for _, p := range k.Protected {
@@ -874,7 +953,7 @@ func (k *Keyed) problems(base, head any) ([]Problem, error) {
 		}
 		// `b and h`: a dict here is truthy when it has a key, and every item has its key.
 		if bok && hok && !pycompat.Same(bt, ht) {
-			out = append(out, Problem{ptr + "/" + esc(k.Attribute), k.Rule,
+			out, err = r.add(out, Problem{ptr + "/" + esc(k.Attribute), k.Rule,
 				fill(k.Changed, name, pycompat.Str(bt), pycompat.Str(ht), "changed"), k.Changed.Hint})
 		} else if protected && !(bok && hok && pycompat.Same(bv, hv)) {
 			what := "changed"
@@ -883,14 +962,17 @@ func (k *Keyed) problems(base, head any) ([]Problem, error) {
 			} else if !hok {
 				what = "removed"
 			}
-			out = append(out, Problem{ptr, k.Rule, fill(k.ProtectedChange, name, pycompat.Str(bt), pycompat.Str(ht), what),
+			out, err = r.add(out, Problem{ptr, k.Rule, fill(k.ProtectedChange, name, pycompat.Str(bt), pycompat.Str(ht), what),
 				k.ProtectedChange.Hint})
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
-func (c *Counted) problems(base, head any) ([]Problem, error) {
+func (c *Counted) problems(base, head any, r room) ([]Problem, error) {
 	bN, bC, err := c.counts(base)
 	if err != nil {
 		return nil, err
@@ -907,28 +989,34 @@ func (c *Counted) problems(base, head any) ([]Problem, error) {
 		if j, ok := hN.Get(entry); ok {
 			h = hC[j.(int)]
 		}
-		ptr := c.At + "/" + esc(entry)
+		ptr, err := r.pointer(c.At, entry)
+		if err != nil {
+			return nil, err
+		}
 		for j, ct := range c.Counters {
 			if h[j] < b[j] {
-				out = append(out, Problem{ptr, c.Rule, fill(ct.Fewer, pycompat.Str(entry), itoa(b[j]), itoa(h[j]), "removed"),
+				out, err = r.add(out, Problem{ptr, c.Rule, fill(ct.Fewer, pycompat.Str(entry), itoa(b[j]), itoa(h[j]), "removed"),
 					ct.Fewer.Hint})
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
 	return out, nil
 }
 
-func (c *Config) structural(base, head any) ([]Problem, error) {
+func (c *Config) structural(base, head any, r room) ([]Problem, error) {
 	var out []Problem
 	for i := range c.Keyed {
-		p, err := c.Keyed[i].problems(base, head)
+		p, err := c.Keyed[i].problems(base, head, r)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, p...)
 	}
 	for i := range c.Counted {
-		p, err := c.Counted[i].problems(base, head)
+		p, err := c.Counted[i].problems(base, head, r)
 		if err != nil {
 			return nil, err
 		}
@@ -938,12 +1026,12 @@ func (c *Config) structural(base, head any) ([]Problem, error) {
 }
 
 // scopeProblems is cicd_scope.scope_problems.
-func (c *Config) scopeProblems(base any, head *pycompat.Map) ([]Problem, error) {
+func (c *Config) scopeProblems(base any, head *pycompat.Map, left room) ([]Problem, error) {
 	var b any = base
 	if base == nil {
 		b = pycompat.NewMap(0)
 	}
-	chs, err := changes(b, head, "", 0)
+	chs, err := changes(b, head, "", 0, left)
 	if err != nil {
 		return nil, err
 	}
@@ -959,7 +1047,7 @@ func (c *Config) scopeProblems(base any, head *pycompat.Map) ([]Problem, error) 
 		if r != nil && r.AgentScope == "propose" && r.proposes(what) {
 			// A propose field: allowed only in a PR a person merges, which this check cannot mark. Refused here; the tools
 			// that mark their PRs (for example a CI propose tool or an apply tool) are not file-writing tools and meet no document check.
-			problems = append(problems, Problem{ch.ptr, c.Propose.Rule,
+			problems, err = left.add(problems, Problem{ch.ptr, c.Propose.Rule,
 				ch.ptr + " " + what + ": a propose field, which needs a person to merge", c.Propose.Hint})
 		} else if r == nil || r.AgentScope == "human" || r.AgentScope == "propose" {
 			msg := ch.ptr + " " + what + ": a human-only field"
@@ -969,23 +1057,30 @@ func (c *Config) scopeProblems(base any, head *pycompat.Map) ([]Problem, error) 
 			} else if r.Why != "" {
 				hint = r.Why
 			}
-			problems = append(problems, Problem{ch.ptr, c.Human.Rule, msg, hint})
+			problems, err = left.add(problems, Problem{ch.ptr, c.Human.Rule, msg, hint})
 		} else if r.AgentScope == "tighten" {
-			l, err := loosened(r, ch.b, ch.h)
+			var l bool
+			l, err = loosened(r, ch.b, ch.h)
 			if err != nil {
 				return nil, err
 			}
 			if l {
-				problems = append(problems, Problem{ch.ptr, c.Loosened.Rule,
+				if err := left.fits(ch.b, ch.h); err != nil {
+					return nil, err
+				}
+				problems, err = left.add(problems, Problem{ch.ptr, c.Loosened.Rule,
 					fmt.Sprintf("%s loosened (%s -> %s)", ch.ptr, show(ch.b, r), show(ch.h, r)), c.Loosened.Hint})
 			}
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	seen := map[[2]string]bool{}
 	for _, q := range problems {
 		seen[[2]string{q.Pointer, q.Rule}] = true
 	}
-	st, err := c.structural(base, head)
+	st, err := c.structural(base, head, left)
 	if err != nil {
 		return nil, err
 	}

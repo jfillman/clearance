@@ -915,3 +915,51 @@ func TestTheLossExceptionFitsItsDetail(t *testing.T) {
 	}
 	t.Fatal("no loss exception")
 }
+
+// A core that answers 403 (this agent may not report for the cluster): the exemption is ignored, whether it was honoured before or not,
+// the Application stays gated, and the agent asks once in a recheck period and not on every pass.
+func TestAnExemptionTheCoreForbidsStaysGatedAndIsNotAskedInALoop(t *testing.T) {
+	for _, honoured := range []bool{false, true} {
+		t.Run(fmt.Sprintf("honoured before %v", honoured), func(t *testing.T) {
+			w := newRuleWorld(t, tenantsRule)
+			forbid, asked := !honoured, 0
+			w.core.exempt = func(state, env string) error {
+				if state == "requested" && forbid {
+					asked++
+					return &client.APIError{Op: "record", Status: 403, Message: "the exemption is not granted: not the sender's cluster: recorded, not acted on"}
+				}
+				return nil
+			}
+			w.addApp("web-prod", "app-web-prod", nil)
+			w.mustReconcile()
+			w.writeRule(exemptRule(t0.Add(30 * 24 * time.Hour).Format(time.RFC3339)))
+			w.clock.add(2 * time.Minute)
+			w.mustReconcile()
+			if w.isSwitched("web-prod") == honoured {
+				t.Fatalf("gated %v before the core was upgraded", w.isSwitched("web-prod"))
+			}
+			if honoured { // the core is upgraded
+				forbid = true
+				w.clock.add(11 * time.Minute)
+				w.mustReconcile()
+				if !w.isSwitched("web-prod") {
+					t.Fatal("the core no longer grants it: gated again at the recheck")
+				}
+			}
+			start := asked
+			if start == 0 {
+				t.Fatal("the core was not asked")
+			}
+			for i := range 60 { // an hour of passes, one a minute
+				w.clock.add(time.Minute)
+				w.mustReconcile()
+				if !w.isSwitched("web-prod") {
+					t.Fatalf("pass %d: released without the core's consent", i)
+				}
+			}
+			if n := asked - start; n < 1 || n > 12 { // Recheck is 5 minutes
+				t.Errorf("asked %d times in an hour of 60 passes, want once in a recheck period", n)
+			}
+		})
+	}
+}

@@ -308,6 +308,11 @@ printed, not filled in), and it never scores or ranks a subscriber. All seven gr
 gate; **in the lab the honest answer is INCOMPLETE** with check 4 "not yet independently witnessed", because the lab's only witness is
 the lab's own.
 
+**Reports that do not count.** [A report whose sender may not speak for the cluster](packet.md#reports-that-are-not-counted), or whose reason
+this release does not know, is in no count of exceptions and in no blind window. An exception or outage that is only not about the change it
+names still counts, for its own destination. The packet lists both under `reports_not_counted`, with the reason. Look there before you cut a
+statement: with one of the first kind listed, a statement that says 0 exceptions does not mean that none was reported.
+
 ## The security review pass
 
 Section 12 of the Clearance spec makes the public verify page a surface that gets a security-review pass before its route is rendered.

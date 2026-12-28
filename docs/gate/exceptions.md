@@ -189,6 +189,11 @@ written, when:
 provider's `source.event_id` is looked up, so an agent that asks again with the same event id is decided again (the
 list may have changed) and, when taken, gets the earlier record back (`duplicate: true`). A malformed record is 400.
 
+**Another cluster's exemption (403).** A `requested`, `active` or `expiring` record from a provider that
+[may not speak for the cluster](../upgrade/notes-by-release.md#reports-own-cluster) is refused whatever the list says. The attempt is
+recorded once for its event id, with the reason in `unattached`, and counted in `clearance_reports_not_acted_on_total`. The agent ignores
+the exemption, and the Application stays gated.
+
 **Removal reports.** `PUT /v1/protection/{cluster}` takes an optional `exempted` list: the pairs the report removes
 because an exemption released their Application. A pair still in `pairs` is 400, always. A pair not in the held report is 400, except in the held report sent again with
 its own number (a retry after a lost answer), which is taken as it was (a reason it carries is recorded again). The static check below runs

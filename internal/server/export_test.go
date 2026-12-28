@@ -49,3 +49,6 @@ func (s *Server) SwapStore(st store.Store) store.Store {
 	s.opt.Store = st
 	return old
 }
+
+// UnscopedReporters is unscopedReporters.
+func UnscopedReporters(ps []Provider) (named, anyKind []string) { return unscopedReporters(ps) }

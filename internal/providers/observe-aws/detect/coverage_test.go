@@ -775,3 +775,91 @@ func TestJoinErrsAndFingerprintOrderInsensitive(t *testing.T) {
 		t.Error("collision")
 	}
 }
+
+// A report from a sender that may not speak for its cluster is in the evidence and explains nothing: with it alone a state write stays
+// unexplained, with the real outcome it is explained. Nor does such a report stand in for one the detector filed.
+func TestAReportThatDoesNotCountExplainsNoStateWrite(t *testing.T) {
+	const why = `"unattached":"not the sender's cluster: recorded, not acted on",`
+	v := StateVersion{"v1", t0.Add(-time.Hour)}
+	outcome := func(unattached string) string {
+		return fmt.Sprintf(`{%s"outcome":{"started_at":%q,"finished_at":%q,"applied":true},"destination":{"environment":"prod"},"change":{"id":"chg-1"}}`,
+			unattached, v.Modified.Add(-3*time.Minute).Format(time.RFC3339), v.Modified.Add(time.Minute).Format(time.RFC3339))
+	}
+	filed := func(unattached string) string {
+		return fmt.Sprintf(`{%s"exception":{"kind":"untraced-apply","state":{"version":"v1"}},"destination":{"workspace":{"backend":"s3","key":%q,"name":"default"}}}`,
+			unattached, ws.Key)
+	}
+	for name, c := range map[string]struct {
+		outcomes, reported []string
+		posts, applies     int
+	}{
+		"the ignored outcome alone":          {[]string{outcome(why)}, nil, 1, 0},
+		"the real outcome":                   {[]string{outcome("")}, nil, 0, 1},
+		"both":                               {[]string{outcome(why), outcome("")}, nil, 0, 1},
+		"unattached for another reason":      {[]string{outcome(`"unattached":"no such change: the outcome is recorded, not attached",`)}, nil, 0, 1},
+		"an ignored report of the same kind": {nil, []string{filed(why + `"provider":{"name":"argocd-agent"},`)}, 1, 0},
+		"the detector's own report":          {nil, []string{filed("")}, 0, 0},
+		"the detector's own, ignored":        {nil, []string{filed(why + `"provider":{"name":"observe-aws"},`)}, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var auth []string
+			var qs []url.Values
+			srv := evidenceServer(t, map[string]string{"/v1/evidence?after=": `{"items":[` + strings.Join(c.outcomes, ",") + `]}`,
+				"/v1/exceptions?after=": `{"items":[` + strings.Join(c.reported, ",") + `]}`}, &auth, &qs)
+			defer srv.Close()
+			e := &HTTPEvidence{Base: srv.URL, HTTP: srv.Client(), Token: tokFn(func(context.Context) (string, error) { return "t", nil })}
+			d, core := detector(nil, fakeState{v}, &fakeTrail{}, fakeEv{})
+			d.Ev = e
+			if err := d.Untraced(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if len(core.reqs) != c.posts {
+				t.Errorf("%d reports, want %d", len(core.reqs), c.posts)
+			}
+			if as, err := e.Applies(context.Background(), t0.Add(-24*time.Hour)); err != nil || len(as) != c.applies {
+				t.Errorf("%d applies, want %d (%v)", len(as), c.applies, err)
+			}
+		})
+	}
+}
+
+// The detector's own provider has a protection entry, so the core marks its workspace reports as not counted. A second run still knows
+// them, and files nothing new, for a drift and for an untraced apply.
+func TestTheDetectorKnowsItsOwnReportsThatDoNotCount(t *testing.T) {
+	var items []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/exceptions" {
+			_, _ = w.Write([]byte(`{"items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `]}`))
+	}))
+	defer srv.Close()
+	d, core := detector(fakePlan{exit: 2, addrs: []string{"aws_s3_bucket.logs"}}, fakeState{StateVersion{"v1", t0.Add(-time.Hour)}}, &fakeTrail{}, fakeEv{})
+	d.Ev = &HTTPEvidence{Base: srv.URL, HTTP: srv.Client(), Token: tokFn(func(context.Context) (string, error) { return "t", nil })}
+	run := func() {
+		t.Helper()
+		if err := d.Drift(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Untraced(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if len(core.reqs) != 2 {
+		t.Fatalf("%d reports in the first run, want the drift and the untraced apply", len(core.reqs))
+	}
+	for _, r := range core.reqs { // as the core records them
+		b, err := json.Marshal(map[string]any{"tool": r.Kind, "destination": r.Record.Destination, "exception": r.Record.Exception,
+			"provider": map[string]any{"name": ProviderName}, "unattached": "not the sender's cluster: the report names no cluster"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, string(b))
+	}
+	run()
+	if len(core.reqs) != 2 {
+		t.Errorf("the second run filed %d reports again", len(core.reqs)-2)
+	}
+}

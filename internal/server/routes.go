@@ -211,7 +211,8 @@ var routeTable = []Route{
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
 			"only provider and ts are verified. An identifier too long to index is a 400 and nothing is written. A deploy.readback " +
 			"is taken only from the provider that registered the change it names (403), only for values the change's description " +
-			"declares (400), and only after an outcome that says the change was applied (409).",
+			"declares (400), and only after an outcome that says the change was applied (409)." +
+			" A gate exemption asked for a cluster the provider may not speak for is recorded and refused (403).",
 		Request: RecordRequest{},
 		Responses: append([]Response{{200, "recorded", RecordRef{}},
 			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +

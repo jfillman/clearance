@@ -1115,14 +1115,14 @@ func (t *tx) Receipts(ctx context.Context, repo string, pr int, tools []string) 
 	return receipts(ctx, q, t.s.opt, repo, pr, tools)
 }
 
-func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return eventRecord(ctx, q, t.s.opt, provider, kind, source, eventID)
+	return eventRecord(ctx, q, t.s.opt, provider, kind, source, eventID, outside)
 }
 
 func (t *tx) LatestHealth(ctx context.Context, scope, source string) (store.Record, error) {
@@ -1307,8 +1307,8 @@ func (r *Reader) Receipts(ctx context.Context, repo string, pr int, tools []stri
 	return receipts(ctx, r.pool, r.opt, repo, pr, tools)
 }
 
-func (r *Reader) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
-	return eventRecord(ctx, r.pool, r.opt, provider, kind, source, eventID)
+func (r *Reader) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
+	return eventRecord(ctx, r.pool, r.opt, provider, kind, source, eventID, outside)
 }
 
 func (r *Reader) LatestHealth(ctx context.Context, scope, source string) (store.Record, error) {
@@ -1732,10 +1732,11 @@ func records(ctx context.Context, q querier, opt Options, from int64, limit int)
 }
 
 // eventRecord uses clearance_evidence_event (O-1): the partial index's predicate and expressions as it spells them.
-func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, source, eventID string) (store.Record, error) {
+func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->'source' ? 'event_id' "+
 		"AND (record->'provider'->>'name') = $1 AND (record->>'tool') = $2 AND (record->'source'->>'event_id') = $3 "+
-		"AND COALESCE(record->'source'->>'name', '') = $4 ORDER BY seq LIMIT 1", provider, kind, eventID, source)
+		"AND COALESCE(record->'source'->>'name', '') = $4 "+
+		"AND starts_with(COALESCE(record->>'unattached', ''), $5) = $6 ORDER BY seq LIMIT 1", provider, kind, eventID, source, evidence.NotTheSendersCluster, outside)
 	if err != nil {
 		return nil, err
 	}

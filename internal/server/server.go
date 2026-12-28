@@ -176,6 +176,8 @@ type Server struct {
 	// recordsLimit is the per-sender bucket of POST /v1/records (nil: no limit); rejected counts its refusals.
 	recordsLimit *senderLimiter
 	rejected     recordsRejected
+	// ignored counts the reports recorded and not acted on (reportscope.go).
+	ignored reportsIgnored
 
 	// refused limits how many refusals of one packet delivery are written to the chain an hour (P-1).
 	refused hourly
@@ -282,6 +284,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		}
 	}
 	s.mountServices()
+	s.warnUnscopedReporters()
 	if s.sync != nil {
 		s.mux.HandleFunc("POST "+SyncEntriesPath, s.syncEntries)
 		if _, ok := opt.Store.(store.SyncReader); ok { // a store that does not hold mirrored streams serves the entries route only

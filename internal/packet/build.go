@@ -251,12 +251,30 @@ func (b *builder) build(ctx context.Context, maps []Mapping) (res *Result, err e
 
 	pk := &Packet{Schema: Schema}
 	b.header(pk, maps)
-	parts := []section{b.filtered(), b.coverage(), b.changesSection(), b.humanCleared(), b.aiIdentities(), b.exceptionsSection(),
-		b.observedSection(), b.policySection(), b.timeline(), {done: b.acceptances}}
+	// A report that does not count (evidence.StandingOf) is a record like any other for the coverage counts, and goes to notCounted;
+	// the sections that say what happened never see it. One that is not about the change it names is still an outcome, an exception or
+	// an outage of its own destination.
+	whole := []section{b.coverage(), b.notCounted(), b.timeline()}
+	changes, exceptions := b.changesSection(), b.exceptionsSection()
+	parts := []section{b.filtered(), changes, b.humanCleared(), b.aiIdentities(), exceptions,
+		b.observedSection(), b.policySection(), {done: b.acceptances}}
 	n := 0
 	if err := b.c.each(flagSelect, func(r Record) error {
 		if n++; n%pageSize == 0 && ctx.Err() != nil {
 			return ctx.Err()
+		}
+		for _, s := range whole {
+			if s.add != nil {
+				s.add(r)
+			}
+		}
+		switch evidence.StandingOf(r) {
+		case evidence.ReportNotCounted:
+			return b.err
+		case evidence.ReportNotItsChange:
+			changes.add(r)
+			exceptions.add(r)
+			return b.err
 		}
 		for _, s := range parts {
 			if s.add != nil {
@@ -268,7 +286,8 @@ func (b *builder) build(ctx context.Context, maps []Mapping) (res *Result, err e
 		return nil, err
 	}
 	probe(ctx, "replayed")
-	for _, s := range parts {
+	parts[0].done(pk) // the filtered counts, which the exceptions section prints
+	for _, s := range append(whole, parts[1:]...) {
 		s.done(pk)
 	}
 	if err := b.valueLines(ctx, pk); err != nil {
@@ -317,7 +336,9 @@ func (b *builder) coverage() section {
 	var degraded []Degraded
 	add := func(r Record) {
 		cv.Total++
-		degraded = degradedRecord(degraded, r)
+		if evidence.StandingOf(r) != evidence.ReportNotCounted {
+			degraded = degradedRecord(degraded, r)
+		}
 		cov := str(r, "coverage")
 		if cov == "" {
 			cov = evidence.CoverageAuthorizedAndVerified
@@ -537,10 +558,16 @@ func (b *builder) changesSection() section {
 		if !changeTools[tool] || str(r, "boundary") != "deployment" {
 			return
 		}
-		if (tool == gate.KindException || tool == gate.KindDegraded) && str(obj(r, "change"), "id") == "" {
+		notIts := evidence.StandingOf(r) == evidence.ReportNotItsChange
+		if (tool == gate.KindException || tool == gate.KindDegraded) && (notIts || str(obj(r, "change"), "id") == "") {
 			return // a report about no registered change is an exception row, not a change
 		}
 		key := changeKey(r)
+		if notIts {
+			// The change it names stays as it is. Something was applied at the report's own destination all the same, and nobody
+			// cleared it as that: a row of its own, so that a wrong id hides no apply from the assertions.
+			key = fmt.Sprintf("seq-%d", seqOf(r))
+		}
 		c := byChange[key]
 		if c == nil {
 			cluster, env := place(r)
@@ -604,7 +631,7 @@ func (b *builder) changesSection() section {
 			c.Exceptions = append(c.Exceptions, seqOf(r))
 		case "deploy.outcome":
 			o := b.outcomeOf(r)
-			fail := o.Applied != nil && !*o.Applied || o.Error != "" || failedHealth(o.Health)
+			fail := o.saysFailed()
 			if o.Rollback == nil && c.Outcome != nil {
 				o.Rollback = c.Outcome.Rollback // a rollback reported earlier stands until another says otherwise
 			}
@@ -637,6 +664,11 @@ func failedHealth(h string) bool {
 		return true
 	}
 	return false
+}
+
+// saysFailed is whether the report says that the deployment failed.
+func (o *Outcome) saysFailed() bool {
+	return o.Applied != nil && !*o.Applied || o.Error != "" || failedHealth(o.Health)
 }
 
 func (b *builder) outcomeOf(r Record) *Outcome {
@@ -887,6 +919,12 @@ func (b *builder) timeline() section {
 		if d == "" {
 			d = strings.TrimSpace(str(r, "app") + " " + str(r, "target"))
 		}
+		switch evidence.StandingOf(r) {
+		case evidence.ReportNotCounted:
+			d = notCountedWords + d
+		case evidence.ReportNotItsChange:
+			d = notItsChangeWords + d
+		}
 		out = append(out, TimelineEntry{TS: b.ts(r), Seq: seqOf(r), Kind: tool, Detail: d})
 	}
 	return section{add, func(pk *Packet) {
@@ -898,6 +936,42 @@ func (b *builder) timeline() section {
 		})
 		pk.Timeline = out
 	}}
+}
+
+// These begin the timeline's line for a report that is in the packet's reports_not_counted.
+const (
+	notCountedWords   = "a report that does not count: "
+	notItsChangeWords = "a report that is not about the change it names: "
+)
+
+// notCounted lists the reports that do not count, or not for the change they name. None: the packet has no such member.
+func (b *builder) notCounted() section {
+	var rows []NotCounted
+	add := func(r Record) {
+		if evidence.StandingOf(r) == evidence.ReportCounts {
+			return
+		}
+		cluster, env := place(r)
+		app := str(r, "app")
+		if app == "" {
+			app = str(obj(r, "change"), "app")
+		}
+		n := NotCounted{Seq: seqOf(r), TS: b.ts(r), Kind: str(r, "tool"), Change: str(obj(r, "change"), "id"), App: app, Env: env,
+			Cluster: cluster, Reporter: reporterOf(r), Principal: str(obj(r, "caller"), "principal"), Reason: str(r, evidence.Unattached)}
+		if evidence.StandingOf(r) == evidence.ReportNotCounted {
+			switch n.Kind {
+			case "deploy.outcome":
+				o := b.outcomeOf(r)
+				n.mayBeApply, n.failed = o.Applied == nil || *o.Applied, o.saysFailed()
+			case gate.KindException:
+				n.class = exceptionClass(str(obj(r, "exception"), "kind"))
+			case gate.KindDegraded:
+				n.class = ClassDegraded
+			}
+		}
+		rows = append(rows, n)
+	}
+	return section{add, func(pk *Packet) { pk.NotCounted = rows }}
 }
 
 // trim drops the sections a view does not carry (the coverage statement and the verification never go).

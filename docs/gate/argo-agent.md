@@ -205,7 +205,7 @@ stamp literally).
 | `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account G-ARGO-2 settled on; Argo's is `argocd-apps/argocd-application-controller`) |
 | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` |
 | `clearance-api` `api.feedReaders` | `{principal: workload/clearance-system/clearance-argocd-agent, cluster: workload}` |
-| `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]` |
+| `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]`, `protection: ["workload/clearance-system/clearance-argocd-agent=workload"]` (without the entry its reports [may not count](../upgrade/notes-by-release.md#reports-own-cluster)) |
 | HTTPRoute | `Exact /v1/records`, `/v1/breakglass` on the core's host; `/v1/keys` and `/v1/grant-feeds/*` on clearance-api's |
 
 The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL`, `argocd.namespace`,

@@ -228,6 +228,16 @@ func PDF(pk *Packet) []byte {
 		d.table([]string{"seq", "ts", "kind", "actor", "diff", "resolution"}, []int{5, 20, 14, 16, 30, 0}, cr)
 	}
 
+	if len(pk.NotCounted) > 0 {
+		d.h1("Reports not counted")
+		d.para(fmt.Sprintf("%d deployment report(s) do not count, or not for the change they name: the sender may not report for the cluster, or the change has another destination, is not known or takes no such report. They are records of this packet, and no change they name reflects them. One that is only not about its change is also above, for its own destination. Of the others, an assertion that one of them concerns is not reported as met. The reasons are in reports_not_counted, and in the assertions' notes, in packet.json.", len(pk.NotCounted)))
+		rows = nil
+		for _, n := range pk.NotCounted {
+			rows = append(rows, []string{fmt.Sprint(n.Seq), n.TS, n.Kind, orDash(n.Principal), orDash(strings.Trim(n.App+" "+n.Env+" "+n.Cluster, " ")), orDash(n.Change)})
+		}
+		d.table([]string{"seq", "ts", "kind", "sender", "about", "change"}, []int{5, 20, 16, 30, 24, 0}, rows)
+	}
+
 	if oc := pk.Observed; oc != nil {
 		d.h1("Observed changes")
 		d.para(fmt.Sprintf("Every change the observation feeds saw in this window and scope, cleared or not: %d.", oc.Count))

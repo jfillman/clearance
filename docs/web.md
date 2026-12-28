@@ -24,7 +24,7 @@ people, and caches no answer. Whatever Clearance answers (401, 403, a refusal) t
 Status: WEB-4, with the Helm chart (WEB-5, below). The bundle itself (WEB-2/WEB-3) is a separate package
 (`@jfillman/clearance-ui`), and it is built in: release binaries and images embed the clearance-ui release named in
 `web-ui.lock` (sha256-checked; `make web-ui` fetches it). A plain `go build` from a checkout embeds only a placeholder
-page. The release procedure checks that the lock names the latest clearance-ui release (`CLAUDE.md`).
+page. The release procedure checks that the lock names the latest clearance-ui release (`AGENTS.md`).
 
 What a host that embeds the UI's views instead of this server may depend on, and the two identity models (a person's own
 token, as here, or a delegate), is the

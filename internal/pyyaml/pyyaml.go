@@ -52,6 +52,9 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 
 // SafeLoadStream is SafeLoadAll with one bound for the whole text: its documents together cause at most MaxNodes.
 func SafeLoadStream(text string) ([]any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	c := &constructor{max: MaxNodes}
 	return loadAll(text, func() *constructor { return c })
 }
@@ -76,8 +79,30 @@ func loadAll(text string, next func() *constructor) ([]any, error) {
 	}
 }
 
+// maxMarks bounds the characters of a text that can separate two values. It is far over MaxNodes, because they are also in
+// strings and comments, and it is checked first, because the parser reads a whole document before its nodes are counted.
+const maxMarks = 5 * MaxNodes
+
+// marks are the line breaks of YAML 1.1, the marks of flow lists and maps, and the list and key marks that can follow one
+// another on a line.
+var marks = []string{"\n", "\r", "\u0085", "\u2028", "\u2029", ",", ":", "[", "{", "- ", "-\t", "? ", "?\t"}
+
+func dense(text string) error {
+	n := -strings.Count(text, "\r\n") // one line break, not two
+	for _, mark := range marks {
+		n += strings.Count(text, mark)
+	}
+	if n > maxMarks {
+		return &ValueError{Msg: "document too large"}
+	}
+	return nil
+}
+
 // SafeLoad is yaml.safe_load(text).
 func SafeLoad(text string) (any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -97,7 +122,9 @@ func SafeLoad(text string) (any, error) {
 	return c.construct(&doc, 0)
 }
 
-type constructor struct{ nodes, max int }
+// constructor counts what it builds (nodes) and, apart from that, what merge keys bring together (merged): neither may
+// pass max.
+type constructor struct{ nodes, merged, max int }
 
 func (c *constructor) construct(n *yaml.Node, depth int) (any, error) {
 	c.nodes++
@@ -186,6 +213,10 @@ func isMerge(k *yaml.Node) bool {
 func (c *constructor) flatten(n *yaml.Node, depth int) ([]*yaml.Node, error) {
 	if depth > 256 {
 		return nil, &ValueError{Msg: "merge nested too deeply"}
+	}
+	// Every mapping that is merged counts, also an empty one, and so does each of its pairs: aliases can repeat them.
+	if c.merged += 1 + len(n.Content)/2; c.merged > c.max {
+		return nil, &ValueError{Msg: "document too large"}
 	}
 	var merge, own []*yaml.Node
 	for i := 0; i+1 < len(n.Content); i += 2 {
@@ -296,6 +327,10 @@ func (c *constructor) scalar(n *yaml.Node) (any, error) {
 		// PyYAML's bool_values[value.lower()] raises KeyError (`!!bool foo`): not a YAMLError, so fail closed.
 		return nil, &ValueError{Msg: fmt.Sprintf("KeyError: %q", v)}
 	case "!!int":
+		// A long integer is built again for every alias of it, so its length counts too.
+		if c.nodes += len(v) / 64; c.nodes > c.max {
+			return nil, &ValueError{Msg: "document too large"}
+		}
 		return constructInt(v)
 	case "!!float":
 		return constructFloat(v)

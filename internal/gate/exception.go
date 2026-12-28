@@ -313,11 +313,14 @@ func checkDegraded(ev store.Event, now time.Time) error {
 
 // Report records a provider's deploy.exception or deploy.degraded (sealed by wr, the provider's writer) and acts on
 // it in the same transaction: the break-glass window it falls in, the outage policy it was held to, and the state
-// of the change it names. ev is the event the core built from the provider's record; CheckReport is run here.
+// of the change it names, when the report's destination is that change's. ev is the event the core built from the provider's record; CheckReport is run here.
 // Errors: *BadReport, *ErrTransition (a bug), a store error.
 func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer) (store.Record, error) {
 	if err := CheckReport(ev, s.now()); err != nil {
 		return nil, err
+	}
+	if ev[Unattached] != nil { // the caller may not report for this cluster (internal/server): no window, no outage policy, no change
+		return s.recordOnly(ctx, ev, wr)
 	}
 	if err := s.DecideExemption(ev); err != nil {
 		return nil, err
@@ -335,6 +338,12 @@ func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer
 			var err error
 			if c, err = load(ctx, tx, id); err != nil {
 				return err
+			}
+			if c == nil { // the id can be computed before the change is registered: the record says that it was not known
+				ev[Unattached] = evidence.UnattachedReportNoChange
+			} else if !reportIsFor(ev, c) {
+				ev[Unattached] = "the report's " + NotTheChangesDestination + ": it is recorded, and the change stays as it is"
+				c = nil
 			}
 		}
 		if !s.Config.Off {

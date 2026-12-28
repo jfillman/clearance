@@ -36,9 +36,9 @@ type countingStore struct {
 	lookups atomic.Int64
 }
 
-func (c *countingStore) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (c *countingStore) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	c.lookups.Add(1)
-	return c.Store.EventRecord(ctx, provider, kind, source, eventID)
+	return c.Store.EventRecord(ctx, provider, kind, source, eventID, outside)
 }
 
 func (f *fixture) inChain(t *testing.T, eventID string) bool {

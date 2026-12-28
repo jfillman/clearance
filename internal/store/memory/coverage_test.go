@@ -34,7 +34,7 @@ func readCalls(r fullReader) map[string]error {
 	rec("Records", err)
 	_, err = r.Receipts(ctx, "r", 1, []string{"t"})
 	rec("Receipts", err)
-	_, err = r.EventRecord(ctx, "p", "k", "s", "e")
+	_, err = r.EventRecord(ctx, "p", "k", "s", "e", false)
 	rec("EventRecord", err)
 	_, err = r.LatestHealth(ctx, "s", "src")
 	rec("LatestHealth", err)

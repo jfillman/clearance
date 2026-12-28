@@ -47,7 +47,7 @@ func (b *builder) exceptionsSection() section {
 				// A platform exemption from the gate rule: a declared gap for one Application, until a date. It names no
 				// change and is not resolved like an out-of-band finding; its resolution is its state.
 				xm := obj(x, "exemption")
-				row.Class = ClassGateExemption
+				row.Class = exceptionClass(kind)
 				row.Diff = fmt.Sprintf("%s exempt from rule %s until %s", str(xm, "application"), str(xm, "rule"), str(xm, "expires"))
 				row.Detail = short(xm["reason"], 200)
 				row.Resolution = "exemption " + str(xm, "state")
@@ -57,14 +57,7 @@ func (b *builder) exceptionsSection() section {
 				rows = append(rows, row)
 				return
 			}
-			switch kind {
-			case gate.KindAttemptedRefused:
-				row.Class = ClassRefused
-			case gate.KindMonitoringProtection:
-				row.Class = ClassMonitoring
-			default:
-				row.Class = ClassOutOfBand
-			}
+			row.Class = exceptionClass(kind)
 			row.Window = str(obj(r, "breakglass"), "id")
 			switch {
 			case row.Window != "":
@@ -134,6 +127,19 @@ func (b *builder) exceptionsSection() section {
 	return section{add, func(pk *Packet) { b.exceptions(pk, append(rows, observed...)) }}
 }
 
+// exceptionClass is the class of a deploy.exception of this kind.
+func exceptionClass(kind string) string {
+	switch kind {
+	case gate.KindGateExemption:
+		return ClassGateExemption
+	case gate.KindAttemptedRefused:
+		return ClassRefused
+	case gate.KindMonitoringProtection:
+		return ClassMonitoring
+	}
+	return ClassOutOfBand
+}
+
 func (b *builder) exceptions(pk *Packet, rows []Exception) {
 	rows = foldSameChange(rows)
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -159,9 +165,20 @@ func (b *builder) exceptions(pk *Packet, rows []Exception) {
 			ex.ByClass = append(ex.ByClass, Count{c, counts[c]})
 		}
 	}
+	left := 0 // exceptions and outages that do not count: they have no row here
+	for _, n := range pk.NotCounted {
+		if n.class != "" {
+			left++
+		}
+	}
 	switch {
 	case len(rows) > 0:
 		ex.Unverified = ""
+	case left > 0:
+		ex.Unverified = fmt.Sprintf("This list is empty, but it is not a clean one: %d report(s) of an exception or an outage do not count. They are listed in reports_not_counted, with the reason.", left)
+		if !pk.Coverage.WindowVerified {
+			ex.Unverified += " " + pk.Coverage.Text
+		}
 	case pk.Coverage.WindowVerified:
 		ex.Clean = "No exceptions detected in this window, and every observation feed was healthy for the whole of it."
 	default:

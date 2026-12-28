@@ -288,7 +288,7 @@ func (c *chain) take(r Record) error {
 			}
 		}
 	}
-	if flags&flagSelect != 0 {
+	if flags&flagSelect != 0 && evidence.StandingOf(r) == evidence.ReportCounts {
 		switch tool {
 		case gate.KindException:
 			if str(obj(r, "exception"), "kind") != gate.KindGateExemption && str(obj(r, "breakglass"), "id") == "" {

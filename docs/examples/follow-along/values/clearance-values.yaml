@@ -17,6 +17,8 @@ providers:
     version: "vCLEARANCE_VERSION"
     principals: ["clearance-system/clearance-argocd-agent"]
     kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+    # The cluster whose deployments this agent may report: <principal>=<cluster>.
+    protection: ["clearance-system/clearance-argocd-agent=follow-along"]
 api:
   feedReaders:
     - {principal: clearance-system/clearance-argocd-agent, cluster: follow-along}

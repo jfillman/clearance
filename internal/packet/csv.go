@@ -140,6 +140,13 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 	}
 	do(put("exceptions.csv", []string{"class", "seq", "ts", "kind", "source", "scope", "subject", "actor", "diff", "resolution", "cause", "break_glass_window", "operational_class", "detail",
 		"resolution_seq", "resolved_by", "source_verified", "resolution_note"}, rows))
+	if len(pk.NotCounted) > 0 {
+		rows = nil
+		for _, n := range pk.NotCounted {
+			rows = append(rows, []string{fmt.Sprint(n.Seq), n.TS, n.Kind, n.Change, n.App, n.Env, n.Cluster, n.Reporter.Name, n.Principal, n.Reason})
+		}
+		do(put("reports-not-counted.csv", []string{"seq", "ts", "kind", "change", "app", "env", "cluster", "reported_by", "principal", "reason"}, rows))
+	}
 	if oc := pk.Observed; oc != nil {
 		rows = nil
 		for _, o := range oc.Rows {

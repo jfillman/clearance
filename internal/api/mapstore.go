@@ -78,6 +78,10 @@ func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]Ga
 	b.add("e.record->>'ts' >= " + b.arg(from))
 	b.add("e.record->>'ts' < " + b.arg(to))
 	b.add("(e.record->>'tool' IN " + gateTools + " OR (e.record->>'boundary' = 'runtime' AND e.record ? 'policy' AND NOT (e.record ? 'outcome_of')))")
+	// A report that does not count for the change it names is on the target's detail with its reason, and is not counted here:
+	// evidence.StandingOf's ReportCounts, in SQL.
+	b.add("(x.unattached IS NULL OR (starts_with(x.unattached, " + b.arg(evidence.UnattachedState) + ") AND right(x.unattached, length(" +
+		b.arg(evidence.UnattachedNotCleared) + "::text)) = " + b.arg(evidence.UnattachedNotCleared) + "::text))")
 	// One jsonb_to_record per record: a record is TOASTed, and each e.record->>'f' would fetch and decompress it again.
 	cols := "COALESCE(NULLIF(x.provider->>'name', " + core + "), ''), COALESCE(c.record->>'registered_by', ''), " +
 		"COALESCE(x.boundary, ''), COALESCE(x.tool, ''), COALESCE(x.decision, ''), " +
@@ -85,7 +89,7 @@ func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]Ga
 		"COALESCE(x.change->>'env', ''), COALESCE(x.outcome->>'applied', ''), COALESCE(x.matched, '')"
 	rows, done, err := s.R.Query(ctx, with+"SELECT "+cols+", count(*), count(DISTINCT x.change->>'id') "+
 		"FROM clearance_evidence e CROSS JOIN LATERAL jsonb_to_record(e.record) AS x(provider jsonb, boundary text, tool text, "+
-		"decision text, coverage text, app text, change jsonb, outcome jsonb, matched text) "+
+		"decision text, coverage text, app text, change jsonb, outcome jsonb, matched text, unattached text) "+
 		"LEFT JOIN clearance_changes c ON c.id = x.change->>'id' WHERE "+b.sql()+
 		" GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 LIMIT "+b.arg(MaxGateRows+1), b.args...)
 	if err != nil {

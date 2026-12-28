@@ -323,8 +323,10 @@ type Reader interface {
 	Receipts(ctx context.Context, repo string, pr int, tools []string) ([]Record, error)
 	// EventRecord is the first record a provider wrote of kind (its tool) for the event the provider itself names
 	// (source.name, source.event_id): the idempotency key of POST /v1/records. A record with no source.name matches an
-	// event_id with source "". ErrNotFound when there is none.
-	EventRecord(ctx context.Context, provider, kind, source, eventID string) (Record, error)
+	// event_id with source "". outside picks which records are looked at: false, those that count; true, the reports from a
+	// sender that may not speak for their cluster (evidence.FromAnotherCluster). So such a report never stands in for the real
+	// one, nor the real one for it. ErrNotFound when there is none.
+	EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (Record, error)
 	// LatestHealth is the newest observation.health record of the scope and source, from any writer (the core writes
 	// one when an operation on monitoring flips a scope). ErrNotFound when there is none.
 	LatestHealth(ctx context.Context, scope, source string) (Record, error)

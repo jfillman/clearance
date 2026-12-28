@@ -681,29 +681,30 @@ func (v view) recordsFrom(from int64, limit int) ([]store.Record, error) {
 	return out, nil
 }
 
-func (s *Store) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (s *Store) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	v, err := s.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.eventRecord(provider, kind, source, eventID)
+	return v.eventRecord(provider, kind, source, eventID, outside)
 }
 
-func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	v, err := t.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.eventRecord(provider, kind, source, eventID)
+	return v.eventRecord(provider, kind, source, eventID, outside)
 }
 
-func (v view) eventRecord(provider, kind, source, eventID string) (store.Record, error) {
+func (v view) eventRecord(provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	for _, b := range v.records {
 		r := decode(b)
 		src, _ := r["source"].(map[string]any)
 		p, _ := r["provider"].(map[string]any)
 		name, _ := src["name"].(string)
-		if id, ok := src["event_id"].(string); ok && id == eventID && name == source && p["name"] == provider && r["tool"] == kind {
+		if id, ok := src["event_id"].(string); ok && id == eventID && name == source && p["name"] == provider && r["tool"] == kind &&
+			evidence.FromAnotherCluster(r) == outside {
 			return r, nil
 		}
 	}

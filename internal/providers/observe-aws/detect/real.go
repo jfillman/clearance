@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/evidence"
 )
 
 // Terraform runs the terraform binary: plan -detailed-exitcode -lock=false (it must not hold the state lock a
@@ -166,6 +167,9 @@ func (e *HTTPEvidence) Outcomes(ctx context.Context, since time.Time) ([]Outcome
 	}
 	var out []Outcome
 	for _, r := range items {
+		if evidence.FromAnotherCluster(r) {
+			continue
+		}
 		s, err1 := time.Parse(time.RFC3339, str(r, "outcome", "started_at"))
 		f, err2 := time.Parse(time.RFC3339, str(r, "outcome", "finished_at"))
 		if err1 != nil || err2 != nil {
@@ -184,6 +188,10 @@ func (e *HTTPEvidence) Reported(ctx context.Context, since time.Time) ([]Reporte
 	}
 	var out []Reported
 	for _, r := range items {
+		// Its own are how it knows what it filed, also when its provider has a protection entry that makes the core ignore them.
+		if evidence.FromAnotherCluster(r) && str(r, "provider", "name") != ProviderName {
+			continue
+		}
 		k := str(r, "exception", "kind")
 		if k != "drift" && k != "untraced-apply" {
 			continue
@@ -210,6 +218,9 @@ func (e *HTTPEvidence) Applies(ctx context.Context, since time.Time) ([]Apply, e
 	}
 	var out []Apply
 	for _, r := range items {
+		if evidence.FromAnotherCluster(r) {
+			continue
+		}
 		s, err1 := time.Parse(time.RFC3339, str(r, "outcome", "started_at"))
 		f, err2 := time.Parse(time.RFC3339, str(r, "outcome", "finished_at"))
 		id := str(r, "change", "id")

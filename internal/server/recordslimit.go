@@ -91,6 +91,7 @@ func (c *recordsRejected) add(source, reason string) {
 // WriteMetrics writes the server's own series as Prometheus text for the core's metrics listener:
 //
 //	clearance_records_rejected_total{source,reason}   counter  POST /v1/records writes refused with nothing written
+//	clearance_reports_not_acted_on_total{source,reason} counter  reports about a change recorded with nothing changed
 //	clearance_records_inflight                         gauge    POST /v1/records writes in the lookup and the append now
 func (s *Server) WriteMetrics(w io.Writer) error {
 	c := &s.rejected
@@ -104,7 +105,8 @@ func (s *Server) WriteMetrics(w io.Writer) error {
 	_, err := io.WriteString(w, "# HELP clearance_records_rejected_total Records POST /v1/records refused before writing anything, by the registered provider that sent them and why.\n"+
 		"# TYPE clearance_records_rejected_total counter\n"+strings.Join(lines, "")+
 		"# HELP clearance_records_inflight Writes POST /v1/records holds a slot for now (in the duplicate lookup and the append).\n"+
-		"# TYPE clearance_records_inflight gauge\n"+fmt.Sprintf("clearance_records_inflight %d\n", s.admission.inflight.Load()))
+		"# TYPE clearance_records_inflight gauge\n"+fmt.Sprintf("clearance_records_inflight %d\n", s.admission.inflight.Load())+
+		s.ignored.metrics())
 	return err
 }
 

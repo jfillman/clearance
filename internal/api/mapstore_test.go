@@ -46,7 +46,7 @@ func (m *memStore) GateActivity(_ context.Context, v *Viewer, from, to string) (
 		boundary, _ := str(r["boundary"])
 		_, hasPolicy := r["policy"]
 		_, outcome := r["outcome_of"]
-		if ts < from || ts >= to {
+		if ts < from || ts >= to || evidence.StandingOf(r) != evidence.ReportCounts {
 			continue
 		}
 		if !(in([]string{"deploy.request", "deploy.clear", "deploy.deny", "deploy.expire", "deploy.outcome", "deploy.exception", "deploy.degraded"}, tool) ||

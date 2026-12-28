@@ -418,7 +418,7 @@ func (s *Server) appendEntries(ctx context.Context, prov *Provider, entries []sy
 func appendLoop(ctx context.Context, tx store.Tx, prov *Provider, entries []syncverify.Entry, ts string, wr evidence.Writer, res *batchResult) error {
 	for i, e := range entries {
 		ev := auditEvent(prov.Name, e, ts)
-		prior, err := tx.EventRecord(ctx, prov.Name, syncverify.KindAuditEvent, prov.Name, e.Key)
+		prior, err := tx.EventRecord(ctx, prov.Name, syncverify.KindAuditEvent, prov.Name, e.Key, false)
 		switch {
 		case err == nil:
 			if !sameEntry(prior, e) {

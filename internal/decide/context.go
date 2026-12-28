@@ -247,6 +247,7 @@ func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, er
 		if !strict && (!okContent || !slices.ContainsFunc(content, container)) {
 			continue
 		}
+		room := scope.NewRoom()
 		for i := range max(len(before), len(content)) {
 			b, a := documentAt(before, i), documentAt(content, i)
 			if b == nil {
@@ -255,9 +256,17 @@ func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, er
 			if a == nil {
 				a = emptyLike(b)
 			}
-			total += e.globs.DeniedChanges(b, a, deny)
+			n, err := e.globs.DeniedChanges(b, a, deny, room)
+			if err != nil {
+				return 0, &EvalError{Class: ErrClassValue, Err: err}
+			}
+			total += n
 			if len(allow) > 0 && (strict || okBefore && container(documentAt(before, i)) && container(a)) {
-				total += e.globs.FieldOutsideAllow(scope.DiffPointers(b, a), allow)
+				changed, err := scope.DiffPointers(b, a, room)
+				if err != nil {
+					return 0, &EvalError{Class: ErrClassValue, Err: err}
+				}
+				total += e.globs.FieldOutsideAllow(changed, allow)
 			}
 		}
 	}

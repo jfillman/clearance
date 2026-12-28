@@ -438,3 +438,33 @@ func TestAModelCallIsAModelCallSubject(t *testing.T) {
 		t.Fatalf("v0 projection changed: %v", p)
 	}
 }
+
+// Every reason that a core has written since 0.34.0, in its own words, is decided on purpose. One that is not known counts for nothing.
+func TestStandingOfEveryReason(t *testing.T) {
+	for _, c := range []struct {
+		why  any
+		want Standing
+	}{
+		{nil, ReportCounts},
+		{"the change is holding, not cleared: the outcome is recorded, not attached", ReportCounts},
+		{"the change is superseded, not cleared: the outcome is recorded, not attached", ReportCounts},
+		{"malformed change id: the outcome is recorded, not attached", ReportNotItsChange},
+		{"no such change: the outcome is recorded, not attached", ReportNotItsChange},
+		{"no such change: the report is recorded, and is about its own destination only", ReportNotItsChange},
+		{"terraform-plan outcomes go through POST /v1/clearances/{id}/outcome: the outcome is recorded, not attached", ReportNotItsChange},
+		{"the outcome's destination or app is not the change's (hangar-prod/prod, gate-api): the outcome is recorded, not attached", ReportNotItsChange},
+		{"the report's destination or app is not the change's: it is recorded, and the change stays as it is", ReportNotItsChange},
+		{"not the sender's cluster: the sender may not report for this cluster: recorded, not acted on", ReportNotCounted},
+		{"a reason that a later core writes", ReportNotCounted},
+		{"the change is of another kind", ReportNotCounted},
+		{"", ReportNotCounted},
+		{true, ReportNotCounted},
+	} {
+		if got := StandingOf(map[string]any{"unattached": c.why}); got != c.want {
+			t.Errorf("%v: %d, want %d", c.why, got, c.want)
+		}
+	}
+	if StandingOf(map[string]any{}) != ReportCounts {
+		t.Error("a report without a reason counts")
+	}
+}

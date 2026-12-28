@@ -67,7 +67,8 @@ The core knows its providers from `CLEARANCE_PROVIDERS` (`server.Provider`):
 
 ```json
 [{"name": "argo-gate", "version": "0.1.0", "principals": ["hangar-prod/argocd/clearance-sync"],
-  "kinds": ["deploy.outcome", "deploy.exception", "deploy.degraded"]}]
+  "kinds": ["deploy.outcome", "deploy.exception", "deploy.degraded"],
+  "protection": ["hangar-prod/argocd/clearance-sync=hangar-prod"]}]
 ```
 
 - `name` and `version` are what every record the provider writes carries as `provider` (verified: the core sets
@@ -78,6 +79,10 @@ The core knows its providers from `CLEARANCE_PROVIDERS` (`server.Provider`):
   observed role below). `"kinds": []` writes none: a targets-only (or definitions-only) publisher registers
   `{"name": "...", "version": "...", "principals": [...], "kinds": [], "targets": ["<source>"]}`. Absent `kinds`
   stays "all", even beside `targets`.
+- `protection` is a list of `<principal glob>=<cluster>`: the clusters whose deployments the provider may report. Give each sender an entry
+  for each cluster it reports for. Without one, its `deploy.outcome`, `deploy.exception` and `deploy.degraded` do not count for a cluster that
+  another provider's entries name. They are recorded, and a gate exemption is refused with 403
+  ([all it gives](../core/binary-api.md#registered-providers-clearance_providers)). A provider that reports about Terraform workspaces gets no entry.
 - `class: "assurance"` (P-1) makes it a **recipient** of evidence packets instead of an enforcement point: a name, a version and `keys` (ECDSA P-256 public keys, PEM) and nothing else (no `principals`, `kinds`, `targets` or `definitions`; it is never a caller and `POST /v1/records` refuses it). [assurance.md](../assurance.md).
 - `definitions: true` lets it publish its cluster-pinned agent definitions (`PUT /v1/definitions`, below). At most
   one provider has it.

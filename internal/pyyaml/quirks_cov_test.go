@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -243,6 +244,61 @@ func TestSafeLoadStreamBoundsTheWholeText(t *testing.T) {
 	}
 	if _, err := SafeLoadStream("a: 1\n---\na: ["); kind(err) != "YAMLError" {
 		t.Errorf("a later document that does not parse: %v", err)
+	}
+}
+
+// Merge keys can repeat a mapping many times without building it. That counts too, also when the mapping is empty.
+func TestMergeKeysAreBounded(t *testing.T) {
+	nest := func(inner string, levels int) string {
+		for i := range levels {
+			a := "l" + strconv.Itoa(i)
+			inner = "{<<: [&" + a + " " + inner + strings.Repeat(", *"+a, 9) + "]}"
+		}
+		return inner
+	}
+	for _, inner := range []string{"{}", "{k: 1}"} {
+		if v, err := SafeLoad(nest(inner, 3)); err != nil {
+			t.Errorf("%s merged a thousand times: %v %v", inner, v, err)
+		}
+		if _, err := SafeLoad(nest(inner, 40)); kind(err) != "ValueError" {
+			t.Errorf("%s in forty levels: %v", inner, err)
+		}
+	}
+}
+
+// The length of an integer counts: aliases build it again each time.
+func TestLongIntegersAreBounded(t *testing.T) {
+	long := "a: &a 0x1" + strings.Repeat("7", 6400) + "\nb: ["
+	if _, err := SafeLoad(long + strings.Repeat("*a,", 1000) + "*a]"); err != nil {
+		t.Errorf("a thousand times: %v", err)
+	}
+	if _, err := SafeLoad(long + strings.Repeat("*a,", 2000) + "*a]"); kind(err) != "ValueError" {
+		t.Errorf("two thousand times: %v", err)
+	}
+}
+
+// A text of very many short values is refused before it is parsed; one that is only long is not.
+func TestDenseTextIsRefusedFirst(t *testing.T) {
+	line := strings.Repeat("- ", 100) + "a\n"
+	key := strings.Repeat("? ", 100) + "a\n"
+	for _, s := range []string{"[" + strings.Repeat("1,", maxMarks) + "1]", strings.Repeat("-\n", maxMarks+1), strings.Repeat("{", maxMarks+1),
+		strings.Repeat(line, maxMarks/100), strings.Repeat(key, maxMarks/100), strings.Repeat("-\t", maxMarks+1), strings.Repeat("?\t", maxMarks+1),
+		strings.Repeat("-\r", maxMarks+1), strings.Repeat("-\u0085", maxMarks+1), strings.Repeat("-\u2028", maxMarks+1)} {
+		if err := dense(s); kind(err) != "ValueError" {
+			t.Errorf("%.6q...: %v", s, err)
+		}
+		if _, err := SafeLoad(s); kind(err) != "ValueError" {
+			t.Errorf("SafeLoad %.6q...: %v", s, err)
+		}
+		if _, err := SafeLoadStream(s); kind(err) != "ValueError" {
+			t.Errorf("SafeLoadStream %.6q...: %v", s, err)
+		}
+	}
+	if err := dense(strings.Repeat("a\r\n", maxMarks)); err != nil {
+		t.Errorf("a line that ends with two characters counts twice: %v", err)
+	}
+	if _, err := SafeLoad("a: |\n" + strings.Repeat(" one line, of a long text: with marks\n", 100000)); err != nil {
+		t.Errorf("a long text: %v", err)
 	}
 }
 

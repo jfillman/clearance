@@ -509,6 +509,12 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	// The verified caller (GW-6, revision 11): the provider and the principal this request authenticated as, set by the
 	// core over anything the body carried, so a session-reader can tell which gateway opened a task.
 	ev["caller"] = callerField(prov, p)
+	outOfScope := false
+	if s.opt.Gate != nil && !s.opt.Gate.Config.Off && slices.Contains(actedOn, body.Kind) {
+		if why := s.notItsCluster(prov, p.ID, ev); why != "" {
+			ev[gate.Unattached], outOfScope = why, true
+		}
+	}
 	res, err := observe.Check(body.Kind, ev, vocab.Get())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -518,11 +524,22 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	wr.Verified = recordVerified
 	// A gate exemption is decided before the event id is looked up: an agent that asks again for one it was granted
 	// carries the same event id, and the core decides again each time (CLEARANCE_PROTECTED_ENVIRONMENTS may have changed).
+	// One from a sender that may not speak for the cluster is recorded like its other reports, and refused: 200 would grant it.
+	notGranted := outOfScope && gate.AsksExemption(ev)
 	if s.opt.Gate != nil && gate.IsReport(body.Kind) {
-		if err := s.opt.Gate.DecideExemption(ev); err != nil {
+		var err error
+		if notGranted {
+			err = gate.CheckReport(ev, s.opt.Clock())
+		} else {
+			err = s.opt.Gate.DecideExemption(ev)
+		}
+		if err != nil {
 			exceptionError(w, err)
 			return
 		}
+	}
+	refuse := func() {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("the exemption is not granted: %v", ev[gate.Unattached]))
 	}
 	// The writes in flight (SC-9): a slot is taken before the lookup and the append, or the write is refused 503 with
 	// Retry-After within the wait, with nothing written.
@@ -544,8 +561,11 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 			gaveUp(w)
 			return
 		}
-		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id)
+		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id, outOfScope)
 		switch {
+		case err == nil && notGranted:
+			refuse()
+			return
 		case err == nil:
 			ref := refOf(prior)
 			ref.Duplicate = true
@@ -621,6 +641,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())
 		writeError(w, http.StatusServiceUnavailable, "the record could not be recorded")
+		return
+	}
+	if slices.Contains(actedOn, body.Kind) {
+		s.noteIgnored(prov, p.ID, body.Kind, outOfScope, rec)
+	}
+	if notGranted {
+		refuse()
 		return
 	}
 	if body.Kind == "deploy.outcome" && s.opt.OnOutcome != nil {

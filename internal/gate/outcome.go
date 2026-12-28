@@ -89,7 +89,13 @@ type Outcome struct {
 // applied another tree also ends what the running version was given (endsRun). A
 // terraform-plan change takes its outcome through POST /v1/clearances/{id}/outcome, not here. Judging the outcome
 // (an exception for a mismatch) is the provider's report to make; the attestation signer is notified by the caller.
+//
+// An event that comes with `unattached` set is one the caller may not make for its cluster (internal/server): it is recorded,
+// and changes nothing.
 func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence.Writer) (store.Record, error) {
+	if ev[Unattached] != nil {
+		return s.recordOnly(ctx, ev, wr)
+	}
 	// An outcome whose change names no valid id (the agent sends change {tree} for objects that carry no grant) is
 	// still recorded: the id is only needed to set a change's outcome.
 	id, err := changeRef(ev)
@@ -97,7 +103,7 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		id = ""
 		if ch, _ := ev["change"].(map[string]any); ch != nil {
 			if v, present := ch["id"]; present && v != "" { // no id at all (change {tree}) is not malformed
-				ev["unattached"] = "malformed change id: the outcome is recorded, not attached"
+				ev[Unattached] = evidence.UnattachedMalformedID
 			}
 		}
 	}
@@ -114,18 +120,18 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		switch {
 		case id == "" || s.Config.Off:
 		case c == nil:
-			ev["unattached"] = "no such change: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedNoChange
 		case c.Subject != nil && c.Subject.Kind == KindTerraformPlan:
-			ev["unattached"] = "terraform-plan outcomes go through POST /v1/clearances/{id}/outcome: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedPlan
 		case !outcomeIsFor(ev, c):
 			// A registered provider may report any change's id; only an outcome for the change's own destination
 			// attaches (and so reaches the attestation).
-			ev["unattached"] = "the outcome's destination or app is not the change's (" + c.Cluster + "/" + c.Env + ", " +
+			ev[Unattached] = "the outcome's " + NotTheChangesDestination + " (" + c.Cluster + "/" + c.Env + ", " +
 				c.App + "): the outcome is recorded, not attached"
 		case c.State != StateCleared:
 			// The evidence is kept, but only a cleared change takes an outcome (and so an attestation): the record
 			// says why this one was not attached.
-			ev["unattached"] = "the change is " + c.State + ", not cleared: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedState + c.State + evidence.UnattachedNotCleared
 		default:
 			attach = true
 		}
@@ -482,6 +488,43 @@ func (s *Service) SameRepoWorkflow(c *Change, p authn.Principal) bool {
 		return false
 	}
 	return pycompat.MatchAny(p.ID, s.Config.Verifiers)
+}
+
+// The reasons the gate changed nothing for a report are evidence's (evidence.StandingOf says what a reader may take from each).
+const (
+	Unattached               = evidence.Unattached
+	NotTheSendersCluster     = evidence.NotTheSendersCluster
+	NotTheChangesDestination = evidence.NotTheChangesDestination
+)
+
+// recordOnly appends a provider's report that must change nothing (Unattached is set).
+func (s *Service) recordOnly(ctx context.Context, ev store.Event, wr evidence.Writer) (store.Record, error) {
+	var out store.Record
+	err := s.op(ctx, func(tx store.Tx, _ *writer) error {
+		var err error
+		out, err = tx.Append(ctx, ev, wr)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// reportIsFor is whether a deploy.exception's or deploy.degraded's destination is the change's: its cluster and environment, or
+// a plan's workspace. The app is compared when the report names one (a report about a plan need not).
+func reportIsFor(ev store.Event, c *Change) bool {
+	if app, ok := ev["app"].(string); ok && app != "" && app != c.App {
+		return false
+	}
+	d, _ := ev["destination"].(map[string]any)
+	if _, ok := d["workspace"]; ok {
+		ref, _, err := where(ev)
+		return err == nil && c.Subject != nil && c.Subject.Workspace != nil && c.Subject.Workspace.Ref() == ref
+	}
+	cluster, _ := d["cluster"].(string)
+	env, _ := d["environment"].(string)
+	return cluster == c.Cluster && env == c.Env
 }
 
 // outcomeIsFor is whether a deploy.outcome's destination (cluster, environment) and app are the change's.

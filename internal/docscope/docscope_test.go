@@ -1,10 +1,13 @@
 package docscope
 
 import (
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/pyyaml"
 )
 
 // rules is the shape of a Glidepath contract's scope.rules at contract version 2: a new Flight environment's cluster is
@@ -213,6 +216,48 @@ func TestAFileWithAnOperationIsRefusedWhole(t *testing.T) {
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || ps[0].Message != "cicd.yaml: `op` is not supported: send the file's whole new content" {
 			t.Errorf("op %v: %+v %v", op, ps, err)
 		}
+	}
+}
+
+// A changed field is named with all the keys above it, so a short file can stand for a very long list of findings.
+func TestTheTextOfTheFindingsIsBounded(t *testing.T) {
+	c := config(t, rules, proposeFinding)
+	doc := func(v string, levels int) string {
+		s := strings.Repeat("k", 1000) + ":\n a0: &a0 [" + strings.Repeat(v+",", 9) + v + "]\n"
+		for i := 1; i < levels; i++ {
+			a := "*a" + strconv.Itoa(i-1)
+			s += " a" + strconv.Itoa(i) + ": &a" + strconv.Itoa(i) + " [" + strings.Repeat(a+",", 9) + a + "]\n"
+		}
+		return s
+	}
+	if ps, err := c.Problems(file(doc("1", 2), doc("2", 2))); err != nil || len(ps) != 110 {
+		t.Errorf("a short list: %d findings, %v", len(ps), err)
+	}
+	var ve *pyyaml.ValueError
+	if ps, err := c.Problems(file(doc("1", 5), doc("2", 5))); !errors.As(err, &ve) {
+		t.Errorf("a list that is too long: %d findings, %v", len(ps), err)
+	}
+	var many []any
+	for range 400 {
+		many = append(many, file(doc("1", 3), doc("2", 3))...)
+	}
+	if ps, err := c.Problems(many); !errors.As(err, &ve) {
+		t.Errorf("many entries for one file: %d findings, %v", len(ps), err)
+	}
+}
+
+// A finding shows the value whole, and aliases can make a short text stand for a very long one.
+func TestAValueThatIsShownIsBounded(t *testing.T) {
+	c := config(t, `[{"pattern":"/order","agentScope":"tighten","order":["a","b"]},{"pattern":"/v","agentScope":"open"}]`, proposeFinding)
+	text := func(n int) string {
+		return "v: &v " + strings.Repeat("x", 1000) + "\norder: [" + strings.Repeat("*v,", n) + "*v]\n"
+	}
+	if ps, err := c.Problems(file("order: b\n", text(10))); err != nil || len(ps) == 0 {
+		t.Errorf("a short value: %v, %v", ps, err)
+	}
+	var ve *pyyaml.ValueError
+	if ps, err := c.Problems(file("order: b\n", text(50000))); !errors.As(err, &ve) {
+		t.Errorf("a long value: %d findings, %v", len(ps), err)
 	}
 }
 

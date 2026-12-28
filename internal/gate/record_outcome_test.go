@@ -42,6 +42,9 @@ func TestOnlyAClearedChangeTakesAnOutcome(t *testing.T) {
 		if rec["unattached"] == nil || !strings.Contains(rec["unattached"].(string), "not cleared") {
 			t.Errorf("%s: the record does not say why: %v", name, rec["unattached"])
 		}
+		if evidence.StandingOf(rec) != evidence.ReportCounts {
+			t.Errorf("%s: an apply of a change that is not cleared must stay visible: %v", name, rec["unattached"])
+		}
 		if got := f.get(t, c); got.Outcome != nil {
 			t.Errorf("%s (%s): outcome attached: %+v", name, got.State, got.Outcome)
 		}
@@ -64,7 +67,7 @@ func TestOnlyAClearedChangeTakesAnOutcome(t *testing.T) {
 		"another app":     postFor(cleared.ID, "other-app", "hangar-prod"),
 		"another cluster": postFor(cleared.ID, "gate-api", "hangar-dev"),
 	} {
-		if u, _ := rec["unattached"].(string); !strings.Contains(u, "not the change's") {
+		if u, _ := rec["unattached"].(string); !strings.Contains(u, "not the change's") || evidence.StandingOf(rec) != evidence.ReportNotItsChange {
 			t.Errorf("%s: %v", name, rec["unattached"])
 		}
 	}
@@ -73,11 +76,13 @@ func TestOnlyAClearedChangeTakesAnOutcome(t *testing.T) {
 		t.Errorf("an outcome for another app attached to a cleared change: %+v", f.get(t, other.ID).Outcome)
 	}
 	// A malformed change id is marked too (the signer would retry it), unlike an outcome that names no id at all.
-	if rec := postFor("not-a-change-id", "gate-api", "hangar-prod"); rec["unattached"] != "malformed change id: the outcome is recorded, not attached" {
+	if rec := postFor("not-a-change-id", "gate-api", "hangar-prod"); rec["unattached"] != "malformed change id: the outcome is recorded, not attached" ||
+		evidence.StandingOf(rec) != evidence.ReportNotItsChange {
 		t.Errorf("malformed change id: %v", rec["unattached"])
 	}
 	// An unknown change id: recorded, marked, so the signer does not retry it.
-	if rec := postFor("ch-0000000000000000", "gate-api", "hangar-prod"); rec["unattached"] != "no such change: the outcome is recorded, not attached" {
+	if rec := postFor("ch-0000000000000000", "gate-api", "hangar-prod"); rec["unattached"] != "no such change: the outcome is recorded, not attached" ||
+		evidence.StandingOf(rec) != evidence.ReportNotItsChange {
 		t.Errorf("unknown change: %v", rec["unattached"])
 	}
 }
@@ -97,7 +102,7 @@ func TestAProviderOutcomeForATerraformPlanChangeIsNotAttached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := rec["unattached"].(string); !strings.Contains(u, "POST /v1/clearances/{id}/outcome") || f.get(t, out.ID).Outcome != nil {
+	if u, _ := rec["unattached"].(string); !strings.Contains(u, "POST /v1/clearances/{id}/outcome") || evidence.StandingOf(rec) != evidence.ReportNotItsChange || f.get(t, out.ID).Outcome != nil {
 		t.Fatalf("unattached %q outcome %+v", u, f.get(t, out.ID).Outcome)
 	}
 }
