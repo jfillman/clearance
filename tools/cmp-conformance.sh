@@ -28,8 +28,8 @@
 #
 # The last parts hold changes at an unchanged gitops revision, still without a policy: the chart's branch moves, and a sync that runs no
 # hooks (self-heal, --strategy apply) must wait for the ordinary wait Job, also when the held change gets another tree or is superseded
-# meanwhile, and when the wait's own settings change. `heal-ssa` has server-side apply and `heal-ssd` also the annotation
-# ServerSideDiff=true: Argo CD then compares by a server-side dry run, which refuses a Job with another pod template. Then the syncs that
+# meanwhile, and when the wait's own settings change. `heal-ssa` has server-side apply, and `heal-ssd` client-side apply
+# with the annotation ServerSideDiff=true: a server-side dry run then compares them, which refuses a Job with another pod template. Then the syncs that
 # docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off self-heal does not wait.
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
@@ -658,9 +658,8 @@ gap gap-flush normal
 step "the chart's branch moves: syncs without hooks wait too"
 for a in $moving_apps; do app "$a" "$(chart_params "$charts_url" "b-$a")"; done > "$work/moving.yaml"
 sed -i.bak '/name: heal-ssa,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' "$work/moving.yaml"
-sed -i.bak -e '/name: heal-ssd,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' \
-  -e 's/{name: heal-ssd,/{name: heal-ssd, annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true},/' "$work/moving.yaml"
-grep -c ServerSideApply "$work/moving.yaml" | grep -qx 2 && grep -c ServerSideDiff "$work/moving.yaml" | grep -qx 1 || die "heal-ssa or heal-ssd is not set for server-side apply"
+sed -i.bak 's/{name: heal-ssd,/{name: heal-ssd, annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true},/' "$work/moving.yaml"
+grep -c ServerSideApply "$work/moving.yaml" | grep -qx 1 && grep -c ServerSideDiff "$work/moving.yaml" | grep -qx 1 || die "heal-ssa is not set for server-side apply, or heal-ssd not for server-side diff"
 apps_deadline=$((SECONDS + timeout))
 kubectl apply -f "$work/moving.yaml" > /dev/null || die "cannot create the Applications"
 for a in $moving_apps; do waiting "$a"; done

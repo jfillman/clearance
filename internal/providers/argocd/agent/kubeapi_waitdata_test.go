@@ -10,6 +10,35 @@ import (
 	"testing"
 )
 
+// listed is ListObjects of an API server that answers body.
+func listed(t *testing.T, res Resource, body string) []ObjectDetail {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tok, []byte("sa-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	objs, err := (&API{Base: srv.URL, TokenFile: tok, Client: srv.Client()}).ListObjects(context.Background(), res, "app-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return objs
+}
+
+// In another kind the three fields can be of any type, as the data of a ControllerRevision is an object: the list is read all the same.
+func TestListObjectsReadsAKindWithOtherContent(t *testing.T) {
+	objs := listed(t, Resource{Group: "example.com", Version: "v1", Plural: "things"}, `{"kind":"ThingList","items":[
+		{"metadata":{"name":"clearance-awaiting-approval-sync-0123456789"},"data":{"spec":{"a":[1]}},"binaryData":7,"immutable":"yes"},
+		{"metadata":{"name":"b"},"data":["x"]}]}`)
+	if len(objs) != 2 || objs[0].Kind != "Thing" || objs[1].Name != "b" {
+		t.Fatalf("%+v", objs)
+	}
+	if c := objs[0].Content; c.Data != nil || c.BinaryData != nil || c.Immutable != nil {
+		t.Errorf("content of another kind is kept: %+v", c)
+	}
+}
+
 // The scan reads the content of the wait's ConfigMap from the list, so an exact one is recognised and an immutable one is not. Of any
 // other ConfigMap it keeps no content.
 func TestListObjectsReadsTheContentOfTheWaitsConfigMap(t *testing.T) {
@@ -17,22 +46,14 @@ func TestListObjectsReadsTheContentOfTheWaitsConfigMap(t *testing.T) {
 		return `{"metadata":{"name":"` + name + `","labels":{"clearance.hangar.io/injected":"wait"},"annotations":{"argocd.argoproj.io/sync-wave":"-1000000001"}},` +
 			`"data":{"change":"ch-1","tree":"` + strings.Repeat("c", 64) + `"}` + more + `}`
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"kind":"ConfigMapList","items":[` + item("clearance-awaiting-approval-sync-0123456789", "") + "," +
-			item("clearance-awaiting-approval-sync-0123456780", `,"immutable":true`) + "," +
-			item("clearance-awaiting-approval-sync-0123456781", `,"binaryData":{"x":"eA=="}`) + "," + item("app-config", "") + `]}`))
-	}))
-	defer srv.Close()
-	tok := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tok, []byte("sa-token"), 0o600); err != nil {
-		t.Fatal(err)
+	objs := listed(t, Resource{Version: "v1", Plural: "configmaps"}, `{"kind":"ConfigMapList","items":[`+item("clearance-awaiting-approval-sync-0123456789", "")+","+
+		item("clearance-awaiting-approval-sync-0123456780", `,"immutable":true`)+","+
+		item("clearance-awaiting-approval-sync-0123456781", `,"binaryData":{"x":"eA=="}`)+","+item("app-config", "")+","+
+		item("clearance-awaiting-approval-sync-0123456782", `,"immutable":"no"`)+`]}`)
+	if len(objs) != 5 {
+		t.Fatal(len(objs))
 	}
-	a := &API{Base: srv.URL, TokenFile: tok, Client: srv.Client()}
-	objs, err := a.ListObjects(context.Background(), Resource{Version: "v1", Plural: "configmaps"}, "app-a")
-	if err != nil || len(objs) != 4 {
-		t.Fatal(len(objs), err)
-	}
-	for i, want := range []bool{true, false, false, false} {
+	for i, want := range []bool{true, false, false, false, false} {
 		if got := isWaitObject(objs[i], testPin); got != want {
 			t.Errorf("%s: recognised %v, want %v", objs[i].Name, got, want)
 		}

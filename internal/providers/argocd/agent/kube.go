@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 // Kube is the cluster the agent runs on, as far as it reaches it. kubeapi.go is the REST implementation (in-cluster,
@@ -70,6 +72,32 @@ type Content struct {
 	Data       map[string]string          `json:"data"`
 	BinaryData map[string]json.RawMessage `json:"binaryData"`
 	Immutable  *bool                      `json:"immutable"`
+}
+
+// RawContent is what an object of any kind has in the fields of Content, unparsed: in another kind each can be of any type, and that must
+// fail neither a list nor a review.
+type RawContent struct {
+	Data       json.RawMessage `json:"data"`
+	BinaryData json.RawMessage `json:"binaryData"`
+	Immutable  json.RawMessage `json:"immutable"`
+}
+
+// Of is the content of a ConfigMap with the name of the wait Job's. For any other object, and when a field cannot be read, it is empty, which
+// isWaitData does not recognise.
+func (r RawContent) Of(apiVersion, kind, name string) Content {
+	var c Content
+	if apiVersion != "v1" || kind != "ConfigMap" || !waitname.IsSync(name) {
+		return c
+	}
+	for _, f := range []struct {
+		raw  json.RawMessage
+		into any
+	}{{r.Data, &c.Data}, {r.BinaryData, &c.BinaryData}, {r.Immutable, &c.Immutable}} {
+		if len(f.raw) > 0 && json.Unmarshal(f.raw, f.into) != nil {
+			return Content{}
+		}
+	}
+	return c
 }
 
 // ObjectDetail is an Object with the last-applied configuration Argo CD (client-side apply) left on it.

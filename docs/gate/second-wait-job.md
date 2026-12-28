@@ -25,7 +25,8 @@ image, core URL or timeout gives another name. The hook has its values in its ar
 - **What you see.** The operation is Running with `waiting for healthy state of batch/Job/<name>`, and the Application is OutOfSync. Its
   health does not change. In a full sync the hook waits first, and the second Job then ends within seconds.
 - **The finished Job and the ConfigMap stay** in the namespace until the next held change replaces them or a sync with pruning removes them.
-  After a change of the wait's settings the Job of the old name stays beside the new one. Deleting the Application with its resources removes them too.
+  Each change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job, under the old name.
+  Without pruning they add up, and they count in a quota on Jobs. Deleting the Application with its resources removes them too.
 - **While a self-heal sync waits, Argo CD repairs no drift** of the Application: it runs one operation at a time.
 - **After a wait that failed** (a denial, or the wait timeout), Argo CD starts no automated sync at that revision. Sync by hand.
 - **An AppProject that lists the kinds it allows** (`namespaceResourceWhitelist`) must allow `ConfigMap` and `Job`.
