@@ -60,7 +60,16 @@ func trustArgs() []any {
 
 // syncJob is the plugin's other wait Job, the one that is no hook, with one annotation set ("" takes it off).
 func syncJob(ann, value string, mutate func(job, pod, ctr map[string]any)) map[string]any {
-	d := waitJob(mutate)
+	name := waitname.ForSync("app", "prod", "example-cluster")
+	d := waitJob(func(j, p, c map[string]any) {
+		c["args"].([]any)[1] = "$(CLEARANCE_WAIT_CHANGE)"
+		for _, v := range [][2]string{{"CLEARANCE_WAIT_CHANGE", "change"}, {"CLEARANCE_WAIT_TREE", "tree"}} {
+			c["env"] = append(c["env"].([]any), map[string]any{"name": v[0], "valueFrom": map[string]any{"configMapKeyRef": map[string]any{"name": name, "key": v[1]}}})
+		}
+		if mutate != nil {
+			mutate(j, p, c)
+		}
+	})
 	a := map[string]any{"argocd.argoproj.io/sync-wave": waitname.Wave, "argocd.argoproj.io/sync-options": "Force=true,Replace=true"}
 	if ann != "" {
 		a[ann] = value
@@ -69,7 +78,18 @@ func syncJob(ann, value string, mutate func(job, pod, ctr map[string]any)) map[s
 		delete(a, ann)
 	}
 	md := d["metadata"].(map[string]any)
-	md["name"], md["annotations"] = waitname.ForSync("app", "prod", "example-cluster"), a
+	md["name"], md["annotations"] = name, a
+	return d
+}
+
+// syncData is the ConfigMap that syncJob reads.
+func syncData(mutate func(doc, data map[string]any)) map[string]any {
+	data := map[string]any{"change": "ch-1", "tree": strings.Repeat("c", 64)}
+	d := map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": waitname.ForSync("app", "prod", "example-cluster"), "namespace": "prot",
+		"labels": map[string]any{"clearance.hangar.io/injected": "wait"}, "annotations": map[string]any{"argocd.argoproj.io/sync-wave": waitname.DataWave}}, "data": data}
+	if mutate != nil {
+		mutate(d, data)
+	}
 	return d
 }
 
@@ -81,8 +101,7 @@ func withCA(_, pod, ctr map[string]any) {
 
 func onURL(u string) func(job, pod, ctr map[string]any) {
 	return func(_, _, ctr map[string]any) {
-		ctr["env"] = []any{map[string]any{"name": "CLEARANCE_URL", "value": u},
-			map[string]any{"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}}
+		ctr["env"].([]any)[0] = map[string]any{"name": "CLEARANCE_URL", "value": u}
 	}
 }
 
@@ -143,6 +162,12 @@ func TestReplayTestAdmissionCases(t *testing.T) {
 		{name: "admit: the wait Job that is no hook", obj: syncJob("", "", nil), grants: []agent.Grant{g1}, vap: true, hook: true},
 		{name: "admit: the same on the previous core URL, with the CA", obj: syncJob("", "", func(j, p, c map[string]any) { onURL(prevURL)(j, p, c); withCA(j, p, c) }),
 			grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "refuse: the same with its change written out", obj: syncJob("", "", func(_, _, c map[string]any) { c["args"].([]any)[1] = "ch-1" }), grants: []agent.Grant{g1}},
+		{name: "admit: the ConfigMap that it reads", obj: syncData(nil), grants: []agent.Grant{g1}, vap: true, hook: true},
+		{name: "refuse: that ConfigMap, immutable", obj: syncData(func(o, _ map[string]any) { o["immutable"] = true }), grants: []agent.Grant{g1}},
+		{name: "refuse: that ConfigMap with binaryData", obj: syncData(func(o, _ map[string]any) { o["binaryData"] = map[string]any{"x": "eA=="} }), grants: []agent.Grant{g1}},
+		{name: "refuse: that ConfigMap with a third key", obj: syncData(func(_, d map[string]any) { d["x"] = "y" }), grants: []agent.Grant{g1}},
+		{name: "refuse: that ConfigMap with another change", obj: syncData(func(_, d map[string]any) { d["change"] = "a b" }), grants: []agent.Grant{g1}},
 		{name: "refuse: the same without its sync wave", obj: syncJob("argocd.argoproj.io/sync-wave", "", nil), grants: []agent.Grant{g1}},
 		{name: "refuse: the same as another hook", obj: syncJob("argocd.argoproj.io/hook", "Sync", nil), grants: []agent.Grant{g1}},
 		{name: "refuse: the same as a Helm hook", obj: syncJob("helm.sh/hook", "pre-install", nil), grants: []agent.Grant{g1}},

@@ -303,7 +303,7 @@ func canonical(t *testing.T, render string) string {
 // withoutLaterChanges takes out of a rendered document what other changes added to the charts after the previous release,
 // so the comparison below holds only this change to it. Each entry names the change; the list is emptied when the
 // recorded release moves on. SC-7: the collector's --detail-namespaces flag. trusted keys: the
-// wait Job's trusted-key arguments in the admission rule, and its second form (the Job that is no hook). #682: Argo CD's keep annotation on the volume claims.
+// wait Job's trusted-key arguments in the admission rule, and its second form (the Job that is no hook, with its ConfigMap). #682: Argo CD's keep annotation on the volume claims.
 func withoutLaterChanges(d obj) obj {
 	if d["kind"] == "PersistentVolumeClaim" {
 		d = deepCopy(d).(obj)
@@ -314,9 +314,9 @@ func withoutLaterChanges(d obj) obj {
 	}
 	if d["kind"] == "ValidatingAdmissionPolicy" {
 		d = deepCopy(d).(obj)
+		withoutTheOrdinaryJob(d)
 		vars, _ := get(d, "spec", "variables").([]any)
 		for _, v := range vars {
-			withoutTheOrdinaryJob(v)
 			if o, _ := v.(obj); o != nil && o["name"] == "exempt" {
 				e, _ := o["expression"].(string)
 				o["expression"] = withoutTrustArgs(e)

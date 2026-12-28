@@ -71,7 +71,7 @@ func TestRecordOnlyNeverRefusesAndNeverStamps(t *testing.T) {
 func TestTheDefaultModeStillHolds(t *testing.T) {
 	e := newEnv(t)
 	e.core.answer = &client.Change{ID: "ch-held", State: "holding", Tier: 2}
-	if o, objs, err := e.generate(t); err != nil || o != Held || len(objs) != 8 {
+	if o, objs, err := e.generate(t); err != nil || o != Held || len(objs) != 9 {
 		t.Fatal(o, err, len(objs))
 	}
 	if e.core.reqs[0].Enforcement != "" {

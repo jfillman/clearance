@@ -11,7 +11,7 @@ import (
 // A running sync follows its hooks by the render: if Argo CD renders again after the clear and before the wait Job has ended, and the
 // Job is not in that render, the sync neither waits for the Job nor takes its own finalizer off it. The finished Job then stays, and
 // deleting the Application or the namespace hangs on it (clearance#801). So a cleared render carries the Job for a while after a hold,
-// and with it the Job that is no hook (syncjob.go): the running sync waits for that one in the same way.
+// and with it the Job that is no hook and its ConfigMap (syncjob.go): the running sync waits for that Job in the same way.
 
 // heldJobFor is how long after a clear a cleared render still carries the wait Job of the hold that ended. The Job waits up to
 // two minutes for the agent's grant; the rest is for a pod that starts late, a core that restarts and Argo CD seeing the end.
@@ -48,7 +48,7 @@ func writeHeldJob(out io.Writer, h *heldClear, cfg Config, id, root string, now 
 	if h == nil || h.Head != cfg.Revision || cfg.WaitImage == "" || now.Sub(h.DecidedAt).Abs() > heldJobFor {
 		return nil
 	}
-	jobs, err := waitJobsFor(cfg, id, root)
+	jobs, err := waitObjectsFor(cfg, id, root)
 	if err != nil {
 		return fmt.Errorf("the wait Jobs of the cleared change %s: %w", id, err)
 	}

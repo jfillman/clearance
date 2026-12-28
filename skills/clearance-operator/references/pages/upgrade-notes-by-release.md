@@ -321,22 +321,25 @@ little over 24 hours), and the sync then fails.
 
 ## 0.81.0: the Argo CD agent chart before the plugin {#agent-chart-before-plugin}
 
-This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook
+This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook, and a ConfigMap that it reads
 ([why](https://docs.clearancehq.dev/gate/second-wait-job.md)). It holds `argocd app sync --strategy apply`, and self-heal in
 [one case](https://docs.clearancehq.dev/gate/second-wait-job.md#held-at-a-synced-revision).
 
 1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
-2. **Then the plugin image.** `clearance-cmp doctor` names the agent chart version that it needs.
-3. **To roll back**, take the plugin back first, then the agent chart.
+2. **An AppProject that lists the kinds it allows** must allow `ConfigMap` and `Job`.
+3. **Then the plugin image, best while no change is held.** `clearance-cmp doctor` names the agent chart version that it needs. This holds for every
+   later change of the plugin or of its wait settings: a self-heal sync that waits meanwhile, and then retries, can apply without a wait. The
+   policy in Deny refuses that.
+4. **To roll back**, take the plugin back first, then the agent chart.
 
 **With the new plugin and an older agent chart:**
 
-- *The policy only warns, or is off:* the sync waits as it should, but the older agent reports the second Job as an exception in the evidence.
+- *The policy only warns, or is off:* the sync waits as it should, but the older agent reports the second Job and its ConfigMap as exceptions in the evidence.
 - *The policy is in Deny, or the grant-expiry webhook enforces:* an approved change does not sync. The sync fails with
-  `no .../rendered annotation on batch/Job/clearance-awaiting-approval-sync-...: it did not come from the Clearance plugin`. Upgrade the
+  `no .../rendered annotation on /ConfigMap/clearance-awaiting-approval-sync-...: it did not come from the Clearance plugin`. Upgrade the
   agent chart, or set `CLEARANCE_WAIT_SYNC_JOB=off` on the plugin. Then hard-refresh the Application and sync it by hand.
 
-**A finished Job stays** in the namespace of each Application that had a held change. A quota on Jobs must have room for it.
+**A finished Job and its ConfigMap stay** in the namespace of each Application that had a held change. A quota on Jobs or ConfigMaps must have room for them.
 
 ## Older releases
 

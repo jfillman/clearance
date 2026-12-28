@@ -28,12 +28,14 @@
 #
 # The last parts hold changes at an unchanged gitops revision, still without a policy: the chart's branch moves, and a sync that runs no
 # hooks (self-heal, --strategy apply) must wait for the ordinary wait Job, also when the held change gets another tree or is superseded
-# meanwhile. Then the syncs that docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off
-# self-heal does not wait.
+# meanwhile, and when the wait's own settings change. `heal-ssa` has server-side apply and `heal-ssd` also the annotation
+# ServerSideDiff=true: Argo CD then compares by a server-side dry run, which refuses a Job with another pod template. Then the syncs that
+# docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off self-heal does not wait.
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
-# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs).
+# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), UNWAITED=no (leave out the
+# syncs that still do not wait: the workflow tests them on one Argo CD version).
 set -uo pipefail
 
 image="${1:?usage: tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]}"
@@ -158,8 +160,8 @@ Y
 double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
 mkrepo "$src/charts" "$double/repos/platform/charts.git" v0.0.1 || die "cannot build the chart repository"
-# Another two versions of the chart, on branches: a branch that an Application follows can move to them.
-for v in two three; do
+# Another three versions of the chart, on branches: a branch that an Application follows can move to them.
+for v in two three four; do
   { git -C "$src/charts" checkout -q -b "$v" main && echo "  version: $v" >> "$src/charts/charts/app/templates/configmap.yaml" &&
     git -C "$src/charts" "${git_id[@]}" commit -q -a -m "$v" && git -C "$src/charts" push -q "$double/repos/platform/charts.git" "$v"; } || die "cannot build version $v of the chart"
 done
@@ -174,7 +176,7 @@ spec:
   ports: [{port: 99999}]
 Y
   git -C "$src/charts" "${git_id[@]}" commit -q -m broken && git -C "$src/charts" push -q "$double/repos/platform/charts.git" broken; } || die "cannot build the broken version of the chart"
-moving_apps="heal heal-ssa apply tree-moves superseded by-hand comes-back heal-flush heal-off" # late-hold starts later, without a hold
+moving_apps="heal heal-ssa heal-ssd apply tree-moves superseded by-hand comes-back heal-flush heal-off" # late-hold starts later, without a hold
 for a in $moving_apps late-hold; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
@@ -656,7 +658,9 @@ gap gap-flush normal
 step "the chart's branch moves: syncs without hooks wait too"
 for a in $moving_apps; do app "$a" "$(chart_params "$charts_url" "b-$a")"; done > "$work/moving.yaml"
 sed -i.bak '/name: heal-ssa,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' "$work/moving.yaml"
-grep -c ServerSideApply "$work/moving.yaml" | grep -qx 1 || die "heal-ssa has no server-side apply"
+sed -i.bak -e '/name: heal-ssd,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' \
+  -e 's/{name: heal-ssd,/{name: heal-ssd, annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true},/' "$work/moving.yaml"
+grep -c ServerSideApply "$work/moving.yaml" | grep -qx 2 && grep -c ServerSideDiff "$work/moving.yaml" | grep -qx 1 || die "heal-ssa or heal-ssd is not set for server-side apply"
 apps_deadline=$((SECONDS + timeout))
 kubectl apply -f "$work/moving.yaml" > /dev/null || die "cannot create the Applications"
 for a in $moving_apps; do waiting "$a"; done
@@ -675,7 +679,7 @@ holds() { # APP VERSION: the sync waits for the ordinary Job, and VERSION is not
   while :; do
     case "$(jobs_of "$a" sync)" in *active=1*) [ "$(field "$a" '{.status.operationState.phase}')" = Running ] && break ;; esac
     [ "$(version "$a")" = "$2" ] && { bad "$a: version $2 was applied while its change is held"; return 1; }
-    [ "$SECONDS" -ge "$end" ] && { bad "$a: no sync waits for the ordinary Job after 120s: $(field "$a" '{.status.operationState.phase}: {.status.operationState.message}')"; return 1; }
+    [ "$SECONDS" -ge "$end" ] && { bad "$a: no sync waits for the ordinary Job after 120s: $(field "$a" '{.status.operationState.phase}: {.status.operationState.message}')"; conditions "$a" | sed 's/^/     /'; return 1; }
     sleep 1
   done
   end=$((SECONDS + 30))
@@ -685,8 +689,8 @@ holds() { # APP VERSION: the sync waits for the ordinary Job, and VERSION is not
   done
   [ -z "$(jobs_of "$a")" ] && ok "$a: version $2 waits for the ordinary Job; no hook ran" || bad "$a: a hook ran, so this is not the sync that the part is about"
 }
-lets_go() { # APP VERSION [NEVER]: after the release VERSION is applied, Synced and Healthy, and NEVER is not live before; one finished Job stays
-  local a="$1" end=$((SECONDS + 180)) now="" left
+lets_go() { # APP VERSION [NEVER] [JOBS]: after the release VERSION is applied, Synced and Healthy, and NEVER is not live before; JOBS (1) finished Jobs stay
+  local a="$1" end=$((SECONDS + 180)) now="" left good
   in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"
   while [ "$SECONDS" -lt "$end" ]; do
     now="$(version "$a") $(field "$a" '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')"
@@ -694,19 +698,32 @@ lets_go() { # APP VERSION [NEVER]: after the release VERSION is applied, Synced 
     [ -n "${3:-}" ] && [ "${now%% *}" = "$3" ] && { bad "$a: version $3 was applied, and nobody approved it"; return 1; }
     sleep 1
   done
-  [ "$now" = "$2 Synced/Healthy/Succeeded" ] && ok "$a: version $2 is applied after the clear, Synced and Healthy" || bad "$a: 180s after the clear: $now, want version $2"
-  left="$(jobs_of "$a" sync)"
-  case "$left" in *$'\n'*|"") bad "$a: the ordinary Jobs: ${left:-none}, want one" ;; *succeeded=1*"finalizers=- "*) ok "$a: one finished Job stays, without a finalizer" ;; *) bad "$a: the ordinary Job: $left" ;; esac
+  if [ "$now" = "$2 Synced/Healthy/Succeeded" ]; then ok "$a: version $2 is applied after the clear, Synced and Healthy"; else
+    bad "$a: 180s after the clear: $now, want version $2"; conditions "$a" | sed 's/^/     /'; fi
+  left="$(jobs_of "$a" sync)"; good="$(echo "$left" | grep -c 'succeeded=1.*finalizers=- ')"
+  [ "$good" = "${4:-1}" ] && [ "$(echo "$left" | wc -l)" -eq "$good" ] && ok "$a: $good finished, without a finalizer, stays of the ordinary Jobs" || bad "$a: the ordinary Jobs: ${left:-none}, want ${4:-1} finished"
 }
-for a in heal heal-ssa; do self_heal "$a"; done
-for v in two three; do # the second time the finished Job of the first is replaced
-  for a in heal heal-ssa; do move "$a" "$v"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
-  for a in heal heal-ssa; do
-    holds "$a" "$v" || continue
+healing="heal heal-ssa heal-ssd"
+held_heal() { # VERSION [JOBS]: each of them waits for VERSION in a sync without hooks, and has it after the clear
+  local a
+  for a in $healing; do move "$a" "$1"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+  for a in $healing; do
+    holds "$a" "$1" || continue
     partial "$a" && ok "$a: it is a sync of chosen objects" || bad "$a: it is a full sync, so this is not the sync that the part is about"
   done
-  for a in heal heal-ssa; do lets_go "$a" "$v"; done
-done
+  for a in $healing; do lets_go "$a" "$1" "" "${2:-1}"; done
+}
+set_plugin() { # NAME=VALUE: a setting of the sidecar, until only the new pod is there
+  kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$1" > /dev/null || die "cannot set $1"
+  kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
+  for _ in $(seq 1 60); do
+    [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && break
+    sleep 2
+  done
+}
+for a in $healing; do self_heal "$a"; done
+held_heal two
+held_heal three # now the finished Job of version two is replaced
 
 move apply two; refresh apply hard || bad "apply: Argo CD did not do the hard refresh in 90s"
 kubectl -n "$ns_argo" patch application apply --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"apply":{}}}}}' > /dev/null || bad "apply: cannot start a sync"
@@ -731,7 +748,16 @@ before="$(renders tree-moves)"; point tree-moves three; refresh tree-moves hard 
 registered tree-moves "$before" && lets_go tree-moves three two && { retried tree-moves && ok "tree-moves: a retry of the same sync went on" || bad "tree-moves: no retry, so this is not what the part is about"; }
 
 point superseded three; tell supersede/superseded; refresh superseded hard || bad "superseded: Argo CD did not do the hard refresh in 90s"
-next_job() { kubectl -n conf-superseded get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.metadata.name} {.spec.template.spec.containers[0].args}{"\n"}{end}' 2>/dev/null | grep '^clearance-awaiting-approval-sync-' | grep -q '"chg-held-superseded-1"'; }
+next_job() { # a running ordinary Job is the next change's, and so is what its pod reads
+  kubectl -n conf-superseded get jobs,configmaps -o json 2>/dev/null | python3 -c '
+import json, sys
+want, job, data = "chg-held-superseded-1", False, False
+for o in json.load(sys.stdin)["items"]:
+    if o["metadata"]["name"].startswith("clearance-awaiting-approval-sync-"):
+        job |= o["kind"] == "Job" and o.get("status", {}).get("active") == 1 and want in o["metadata"]["annotations"].values()
+        data |= o["kind"] == "ConfigMap" and o["data"].get("change") == want
+sys.exit(not (job and data))'
+}
 end=$((SECONDS + 180)); stays=0
 while [ "$SECONDS" -lt "$end" ] && [ "$stays" -lt 30 ]; do # until the next change's Job has run for about 30 s
   [ -z "$(version superseded)" ] || { bad "superseded: version $(version superseded) was applied, and nobody approved it"; break; }
@@ -744,6 +770,13 @@ if [ "$stays" = 30 ]; then
   lets_go superseded three two
 else bad "superseded: no Job waited for the next change in 180s"; fi
 
+unapproved() { # APP: what is live was rendered while its change was held. A cleared render would stamp the change
+  local cm
+  cm="$(kubectl -n "conf-$1" get configmap "$1-config" -o json 2>/dev/null)"
+  echo "$cm" | grep -q '/rendered": ' && ! echo "$cm" | grep -q '/grant": ' && ok "$1: and its change was still held" || bad "$1: the live version is a cleared one, so this shows nothing"
+}
+
+if [ "${UNWAITED:-yes}" != no ]; then
 # docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
 # Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
 step "what still does not wait, as the page says"
@@ -752,11 +785,6 @@ unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
   while [ "$(version "$1")" != "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
   [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || { bad "$1: $3: version $2 was not applied in 200s; does it wait now?"; return 1; }
   unapproved "$1"
-}
-unapproved() { # APP: what is live was rendered while its change was held. A cleared render would stamp the change
-  local cm
-  cm="$(kubectl -n "conf-$1" get configmap "$1-config" -o json 2>/dev/null)"
-  echo "$cm" | grep -q '/rendered": ' && ! echo "$cm" | grep -q '/grant": ' && ok "$1: and its change was still held" || bad "$1: the live version is a cleared one, so this shows nothing"
 }
 # The long way round, first half: the wait for version two fails; another commit's change clears it, and then version three.
 self_heal comes-back; move comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
@@ -796,6 +824,7 @@ until_done comes-back 60 || bad "comes-back: the sync of version three did not e
 tell elsewhere/comes-back/off; point comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
 unwaited comes-back two "a held version that comes back after two approved ones"
 in_register | grep '"app":"comes-back"' | tail -1 | sed 's/^/     its last registration: /' | cut -c1-300
+fi
 
 step "the same without a hard refresh: Argo CD's manifest cache is empty"
 self_heal heal-flush; move heal-flush two
@@ -803,20 +832,27 @@ kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl
 refresh heal-flush normal || bad "heal-flush: Argo CD did not do the refresh in 90s"
 holds heal-flush two && lets_go heal-flush two
 
+# With another timeout the Job is another one, under another name. The finished Job of the old name stays beside it, and the Application is
+# Synced all the same. Late in the script: every other Application has a Job of the old name too, from its first sync.
+step "the wait's own settings change while the finished Job is there"
+set_plugin CLEARANCE_WAIT_TIMEOUT=23h
+held_heal four 2
+
 step "deleting an Application whose ordinary Job has ended"
+if [ -n "$artifacts" ]; then # what the Application said is gone with it
+  mkdir -p "$artifacts"
+  kubectl -n "$ns_argo" get applications -o yaml > "$artifacts/applications-before-deletion.yaml" 2>&1
+fi
+wait_data() { kubectl -n "conf-$1" get configmaps -o name 2>/dev/null | grep '/clearance-awaiting-approval-sync-'; }
+[ -n "$(wait_data heal-ssa)" ] || bad "heal-ssa: the wait's ConfigMap is not there before the deletion"
 kubectl -n "$ns_argo" patch application heal-ssa --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "heal-ssa: cannot set the finalizer"
-kubectl -n "$ns_argo" delete application heal-ssa --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of heal-ssa sync)" ] && ok "heal-ssa: deleted, and its Job with it" || bad "heal-ssa: not deleted in 90s, or its Job is left: $(jobs_of heal-ssa sync)"
+kubectl -n "$ns_argo" delete application heal-ssa --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of heal-ssa sync)$(wait_data heal-ssa)" ] && ok "heal-ssa: deleted, and its Jobs and their ConfigMap with it" || bad "heal-ssa: not deleted in 90s, or something is left: $(jobs_of heal-ssa sync) $(wait_data heal-ssa)"
 kubectl -n "$ns_argo" delete application heal-flush --timeout=60s > /dev/null 2>&1 || bad "heal-flush: cannot delete the Application alone"
 kubectl delete namespace conf-heal-flush --timeout=90s > /dev/null 2>&1 && ok "heal-flush: its namespace is deleted, with the finished Job in it" || bad "heal-flush: its namespace is not deleted in 90s"
 
 # The control: with the setting off the same sync does not wait. If this ever fails, Argo CD has changed and the parts above prove nothing.
 step "the control: the same with CLEARANCE_WAIT_SYNC_JOB=off"
-kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp CLEARANCE_WAIT_SYNC_JOB=off > /dev/null || die "cannot turn the ordinary Job off"
-kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
-for _ in $(seq 1 60); do
-  [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && break
-  sleep 2
-done
+set_plugin CLEARANCE_WAIT_SYNC_JOB=off
 self_heal heal-off; move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
 end=$((SECONDS + 120))
 while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done

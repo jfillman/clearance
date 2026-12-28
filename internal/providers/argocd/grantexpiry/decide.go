@@ -23,6 +23,7 @@ type Object struct {
 	Labels      map[string]string
 	Annotations map[string]string
 	Spec        json.RawMessage // read only for the wait Job's exemption
+	Content     agent.Content   // read only for the exemption of the wait Job's ConfigMap
 }
 
 // Key is the policy's key for the object: <group>/<kind>/<name>, an empty group for the core group (the policy's
@@ -42,7 +43,7 @@ type Pins struct {
 	PreviousURL string
 }
 
-// exempt is the policy's `exempt` variable: the injected wait Job exactly as the CMP builds it (the same field allowlist
+// exempt is the policy's `exempt` variable: the injected wait Job, or the ConfigMap the second one reads, exactly as the CMP builds it (the same field allowlist
 // the agent's exception scan uses), on the pinned URL or, for one release, the previous one, and with or without the
 // optional CA volume (the policy admits a Job without it, the CMP before its CA is configured).
 func (p Pins) exempt(o Object) bool {
@@ -61,7 +62,8 @@ func (p Pins) exempt(o Object) bool {
 		for _, ca := range cas {
 			pin := p.WaitPin
 			pin.URL, pin.CAConfigMap = u, ca
-			if agent.IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, pin) {
+			if agent.IsWaitObject(agent.ObjectDetail{Object: agent.Object{APIVersion: o.APIVersion, Kind: o.Kind, Name: o.Name, Labels: o.Labels,
+				Annotations: o.Annotations}, Spec: o.Spec, Content: o.Content}, pin) {
 				return true
 			}
 		}

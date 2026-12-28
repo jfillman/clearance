@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/product"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 // ErrWatchGone is a watch whose resourceVersion the API server no longer holds (410).
@@ -545,6 +546,7 @@ func (a *API) ListObjects(ctx context.Context, res Resource, ns string) ([]Objec
 				} `json:"managedFields"`
 			} `json:"metadata"`
 			Spec json.RawMessage `json:"spec"`
+			Content
 		} `json:"items"`
 		Kind string `json:"kind"`
 	}
@@ -584,6 +586,9 @@ func (a *API) ListObjects(ctx context.Context, res Resource, ns string) ([]Objec
 		d := ObjectDetail{Object: o, LastApplied: m.Annotations["kubectl.kubernetes.io/last-applied-configuration"]}
 		if o.Kind == "Job" {
 			d.Spec = it.Spec
+		}
+		if o.Kind == "ConfigMap" && waitname.IsSync(o.Name) {
+			d.Content = it.Content
 		}
 		out = append(out, d)
 	}

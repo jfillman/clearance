@@ -358,14 +358,17 @@ func TestExceptionKinds(t *testing.T) {
 	}
 }
 
-// The wait Job that is no hook stays after its sync, tracked to the Application: it is neither an exception nor a part of the outcome.
+// The wait Job that is no hook stays after its sync with its ConfigMap, tracked to the Application: neither is an exception or a part of the outcome.
 func TestTheWaitJobThatStaysIsNotReported(t *testing.T) {
 	w := newWorld(t)
 	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
 	web, _ := stamped(t, "Deployment", "web", "app-a", "web", "ch-1", strings.Repeat("a", 64))
 	job := agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Namespace: "app-a", Name: waitname.ForSync("web", "prod", "hangar-prod"),
 		UID: "u-job", Manager: "argocd-controller", Labels: map[string]string{"clearance.hangar.io/injected": "wait"},
-		Annotations: map[string]string{agent.AnnTracking: "web:batch/Job:app-a/x", "argocd.argoproj.io/sync-wave": waitname.Wave}}, Spec: agent.LiveWaitSpec}
+		Annotations: map[string]string{agent.AnnTracking: "web:batch/Job:app-a/x", "argocd.argoproj.io/sync-wave": waitname.Wave}}, Spec: agent.LiveSyncWaitSpec}
+	data := agent.ObjectDetail{Object: agent.Object{APIVersion: "v1", Kind: "ConfigMap", Namespace: "app-a", Name: job.Name, UID: "u-data", Manager: job.Manager,
+		Labels: job.Labels, Annotations: map[string]string{agent.AnnTracking: "web:/ConfigMap:app-a/x", "argocd.argoproj.io/sync-wave": waitname.DataWave}},
+		Content: agent.Content{Data: map[string]string{"change": "ch-1", "tree": strings.Repeat("c", 64)}}}
 	outcome := func(objs ...agent.ObjectDetail) string {
 		t.Helper()
 		w.kube.objs["app-a"] = objs
@@ -379,16 +382,16 @@ func TestTheWaitJobThatStaysIsNotReported(t *testing.T) {
 		}
 		return string(b)
 	}
-	if with, without := outcome(web, job), outcome(web); with != without || !strings.Contains(with, strings.Repeat("a", 64)) {
-		t.Errorf("the outcome with the Job\n%s\nwithout it\n%s", with, without)
+	if with, without := outcome(web, job, data), outcome(web); with != without || !strings.Contains(with, strings.Repeat("a", 64)) {
+		t.Errorf("the outcome with the two\n%s\nwithout them\n%s", with, without)
 	}
-	w.kube.objs["app-a"] = []agent.ObjectDetail{job}
+	w.kube.objs["app-a"] = []agent.ObjectDetail{job, data}
 	w.core.windows = nil
 	if err := w.a.ScanExceptions(bg); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.core.of("deploy.exception"); len(got) != 0 {
-		t.Errorf("%d exceptions for the Job", len(got))
+		t.Errorf("%d exceptions for the Job and its ConfigMap", len(got))
 	}
 }
 

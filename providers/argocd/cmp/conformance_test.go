@@ -143,7 +143,7 @@ func streamObjects(stream []byte) ([]map[string]any, error) {
 }
 
 // withoutHooks is the plugin's output as Argo CD applies it to the target: a hook runs beside the application's objects and is not one of
-// them, and the wait Job that is no hook has ended. A render shortly after a clear still carries both (heldclear.go).
+// them, and the wait Job that is no hook has ended. A render shortly after a clear still carries them (heldclear.go).
 func withoutHooks(stream string) string {
 	docs := strings.SplitAfter(stream, "\n---\n")
 	kept := docs[:0]
@@ -157,11 +157,11 @@ func withoutHooks(stream string) string {
 	return strings.Join(kept, "")
 }
 
-// isWaitObject is the wait Job that is no hook, by its name.
+// isWaitObject is the wait Job that is no hook, or its ConfigMap, by its name.
 func isWaitObject(o map[string]any) bool {
 	md, _ := o["metadata"].(map[string]any)
 	name, _ := md["name"].(string)
-	return o["kind"] == "Job" && waitname.IsSync(name)
+	return waitname.IsSync(name)
 }
 
 func annotations(o map[string]any) map[string]any {

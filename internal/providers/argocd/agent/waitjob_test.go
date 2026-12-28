@@ -83,31 +83,96 @@ func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	}
 }
 
+// readsItsChange makes a hook's spec the ordinary Job's (cmp/syncjob.go): the change, and the tree when there is one, come from the ConfigMap.
+func readsItsChange(s map[string]any) {
+	c := ctrOf(s)
+	items(c, "args")[1] = "$(CLEARANCE_WAIT_CHANGE)"
+	if a := items(c, "args"); len(a) > 4 {
+		a[5] = "$(CLEARANCE_WAIT_TREE)"
+	}
+	env := items(c, "env")
+	c["env"] = append(append(env[:2:2], fromConfigMap("CLEARANCE_WAIT_CHANGE", "change"), fromConfigMap("CLEARANCE_WAIT_TREE", "tree")), env[2:]...)
+}
+
+func fromConfigMap(name, key string) any {
+	return map[string]any{"name": name, "valueFrom": map[string]any{"configMapKeyRef": map[string]any{
+		"name": waitname.ForSync("gate-api", "prod", "example-cluster"), "key": key}}}
+}
+
+func refOf(s map[string]any, i int) map[string]any {
+	return child(child(items(ctrOf(s), "env")[i].(map[string]any), "valueFrom"), "configMapKeyRef")
+}
+
 // asSync makes o the form that is no hook.
-func asSync(o *ObjectDetail) {
+func asSync(s map[string]any, o *ObjectDetail) {
+	readsItsChange(s)
 	o.Name = waitname.ForSync("gate-api", "prod", "example-cluster")
 	o.Annotations = map[string]string{"argocd.argoproj.io/sync-wave": "-1000000000", "argocd.argoproj.io/sync-options": "Force=true,Replace=true"}
 }
 
 func TestIsWaitJobAcceptsTheFormThatIsNoHook(t *testing.T) {
-	if !isWaitJob(waitObject(t, func(_ map[string]any, o *ObjectDetail) { asSync(o) }), testPin) {
+	if !isWaitJob(waitObject(t, asSync), testPin) {
 		t.Fatal("the ordinary wait Job must be recognised")
 	}
+	trusted := func(s map[string]any, o *ObjectDetail) {
+		ctrOf(s)["args"] = append(items(ctrOf(s), "args"), trustArgs()...)
+		asSync(s, o)
+	}
+	if !isWaitJob(waitObject(t, trusted), testPin) {
+		t.Fatal("the ordinary wait Job of a plugin with a trusted key must be recognised")
+	}
+	if isWaitJob(waitObject(t, func(s map[string]any, o *ObjectDetail) {
+		trusted(s, o)
+		items(ctrOf(s), "args")[5] = strings.Repeat("c", 64)
+	}), testPin) {
+		t.Error("its tree written out: recognised")
+	}
+	if isWaitJob(waitObject(t, func(s map[string]any, _ *ObjectDetail) { readsItsChange(s) }), testPin) {
+		t.Error("a hook that reads its change: recognised")
+	}
+	status := testPin
+	status.StatusURL = "http://status.example.test"
+	withStatus := func(s map[string]any, o *ObjectDetail) {
+		ctrOf(s)["env"] = append(items(ctrOf(s), "env"), map[string]any{"name": "CLEARANCE_STATUS_URL", "value": status.StatusURL})
+		asSync(s, o)
+	}
+	if !isWaitJob(waitObject(t, withStatus), status) || isWaitJob(waitObject(t, withStatus), testPin) {
+		t.Error("the ordinary Job with a status URL: want it recognised with that pin only")
+	}
 	for what, mutate := range map[string]func(s map[string]any, o *ObjectDetail){
-		"the hook's name":         func(_ map[string]any, o *ObjectDetail) { o.Name = waitname.For("gate-api", "prod", "example-cluster") },
-		"another name":            func(_ map[string]any, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-sync-x" },
-		"no sync wave":            func(_ map[string]any, o *ObjectDetail) { delete(o.Annotations, "argocd.argoproj.io/sync-wave") },
-		"another sync wave":       func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/sync-wave"] = "0" },
-		"a PreSync hook":          func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "PreSync" },
-		"another hook":            func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "Sync" },
-		"an empty hook":           func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "" },
-		"a Helm hook":             func(_ map[string]any, o *ObjectDetail) { o.Annotations["helm.sh/hook"] = "pre-install" },
-		"no label":                func(_ map[string]any, o *ObjectDetail) { o.Labels = nil },
-		"another image":           func(s map[string]any, _ *ObjectDetail) { ctrOf(s)["image"] = "ghcr.io/evil/wait@sha256:abc" },
-		"a service account":       func(s map[string]any, _ *ObjectDetail) { podOf(s)["serviceAccountName"] = "admin" },
-		"ttlSecondsAfterFinished": func(s map[string]any, _ *ObjectDetail) { s["ttlSecondsAfterFinished"] = float64(1) },
+		"the hook's name":                func(_ map[string]any, o *ObjectDetail) { o.Name = waitname.For("gate-api", "prod", "example-cluster") },
+		"another name":                   func(_ map[string]any, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-sync-x" },
+		"no sync wave":                   func(_ map[string]any, o *ObjectDetail) { delete(o.Annotations, "argocd.argoproj.io/sync-wave") },
+		"another sync wave":              func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/sync-wave"] = "0" },
+		"a PreSync hook":                 func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "PreSync" },
+		"another hook":                   func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "Sync" },
+		"an empty hook":                  func(_ map[string]any, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "" },
+		"a Helm hook":                    func(_ map[string]any, o *ObjectDetail) { o.Annotations["helm.sh/hook"] = "pre-install" },
+		"no label":                       func(_ map[string]any, o *ObjectDetail) { o.Labels = nil },
+		"another image":                  func(s map[string]any, _ *ObjectDetail) { ctrOf(s)["image"] = "ghcr.io/evil/wait@sha256:abc" },
+		"a service account":              func(s map[string]any, _ *ObjectDetail) { podOf(s)["serviceAccountName"] = "admin" },
+		"ttlSecondsAfterFinished":        func(s map[string]any, _ *ObjectDetail) { s["ttlSecondsAfterFinished"] = float64(1) },
+		"a change written out":           func(s map[string]any, _ *ObjectDetail) { items(ctrOf(s), "args")[1] = "ch-1" },
+		"another variable as its change": func(s map[string]any, _ *ObjectDetail) { items(ctrOf(s), "args")[1] = "$(CLEARANCE_WAIT_TREE)" },
+		"a variable as its timeout":      func(s map[string]any, _ *ObjectDetail) { items(ctrOf(s), "args")[3] = "$(CLEARANCE_WAIT_CHANGE)" },
+		"no variable for its tree":       func(s map[string]any, _ *ObjectDetail) { ctrOf(s)["env"] = items(ctrOf(s), "env")[:3] },
+		"neither variable":               func(s map[string]any, _ *ObjectDetail) { ctrOf(s)["env"] = items(ctrOf(s), "env")[:2] },
+		"the two in the other order": func(s map[string]any, _ *ObjectDetail) {
+			e := items(ctrOf(s), "env")
+			e[2], e[3] = e[3], e[2]
+		},
+		"a value beside the reference": func(s map[string]any, _ *ObjectDetail) { items(ctrOf(s), "env")[2].(map[string]any)["value"] = "ch-1" },
+		"a value from a Secret": func(s map[string]any, _ *ObjectDetail) {
+			items(ctrOf(s), "env")[2].(map[string]any)["valueFrom"] = map[string]any{"secretKeyRef": refOf(s, 3)}
+		},
+		"an optional reference": func(s map[string]any, _ *ObjectDetail) { refOf(s, 2)["optional"] = true },
+		"another key":           func(s map[string]any, _ *ObjectDetail) { refOf(s, 3)["key"] = "change" },
+		"two ConfigMaps": func(s map[string]any, _ *ObjectDetail) {
+			refOf(s, 3)["name"] = "clearance-awaiting-approval-sync-0000000000"
+		},
+		"another ConfigMap": func(s map[string]any, _ *ObjectDetail) { refOf(s, 2)["name"], refOf(s, 3)["name"] = "mine", "mine" },
 	} {
-		if isWaitJob(waitObject(t, func(s map[string]any, o *ObjectDetail) { asSync(o); mutate(s, o) }), testPin) {
+		if isWaitJob(waitObject(t, func(s map[string]any, o *ObjectDetail) { asSync(s, o); mutate(s, o) }), testPin) {
 			t.Errorf("%s: recognised", what)
 		}
 	}
@@ -118,6 +183,50 @@ func TestIsWaitJobAcceptsTheFormThatIsNoHook(t *testing.T) {
 	}
 }
 
+func TestIsWaitDataIsExactlyTheConfigMap(t *testing.T) {
+	yes, no := true, false
+	object := func(mutate func(o *ObjectDetail)) ObjectDetail {
+		o := ObjectDetail{Object: Object{APIVersion: "v1", Kind: "ConfigMap", Name: waitname.ForSync("gate-api", "prod", "example-cluster"),
+			Labels: map[string]string{"clearance.hangar.io/injected": "wait"}, Annotations: map[string]string{"argocd.argoproj.io/sync-wave": waitname.DataWave}},
+			Content: Content{Data: map[string]string{"change": "ch-1", "tree": strings.Repeat("c", 64)}}}
+		if mutate != nil {
+			mutate(&o)
+		}
+		return o
+	}
+	if !IsWaitObject(object(nil), testPin) || !IsWaitObject(object(func(o *ObjectDetail) { o.Content.Immutable = &no }), testPin) {
+		t.Fatal("the ConfigMap of the ordinary Job must be recognised")
+	}
+	if IsWaitObject(object(nil), WaitPin{}) {
+		t.Error("no pinned image is no exemption")
+	}
+	for what, mutate := range map[string]func(o *ObjectDetail){
+		"immutable":   func(o *ObjectDetail) { o.Content.Immutable = &yes },
+		"binaryData":  func(o *ObjectDetail) { o.Content.BinaryData = map[string]json.RawMessage{"x": nil} },
+		"no data":     func(o *ObjectDetail) { o.Content.Data = nil },
+		"a third key": func(o *ObjectDetail) { o.Content.Data["x"] = "y" },
+		"no tree":     func(o *ObjectDetail) { delete(o.Content.Data, "tree") },
+		"another key": func(o *ObjectDetail) {
+			delete(o.Content.Data, "tree")
+			o.Content.Data["root"] = strings.Repeat("c", 64)
+		},
+		"a tree that is no hash": func(o *ObjectDetail) { o.Content.Data["tree"] = "c" },
+		"a variable as change":   func(o *ObjectDetail) { o.Content.Data["change"] = "$(CLEARANCE_URL)" },
+		"another name":           func(o *ObjectDetail) { o.Name = "app-config" },
+		"the hook's name":        func(o *ObjectDetail) { o.Name = waitname.For("gate-api", "prod", "example-cluster") },
+		"the Job's wave":         func(o *ObjectDetail) { o.Annotations["argocd.argoproj.io/sync-wave"] = waitname.Wave },
+		"no wave":                func(o *ObjectDetail) { o.Annotations = nil },
+		"a hook":                 func(o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "PreSync" },
+		"a Helm hook":            func(o *ObjectDetail) { o.Annotations["helm.sh/hook"] = "pre-install" },
+		"no label":               func(o *ObjectDetail) { o.Labels = nil },
+		"a Secret":               func(o *ObjectDetail) { o.Kind = "Secret" },
+	} {
+		if IsWaitObject(object(mutate), testPin) {
+			t.Errorf("%s: recognised", what)
+		}
+	}
+}
+
 // The fixed name of releases before 0.71.0 was recognised up to 0.72.0, for a wait Job still running during the upgrade. It is out-of-band
 // now, for the scan and for grant-expiry's replay.
 func TestIsWaitJobRefusesTheOldFixedName(t *testing.T) {
@@ -125,7 +234,7 @@ func TestIsWaitJobRefusesTheOldFixedName(t *testing.T) {
 	if isWaitJob(o, testPin) {
 		t.Fatal("the scan still accepts the old name")
 	}
-	if IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, testPin) {
+	if IsWaitObject(o, testPin) {
 		t.Fatal("grant-expiry's replay still accepts the old name")
 	}
 }

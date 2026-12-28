@@ -65,9 +65,17 @@ type SourceEdit struct {
 	Switched string
 }
 
+// Content is what a ConfigMap holds beside its metadata.
+type Content struct {
+	Data       map[string]string          `json:"data"`
+	BinaryData map[string]json.RawMessage `json:"binaryData"`
+	Immutable  *bool                      `json:"immutable"`
+}
+
 // ObjectDetail is an Object with the last-applied configuration Argo CD (client-side apply) left on it.
 type ObjectDetail struct {
 	Object
 	LastApplied string
-	Spec        json.RawMessage // the live spec, read for Jobs only (isWaitJob)
+	Spec        json.RawMessage // the live spec, read for Jobs only (isWaitObject)
+	Content     Content         // read for a ConfigMap with the name of the wait Job's only (isWaitObject)
 }

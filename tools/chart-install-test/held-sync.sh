@@ -16,7 +16,7 @@
 #      wait. The render has the second Job until the ten minutes are over and not after, and neither starts a sync;
 #   5. `moved` once more at the same revision, whose own change is decided now: the core refuses the registration, nothing is applied;
 #   6. a new plugin image that renders `image` differently: that waits too;
-#   7. the agent reported no wait Job as an exception, and `moved` can be deleted with its Job.
+#   7. the agent reported neither the wait Jobs nor their ConfigMap as an exception, and `moved` can be deleted with both.
 #
 # Needs docker, kind, kubectl, helm, go, openssl, python3. Images in the local docker daemon: CORE_IMAGE, AGENT_IMAGE, CMP_IMAGE and
 # WAIT_IMAGE (name:tag, each loaded into kind and never pulled). ARGOCD_VERSION and ARGOCD_CHART_VERSION are the Argo CD.
@@ -532,8 +532,10 @@ for a in moved image; do [ -z "$(reported "$a")" ] && ok "$a: no exception repor
 kubectl -n held-moved create deployment by-hand --image="$WAIT_IMAGE" --replicas=0 > /dev/null || bad "cannot write by hand"
 end=$((SECONDS + 90)); until [ -n "$(reported moved)" ] || [ "$SECONDS" -ge "$end" ]; do sleep 3; done
 [ -n "$(reported moved)" ] && ok "moved: the same scan reports a Deployment that nobody approved" || bad "moved: the scan reports nothing, so its silence about the Jobs says nothing"
+wait_data() { kubectl -n held-moved get configmaps -o name 2> /dev/null | grep '/clearance-awaiting-approval-sync-'; } # what the second Job reads
+[ -n "$(wait_data)" ] || bad "moved: the second Job's ConfigMap is not there before the deletion"
 kubectl -n argocd patch application moved --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "moved: cannot set the finalizer"
-kubectl -n argocd delete application moved --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of moved sync)$(version moved)" ] && ok "moved: deleted, and its Job and its object with it" ||
-  bad "moved: not deleted in 90s, or something is left: $(jobs_of moved sync) $(version moved)"
+kubectl -n argocd delete application moved --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of moved sync)$(wait_data)$(version moved)" ] && ok "moved: deleted, and its Job with the ConfigMap, and its object with it" ||
+  bad "moved: not deleted in 90s, or something is left: $(jobs_of moved sync) $(wait_data) $(version moved)"
 
 exit "$fail"

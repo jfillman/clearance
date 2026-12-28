@@ -217,7 +217,7 @@ jobs:
         include:
           # The newest patch of each minor. The argo-cd chart follows only the newest minor, so an older one is the last
           # chart of that minor with its Argo CD image moved to the patch (tools/cmp-conformance.sh sets global.image.tag).
-          - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest} # the current minor
+          - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest, unwaited: 'yes'} # the current minor
           - {argocd: v3.6.7, chart: 10.20.14, arch: arm64, runner: ubuntu-24.04-arm} # the current minor, on arm64
           - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest} # the previous minor
           - {argocd: v3.4.19, chart: 10.2.2, arch: amd64, runner: ubuntu-latest}  # the oldest minor upstream still supports
@@ -273,6 +273,7 @@ jobs:
           KIND_CLUSTER: clearance
           ARTIFACTS: ${{ runner.temp }}/cmp-conformance
           CMP_CHART_CACHE: ${{ runner.temp }}/argocd-charts
+          UNWAITED: ${{ matrix.unwaited || 'no' }} # what still does not wait: on one version, to keep the others short
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

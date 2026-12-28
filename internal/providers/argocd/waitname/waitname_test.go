@@ -58,6 +58,11 @@ func TestTheTwoNamesAreRecognisedApart(t *testing.T) {
 	if !Is(hook) || IsSync(hook) || Is(sync) || !IsSync(sync) {
 		t.Fatalf("%q or %q is taken for the other", hook, sync)
 	}
+	job := ForSyncJob("gate-api", "prod", "example-cluster", []byte("{}"))
+	if !IsSync(job) || Is(job) || job == sync || job != ForSyncJob("gate-api", "prod", "example-cluster", []byte("{}")) ||
+		job == ForSyncJob("gate-api", "prod", "example-cluster", []byte("{ }")) || job == ForSyncJob("gate-api", "test", "example-cluster", []byte("{}")) {
+		t.Fatalf("the Job's name %q", job)
+	}
 	for _, n := range []string{SyncPrefix, SyncPrefix + "012345678", SyncPrefix + "0123456789a", SyncPrefix + "ABCDEF0123", SyncPrefix + "012345678x", "x" + sync, ""} {
 		if IsSync(n) {
 			t.Errorf("IsSync(%q)", n)

@@ -327,7 +327,7 @@ func emit(tree *Tree, out io.Writer, o Outcome, id string, cfg Config) (Outcome,
 		tree.Stamp(id)
 	} else {
 		tree.Stamp("")
-		jobs, err := waitJobsFor(cfg, id, tree.Root)
+		jobs, err := waitObjectsFor(cfg, id, tree.Root)
 		if err != nil {
 			return "", err
 		}

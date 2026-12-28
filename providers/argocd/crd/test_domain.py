@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, load_policies, wait_job  # noqa: E402
+from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, load_policies, sync_job, wait_data, wait_job  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -177,6 +177,8 @@ def main():
         check("step 1: refuse both stamps with the domain's at another hash (the domain's policy checks it)", False,
               create(cm("mixed", legacy=H1, new=H3)), "at " + H3)
         check("step 1: the wait Job is still exempt", True, create(wait_job("wait-1")))
+        check("step 1: the wait Job that is no hook is still exempt", True, create(sync_job("aaaaaaaaa1")))
+        check("step 1: its ConfigMap is still exempt", True, create(wait_data("clearance-awaiting-approval-sync-bbbbbbbbb1")))
         sh(["delete", "clearancegrant." + D, "g1", "-n", "prot"], who=AGENT)
         time.sleep(1)
         check("step 1: a namespace with no domain grant yet is governed by the legacy policy alone", True,
@@ -208,6 +210,8 @@ def main():
         check("step 3: refuse an unstamped object", False, create(cm("bare")), "no " + D + "/rendered annotation")
         check("step 3: refuse the domain's stamp at another hash", False, create(cm("app-cm", new=H3)), "at " + H3)
         check("step 3: the wait Job is still exempt", True, create(wait_job("wait-3")))
+        check("step 3: the wait Job that is no hook is still exempt", True, create(sync_job("aaaaaaaaa3")))
+        check("step 3: its ConfigMap is still exempt", True, create(wait_data("clearance-awaiting-approval-sync-bbbbbbbbb3")))
 
         print("-- step 3: the removal guard, through the agent's REST code")
         # old-cm is stamped only with the legacy prefix (step 1): the guard must refuse (negative).

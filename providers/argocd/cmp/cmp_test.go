@@ -261,8 +261,8 @@ func TestHeldForPeopleEmitsTheManifestsAndAPreSyncWaitJob(t *testing.T) {
 	if err != nil || o != Held {
 		t.Fatal(o, err)
 	}
-	if len(objs) != 8 {
-		t.Fatalf("%d objects: the 6 of the tree, the hook and the ordinary Job (syncjob_test.go)", len(objs))
+	if len(objs) != 9 {
+		t.Fatalf("%d objects: the 6 of the tree, the hook, and the ordinary Job with its ConfigMap (syncjob_test.go)", len(objs))
 	}
 	for _, obj := range objs[:6] {
 		if a := ann(obj); a[AnnRendered] == nil || a[AnnGrant] != nil {

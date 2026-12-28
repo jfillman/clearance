@@ -117,7 +117,12 @@ spec:
     # service-account token (audience 'clearance'), BOTH required: a Job with neither is not the CMP's and is not exempt. The waiter mounts a clearance token, so anything that could
     # redirect it is refused. Only the change id and the timeout vary.
     # The same Job is admitted in a second form, for the syncs that run no hooks: no hook annotation of Argo CD or Helm, the sync wave
-    # -1000000000 and the name clearance-awaiting-approval-sync-<10 hex>. Everything it runs is held to the same list.
+    # -1000000000 and the name clearance-awaiting-approval-sync-<10 hex>. Everything it runs is held to the same list, but it does not name its
+    # change and tree itself: exactly those two arguments are $(CLEARANCE_WAIT_CHANGE) and $(CLEARANCE_WAIT_TREE), two more variables after the
+    # first two, each a configMapKeyRef (never optional) to one ConfigMap. The hook has literal values only; no mixture is exempt.
+    # That ConfigMap is exempt too (waitdata): no hook, the wave before the Job's, a name of the same form, and exactly the keys change and
+    # tree with what the hook's two arguments may be. Do not allow immutable: true. The kubelet stops watching an immutable ConfigMap and
+    # keeps its copy while a pod refers to it, so the next change's Job could start with the change before, which is cleared, and not wait.
     # The CMP's optional CA for an https core (I-43, docs/tls.md; cmp/job.go WaitCAVolume, CLEARANCE_WAIT_CA_CONFIGMAP) is
     # admitted too, and nothing else: a SECOND volume named clearance-ca that is exactly a ConfigMap volume of the pinned
     # ConfigMap (waitJob.caConfigMap: the name the plugin is given, e.g. a trust-manager Bundle's target) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
@@ -137,15 +142,20 @@ spec:
        is rendered as it always was, with exactly two variables. */}}
     - name: waitjob
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    - name: waitpod
+    # The wait's label, on an install that pins a wait image. Both exempt objects need it.
+    - name: waitmarked
       expression: >-
-        has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
 {{- if $domain }}
         has(object.metadata.labels) && (('{{ $domain }}/injected' in object.metadata.labels && object.metadata.labels['{{ $domain }}/injected'] == 'wait') ||
           ('{{ $oldKey }}/injected' in object.metadata.labels && object.metadata.labels['{{ $oldKey }}/injected'] == 'wait')) &&
 {{- else }}
         has(object.metadata.labels) && '{{ $legacy }}/injected' in object.metadata.labels && object.metadata.labels['{{ $legacy }}/injected'] == 'wait' &&
 {{- end }}
+        '{{ $img }}' != ''
+    - name: waitpod
+      expression: >-
+        has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
+        variables.waitmarked &&
         ('argocd.argoproj.io/hook' in variables.ann ? variables.ann['argocd.argoproj.io/hook'] == 'PreSync' :
           (!('helm.sh/hook' in variables.ann) &&
            'argocd.argoproj.io/sync-wave' in variables.ann && variables.ann['argocd.argoproj.io/sync-wave'] == '-1000000000' &&
@@ -155,6 +165,20 @@ spec:
         ? dyn(object.spec.template.spec) : dyn({})
     - name: waitctr
       expression: "has(variables.waitpod.containers) ? dyn(variables.waitpod.containers[0]) : dyn({})"
+    # Whether the Job is the form that is no hook, which reads its change and tree from the ConfigMap.
+    - name: waitreads
+      expression: "!('argocd.argoproj.io/hook' in variables.ann)"
+    - name: waitdata
+      expression: >-
+        has(object.apiVersion) && object.apiVersion == 'v1' && has(object.kind) && object.kind == 'ConfigMap' &&
+        variables.waitmarked &&
+        !('argocd.argoproj.io/hook' in variables.ann) && !('helm.sh/hook' in variables.ann) &&
+        'argocd.argoproj.io/sync-wave' in variables.ann && variables.ann['argocd.argoproj.io/sync-wave'] == '-1000000001' &&
+        has(object.metadata.name) && object.metadata.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+        has(object.data) && object.data.size() == 2 &&
+        'change' in object.data && object.data['change'].matches('^[A-Za-z0-9_.-]{1,80}$') &&
+        'tree' in object.data && object.data['tree'].matches('^[0-9a-f]{64}$') &&
+        !has(object.binaryData) && (!has(object.immutable) || object.immutable == false)
     - name: exempt
       expression: >-
         '{{ $img }}' != '' &&
@@ -193,9 +217,9 @@ spec:
         variables.waitctr.image {{ if and $img $prevImg }}in ['{{ $img }}', '{{ $prevImg }}']{{ else }}== '{{ $img }}'{{ end }} &&
         has(variables.waitctr.args) && variables.waitctr.args.size() in [4, 18] &&
         variables.waitctr.args[0] == '--change' && variables.waitctr.args[2] == '--timeout' &&
-        variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$') && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
+        (variables.waitreads ? variables.waitctr.args[1] == '$(CLEARANCE_WAIT_CHANGE)' : variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$')) && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
         (variables.waitctr.args.size() == 4 ||
-         (variables.waitctr.args[4] == '--tree' && variables.waitctr.args[5].matches('^[0-9a-f]{64}$') &&
+         (variables.waitctr.args[4] == '--tree' && (variables.waitreads ? variables.waitctr.args[5] == '$(CLEARANCE_WAIT_TREE)' : variables.waitctr.args[5].matches('^[0-9a-f]{64}$')) &&
           variables.waitctr.args[6] == '--app' && variables.waitctr.args[7].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
           variables.waitctr.args[8] == '--env' && variables.waitctr.args[9].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
           variables.waitctr.args[10] == '--cluster' && variables.waitctr.args[11].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
@@ -203,19 +227,33 @@ spec:
           variables.waitctr.args[14] == '--issuer' && variables.waitctr.args[15].matches('^[A-Za-z0-9][A-Za-z0-9._~:/-]{0,199}$') &&
           variables.waitctr.args[16] == '--trusted-key-thumbprints' && variables.waitctr.args[17].matches('^[A-Za-z0-9_-]{43}(,[A-Za-z0-9_-]{43}){0,15}$'))) &&
 {{- if $status }}
-        has(variables.waitctr.env) && variables.waitctr.env.size() in [2, 3] &&
+        has(variables.waitctr.env) && variables.waitctr.env.size() in (variables.waitreads ? [4, 5] : [2, 3]) &&
 {{- else }}
-        has(variables.waitctr.env) && variables.waitctr.env.size() == 2 &&
+        has(variables.waitctr.env) && variables.waitctr.env.size() == (variables.waitreads ? 4 : 2) &&
 {{- end }}
-        variables.waitctr.env.all(e, e.all(k, k in ['name', 'value'])) &&
+        variables.waitctr.env.all(e, e.all(k, k in ['name', 'value']) || (variables.waitreads && e.all(k, k in ['name', 'valueFrom']))) &&
         variables.waitctr.env[0].name == 'CLEARANCE_URL' && has(variables.waitctr.env[0].value) &&
         variables.waitctr.env[0].value {{ if $prev }}in ['{{ $url }}', '{{ $prev }}']{{ else }}== '{{ $url }}'{{ end }} &&
         variables.waitctr.env[1].name == 'CLEARANCE_TOKEN_FILE' && has(variables.waitctr.env[1].value) &&
         variables.waitctr.env[1].value == '/var/run/secrets/tokens/clearance' &&
+        (!variables.waitreads ||
+         (variables.waitctr.env[2].name == 'CLEARANCE_WAIT_CHANGE' && has(variables.waitctr.env[2].valueFrom) &&
+          variables.waitctr.env[2].valueFrom.all(k, k == 'configMapKeyRef') && has(variables.waitctr.env[2].valueFrom.configMapKeyRef) &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.all(k, k in ['name', 'key']) &&
+          has(variables.waitctr.env[2].valueFrom.configMapKeyRef.key) && variables.waitctr.env[2].valueFrom.configMapKeyRef.key == 'change' &&
+          has(variables.waitctr.env[2].valueFrom.configMapKeyRef.name) &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+          variables.waitctr.env[3].name == 'CLEARANCE_WAIT_TREE' && has(variables.waitctr.env[3].valueFrom) &&
+          variables.waitctr.env[3].valueFrom.all(k, k == 'configMapKeyRef') && has(variables.waitctr.env[3].valueFrom.configMapKeyRef) &&
+          variables.waitctr.env[3].valueFrom.configMapKeyRef.all(k, k in ['name', 'key']) &&
+          has(variables.waitctr.env[3].valueFrom.configMapKeyRef.key) && variables.waitctr.env[3].valueFrom.configMapKeyRef.key == 'tree' &&
+          has(variables.waitctr.env[3].valueFrom.configMapKeyRef.name) &&
+          variables.waitctr.env[3].valueFrom.configMapKeyRef.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.name == variables.waitctr.env[3].valueFrom.configMapKeyRef.name)) &&
 {{- if $status }}
-        (variables.waitctr.env.size() == 2 ||
-         (variables.waitctr.env[2].name == 'CLEARANCE_STATUS_URL' && has(variables.waitctr.env[2].value) &&
-          variables.waitctr.env[2].value == '{{ $status }}')) &&
+        (variables.waitctr.env.size() == (variables.waitreads ? 4 : 2) ||
+         (variables.waitctr.env[variables.waitreads ? 4 : 2].name == 'CLEARANCE_STATUS_URL' && has(variables.waitctr.env[variables.waitreads ? 4 : 2].value) &&
+          variables.waitctr.env[variables.waitreads ? 4 : 2].value == '{{ $status }}')) &&
 {{- end }}
         has(variables.waitctr.securityContext) &&
         variables.waitctr.securityContext.all(k, k in ['allowPrivilegeEscalation', 'readOnlyRootFilesystem', 'capabilities']) &&
@@ -277,6 +315,7 @@ spec:
 {{- else }}
           true))
 {{- end }}
+        || variables.waitdata
     - name: key
       expression: >-
         (has(object.apiVersion) && object.apiVersion.contains('/') ? object.apiVersion.split('/')[0] : '') + '/' +
