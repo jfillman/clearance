@@ -341,6 +341,7 @@ type Change struct {
 	ValuesOmittedNotChecked int         `json:"values_omitted_not_checked,omitempty"`
 	ValuesNote              string      `json:"values_note,omitempty"`
 
+	early     *int64 // the first apply before a clear in the window ended the change's wait; without such a clear it says nothing
 	uncleared *int64 // the newest apply after the clearance was withdrawn, with none since
 	claimed   string // why the newest apply is claimed only (claimedStart or claimedOrder), "" when it is not
 }

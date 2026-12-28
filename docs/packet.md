@@ -193,7 +193,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 
 | Evaluator | Population and rule |
 | --- | --- |
-| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome and [not ended before it](#an-apply-after-the-clearance-ended) |
+| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome and [not ended before it](#an-apply-outside-its-clearance) |
 | `approvals-distinct-people` | Human-cleared changes: [`token.ApproversStatement`](gate.md) holds (all approvals kind `person`, distinct subjects) |
 | `outcome-matches-cleared` | Applied outcomes: only a comparison the core made itself (a plan's verified `matched`) counts; a provider's own claim is `claimed_only` |
 | `failures-rolled-back` | Failed changes: a rollback is the deploying provider's claim, so it is `claimed_only`, never support |
@@ -212,7 +212,7 @@ from its records, and the PDF prints `<change>: apply path <declared> (<status>)
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
 
-#### An apply after the clearance ended
+#### An apply outside its clearance
 
 A clearance ends with the change's own `deploy.revoke`, or with a `deploy.exception` about a cleared change. An apply after
 that, with no new `deploy.clear`, is not cleared before apply, also when it is a sync of a version that was applied while the
@@ -220,6 +220,9 @@ clearance stood. The end changes nothing about an apply before it. The row then 
 (`revoked`, `exception` or `expired`) and not `applied`; its outcome still says `applied`. `clear_seq` and `clear_verified`
 stay too: they say which record cleared the change and what that record proves, not that the clearance still stood.
 
+- **Applied before the clearance.** When the window has an apply of a change and, after it, the `deploy.clear` that ended the
+  change's wait, the apply is not cleared, whatever was cleared or synced later. The assertion gives the `seq` of the first such
+  apply. An outcome that does not say `applied: true` is no apply.
 - **A newer version is registered while this one runs.** The core writes a `deploy.expire` and keeps the token until the newer
   one is applied. When the `deploy.clear` names a token, that `deploy.expire` alone ends nothing, and a sync of the running
   version is cleared.

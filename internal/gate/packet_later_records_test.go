@@ -1,12 +1,15 @@
 package gate_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/packet"
 )
 
 // step registers, applies and reports a minute apart, so that each record has a time of its own.
@@ -39,10 +42,19 @@ func (s step) applied(id, tree, started string) {
 
 func (s step) outcome(id, tree string, o map[string]any) {
 	s.t.Helper()
+	s.send(id, tree, "hangar-prod", "", o)
+}
+
+// send reports an outcome for a cluster; unattached, when set, is why the core does not count it.
+func (s step) send(id, tree, cluster, unattached string, o map[string]any) {
+	s.t.Helper()
 	ev := map[string]any{"ts": evidence.ISO(s.clock.now()), "tool": "deploy.outcome", "boundary": "deployment", "app": "gate-api",
-		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"},
+		"destination": map[string]any{"cluster": cluster, "environment": "prod"},
 		"target":      "t", "principal": "p", "change": map[string]any{"id": id},
 		"subject": map[string]any{"kind": "manifest-tree", "digests": map[string]any{"sha256": treeOf(tree)}}, "outcome": o}
+	if unattached != "" {
+		ev[gate.Unattached] = unattached
+	}
 	if _, err := s.svc.RecordOutcome(s.ctx, ev, evidence.Writer{Provider: evidence.Provider{Name: "argocd-agent", Version: "1"}}); err != nil {
 		s.t.Fatal(err)
 	}
@@ -367,5 +379,172 @@ func TestAPacketSaysWhyAnApprovalHasNoRecord(t *testing.T) {
 				t.Errorf("printed %q, want %q", h.Printed, want)
 			}
 		})
+	}
+}
+
+// An apply before the clear that ended the change's wait, and what a later clearance and a later sync leave of it.
+func TestAPacketOfAnApplyBeforeItsClearance(t *testing.T) {
+	twoPeople := func(s step) string { return s.register("a", "1", secret) }
+	clear := func(s step, id string, people ...string) {
+		s.clock.advance(time.Minute)
+		s.clearedBy(s.t, id, people...)
+	}
+	for _, tc := range []struct {
+		name  string
+		do    func(s step) string
+		bad   int // which deploy.outcome of the chain is not cleared, from 1; 0 for none
+		notes bool
+		state string
+	}{
+		{"applied, cleared, synced again", func(s step) string {
+			id := twoPeople(s)
+			s.apply(id, "1")
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 1, true, "applied"},
+		{"one approval, applied, the other, synced again", func(s step) string {
+			id := twoPeople(s)
+			clear(s, id, "erin")
+			s.apply(id, "1")
+			clear(s, id, "root")
+			s.apply(id, "1")
+			return id
+		}, 1, true, "applied"},
+		{"applied twice, cleared, synced again", func(s step) string {
+			id := twoPeople(s)
+			s.apply(id, "1")
+			s.apply(id, "1")
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 1, true, "applied"},
+		{"applied, cleared", func(s step) string {
+			id := twoPeople(s)
+			s.apply(id, "1")
+			clear(s, id, "erin", "root")
+			return id
+		}, 1, true, "cleared"},
+		{"applied, not cleared", func(s step) string {
+			id := twoPeople(s)
+			s.apply(id, "1")
+			return id
+		}, 1, false, "applied"},
+		{"applied in a wait for the ledger, synced again", func(s step) string {
+			s.clock.advance(time.Minute)
+			id := waiting(s.t, s.fixture, "")
+			s.apply(id, "1")
+			s.svc.Evidence.(*holdKnob).on.Store(false)
+			s.clock.advance(time.Minute)
+			if ids, err := s.svc.SettleEvidence(s.ctx); err != nil || len(ids) != 1 {
+				s.t.Fatal(ids, err)
+			}
+			s.apply(id, "1")
+			return id
+		}, 1, true, "applied"},
+		{"registered before the window, applied, cleared, synced again", func(s step) string {
+			s.clock.advance(-2 * time.Hour)
+			id := twoPeople(s)
+			s.clock.advance(2 * time.Hour)
+			s.apply(id, "1")
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 1, true, "applied"},
+		{"cleared before the window, applied, synced again", func(s step) string {
+			s.clock.advance(-2 * time.Hour)
+			id := twoPeople(s)
+			clear(s, id, "erin", "root")
+			s.clock.advance(2 * time.Hour)
+			s.apply(id, "1")
+			s.apply(id, "1")
+			return id
+		}, 2, false, "applied"},
+		{"failed, cleared, applied", func(s step) string {
+			id := twoPeople(s)
+			s.outcome(id, "1", map[string]any{"applied": false})
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 0, false, "rolled-back"},
+		{"an outcome that does not say, cleared, applied", func(s step) string {
+			id := twoPeople(s)
+			s.outcome(id, "1", map[string]any{"phase": "Unknown"})
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 0, false, "applied"},
+		{"a report that does not count, cleared, applied", func(s step) string {
+			id := twoPeople(s)
+			s.send(id, "1", "hangar-prod", evidence.NotTheSendersCluster+" (hangar-prod)", map[string]any{"applied": true})
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 0, false, "applied"},
+		{"a report of another destination, cleared, applied", func(s step) string {
+			id := twoPeople(s)
+			s.send(id, "1", "hangar-dev", "", map[string]any{"applied": true})
+			clear(s, id, "erin", "root")
+			s.apply(id, "1")
+			return id
+		}, 0, false, "applied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := withTokens(t)
+			id := tc.do(step{f, t})
+			var outcomes []int64
+			for _, r := range f.records(t, "deploy.outcome") {
+				seq, _ := gate.SeqInt(r["seq"])
+				outcomes = append(outcomes, seq)
+			}
+			pk := f.packetNow(t)
+			row, a := rowOf(t, pk, id), assertion(t, pk, "deploy-cleared-before-apply")
+			if tc.bad > 0 {
+				if want := outcomes[tc.bad-1]; a.Failed != 1 || a.Supported != 0 || !slices.Equal(a.Seqs, []int64{want}) {
+					t.Errorf("%+v, want the apply at %d not cleared", a, want)
+				}
+			} else if a.Supported != 1 || a.ClaimedOnly != 0 || slices.Contains(a.Seqs, row.Outcome.Seq) {
+				t.Errorf("%+v, want the apply at %d cleared", a, row.Outcome.Seq)
+			}
+			if row.State != tc.state {
+				t.Errorf("state %s, want %s", row.State, tc.state)
+			}
+			if says := strings.Contains(a.Note, "Applied before the clearance"); says != tc.notes || strings.Contains(a.Note, "Applied after the clearance ended") {
+				t.Errorf("note: %s", a.Note)
+			}
+			if row.Clear != nil && !slices.Contains(sampled(t, pk), *row.Clear) {
+				t.Errorf("the change's clear %d is not in the sampling frame", *row.Clear)
+			}
+			csvs, err := packet.CSVs(pk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, l := range strings.Split(string(csvs["changes.csv"]), "\n") {
+				if strings.HasPrefix(l, id+",") && !strings.Contains(l, ","+tc.state+",") {
+					t.Errorf("changes.csv: %s", l)
+				}
+			}
+			if want := fmt.Sprintf(",%s,%d,%d,%d,%d,", a.Status, a.Population, a.Supported, a.ClaimedOnly, a.Failed); !strings.Contains(string(csvs["assertions.csv"]), want) {
+				t.Errorf("assertions.csv does not have %s", want)
+			}
+		})
+	}
+}
+
+// An apply before the clearance and one after its end are two reasons, and both are named.
+func TestAPacketOfAnApplyBeforeAndAfterItsClearance(t *testing.T) {
+	f, _ := withTokens(t)
+	s := step{f, t}
+	id := s.register("a", "1", secret)
+	s.apply(id, "1")
+	first := rowOf(t, f.packetNow(t), id).Outcome.Seq
+	f.clearedBy(t, id, "erin", "root")
+	s.exception(id)
+	s.apply(id, "1")
+	pk := f.packetNow(t)
+	row, a := rowOf(t, pk, id), assertion(t, pk, "deploy-cleared-before-apply")
+	if a.Population != 1 || a.Failed != 1 || !slices.Equal(a.Seqs, []int64{first, row.Outcome.Seq}) || row.State != "exception" ||
+		!strings.Contains(a.Note, "Applied before the clearance") || !strings.Contains(a.Note, "Applied after the clearance ended") {
+		t.Errorf("state %s, %+v", row.State, a)
 	}
 }

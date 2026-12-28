@@ -97,7 +97,8 @@ func PDF(pk *Packet) []byte {
 				if len(a.Seqs) > 0 {
 					d.para(fmt.Sprintf("  %s: see seq %s", a.ID, joinSeqs(a.Seqs)))
 				}
-				if strings.Contains(a.Note, claimedStart) || strings.Contains(a.Note, claimedOrder) || strings.Contains(a.Note, appliedAfter) {
+				if strings.Contains(a.Note, claimedStart) || strings.Contains(a.Note, claimedOrder) || strings.Contains(a.Note, appliedAfter) ||
+					strings.Contains(a.Note, appliedBefore) {
 					d.para("  " + a.ID + ": " + a.Note)
 				}
 			}

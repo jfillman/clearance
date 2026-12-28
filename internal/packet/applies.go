@@ -9,9 +9,10 @@ import (
 
 // What the packet says of an apply after the end of its change's clearance: that it is not cleared, or why it is claimed only.
 const (
-	appliedAfter = "Applied after the clearance ended, with no new one"
-	claimedStart = "Reported after the clearance ended, with a start time before that; the start time is the provider's claim"
-	claimedOrder = "The window does not show whether the change was already running when a newer one superseded it"
+	appliedAfter  = "Applied after the clearance ended, with no new one"
+	appliedBefore = "Applied before the clearance, which does not undo that"
+	claimedStart  = "Reported after the clearance ended, with a start time before that; the start time is the provider's claim"
+	claimedOrder  = "The window does not show whether the change was already running when a newer one superseded it"
 )
 
 // clearance is what the records say of a change since the clear that ended its wait.
@@ -28,14 +29,15 @@ type clearance struct {
 	replaced   bool // another change was applied on the target since
 }
 
-// applies says of each apply whether its change's clearance still stood. A change without a clear is not its business: that row has
-// no ClearSeq.
+// applies says of each apply whether its change's clearance stood. A row without a ClearSeq needs no more said.
 type applies struct {
 	b      *builder
 	clears map[*Change]*clearance
 	last   map[string]*Change // by target: the change applied there last
 }
 
+// cleared takes the clear that ended c's wait. The gate writes one only for a change that is new or was holding, so an apply that the
+// window has before it came while the change still waited. That stays (c.early): no clearance undoes it.
 func (s *applies) cleared(c *Change, r Record) {
 	s.clears[c] = &clearance{seq: seqOf(r), ts: s.b.ts(r), token: str(r, "token") != ""}
 	c.uncleared, c.claimed = nil, ""
@@ -78,6 +80,9 @@ func (s *applies) outcome(c *Change, r Record) string {
 	}
 	s.runs(c, o)
 	if l == nil {
+		if c.early == nil && str(obj(r, "change"), "id") != "" { // a row without an id can be of more than one change
+			c.early = ptr(o.Seq)
+		}
 		return ""
 	}
 	c.claimed = ""
@@ -123,7 +128,8 @@ func (s *applies) runs(c *Change, o *Outcome) {
 }
 
 // unseen is whether a record between the clear and the outcome is dated outside the window, so that no section reads it, and may be an
-// apply of c or of another change on its target.
+// apply of c or of another change on its target. It runs only for a superseded change whose clear names no token, and reads back only
+// the records between the two that are outside the window.
 func (s *applies) unseen(c *Change, from, to int64) bool {
 	for seq := from + 1; seq < to; seq++ {
 		if s.b.c.isWindow(seq) {
