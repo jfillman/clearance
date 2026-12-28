@@ -567,7 +567,7 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 		}
 	}
 	if len(heldNS) == 0 {
-		return a.reconcile(ctx, want, have)
+		return a.reconcileAll(ctx, v.claims, want, have)
 	}
 	view, verr := a.optInView(ctx) // read only
 	unknown := map[string]bool{}
@@ -593,5 +593,5 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 		}
 		out = append(out, h)
 	}
-	return a.reconcile(ctx, out, have)
+	return a.reconcileAll(ctx, v.claims, out, have)
 }

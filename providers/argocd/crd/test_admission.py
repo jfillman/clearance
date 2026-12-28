@@ -296,6 +296,16 @@ def grant(name, objects, active=True, ns="prot"):
                      "objects": {k: {"rendered": v, "changed": True} for k, v in objects.items()}}}
 
 
+def set_not_found(binding, deny):
+    """parameterNotFoundAction as the chart renders it. The Namespace's binding keeps Allow in Deny too: the API server looks for
+    the grant before it asks who writes, so Deny would refuse an administrator's change as well."""
+    ref = binding["spec"]["paramRef"]
+    if binding["metadata"]["name"].startswith("clearance-protected-namespace"):
+        assert ref["parameterNotFoundAction"] == "Allow", ref
+        return
+    ref["parameterNotFoundAction"] = "Deny" if deny else "Allow"
+
+
 def load_policies(deny, create_clock=False):
     docs = list(yaml.safe_load_all((HERE / "admission.yaml").read_text()))
     for d in docs:
@@ -307,7 +317,7 @@ def load_policies(deny, create_clock=False):
         if d["kind"] == "ValidatingAdmissionPolicyBinding":
             d["spec"]["validationActions"] = ["Deny", "Audit"] if deny else ["Warn", "Audit"]
             if "paramRef" in d["spec"]:
-                d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
+                set_not_found(d, deny)
     return docs
 
 
@@ -326,8 +336,8 @@ def platform_policies(deny, *sets):
         if d["kind"] == "ValidatingAdmissionPolicyBinding":
             d["spec"]["validationActions"] = ["Deny", "Audit"] if deny else ["Warn", "Audit"]
             if "paramRef" in d["spec"]:
-                d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
-    assert len(docs) == 6, len(docs)
+                set_not_found(d, deny)
+    assert len(docs) == 8, len(docs)
     return docs
 
 
@@ -1690,6 +1700,129 @@ def run_additional(deny):
     return results
 
 
+def run_namespace(deny):
+    """clearance-protected-namespace: an UPDATE of the protected Namespace itself, over the cases that the grant-expiry webhook's
+    test reads too (testdata/namespace_cases.json), then who is matched, no grant, a carried entry and the size limits."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    cel_errors = []
+    text = (HERE / "testdata" / "namespace_cases.json").read_text().replace('"H1"', f'"{H1}"').replace('"H2"', f'"{H2}"')
+    cases = json.loads(text)
+    assert len(cases) >= 20, len(cases)
+    R = "clearance.hangar.io/rendered"
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def sh(args, doc=None, who=None):
+            ok, out = k.kubectl(args, doc, who)
+            if is_cel_error(out):
+                cel_errors.append(out)
+            return ok, out
+
+        def check(name, want, got, expect_text=None):
+            ok, out = got
+            warn = False
+            if not deny and want is False:  # Warn: a refusal is an admit that carries a warning
+                want, warn = True, True
+            warned = "Warning: Validation failed" in out
+            good = ok == want and (not expect_text or expect_text in out) and (warned == warn if want else True)
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}/namespace] {name}" + ("" if good else f"\n     ok={ok} warned={warned} out={out[:400]}"))
+
+        def need(args, doc=None, who=None):
+            ok, out = sh(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out[:600]}")
+
+        def ns(name, meta, protected=True):
+            meta = json.loads(json.dumps(meta))
+            meta["name"] = name
+            if protected:
+                meta.setdefault("labels", {})["clearance.hangar.io/protected"] = "true"
+            return {"apiVersion": "v1", "kind": "Namespace", "metadata": meta}
+
+        def reset(name, meta, **kw):
+            """The Namespace as meta says, written by the administrator, whom no policy matches."""
+            need(["replace", "-f", "-"], ns(name, meta, **kw))
+
+        def update(name, meta, who=ARGO, **kw):
+            return sh(["replace", "--dry-run=server", "-f", "-"], ns(name, meta, **kw), who)
+
+        def put_grant(name, g):
+            """g as the only grant of namespace name, valid."""
+            need(["delete", "clearancegrant", "--all", "-n", name], who=AGENT)
+            if g:
+                need(["create", "-f", "-"], g, AGENT)
+                need(["patch", "clearancegrant", g["metadata"]["name"], "-n", name, "--subresource=status", "--type=merge", "-p",
+                      '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+            time.sleep(1.5)  # the API server's own cache of the grants
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT, OTHER):
+            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        plain = {"annotations": {R: H1}, "labels": {"team": "a"}}
+        changed = {"annotations": {R: H1}, "labels": {"team": "b"}}
+        for name in ("prot", "bare", "big"):
+            need(["create", "-f", "-"], ns(name, plain))
+        need(["create", "-f", "-"], ns("open", plain, protected=False))
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": load_policies(deny)})
+        put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
+        for _ in range(60):  # until the policy takes effect
+            ok, out = update("prot", changed)
+            if "does not list /Namespace/prot" in out:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("the policy never took effect: " + out)
+
+        for listed in ("not listed", "listed", "carried"):
+            for h in (H1, H2):
+                g = grant("g1", {"/ConfigMap/app-cm": H1})
+                if listed == "listed":
+                    g = grant("g1", {"/ConfigMap/app-cm": H1, "/Namespace/prot": h})
+                elif listed == "carried":
+                    g["spec"]["carried"] = [{"change": "ch-0", "tree": "e" * 64, "expiresAt": "2099-01-01T00:00:00Z",
+                                             "objects": {"/Namespace/prot": {"rendered": h, "changed": True}}}]
+                put_grant("prot", g)
+                for c in cases:
+                    if c["new"].get("annotations", {}).get(R, H1) != h:
+                        continue
+                    reset("prot", c["old"])
+                    want = not c["checked"] if listed == "not listed" else not c.get("stampRemoved")
+                    why = None if want else "takes the annotation" if c.get("stampRemoved") else "does not list /Namespace/prot at " + h
+                    check(f"{listed}: {c['name']}", want, update("prot", c["new"]), why)
+
+        put_grant("prot", grant("g1", {"/Namespace/prot": H3}))
+        reset("prot", plain)
+        check("listed at another hash: a label changes", False, update("prot", changed), "does not list /Namespace/prot at " + H1)
+        check("the administrator changes the same label", True, update("prot", changed, who=None))
+        check("another service account changes it", True, update("prot", changed, who=OTHER))
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":false}}'], who=AGENT)
+        time.sleep(1.5)
+        check("a grant that is not valid", False, update("prot", changed), "is not valid")
+        check("a grant that is not valid, nothing changes", True, update("prot", plain))
+        check("no active grant: Argo CD's change is allowed", True, update("bare", changed))
+        check("no active grant: the administrator's change is allowed", True, update("bare", changed, who=None))
+        check("a namespace that is not protected", True, update("open", changed, protected=False))
+
+        # Near the limits: 256 KiB of annotations in all, and many labels. An expression over its cost limit would refuse the write.
+        many = {f"example.com/a{i}": "v" * 90 for i in range(1500)}
+        many["blob"] = "x" * 60000
+        many[R] = H1
+        big = {"annotations": many, "labels": {f"example.com/l{i}": "v" * 60 for i in range(500)}}
+        put_grant("big", grant("g1", {"/ConfigMap/app-cm": H1}))
+        reset("big", big)
+        moved = json.loads(json.dumps(big))
+        moved["annotations"]["clearance.hangar.io/tree"] = "t2"
+        check("a large Namespace, nothing real changes", True, update("big", moved))
+        moved["annotations"]["example.com/a1499"] = "w"
+        check("a large Namespace, one annotation changes", False, update("big", moved), "does not list /Namespace/big")
+        put_grant("big", grant("g1", {"/Namespace/big": H1}))
+        check("a large Namespace, one annotation changes, listed", True, update("big", moved))
+    results.append(not cel_errors)
+    print(("PASS " if not cel_errors else "FAIL ") + f"[{mode}/namespace] no CEL evaluation error" + ("" if not cel_errors else "\n     " + cel_errors[0][:400]))
+    return results
+
+
 def main():
     if not os.environ.get("KUBEBUILDER_ASSETS"):
         if os.environ.get("CI") == "true":  # a green CI run must have tested something
@@ -1697,7 +1830,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False) + run_additional(deny=True) + run_additional(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False) + run_additional(deny=True) + run_additional(deny=False) + run_namespace(deny=True) + run_namespace(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 

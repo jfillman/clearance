@@ -35,7 +35,7 @@
 # With no active grant a Deny binding refuses everything the controller writes there; a missing param is a binding
 # error, which Warn cannot soften, hence Allow while in Warn.
 #
-# Three policies:
+# Four policies:
 #   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
 #                               namespace labelled <legacy group>/protected=true only if the object carries
 #                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
@@ -44,6 +44,8 @@
 #   clearance-argocd-limits     no param: Argo CD's application-controller may not write a subresource, Endpoints or
 #                               EndpointSlices in a protected namespace, nor take the protected label off a namespace,
 #                               nor delete a namespace that carries it.
+#   clearance-protected-namespace  Argo CD's application-controller may change the protected Namespace itself only if the grant
+#                               lists it, as the first policy says for the objects in it.
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status; it and
 #                               the cluster's namespace and garbage-collector controllers alone delete one.
 #
@@ -540,4 +542,138 @@ metadata:
 spec:
   policyName: clearance-grant-writer{{ $sfx }}
   validationActions: [{{ if $deny }}Deny{{ else }}Warn{{ end }}, Audit]   # {{ if $deny }}[Warn, Audit]{{ else }}[Deny, Audit]{{ end }} with the first binding
+---
+# An UPDATE of a protected Namespace itself. Argo CD applies an app's Namespace before anything else in it, the wait Job
+# included, so without this a Namespace change is live while its change is still held. clearance-protected-writes sees only
+# namespaced objects. This policy matches Argo CD's application controller only, and refuses the UPDATE when all of these hold:
+#   - the gate renders this Namespace: the old or the new object carries the rendered stamp. A Namespace that an app outside the
+#     gate owns, managedNamespaceMetadata and CreateNamespace=true carry none, and stay as they are;
+#   - something changes: a label, an annotation, a finalizer or an owner reference. The gate's stamps, Argo CD's tracking id and
+#     the last-applied configuration change with nearly every sync and do not count. The removal of the rendered stamp does:
+#     otherwise one update without content could take it off, and the next one would be outside this policy. The spec is not
+#     compared: the API server keeps the old one on this kind of write;
+#   - the namespace's active grant is not valid, or does not list the Namespace at its hash.
+# The grant is found by the binding's selector: for an UPDATE of a Namespace the API server looks for a namespaced param in that
+# Namespace. parameterNotFoundAction is Allow in Deny too: the API server looks for the param before it asks who writes, so Deny
+# would refuse everybody's change to a Namespace without an active grant, an administrator's too.
+# The binding's selector sees the new labels. An update that takes the protected label off is refused by clearance-argocd-limits.
+# The sync wave is for an Argo CD that installs this file with the agent: the new agent, which lists the Namespace in a grant,
+# runs first.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clearance-protected-namespace{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: {{ $g }}/v1, kind: ClearanceGrant}
+  matchConstraints:
+{{- if not $domain }}
+    namespaceSelector:
+      matchLabels: {{ "{" }}{{ $legacy }}/protected: "true"{{ "}" }}
+{{- end }}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces]}
+  matchConditions:
+    - name: argocd-application-controller-main-resource
+      expression: >-
+        has(request.userInfo) && has(request.userInfo.username) &&
+        request.userInfo.username {{ include "agent.userTest" (dict "first" $argoUser "more" $gatedToo) }} &&
+        (!has(request.subResource) || request.subResource == '')
+  variables:
+    - name: stamp
+      expression: "'{{ $g }}/rendered'"
+    # Never compared, beside the stamp itself.
+    - name: ignored
+      expression: "['{{ $g }}/tree', '{{ $g }}/grant', '{{ $g }}/release', {{ if $domain }}'{{ $oldKey }}/rendered', '{{ $oldKey }}/tree', '{{ $oldKey }}/grant', '{{ $oldKey }}/release', {{ end }}'argocd.argoproj.io/tracking-id', 'kubectl.kubernetes.io/last-applied-configuration']"
+    - name: ann
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: oldann
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: rendered
+      expression: "variables.stamp in variables.ann ? variables.ann[variables.stamp] : ''"
+    # Each comparison is a variable of its own, because the API server limits the cost of one expression. A key that is the same on
+    # both sides is the common case, so it is tested first.
+    - name: annset
+      expression: >-
+        !variables.ann.all(k, (k in variables.oldann && variables.oldann[k] == variables.ann[k]) ||
+          k == variables.stamp || k in variables.ignored)
+    - name: anngone
+      expression: "!variables.oldann.all(k, k in variables.ann || k in variables.ignored)"
+    - name: labels
+      expression: "(has(object.metadata.labels) ? object.metadata.labels : {}) != (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {})"
+    - name: owned
+      expression: >-
+        (has(object.metadata.finalizers) ? object.metadata.finalizers : []) !=
+          (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) ||
+        (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) !=
+          (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : [])
+    - name: checked
+      expression: >-
+        (variables.stamp in variables.ann || variables.stamp in variables.oldann) &&
+        (variables.labels || variables.owned || variables.annset || variables.anngone)
+    - name: key
+      expression: "'/Namespace/' + object.metadata.name"
+  validations:
+    - expression: "!variables.checked || variables.rendered != ''"
+      messageExpression: "'this change of namespace ' + object.metadata.name + ' takes the annotation ' + variables.stamp + ' off: it did not come from the Clearance plugin'"
+    - expression: "!variables.checked || (has(params.status) && has(params.status.valid) && params.status.valid)"
+      messageExpression: "'grant ' + params.metadata.name + ' is not valid (expired or unverified)'"
+    - expression: >-
+        !variables.checked ||
+        (has(params.spec.objects) && variables.key in params.spec.objects &&
+         has(params.spec.objects[variables.key].rendered) &&
+         params.spec.objects[variables.key].rendered == variables.rendered) ||
+        (has(params.spec.carried) &&
+         params.spec.carried.exists(c, has(c.objects) && variables.key in c.objects &&
+                                    has(c.objects[variables.key].rendered) &&
+                                    c.objects[variables.key].rendered == variables.rendered))
+      messageExpression: "'grant ' + params.metadata.name + ' does not list ' + variables.key + ' at ' + variables.rendered + ': this change of the namespace is not cleared'"
+{{- if not $domain }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clearance-protected-namespace{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  policyName: clearance-protected-namespace{{ $sfx }}
+  validationActions: [{{ if $deny }}Deny{{ else }}Warn{{ end }}, Audit]
+  paramRef:
+    selector:
+      matchLabels: {{ "{" }}{{ $g }}/active: "true"{{ "}" }}
+    parameterNotFoundAction: Allow
+{{- else }}
+{{- /* One binding per key, as for clearance-protected-writes. */ -}}
+{{- range $b := list (dict "name" "clearance-protected-namespace" "on" $domain "off" "") (dict "name" "clearance-protected-namespace-legacy-label" "on" $oldKey "off" $domain) }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $b.name }}{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  policyName: clearance-protected-namespace{{ $sfx }}
+  validationActions: [{{ if $deny }}Deny{{ else }}Warn{{ end }}, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {{ "{" }}{{ $b.on }}/protected: "true"{{ "}" }}
+      {{- if $b.off }}
+      matchExpressions: [{key: {{ $b.off }}/protected, operator: NotIn, values: ["true"]}]
+      {{- end }}
+  paramRef:
+    selector:
+      matchLabels: {{ "{" }}{{ $g }}/active: "true"{{ "}" }}
+    parameterNotFoundAction: Allow
+{{- end }}
+{{- end }}
 {{ end -}}

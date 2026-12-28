@@ -6,8 +6,8 @@
 // and Policy turns an installer's rendered legacy policy file into the product domain's pair of policies, which run
 // BESIDE the legacy ones through steps 1 and 2 and alone from step 3:
 //
-//   - names: clearance-protected-writes.D, clearance-argocd-limits.D and clearance-grant-writer.D (the legacy policies
-//     keep theirs); clearance-argocd-limits has no param and reads only the legacy protected label, so its copy is the
+//   - names: clearance-protected-writes.D, clearance-argocd-limits.D, clearance-grant-writer.D and
+//     clearance-protected-namespace.D (the legacy policies keep theirs); clearance-argocd-limits has no param and reads only the legacy protected label, so its copy is the
 //     same policy under the domain's name;
 //   - the parameter is D's ClearanceGrant, selected by D/active; the stamp read is D/rendered; D's grants are the ones
 //     the protected-writes policy excludes and only the agent writes;
@@ -29,6 +29,9 @@
 //   - step 3: clearance-protected-writes.D has no namespace selector of its own; its two bindings select D/protected=true
 //     and, under the name clearance-protected-writes-legacy-label.D, the legacy label where D's is not "true" (a read the
 //     deprecation item D-legacy-gate-keys covers).
+//
+// clearance-protected-namespace.D reads the domain's stamp and grant in the same way, with the same two bindings at step 3 and the
+// same copy of the legacy policy at steps 1 and 2. It checks only a Namespace that carries the domain's stamp, at every step.
 //
 // An unstamped object is refused at every step: by the legacy policy through step 2, by D's at step 3.
 //
@@ -57,6 +60,8 @@ const (
 	ProtectedWrites = "clearance-protected-writes"
 	GrantWriter     = "clearance-grant-writer"
 	ArgoCDLimits    = "clearance-argocd-limits"
+	// ProtectedNamespace is the policy (and binding) for an UPDATE of a protected Namespace itself.
+	ProtectedNamespace = "clearance-protected-namespace"
 )
 
 // PolicyName is a legacy policy's (or binding's) name under the product domain.
@@ -77,7 +82,7 @@ func CRD(n product.Names) []byte {
 }
 
 var (
-	nameLineRx  = regexp.MustCompile(`(?m)^(\s*(?:name|policyName): )(clearance-protected-writes|clearance-argocd-limits|clearance-grant-writer)\s*$`)
+	nameLineRx  = regexp.MustCompile(`(?m)^(\s*(?:name|policyName): )(clearance-protected-writes|clearance-argocd-limits|clearance-grant-writer|clearance-protected-namespace)\s*$`)
 	paramKindRx = regexp.MustCompile(`paramKind: \{apiVersion: ` + regexp.QuoteMeta(product.LegacyDomain) + `/`)
 	groupRx     = regexp.MustCompile(`apiGroups: \["` + regexp.QuoteMeta(product.LegacyDomain) + `"\]`)
 	activeRx    = regexp.MustCompile(`matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/active: "true"\}`)
@@ -89,10 +94,14 @@ var (
 	// label test and the argocd-limits policy's label variables.
 	writesPolicyRx  = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata:\n  name: clearance-protected-writes\n.*?\n---\n`)
 	writesBindingRx = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata:\n  name: clearance-protected-writes\n.*?\n---\n`)
-	nsSelectorRx    = regexp.MustCompile(`(?m)^    namespaceSelector:\n      matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/protected: "true"\}\n`)
-	actionsRx       = regexp.MustCompile(`(?m)^  validationActions: .*\n`)
-	injectedRx      = regexp.MustCompile(`(?m)^        has\(object\.metadata\.labels\) && '` + regexp.QuoteMeta(product.LegacyDomain) + `/injected' in object\.metadata\.labels && object\.metadata\.labels\['` + regexp.QuoteMeta(product.LegacyDomain) + `/injected'\] == 'wait' &&\n`)
-	limitsVarsRx    = regexp.MustCompile(`(?s)  variables:\n    - name: label\n      expression: "'` + regexp.QuoteMeta(product.LegacyDomain) + `/protected'"\n.*?\n  validations:\n`)
+	// The protected-namespace policy and its binding, the last two documents, and its list of annotations it never compares.
+	nsPolicyRx   = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata:\n  name: clearance-protected-namespace\n.*?\n---\n`)
+	nsBindingRx  = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata:\n  name: clearance-protected-namespace\n.*?\n    parameterNotFoundAction: [A-Za-z]+\n`)
+	ignoredRx    = regexp.MustCompile(`(?m)^      expression: "\['` + regexp.QuoteMeta(product.LegacyDomain) + `/tree', '` + regexp.QuoteMeta(product.LegacyDomain) + `/grant', '` + regexp.QuoteMeta(product.LegacyDomain) + `/release', `)
+	nsSelectorRx = regexp.MustCompile(`(?m)^    namespaceSelector:\n      matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/protected: "true"\}\n`)
+	actionsRx    = regexp.MustCompile(`(?m)^  validationActions: .*\n`)
+	injectedRx   = regexp.MustCompile(`(?m)^        has\(object\.metadata\.labels\) && '` + regexp.QuoteMeta(product.LegacyDomain) + `/injected' in object\.metadata\.labels && object\.metadata\.labels\['` + regexp.QuoteMeta(product.LegacyDomain) + `/injected'\] == 'wait' &&\n`)
+	limitsVarsRx = regexp.MustCompile(`(?s)  variables:\n    - name: label\n      expression: "'` + regexp.QuoteMeta(product.LegacyDomain) + `/protected'"\n.*?\n  validations:\n`)
 )
 
 // Names of the policies and bindings SEP-18 adds for the second key of the namespace label.
@@ -103,6 +112,9 @@ const (
 	// ProtectedWritesLegacyLabel is, at step 3, the binding of clearance-protected-writes.D for a namespace labelled
 	// protected only under the legacy prefix.
 	ProtectedWritesLegacyLabel = "clearance-protected-writes-legacy-label"
+	// ProtectedNamespaceDomainLabel and ProtectedNamespaceLegacyLabel are the same two for the protected-namespace policy.
+	ProtectedNamespaceDomainLabel = "clearance-protected-namespace-domain-label"
+	ProtectedNamespaceLegacyLabel = "clearance-protected-namespace-legacy-label"
 )
 
 // selectorOnly is a namespace selector: the label on under its key, and, when off is set, not "true" under off's.
@@ -164,16 +176,17 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		rx   *regexp.Regexp
 		n    int
 		what string
-	}{{nameLineRx, 9, "policy and binding names"}, {paramKindRx, 1, "paramKind"}, {groupRx, 2, "grant API groups"},
-		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 3, "matchConditions"},
-		{writesPolicyRx, 1, "protected-writes policies"}, {writesBindingRx, 1, "protected-writes bindings"}, {nsSelectorRx, 1, "protected-label selectors"},
+	}{{nameLineRx, 12, "policy and binding names"}, {paramKindRx, 2, "paramKind"}, {groupRx, 2, "grant API groups"},
+		{activeRx, 2, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 2, "parameterNotFoundAction"}, {matchCondRx, 4, "matchConditions"},
+		{writesPolicyRx, 1, "protected-writes policies"}, {writesBindingRx, 1, "protected-writes bindings"}, {nsSelectorRx, 2, "protected-label selectors"},
+		{nsPolicyRx, 1, "protected-namespace policies"}, {nsBindingRx, 1, "protected-namespace bindings"}, {ignoredRx, 1, "lists of annotations that are not compared"},
 		{injectedRx, 1, "wait-Job label tests"}, {limitsVarsRx, 1, "argocd-limits label variables"}} {
 		if err := need(c.rx, c.n, c.what); err != nil {
 			return nil, err
 		}
 	}
-	if strings.Count(s, "'"+product.LegacyDomain+"/rendered'") != 2 {
-		return nil, fmt.Errorf("crd: the policy file does not read the stamp %s/rendered twice: not the gate's admission.yaml", product.LegacyDomain)
+	if strings.Count(s, "'"+product.LegacyDomain+"/rendered'") != 3 {
+		return nil, fmt.Errorf("crd: the policy file does not read the stamp %s/rendered three times: not the gate's admission.yaml", product.LegacyDomain)
 	}
 	d := n.Domain
 	old := product.LegacyDomain
@@ -181,23 +194,30 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 	// under D. Taken before anything is renamed; appended last.
 	var domainLabel string
 	if step <= product.Step2 {
-		cp := writesPolicyRx.FindString(s) + writesBindingRx.FindString(s)
-		cp = strings.ReplaceAll(cp, "name: "+ProtectedWrites+"\n", "name: "+PolicyName(ProtectedWritesDomainLabel, n)+"\n")
-		cp = strings.ReplaceAll(cp, "policyName: "+ProtectedWrites+"\n", "policyName: "+PolicyName(ProtectedWritesDomainLabel, n)+"\n")
+		cp := writesPolicyRx.FindString(s) + writesBindingRx.FindString(s) + nsPolicyRx.FindString(s) + nsBindingRx.FindString(s)
+		for _, x := range [][2]string{{ProtectedWrites, ProtectedWritesDomainLabel}, {ProtectedNamespace, ProtectedNamespaceDomainLabel}} {
+			cp = strings.ReplaceAll(cp, "name: "+x[0]+"\n", "name: "+PolicyName(x[1], n)+"\n")
+			cp = strings.ReplaceAll(cp, "policyName: "+x[0]+"\n", "policyName: "+PolicyName(x[1], n)+"\n")
+		}
 		cp = nsSelectorRx.ReplaceAllLiteralString(cp, selectorOnly("    ", d, old))
-		domainLabel = "# SEP-18 steps 1 and 2: the legacy policy for a namespace labelled protected only under " + d + ".\n" + strings.TrimSuffix(cp, "---\n")
+		domainLabel = "# SEP-18 steps 1 and 2: the legacy policies for a namespace labelled protected only under " + d + ".\n" + cp
 	}
-	// SEP-18, step 3: the policy's selector moves to two bindings, one per key.
+	// SEP-18, step 3: the selector of each of the two policies moves to two bindings, one per key.
 	if step == product.Step3 {
 		s = nsSelectorRx.ReplaceAllLiteralString(s, "")
-		b := writesBindingRx.FindString(s)
-		withSel := func(name, on, off string) string {
-			x := strings.Replace(b, "  name: "+ProtectedWrites+"\n", "  name: "+name+"\n", 1)
-			loc := actionsRx.FindStringIndex(x)
-			return x[:loc[1]] + "  matchResources:\n" + selectorOnly("    ", on, off) + x[loc[1]:]
+		for _, x := range []struct {
+			rx            *regexp.Regexp
+			name, byLabel string
+			sep           string // what stands between the two bindings: the last document of the file ends without a separator
+		}{{writesBindingRx, ProtectedWrites, ProtectedWritesLegacyLabel, ""}, {nsBindingRx, ProtectedNamespace, ProtectedNamespaceLegacyLabel, "---\n"}} {
+			b := x.rx.FindString(s)
+			withSel := func(name, on, off string) string {
+				y := strings.Replace(b, "  name: "+x.name+"\n", "  name: "+name+"\n", 1)
+				loc := actionsRx.FindStringIndex(y)
+				return y[:loc[1]] + "  matchResources:\n" + selectorOnly("    ", on, off) + y[loc[1]:]
+			}
+			s = strings.Replace(s, b, withSel(x.name, d, "")+x.sep+withSel(PolicyName(x.byLabel, n), old, d), 1)
 		}
-		two := withSel(ProtectedWrites, d, "") + withSel(PolicyName(ProtectedWritesLegacyLabel, n), old, d)
-		s = strings.Replace(s, b, two, 1)
 	}
 	inj, vars := bothKeys(d)
 	s = injectedRx.ReplaceAllLiteralString(s, inj)
@@ -210,6 +230,12 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 	s = excludeRx.ReplaceAllString(s, "${0}\n${1}{apiGroups: [\""+product.LegacyDomain+"\"]${2}")
 	s = activeRx.ReplaceAllString(s, `matchLabels: {`+d+`/active: "true"}`)
 	s = strings.ReplaceAll(s, product.LegacyDomain+"/rendered", d+"/rendered")
+	// The protected-namespace policy never compares the gate's stamps, those of the other prefix included.
+	var ign []string
+	for _, k := range []string{d + "/tree", d + "/grant", d + "/release", old + "/rendered", old + "/tree", old + "/grant", old + "/release"} {
+		ign = append(ign, "'"+k+"', ")
+	}
+	s = ignoredRx.ReplaceAllLiteralString(s, "      expression: \"["+strings.Join(ign, ""))
 	if step <= product.Step2 {
 		loc := matchCondRx.FindStringIndex(s) // the protected-writes policy's, the first
 		cond := "  matchConditions:\n" +

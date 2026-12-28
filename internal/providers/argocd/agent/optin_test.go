@@ -37,7 +37,7 @@ func newOptWorld(t *testing.T) *optWorld {
 				continue
 			}
 			for _, o := range c.Objects {
-				if o.Namespace != ns {
+				if o.Namespace != ns && (o.Kind != "Namespace" || o.Name != ns) {
 					continue
 				}
 				g := ""

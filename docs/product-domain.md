@@ -84,7 +84,7 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
 | Reserved first-party kind prefix (SDK) | `dev.clearance.` (the legacy prefix; the default domain gives `dev.clearancehq.`) | the reverse of `D` plus a dot (`example.clearance.`) |
 | The SDK-1 schemas' `$id` base (from the compiled-in default only) | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
-| Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` | the same names with `.D` appended |
+| Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer`, `clearance-protected-namespace` | the same names with `.D` appended |
 
 `D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
 product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one
@@ -225,7 +225,8 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
   binding that selects `D/protected=true` where the legacy label is not `true`. At step 3 `clearance-protected-writes.D` has no
   selector of its own: its binding selects `D/protected=true`, and a second, `clearance-protected-writes-legacy-label.D`,
   selects the legacy label where `D`'s is not `true`. `clearance-argocd-limits.D` reads the label under both, and the wait
-  Job's exemption takes its label under either. Each second binding or entry selects only what the first does not, so no
+  Job's exemption takes its label under either. `clearance-protected-namespace` has the same second names (`-domain-label.D`
+  through step 2, `-legacy-label.D` at step 3). Each second binding or entry selects only what the first does not, so no
   write is checked twice.
 - **The webhook's name.** The entry for the step's primary key keeps its name: the legacy name through step 2, so no audit
   annotation changes until an install chooses step 3, and `grant-expiry.D` at step 3 (a webhook's name needs three
