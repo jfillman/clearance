@@ -195,14 +195,14 @@ func TestAKindThatCannotBeListedGivesNoAnswer(t *testing.T) {
 // A copy of an earlier version's annotations on what a controller made, and the wait Job of a change that has not started, are
 // not the change in use.
 func TestWhatIsNoSignOfUse(t *testing.T) {
-	rs := treeObj("apps/v1", "ReplicaSet", "web-1", oldTree)
-	rs.Owned = true
+	owned := treeObj("apps/v1", "Deployment", "web-1", oldTree) // of a kind that the agent lists, made by an operator
+	owned.Owned = true
 	job := treeObj("batch/v1", "Job", waitname.For("web", "prod", "hangar-prod"), oldTree)
 	job.Labels = map[string]string{"clearance.hangar.io/injected": "wait"}
 	job.Annotations["argocd.argoproj.io/hook"] = "PreSync"
 	job.Spec = agent.LiveWaitSpec
 	unstamped := treeObj("v1", "ConfigMap", "cfg", "")
-	for name, o := range map[string]agent.ObjectDetail{"an owned object": rs, "the wait Job": job, "no stamp": unstamped} {
+	for name, o := range map[string]agent.ObjectDetail{"an owned object": owned, "the wait Job": job, "no stamp": unstamped} {
 		t.Run(name, func(t *testing.T) {
 			w := supersededWorld(t)
 			w.kube.objs["app-a"] = []agent.ObjectDetail{o}
