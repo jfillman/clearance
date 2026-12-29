@@ -135,7 +135,7 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 			cp, cb := d[10], d[11]
 			if sel(np, "spec", "matchConstraints", "namespaceSelector") != sel(d[0], "spec", "matchConstraints", "namespaceSelector") ||
 				sel(cp, "spec", "matchConstraints", "namespaceSelector") != sel(d[8], "spec", "matchConstraints", "namespaceSelector") ||
-				get(cp, "spec", "paramKind", "apiVersion") != "clearance.hangar.io/v1" ||
+				get(cp, "spec", "paramKind", "apiVersion") != "clearance.hangar.io/v1" || !strings.Contains(sel(cp, "spec", "matchConditions"), "name:not-a-dry-run") ||
 				get(cb, "spec", "policyName") != "clearance-protected-namespace-domain-label.clearance.example" ||
 				get(cb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" ||
 				!strings.Contains(sel(cp, "spec", "variables"), "expression:'clearance.hangar.io/rendered' name:stamp") {
@@ -154,7 +154,7 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 				}
 			}
 		}
-		if get(np, "spec", "paramKind", "apiVersion") != "clearance.example/v1" || !strings.Contains(sel(np, "spec", "variables"), "expression:'clearance.example/rendered' name:stamp") ||
+		if get(np, "spec", "paramKind", "apiVersion") != "clearance.example/v1" || !strings.Contains(sel(np, "spec", "matchConditions"), "name:not-a-dry-run") || !strings.Contains(sel(np, "spec", "variables"), "expression:'clearance.example/rendered' name:stamp") ||
 			get(nb, "spec", "policyName") != "clearance-protected-namespace.clearance.example" || get(nb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" ||
 			sel(nb, "spec", "paramRef", "selector") != "map[matchLabels:map[clearance.example/active:true]]" {
 			t.Fatalf("step %d: the Namespace policy: %v %v", step, np, nb)

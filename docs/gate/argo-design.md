@@ -307,6 +307,8 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
       the Namespace still waits and then succeeds in one go;
     - the namespace's active grant is not valid, or lists `/Namespace/<name>` at that hash neither in its objects nor in a carried tree.
 
+  A dry run is left alone, since it stores nothing: Argo CD compares with one when it uses server-side diff.
+
   The agent puts the Namespace of every live change into the active grant of that namespace. A change that renders only the
   Namespace is carried by the active grant of the others, at most 8 of them and the newest first; with no other change it has a grant of its own.
 
@@ -318,7 +320,8 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
       application does before then.
     - **A Namespace without the stamp is not covered**: one that an application outside the gate owns, one from a second source without
       the plugin, `managedNamespaceMetadata`, and `CreateNamespace=true` without a Namespace in Git. A Namespace that was taken out of
-      Git keeps its stamp. If a later `managedNamespaceMetadata` is refused for that reason, remove the stamp by hand.
+      Git keeps its stamp. A later `managedNamespaceMetadata` is then refused, because Argo CD's write would take the stamp off. That sync
+      does not succeed by itself: Argo CD tries it again, as often as the Application's `retry` says, until an administrator removes the stamp.
     - **The stamp is compared, not the content**, as for every other object.
     - **Other cluster-scoped objects are in no grant**, and nothing here covers them.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`

@@ -466,6 +466,10 @@ spec:
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
         (!has(request.subResource) || request.subResource == '')
+    # A dry run stores nothing. Argo CD compares with one when it uses server-side diff, and a refusal there would leave the
+    # application Unknown: no sync, and so no wait Job.
+    - name: not-a-dry-run
+      expression: "!has(request.dryRun) || request.dryRun != true"
   variables:
     - name: stamp
       expression: "'clearance.hangar.io/rendered'"

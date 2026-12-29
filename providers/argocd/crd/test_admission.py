@@ -1748,8 +1748,10 @@ def run_namespace(deny):
             """The Namespace as meta says, written by the administrator, whom no policy matches."""
             need(["replace", "-f", "-"], ns(name, meta, **kw))
 
-        def update(name, meta, who=ARGO, **kw):
-            return sh(["replace", "--dry-run=server", "-f", "-"], ns(name, meta, **kw), who)
+        def update(name, old, new, who=ARGO, dry=False, **kw):
+            """The Namespace goes from old to new. It is a real write, since the policy leaves a dry run alone."""
+            reset(name, old, **kw)
+            return sh(["replace"] + (["--dry-run=server"] if dry else []) + ["-f", "-"], ns(name, new, **kw), who)
 
         def put_grant(name, g):
             """g as the only grant of namespace name, valid."""
@@ -1773,7 +1775,7 @@ def run_namespace(deny):
         need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": load_policies(deny)})
         put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
         for _ in range(60):  # until the policy takes effect
-            ok, out = update("prot", changed)
+            ok, out = update("prot", plain, changed)
             if "does not list /Namespace/prot" in out:
                 break
             time.sleep(1)
@@ -1801,10 +1803,9 @@ def run_namespace(deny):
                     for c in cases:
                         if c["new"].get("annotations", {}).get(R, H1) != h:
                             continue
-                        reset("prot", c["old"])
                         want = not c["checked"] if listed == "not listed" else not c.get("stampRemoved")
                         why = None if want else "takes the annotation" if c.get("stampRemoved") else "does not list /Namespace/prot at " + h
-                        check(f"{listed}: {c['name']}", want, update("prot", c["new"]), why)
+                        check(f"{listed}: {c['name']}", want, update("prot", c["old"], c["new"]), why)
 
         def spec():
             # The API server keeps the old spec on this kind of update, so the policy does not compare it.
@@ -1812,7 +1813,7 @@ def run_namespace(deny):
             reset("prot", plain)
             doc = ns("prot", plain)
             doc["spec"] = {"finalizers": ["kubernetes", "example.com/more"]}
-            ok, out = sh(["replace", "--dry-run=server", "-o", "json", "-f", "-"], doc, ARGO)
+            ok, out = sh(["replace", "-o", "json", "-f", "-"], doc, ARGO)
             kept = ok and "Warning:" not in out and json.loads(out)["spec"]["finalizers"] == ["kubernetes"]
             check("a changed spec is not stored, and not refused", True, (kept, out))
 
@@ -1824,31 +1825,29 @@ def run_namespace(deny):
             assert len(ignored) == 1, ignored
             ignored[0]["expression"] = "[" + "".join(f"'clearance.example/{s}', " for s in ("rendered", "tree", "grant", "release")) + ignored[0]["expression"][1:]
             put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
-            reset("prot", domain_cases[0]["old"])
-            check("without the domain's stamps in the list, its tree counts as a change", False, update("prot", domain_cases[0]["new"]), "does not list /Namespace/prot")
+            check("without the domain's stamps in the list, its tree counts as a change", False, update("prot", domain_cases[0]["old"], domain_cases[0]["new"]), "does not list /Namespace/prot")
             need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": with_domain})
             for _ in range(60):  # until the new list takes effect
-                ok, out = update("prot", domain_cases[0]["new"])
+                ok, out = update("prot", domain_cases[0]["old"], domain_cases[0]["new"])
                 if ok and "Warning:" not in out:
                     break
                 time.sleep(1)
             for c in domain_cases:
-                reset("prot", c["old"])
-                check(f"with the domain's stamps in the list: {c['name']}", not c["checked"], update("prot", c["new"]))
+                check(f"with the domain's stamps in the list: {c['name']}", not c["checked"], update("prot", c["old"], c["new"]))
 
         def who():
             put_grant("prot", grant("g1", {"/Namespace/prot": H3}))
-            reset("prot", plain)
-            check("listed at another hash: a label changes", False, update("prot", changed), "does not list /Namespace/prot at " + H1)
-            check("the administrator changes the same label", True, update("prot", changed, who=None))
-            check("another service account changes it", True, update("prot", changed, who=OTHER))
+            check("listed at another hash: a label changes", False, update("prot", plain, changed), "does not list /Namespace/prot at " + H1)
+            check("a dry run of the same change, which stores nothing", True, update("prot", plain, changed, dry=True))
+            check("the administrator changes the same label", True, update("prot", plain, changed, who=None))
+            check("another service account changes it", True, update("prot", plain, changed, who=OTHER))
             need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":false}}'], who=AGENT)
             time.sleep(1.5)
-            check("a grant that is not valid", False, update("prot", changed), "is not valid")
-            check("a grant that is not valid, nothing changes", True, update("prot", plain))
-            check("no active grant: Argo CD's change is allowed", True, update("bare", changed))
-            check("no active grant: the administrator's change is allowed", True, update("bare", changed, who=None))
-            check("a namespace that is not protected", True, update("open", changed, protected=False))
+            check("a grant that is not valid", False, update("prot", plain, changed), "is not valid")
+            check("a grant that is not valid, nothing changes", True, update("prot", plain, plain))
+            check("no active grant: Argo CD's change is allowed", True, update("bare", plain, changed))
+            check("no active grant: the administrator's change is allowed", True, update("bare", plain, changed, who=None))
+            check("a namespace that is not protected", True, update("open", plain, changed, protected=False))
 
         def large():
             # Near the limits: 256 KiB of annotations in all, and many labels. An expression over its cost limit would refuse the write.
@@ -1857,14 +1856,13 @@ def run_namespace(deny):
             many[R] = H1
             big = {"annotations": many, "labels": {f"example.com/l{i}": "v" * 60 for i in range(500)}}
             put_grant("big", grant("g1", {"/ConfigMap/app-cm": H1}))
-            reset("big", big)
             moved = json.loads(json.dumps(big))
             moved["annotations"]["clearance.hangar.io/tree"] = "t2"
-            check("a large Namespace, nothing real changes", True, update("big", moved))
+            check("a large Namespace, nothing real changes", True, update("big", big, moved))
             moved["annotations"]["example.com/a1499"] = "w"
-            check("a large Namespace, one annotation changes", False, update("big", moved), "does not list /Namespace/big")
+            check("a large Namespace, one annotation changes", False, update("big", big, moved), "does not list /Namespace/big")
             put_grant("big", grant("g1", {"/Namespace/big": H1}))
-            check("a large Namespace, one annotation changes, listed", True, update("big", moved))
+            check("a large Namespace, one annotation changes, listed", True, update("big", big, moved))
 
         part("the table of cases", table)
         part("a changed spec", spec)

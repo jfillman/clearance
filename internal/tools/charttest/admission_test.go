@@ -308,6 +308,10 @@ func TestAdmissionProtectedNamespace(t *testing.T) {
 			if get(p, "metadata", "annotations", "argocd.argoproj.io/sync-wave") != "1" {
 				t.Errorf("%s: the agent comes first", name)
 			}
+			if conds, _ := get(p, "spec", "matchConditions").([]any); len(conds) != 2 || get(conds[1], "name") != "not-a-dry-run" ||
+				get(conds[1], "expression") != "!has(request.dryRun) || request.dryRun != true" {
+				t.Errorf("%s: a dry run is not left alone: %v", name, conds)
+			}
 			if inPolicy := get(p, "spec", "matchConstraints", "namespaceSelector") != nil; inPolicy != (c.suffix == "") {
 				t.Errorf("%s: a selector in the policy: %v", name, inPolicy)
 			}
