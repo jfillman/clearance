@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -71,31 +72,43 @@ func (a *Agent) noteClaims(claims []*token.Claims) {
 // target is what a clearance and an outcome are both of.
 type target struct{ cluster, env, app string }
 
+// errFeedWait is of an outcome that waits for a feed that can be read (approvedWait).
+var errFeedWait = errors.New("the objects carry no change id, and the grant feed cannot say which change they are")
+
 // approvedChange is the change whose clearance covers what op applied to t: the objects objs, stamped with tree and with no change id. ""
-// is none. It asks the clearances that the feeds listed since op began, and when none of them fits, a feed that it reads now: the core signs
-// the feed in the transaction that clears a change, so a feed read after the operation has every change that was cleared before it. An
-// error means that this feed could not be read, and the outcome waits.
-func (a *Agent) approvedChange(ctx context.Context, op *Operation, objs []ObjectDetail, tree string, t target) (string, error) {
-	id, late := a.approvedAmong(op, objs, tree, t)
-	if id != "" {
-		return id, nil
-	}
-	if a.feeds == nil {
-		a.logLate(late, op, t)
-		return "", nil
-	}
-	if err := a.readClaims(ctx); err != nil {
-		if end, perr := time.Parse(time.RFC3339, op.FinishedAt); perr == nil && a.now().Sub(end) < approvedWait {
-			return "", fmt.Errorf("the objects carry no change id, and the grant feed cannot say which change they are: %w", err)
+// is none. It asks the clearances that the feeds listed since op began. Unless one of them is for the commit that was synced, it also asks a
+// feed that it reads now: the core signs the feed in the transaction that clears a change, so a feed read after the operation has every
+// change that was cleared before it. When this feed cannot be read, a remembered clearance that fits is good enough. With none the error is
+// errFeedWait and the outcome waits; last says that it can wait no longer.
+func (a *Agent) approvedChange(ctx context.Context, op *Operation, objs []ObjectDetail, tree string, t target, last bool) (string, error) {
+	fit, synced, late := a.approvedAmong(op, objs, tree, t)
+	if a.feeds != nil && !synced {
+		if err := a.readClaims(ctx); err == nil {
+			fit, _, late = a.approvedAmong(op, objs, tree, t)
+		} else if len(fit) == 0 {
+			if end, perr := time.Parse(time.RFC3339, op.FinishedAt); !last && perr == nil && a.now().Sub(end) < approvedWait {
+				return "", fmt.Errorf("%w: %w", errFeedWait, err)
+			}
+			a.log.Warn("the outcome names no change: its objects carry no change id, and the grant feed cannot be read", "app", t.app,
+				"environment", t.env, "tree", tree, "err", err)
+			return "", nil
 		}
-		a.log.Warn("the outcome names no change: its objects carry no change id, and the grant feed cannot be read", "app", t.app,
-			"environment", t.env, "tree", tree, "err", err)
+	}
+	if len(fit) == 0 {
+		a.logLate(late, op, t)
 		return "", nil
 	}
-	if id, late = a.approvedAmong(op, objs, tree, t); id == "" {
-		a.logLate(late, op, t)
+	if len(fit) > 1 {
+		ids := make([]string, len(fit))
+		for i, c := range fit {
+			ids[i] = c.Subject
+		}
+		a.log.Info("more than one approved change has these objects: the outcome names the one decided last", "app", t.app,
+			"environment", t.env, "changes", ids)
 	}
-	return id, nil
+	a.log.Info("the outcome's change id is from the signed clearance: the applied objects carry none", "app", t.app,
+		"environment", t.env, "change", fit[0].Subject)
+	return fit[0].Subject, nil
 }
 
 // logLate says which clearances fit but for the time of the decision. Both times are in the line, because one is from the core's clock
@@ -121,18 +134,18 @@ func (a *Agent) readClaims(ctx context.Context) error {
 	return nil
 }
 
-// approvedAmong is the change among the remembered clearances, or "" and those that fit but were decided too late.
-func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t target) (id string, late []*token.Claims) {
+// approvedAmong is the remembered clearances that fit, the one to name first; whether they are for the commit that was synced; and those
+// that fit but were decided too late.
+func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t target) (fit []*token.Claims, synced bool, late []*token.Claims) {
 	began, err := time.Parse(time.RFC3339, op.StartedAt)
 	if err != nil {
-		return "", nil
+		return nil, false, nil
 	}
 	ended, err := time.Parse(time.RFC3339, op.FinishedAt)
 	if err != nil {
-		return "", nil
+		return nil, false, nil
 	}
 	a.mu.Lock()
-	var fit []*token.Claims
 	for _, s := range a.seen {
 		if s.last.Before(began) || !covers(s.c, objs, tree, t) {
 			continue
@@ -144,31 +157,18 @@ func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t
 		fit = append(fit, s.c)
 	}
 	a.mu.Unlock()
-	if len(fit) == 0 {
-		return "", late
-	}
 	// Two changes can have the same tree (two pull requests). The commit that was synced tells them apart, or else the later decision.
-	var synced []*token.Claims
+	var same []*token.Claims
 	for _, c := range fit {
 		if c.Subjects.Commit != "" && slices.Contains(op.Revisions, c.Subjects.Commit) {
-			synced = append(synced, c)
+			same = append(same, c)
 		}
 	}
-	if len(synced) > 0 {
-		fit = synced
+	if len(same) > 0 {
+		fit = same
 	}
 	newestFirst(fit)
-	if len(fit) > 1 {
-		ids := make([]string, len(fit))
-		for i, c := range fit {
-			ids[i] = c.Subject
-		}
-		a.log.Info("more than one approved change has these objects: the outcome names the one decided last", "app", t.app,
-			"environment", t.env, "changes", ids)
-	}
-	a.log.Info("the outcome's change id is from the signed clearance: the applied objects carry none", "app", t.app,
-		"environment", t.env, "change", fit[0].Subject)
-	return fit[0].Subject, nil
+	return fit, len(same) > 0, late
 }
 
 // decidedAfter says whether c was decided after the second in which the operation ended: then it is not what let the objects through (a
@@ -211,4 +211,37 @@ func groupOf(apiVersion string) string {
 		return ""
 	}
 	return group
+}
+
+// waitingOutcome is a finished operation whose outcome waits for the feed: the Application as it was, and the objects that it had applied.
+type waitingOutcome struct {
+	app  Application
+	objs []ObjectDetail
+}
+
+// postWaiting posts the outcome that waits for the feed when app is already at another operation: nothing else leads back to the one
+// before. It goes first, because the core takes the outcomes of an application in their order. When the next operation has ended too, it
+// waits no longer. An error means that it is still to be posted, and the next outcome after it.
+func (a *Agent) postWaiting(ctx context.Context, app Application, appKey, opKey string) error {
+	a.mu.Lock()
+	w, ok := a.waiting[appKey]
+	a.mu.Unlock()
+	if !ok || OperationKey(w.app) == opKey {
+		return nil
+	}
+	req, err := a.outcomeOf(ctx, w.app, w.objs, Terminal(app.Op.Phase))
+	if err == nil {
+		err = a.sendOutcome(ctx, w.app, appKey, OperationKey(w.app), req)
+	}
+	if err == nil {
+		return nil
+	}
+	if end, perr := time.Parse(time.RFC3339, w.app.Op.FinishedAt); perr == nil && a.now().Sub(end) < approvedWait {
+		return err
+	}
+	a.log.Warn("an outcome that waited for the grant feed is given up: it cannot be posted", "app", appKey, "operation", OperationKey(w.app), "err", err)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.waiting, appKey)
+	return nil
 }

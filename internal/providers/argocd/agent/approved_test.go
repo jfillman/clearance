@@ -234,6 +234,122 @@ func TestTheOutcomeWaitsForTheFeed(t *testing.T) {
 	}
 }
 
+// The next operation takes the place of the one whose outcome waits for the feed. That outcome is posted first all the same, with what its own
+// operation applied: with the id when the feed can be read again, and without it once the next operation has ended.
+func TestTheWaitingOutcomeIsPostedWhenTheNextOperationBegins(t *testing.T) {
+	for _, comesBack := range []bool{true, false} {
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		objs, dHash, cHash := keptRender(t, hex("c"))
+		w.kube.objs["app-a"] = objs
+		w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-a", t0, deploy("web", dHash), cmap("cfg", cHash))}
+		w.feeds.publish()
+		w.feeds.down = true
+		w.clock.add(11 * time.Second)
+		if err := w.a.HandleApplication(bg, webApp(opFrom("Succeeded", t0, "abc123"))); err == nil {
+			t.Fatal("the outcome did not wait for the feed")
+		}
+		start := t0.Add(time.Minute)
+		w.clock.t = start.Add(time.Second)
+		next := opFrom("Running", start, "def456")
+		next.FinishedAt = ""
+		if err := w.a.HandleApplication(bg, webApp(next)); err == nil || len(w.core.of("deploy.outcome")) != 0 {
+			t.Fatalf("the next operation runs, with no feed: err %v, %d outcomes; want an error and none", err, len(w.core.of("deploy.outcome")))
+		}
+		d, _ := stamped(t, "Deployment", "web", "app-a", "web", ch2, hex("d"))
+		c, _ := stamped(t, "ConfigMap", "cfg", "app-a", "web", ch2, hex("d"))
+		w.kube.objs["app-a"] = []agent.ObjectDetail{d, c}
+		w.clock.t = start.Add(11 * time.Second)
+		want := any(nil)
+		if comesBack {
+			w.feeds.down, want = false, ch1
+			w.feeds.publish()
+		}
+		for range 2 {
+			if err := w.a.HandleApplication(bg, webApp(opFrom("Succeeded", start, "def456"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := w.core.of("deploy.outcome")
+		if len(got) != 2 {
+			t.Fatalf("the feed comes back %t: %d outcomes, want one for each operation", comesBack, len(got))
+		}
+		first, second := got[0].Record, got[1].Record
+		if first.Change["id"] != want || first.Change["tree"] != "sha256:"+hex("c") || first.Outcome["observed_revision"] != "abc123" {
+			t.Errorf("the feed comes back %t: the first outcome is of %v at %v, want id %v", comesBack, first.Change, first.Outcome["observed_revision"], want)
+		}
+		if second.Change["id"] != ch2 || second.Outcome["observed_revision"] != "def456" {
+			t.Errorf("the second outcome is of %v at %v", second.Change, second.Outcome["observed_revision"])
+		}
+	}
+}
+
+// A waiting outcome that the core does not take holds back the one after it, since the core goes by their order, but only for the ten minutes.
+func TestAWaitingOutcomeThatCannotBePostedIsGivenUp(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	w.kube.objs["app-a"], _, _ = keptRender(t, hex("c"))
+	w.feeds.down = true
+	w.clock.add(11 * time.Second)
+	if err := w.a.HandleApplication(bg, webApp(opFrom("Succeeded", t0, "abc123"))); err == nil {
+		t.Fatal("the outcome did not wait for the feed")
+	}
+	d, _ := stamped(t, "Deployment", "web", "app-a", "web", ch2, hex("d"))
+	w.kube.objs["app-a"] = []agent.ObjectDetail{d}
+	next := webApp(opFrom("Succeeded", t0.Add(time.Minute), "def456"))
+	w.clock.t = t0.Add(2 * time.Minute)
+	w.core.down = true
+	if err := w.a.HandleApplication(bg, next); err == nil {
+		t.Fatal("the core is down and nothing says so")
+	}
+	w.clock.t = t0.Add(11 * time.Minute)
+	if err := w.a.HandleApplication(bg, next); err == nil {
+		t.Fatal("the core is down and nothing says so")
+	}
+	w.core.down = false
+	if err := w.a.HandleApplication(bg, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.core.of("deploy.outcome"); len(got) != 1 || got[0].Record.Change["id"] != ch2 {
+		t.Fatalf("%d outcomes, %+v; want the one of the next operation", len(got), got)
+	}
+}
+
+// Two changes have the same tree and objects. The agent has read only the older one's clearance when the sync of the newer one's commit ends:
+// the outcome names the newer, or the older when the feed cannot be read.
+func TestTheSyncedCommitIsLookedForInTheFeed(t *testing.T) {
+	for _, down := range []bool{false, true} {
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		objs, dHash, cHash := keptRender(t, hex("c"))
+		w.kube.objs["app-a"] = objs
+		older := claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", dHash), cmap("cfg", cHash))
+		w.feeds.claims = []token.Claims{older}
+		w.feeds.publish()
+		w.clock.add(time.Second)
+		if err := w.sync(); err != nil {
+			t.Fatal(err)
+		}
+		newer := claim(w.feeds, ch2, "app-a", t0.Add(2*time.Second), deploy("web", dHash), cmap("cfg", cHash))
+		newer.Subjects.Commit = strings.Repeat("b", 40)
+		w.feeds.claims = []token.Claims{older, newer}
+		w.feeds.publish()
+		w.feeds.down = down
+		w.clock.add(11 * time.Second)
+		req, err := w.a.OutcomeRecord(bg, webApp(opFrom("Succeeded", t0, newer.Subjects.Commit)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ch2
+		if down {
+			want = ch1
+		}
+		if req.Record.Change["id"] != want {
+			t.Errorf("the feed is down %t: the outcome names %v, want %s", down, req.Record.Change["id"], want)
+		}
+	}
+}
+
 // A change that a later feed no longer lists was approved when its tree was applied, so the outcome names it. One that was gone before
 // the operation began is not named.
 func TestAChangeThatLeftTheFeedDuringTheOperation(t *testing.T) {
