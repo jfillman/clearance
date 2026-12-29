@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
@@ -206,6 +208,9 @@ func TestTheOutcomeWaitsForTheFeed(t *testing.T) {
 				t.Fatalf("%s after the start, with no feed: err %v, %d outcomes; want an error and none", after, err, len(w.core.of("deploy.outcome")))
 			}
 		}
+		// What changes during the wait is not of this operation.
+		w.kube.objs["app-a"] = nil
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "staging"})
 		want := any(nil)
 		if comesBack {
 			w.feeds.down, want = false, ch1
@@ -221,6 +226,9 @@ func TestTheOutcomeWaitsForTheFeed(t *testing.T) {
 		got := w.core.of("deploy.outcome")
 		if len(got) != 1 || got[0].Record.Change["id"] != want {
 			t.Fatalf("the feed comes back %t: %d outcomes, %+v; want one with id %v", comesBack, len(got), got, want)
+		}
+		if r := got[0].Record; r.Change["tree"] != "sha256:"+hex("c") || r.Outcome["objects"] != 2 || r.Destination["environment"] != "prod" {
+			t.Errorf("the outcome is of tree %v, %v objects, in %v; want what the operation left", r.Change["tree"], r.Outcome["objects"], r.Destination["environment"])
 		}
 		// Another replica has no memory of it and posts the same operation under the same id, which the core answers as a duplicate.
 		if !comesBack {
@@ -284,34 +292,59 @@ func TestTheWaitingOutcomeIsPostedWhenTheNextOperationBegins(t *testing.T) {
 	}
 }
 
-// A waiting outcome that the core does not take holds back the one after it, since the core goes by their order, but only for the ten minutes.
-func TestAWaitingOutcomeThatCannotBePostedIsGivenUp(t *testing.T) {
-	w := newWorld(t)
-	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
-	w.kube.objs["app-a"], _, _ = keptRender(t, hex("c"))
-	w.feeds.down = true
-	w.clock.add(11 * time.Second)
-	if err := w.a.HandleApplication(bg, webApp(opFrom("Succeeded", t0, "abc123"))); err == nil {
-		t.Fatal("the outcome did not wait for the feed")
-	}
-	d, _ := stamped(t, "Deployment", "web", "app-a", "web", ch2, hex("d"))
-	w.kube.objs["app-a"] = []agent.ObjectDetail{d}
-	next := webApp(opFrom("Succeeded", t0.Add(time.Minute), "def456"))
-	w.clock.t = t0.Add(2 * time.Minute)
-	w.core.down = true
-	if err := w.a.HandleApplication(bg, next); err == nil {
-		t.Fatal("the core is down and nothing says so")
-	}
-	w.clock.t = t0.Add(11 * time.Minute)
-	if err := w.a.HandleApplication(bg, next); err == nil {
-		t.Fatal("the core is down and nothing says so")
-	}
-	w.core.down = false
-	if err := w.a.HandleApplication(bg, next); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.core.of("deploy.outcome"); len(got) != 1 || got[0].Record.Change["id"] != ch2 {
-		t.Fatalf("%d outcomes, %+v; want the one of the next operation", len(got), got)
+// A waiting outcome stays until the core has it, however long the core is away, and the one after it waits too, since the core goes by their
+// order. One that the core refuses for what it says is given up, and so holds back no later one.
+func TestAWaitingOutcomeStaysUntilTheCoreHasIt(t *testing.T) {
+	for _, status := range []int{0, 403, 400} { // 0: the core cannot be reached
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		w.kube.objs["app-a"], _, _ = keptRender(t, hex("c"))
+		w.feeds.down = true
+		w.clock.add(11 * time.Second)
+		if err := w.a.HandleApplication(bg, webApp(opFrom("Succeeded", t0, "abc123"))); err == nil {
+			t.Fatal("the outcome did not wait for the feed")
+		}
+		d, _ := stamped(t, "Deployment", "web", "app-a", "web", ch2, hex("d"))
+		w.kube.objs["app-a"] = []agent.ObjectDetail{d}
+		next := webApp(opFrom("Succeeded", t0.Add(time.Minute), "def456"))
+		refused := 0
+		w.core.refuseRecord = func(req *client.RecordRequest) error {
+			switch {
+			case status == 0:
+				return errors.New("core unreachable")
+			case req.Record.Outcome["observed_revision"] == "abc123":
+				refused++
+				return &client.APIError{Op: "record", Status: status, Message: "refused"}
+			}
+			return nil
+		}
+		want := []any{"abc123", "def456"}
+		if status == 400 {
+			want = want[1:]
+		}
+		for _, after := range []time.Duration{2 * time.Minute, time.Hour} {
+			w.clock.t = t0.Add(after)
+			if err := w.a.HandleApplication(bg, next); (err == nil) != (status == 400) {
+				t.Fatalf("status %d, %s after the start: %v", status, after, err)
+			}
+			if n := len(w.core.of("deploy.outcome")); status != 400 && n != 0 {
+				t.Fatalf("status %d, %s after the start: %d outcomes, want none before the waiting one", status, after, n)
+			}
+		}
+		if status == 400 && refused != 1 {
+			t.Errorf("a refused outcome was sent %d times", refused)
+		}
+		w.core.refuseRecord = nil
+		if err := w.a.HandleApplication(bg, next); err != nil {
+			t.Fatal(err)
+		}
+		var got []any
+		for _, r := range w.core.of("deploy.outcome") {
+			got = append(got, r.Record.Outcome["observed_revision"])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("status %d: outcomes of %v, want %v", status, got, want)
+		}
 	}
 }
 

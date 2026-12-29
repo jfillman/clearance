@@ -264,13 +264,16 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if err != nil {
 		return nil, err
 	}
-	return a.outcomeOf(ctx, app, objs, false)
+	return a.outcomeOf(ctx, app, a.targetOf(ctx, app), objs, false)
 }
 
-// outcomeOf is the outcome of app's operation, which left objs. last is for approvedChange.
-func (a *Agent) outcomeOf(ctx context.Context, app Application, objs []ObjectDetail, last bool) (*client.RecordRequest, error) {
+func (a *Agent) targetOf(ctx context.Context, app Application) target {
+	return target{cluster: a.cfg.Cluster, env: a.attributedEnv(ctx, app), app: a.attributedApp(app)}
+}
+
+// outcomeOf is the outcome of app's operation on to, which left objs. last is for approvedChange.
+func (a *Agent) outcomeOf(ctx context.Context, app Application, to target, objs []ObjectDetail, last bool) (*client.RecordRequest, error) {
 	op := app.Op
-	to := target{cluster: a.cfg.Cluster, env: a.attributedEnv(ctx, app), app: a.attributedApp(app)}
 	st, err := a.stampsOf(ctx, op, objs, to, last)
 	if err != nil {
 		return nil, err
@@ -347,17 +350,23 @@ func (a *Agent) environment(ctx context.Context, ns string) string {
 }
 
 func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey string) error {
-	objs, err := a.tracked(ctx, app)
-	if err != nil {
-		return err
+	a.mu.Lock()
+	w, ok := a.waiting[appKey]
+	a.mu.Unlock()
+	if !ok || OperationKey(w.app) != opKey {
+		objs, err := a.tracked(ctx, app)
+		if err != nil {
+			return err
+		}
+		w = waitingOutcome{app, a.targetOf(ctx, app), objs}
 	}
-	req, err := a.outcomeOf(ctx, app, objs, false)
+	req, err := a.outcomeOf(ctx, app, w.to, w.objs, false)
 	if errors.Is(err, errFeedWait) {
 		a.mu.Lock()
 		if a.waiting == nil {
 			a.waiting = map[string]waitingOutcome{}
 		}
-		a.waiting[appKey] = waitingOutcome{app, objs}
+		a.waiting[appKey] = w
 		a.mu.Unlock()
 	}
 	if err != nil {

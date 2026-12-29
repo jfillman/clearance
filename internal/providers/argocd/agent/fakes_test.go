@@ -280,6 +280,8 @@ type fakeCore struct {
 	records []client.RecordRequest
 	down    bool
 	windows []agent.Window
+	// refuseRecord is a refusal of some records (a 4xx).
+	refuseRecord func(req *client.RecordRequest) error
 	// protection: what ReportProtection saw (every call), the set held, and what the "core" says about static pairs.
 	reports    []client.ProtectionRequest
 	held       []client.ProtectedPair
@@ -398,6 +400,11 @@ func (c *fakeCore) Record(_ context.Context, req *client.RecordRequest) (*client
 	defer c.mu.Unlock()
 	if c.down {
 		return nil, errors.New("core unreachable")
+	}
+	if c.refuseRecord != nil {
+		if err := c.refuseRecord(req); err != nil {
+			return nil, err
+		}
 	}
 	raw, _ := json.Marshal(req)
 	var strict server.RecordRequest

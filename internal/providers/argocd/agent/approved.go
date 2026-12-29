@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -213,15 +214,18 @@ func groupOf(apiVersion string) string {
 	return group
 }
 
-// waitingOutcome is a finished operation whose outcome waits for the feed: the Application as it was, and the objects that it had applied.
+// waitingOutcome is a finished operation whose outcome waits for the feed: the Application as it was, its target, and the objects that the
+// operation left. The objects and the namespace's labels can change during the wait.
 type waitingOutcome struct {
 	app  Application
+	to   target
 	objs []ObjectDetail
 }
 
 // postWaiting posts the outcome that waits for the feed when app is already at another operation: nothing else leads back to the one
 // before. It goes first, because the core takes the outcomes of an application in their order. When the next operation has ended too, it
-// waits no longer. An error means that it is still to be posted, and the next outcome after it.
+// waits no longer for the feed. An error means that it is still to be posted, and the next outcome after it. Only an outcome that the core
+// refuses for what it says is given up, or it would hold back every later one.
 func (a *Agent) postWaiting(ctx context.Context, app Application, appKey, opKey string) error {
 	a.mu.Lock()
 	w, ok := a.waiting[appKey]
@@ -229,17 +233,16 @@ func (a *Agent) postWaiting(ctx context.Context, app Application, appKey, opKey 
 	if !ok || OperationKey(w.app) == opKey {
 		return nil
 	}
-	req, err := a.outcomeOf(ctx, w.app, w.objs, Terminal(app.Op.Phase))
-	if err == nil {
-		err = a.sendOutcome(ctx, w.app, appKey, OperationKey(w.app), req)
-	}
-	if err == nil {
-		return nil
-	}
-	if end, perr := time.Parse(time.RFC3339, w.app.Op.FinishedAt); perr == nil && a.now().Sub(end) < approvedWait {
+	req, err := a.outcomeOf(ctx, w.app, w.to, w.objs, Terminal(app.Op.Phase))
+	if err != nil {
 		return err
 	}
-	a.log.Warn("an outcome that waited for the grant feed is given up: it cannot be posted", "app", appKey, "operation", OperationKey(w.app), "err", err)
+	err = a.sendOutcome(ctx, w.app, appKey, OperationKey(w.app), req)
+	var ae *client.APIError
+	if err == nil || !errors.As(err, &ae) || (ae.Status != 400 && ae.Status != 413 && ae.Status != 422) {
+		return err
+	}
+	a.log.Warn("an outcome that waited for the grant feed is given up: the core refuses it", "app", appKey, "operation", OperationKey(w.app), "err", err)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.waiting, appKey)
