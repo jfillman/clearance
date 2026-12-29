@@ -308,6 +308,7 @@ func (c *fakeCore) ReportGranted(_ context.Context, cluster string, req *client.
 		return nil, errors.New("core unreachable")
 	}
 	if c.grantRefused != nil {
+		c.uses.refused++
 		return nil, c.grantRefused
 	}
 	if cluster != "hangar-prod" {

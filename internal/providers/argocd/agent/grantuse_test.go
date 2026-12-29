@@ -22,7 +22,7 @@ type useQuestions struct {
 	old bool
 	// reports: the in_use of every report that was taken (nil: a report without the field).
 	reports []map[string]bool
-	refused int
+	refused int // how many reports were refused
 }
 
 func (u *useQuestions) take(req *client.GrantReportRequest) error {
@@ -277,6 +277,9 @@ func TestAnotherRefusalIsNotSentAgainInTheOldForm(t *testing.T) {
 		w.core.grantRefused = e
 		if err := w.sync(); err == nil {
 			t.Errorf("%v is not reported", e)
+		}
+		if w.core.uses.refused != 1 {
+			t.Errorf("%v: %d reports were sent, want the one that was refused", e, w.core.uses.refused)
 		}
 		if len(w.core.uses.reports) != n || !w.grant("app-a", ch1).Active() {
 			t.Errorf("after %v", e)
