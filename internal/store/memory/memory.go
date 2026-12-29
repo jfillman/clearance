@@ -46,6 +46,8 @@ type Store struct {
 	last     map[[3]string]store.LastApplied  // by cluster, env, app
 	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
 	requests map[requestKey]store.DeploymentRequest
+	uses     map[string]*store.GrantUse // by change id; nil in a tx: deleted
+	answers  map[string]bool            // by cluster
 	trees    map[string]store.TreePeople
 	ledger   *store.LedgerCheckpoint // the latest witnessed checkpoint (C-3), nil when none
 	lkeys    []store.LedgerKey       // the ledger's public keys (C-19), oldest first
@@ -74,7 +76,7 @@ var ErrTxDone = errors.New("memory: transaction is finished")
 // New returns an empty store.
 func New() *Store {
 	return &Store{head: evidence.Start, changes: map[string]store.Change{}, cleared: map[string]bool{}, targets: map[string]store.TargetSet{}, protect: map[string]store.ProtectionSet{}, tokens: map[string]store.Token{},
-		keys: map[string]store.SigningKey{}, feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, trees: map[string]store.TreePeople{}}
+		keys: map[string]store.SigningKey{}, feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, uses: map[string]*store.GrantUse{}, answers: map[string]bool{}, trees: map[string]store.TreePeople{}}
 }
 
 // Load returns a store holding an existing chain, verified from genesis like store/pg's Open.
@@ -116,7 +118,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 		return ErrClosed
 	}
 	t := &tx{s: s, head: head, measured: store.Measured{Sender: store.SenderOf(ctx)}, changes: map[string]store.Change{}, cleared: map[string]bool{}, tokens: map[string]store.Token{},
-		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, trees: map[string]store.TreePeople{}}
+		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, uses: map[string]*store.GrantUse{}, answers: map[string]bool{}, trees: map[string]store.TreePeople{}}
 	defer func() {
 		t.mu.Lock()
 		t.done = true
@@ -175,6 +177,16 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	for k, d := range t.requests {
 		s.requests[k] = d
 	}
+	for id, u := range t.uses {
+		if u == nil {
+			delete(s.uses, id)
+		} else {
+			s.uses[id] = u
+		}
+	}
+	for c, a := range t.answers {
+		s.answers[c] = a
+	}
 	for id, m := range t.syn {
 		if s.syn == nil {
 			s.syn = map[string]*memStream{}
@@ -214,6 +226,8 @@ type tx struct {
 	last     map[[3]string]store.LastApplied  // by cluster, env, app
 	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
 	requests map[requestKey]store.DeploymentRequest
+	uses     map[string]*store.GrantUse // by change id; nil in a tx: deleted
+	answers  map[string]bool            // by cluster
 	trees    map[string]store.TreePeople
 }
 
@@ -487,6 +501,8 @@ type view struct {
 	last     map[[3]string]store.LastApplied  // by cluster, env, app
 	commits  map[[6]string]store.CommitChange // by repo, head, env, app, cluster, target
 	requests map[requestKey]store.DeploymentRequest
+	uses     map[string]*store.GrantUse // by change id; nil in a tx: deleted
+	answers  map[string]bool            // by cluster
 	trees    map[string]store.TreePeople
 	ledger   *store.LedgerCheckpoint
 	lkeys    []store.LedgerKey
@@ -542,7 +558,11 @@ func (s *Store) view() (view, error) {
 	for k, v := range s.requests {
 		requests[k] = v
 	}
-	return view{last: last, commits: commits, requests: requests, packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), cleared: flags(s.cleared), defs: s.defs,
+	uses := make(map[string]*store.GrantUse, len(s.uses))
+	for k, v := range s.uses {
+		uses[k] = v
+	}
+	return view{uses: uses, answers: flags(s.answers), last: last, commits: commits, requests: requests, packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), cleared: flags(s.cleared), defs: s.defs,
 		tokens: tokens, keys: s.keys, lkeys: s.lkeys, feeds: feeds, atts: atts, glass: glass, trees: trees}, nil
 }
 
@@ -616,6 +636,12 @@ func (t *tx) view() (view, error) {
 	}
 	for k, d := range t.requests {
 		v.requests[k] = d
+	}
+	for id, u := range t.uses {
+		v.uses[id] = u
+	}
+	for c, a := range t.answers {
+		v.answers[c] = a
 	}
 	if t.keys != nil {
 		v.keys = t.keys
