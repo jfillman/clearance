@@ -1,0 +1,362 @@
+package agent_test
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/client"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"github.com/jfillman/clearance/internal/token"
+)
+
+// useQuestions is the fake core's side of the question whether a superseded change is in use. It asks for the changes in open
+// until the agent answers, and takes a change that is not in use off the feed, as the core's revocation does.
+type useQuestions struct {
+	open  map[string]bool
+	feeds *fakeFeeds
+	// old: a core from before the in_use field, which refuses a body that has it.
+	old bool
+	// reports: the in_use of every report that was taken (nil: a report without the field).
+	reports []map[string]bool
+	refused int
+}
+
+func (u *useQuestions) take(req *client.GrantReportRequest) error {
+	if u.old && req.InUse != nil {
+		u.refused++
+		return &client.APIError{Op: "reportGranted", Status: 400, Message: `bad request: json: unknown field "in_use"`}
+	}
+	u.reports = append(u.reports, maps.Clone(req.InUse))
+	for id, used := range req.InUse {
+		if !u.open[id] {
+			continue
+		}
+		delete(u.open, id)
+		if !used {
+			u.feeds.claims = slices.DeleteFunc(slices.Clone(u.feeds.claims), func(c token.Claims) bool { return c.Subject == id })
+			u.feeds.publish()
+		}
+	}
+	return nil
+}
+
+func (u *useQuestions) asked(req *client.GrantReportRequest) []string {
+	if req.InUse == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(u.open))
+}
+
+// ask makes the core ask for these changes.
+func (w *world) ask(ids ...string) {
+	w.core.uses.feeds, w.core.uses.open = w.feeds, map[string]bool{}
+	for _, id := range ids {
+		w.core.uses.open[id] = true
+	}
+}
+
+// answers are the answers of every report, in order, that gave one.
+func (w *world) answers() []map[string]bool {
+	var out []map[string]bool
+	for _, r := range w.core.uses.reports {
+		if len(r) > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (w *world) wantAnswers(want ...map[string]bool) {
+	w.t.Helper()
+	if got := w.answers(); !slices.EqualFunc(got, want, maps.Equal) {
+		w.t.Fatalf("the agent answered %v, want %v", got, want)
+	}
+}
+
+func (w *world) hasGrant(ns, name string) bool {
+	_, ok := w.kube.grants[ns+"/"+name]
+	return ok
+}
+
+// oldTree is the tree of the superseded change, newTree of another version.
+var oldTree, newTree = hex("5"), hex("6")
+
+// supersededWorld has one change on the feed, granted in app-a, that the core then asks about.
+func supersededWorld(t *testing.T) *world {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	c := claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a")), cmap("cfg", hex("b")))
+	c.Subjects.TreeRoot = "sha256:" + oldTree
+	w.feeds.claims = []token.Claims{c}
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.grant("app-a", ch1).Active() {
+		t.Fatal("no active grant to begin with")
+	}
+	w.ask(ch1)
+	return w
+}
+
+// treeObj is a live object of app-a that was rendered in tree.
+func treeObj(apiVersion, kind, name, tree string) agent.ObjectDetail {
+	return agent.ObjectDetail{Object: agent.Object{APIVersion: apiVersion, Kind: kind, Namespace: "app-a", Name: name,
+		Annotations: map[string]string{agent.AnnRendered: hex("a"), agent.AnnTree: tree}}}
+}
+
+func TestAGrantThatIsInUseIsNeverRemoved(t *testing.T) {
+	for name, tree := range map[string]string{"bare": oldTree, "with the digest's prefix": "sha256:" + oldTree} {
+		t.Run(name, func(t *testing.T) {
+			w := supersededWorld(t)
+			// A sync that is not done: one object is of the change, the other still of the version before it.
+			w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", newTree), treeObj("v1", "ConfigMap", "cfg", tree)}
+			w.kube.verbs["delete"] = 0
+			for range 3 {
+				if err := w.sync(); err != nil {
+					t.Fatal(err)
+				}
+				if !w.grant("app-a", ch1).Active() {
+					t.Fatal("the grant of a change that is in use is not active")
+				}
+			}
+			w.wantAnswers(map[string]bool{ch1: true})
+			if w.kube.verbs["delete"] != 0 {
+				t.Errorf("a grant was deleted: %v", w.kube.log)
+			}
+		})
+	}
+}
+
+func TestAGrantThatIsNotInUseGoesInTheSamePass(t *testing.T) {
+	w := supersededWorld(t)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", newTree)}
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	w.wantAnswers(map[string]bool{ch1: false})
+	if w.hasGrant("app-a", ch1) {
+		t.Fatalf("the grant of a change that is not in use is there after the pass that said so: %v", w.kube.log)
+	}
+	if got := w.core.lastGranted(); len(got) != 0 {
+		t.Errorf("the pass ends with a report of %v as granted", got)
+	}
+}
+
+// Each asked change is answered on its own, and one that the feed does not hold is not answered at all.
+func TestEveryAskedChangeGetsItsOwnAnswer(t *testing.T) {
+	w := supersededWorld(t)
+	c := claim(w.feeds, ch2, "app-b", t0.Add(-time.Minute), deploy("api", hex("c")))
+	c.Subjects.TreeRoot = newTree
+	w.kube.protect("app-b", nil)
+	w.feeds.claims = append(w.feeds.claims, c)
+	w.feeds.publish()
+	w.ask(ch1, ch2, ch3)
+	// The tree of ch2 is live in another namespace than its own, and that says nothing about ch2.
+	w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", oldTree), treeObj("v1", "ConfigMap", "cfg", newTree)}
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	w.wantAnswers(map[string]bool{ch1: true, ch2: false})
+	if !w.grant("app-a", ch1).Active() || w.hasGrant("app-b", ch2) {
+		t.Errorf("grants after the answers: %v", keysOf(w.kube.grants))
+	}
+}
+
+// What cannot be listed cannot be ruled out: the agent says nothing for that change, and still answers for another.
+func TestAKindThatCannotBeListedGivesNoAnswer(t *testing.T) {
+	for _, r := range agent.DefaultResources {
+		t.Run(r.Plural, func(t *testing.T) {
+			w := supersededWorld(t)
+			w.kube.failKind = r.Plural
+			if err := w.sync(); err == nil || !strings.Contains(err.Error(), r.Plural+" in app-a") {
+				t.Errorf("the pass does not say what it could not list: %v", err)
+			}
+			w.wantAnswers()
+			if !w.grant("app-a", ch1).Active() {
+				t.Fatal("the grant went without an answer")
+			}
+			if n := len(w.core.uses.reports); n != 2 {
+				t.Errorf("%d reports in two passes: one with no answer in it is not worth a call", n)
+			}
+			w.kube.failKind = ""
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			w.wantAnswers(map[string]bool{ch1: false})
+		})
+	}
+}
+
+// A copy of an earlier version's annotations on what a controller made, and the wait Job of a change that has not started, are
+// not the change in use.
+func TestWhatIsNoSignOfUse(t *testing.T) {
+	rs := treeObj("apps/v1", "ReplicaSet", "web-1", oldTree)
+	rs.Owned = true
+	job := treeObj("batch/v1", "Job", waitname.For("web", "prod", "hangar-prod"), oldTree)
+	job.Labels = map[string]string{"clearance.hangar.io/injected": "wait"}
+	job.Annotations["argocd.argoproj.io/hook"] = "PreSync"
+	job.Spec = agent.LiveWaitSpec
+	unstamped := treeObj("v1", "ConfigMap", "cfg", "")
+	for name, o := range map[string]agent.ObjectDetail{"an owned object": rs, "the wait Job": job, "no stamp": unstamped} {
+		t.Run(name, func(t *testing.T) {
+			w := supersededWorld(t)
+			w.kube.objs["app-a"] = []agent.ObjectDetail{o}
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			w.wantAnswers(map[string]bool{ch1: false})
+		})
+	}
+	// The same Job without the gate's own spec is an object like any other.
+	w := supersededWorld(t)
+	job.Spec = nil
+	w.kube.objs["app-a"] = []agent.ObjectDetail{job}
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	w.wantAnswers(map[string]bool{ch1: true})
+}
+
+// in_use is in every report, empty when there is nothing to say: that is how the core knows that this agent answers.
+func TestEveryReportSaysThatTheAgentAnswers(t *testing.T) {
+	w := newWorld(t)
+	w.feeds.publish()
+	for range 2 {
+		if err := w.sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(w.core.uses.reports); n != 2 {
+		t.Fatalf("%d reports in two passes", n)
+	}
+	for _, r := range w.core.uses.reports {
+		if r == nil || len(r) != 0 {
+			t.Errorf("in_use is %#v, want present and empty", r)
+		}
+	}
+}
+
+func TestACoreFromBeforeTheFieldGetsTheOldForm(t *testing.T) {
+	w := supersededWorld(t)
+	w.core.uses.old, w.core.uses.reports = true, nil
+	w.core.grantAnswer = client.GrantReportResult{Holding: 1}
+	if err := w.sync(); err != nil {
+		t.Fatalf("a core from before the field fails the pass: %v", err)
+	}
+	if got := w.core.uses.reports; len(got) != 1 || got[0] != nil {
+		t.Errorf("the reports it took: %#v, want one without in_use", got)
+	}
+	if got := w.core.lastGranted(); !slices.Equal(got, []string{ch1}) {
+		t.Errorf("granted: %v", got)
+	}
+	if got := w.a.GrantDelay(); got != 5*time.Second {
+		t.Errorf("the answer to the old form was not used: delay %v", got)
+	}
+	// The core is upgraded under the agent: the next pass answers.
+	w.core.uses.old = false
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	w.wantAnswers(map[string]bool{ch1: false})
+}
+
+// Another refusal is a refusal, and is not tried again in the old form (which would say that this agent does not answer).
+func TestAnotherRefusalIsNotSentAgainInTheOldForm(t *testing.T) {
+	for _, e := range []*client.APIError{
+		{Op: "reportGranted", Status: 400, Message: "a change id is 1 to 200 bytes"},
+		{Op: "reportGranted", Status: 400, Message: `bad request: json: unknown field "changes"`},
+		{Op: "reportGranted", Status: 503, Message: `unknown field "in_use"`},
+	} {
+		w := supersededWorld(t)
+		n := len(w.core.uses.reports)
+		w.core.grantRefused = e
+		if err := w.sync(); err == nil {
+			t.Errorf("%v is not reported", e)
+		}
+		if len(w.core.uses.reports) != n || !w.grant("app-a", ch1).Active() {
+			t.Errorf("after %v", e)
+		}
+	}
+}
+
+// The grants of an opted-in namespace are one merged grant. The same answers hold there, also while the installed CRD lacks the
+// opt-in's fields and the merged grant is only kept.
+func TestTheAnswersWithAMergedGrant(t *testing.T) {
+	for _, frozen := range []bool{false, true} {
+		for _, used := range []bool{true, false} {
+			t.Run(map[bool]string{false: "merged", true: "frozen"}[frozen]+map[bool]string{true: " in use", false: " not in use"}[used], func(t *testing.T) {
+				w := newOptWorld(t)
+				w.addApp("web-prod", "app-a", protect())
+				w.addApp("api-prod", "app-a", protect())
+				w.mustReconcile()
+				feedObjs(w, "web", "app-a", ch1, t0, deploy("web", hex("a")))
+				feedObjs(w, "api", "app-a", ch2, t0, deploy("api", hex("c")))
+				w.feeds.claims[0].Subjects.TreeRoot = oldTree
+				w.publishSync()
+				if got := w.mergedObjects("app-a"); got != "apps/Deployment/api=c,apps/Deployment/web=a" {
+					t.Fatalf("setup: %s", got)
+				}
+				if frozen {
+					w.kube.schemaMissing = []string{"objects.app", "objects.expiresAt"}
+				}
+				live, want := newTree, "apps/Deployment/api=c"
+				if used {
+					live, want = oldTree, "apps/Deployment/api=c,apps/Deployment/web=a"
+				}
+				w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", live)}
+				w.ask(ch1)
+				if err := w.sync(); err != nil {
+					t.Fatal(err)
+				}
+				w.wantAnswers(map[string]bool{ch1: used})
+				if got := w.mergedObjects("app-a"); got != want {
+					t.Errorf("the merged grant after the pass: %s, want %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// With a product domain the stamp can be under either prefix, and a removed grant goes from both API groups in the same pass.
+func TestTheAnswersWithAProductDomain(t *testing.T) {
+	stampedAs := func(key string) agent.ObjectDetail {
+		o := treeObj("apps/v1", "Deployment", "web", "")
+		o.Annotations = map[string]string{key: oldTree}
+		return o
+	}
+	for name, c := range map[string]struct {
+		obj  agent.ObjectDetail
+		used bool
+	}{
+		"the domain's stamp": {stampedAs(testDomain + "/tree"), true},
+		"the legacy stamp":   {stampedAs(agent.AnnTree), true},
+		"another tree":       {treeObj("apps/v1", "Deployment", "web", newTree), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := supersededWorld(t)
+			mirror := newGroup()
+			w.a = w.domainAgent(migration(t, "1"), agent.GrantGroups{Mirror: mirror})
+			w.ask()
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := mirror.grants["app-a/"+ch1]; !ok {
+				t.Fatal("setup: the mirror holds no grant")
+			}
+			w.kube.objs["app-a"] = []agent.ObjectDetail{c.obj}
+			w.ask(ch1)
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			w.wantAnswers(map[string]bool{ch1: c.used})
+			if _, ok := mirror.grants["app-a/"+ch1]; ok != c.used || w.hasGrant("app-a", ch1) != c.used {
+				t.Errorf("in use %v: the mirror holds the grant %v, the agent's own group %v", c.used, ok, w.hasGrant("app-a", ch1))
+			}
+		})
+	}
+}
