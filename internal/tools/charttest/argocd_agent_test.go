@@ -542,14 +542,21 @@ var previousImagePin = regexp.MustCompile(`variables\.waitctr\.image in \['([^']
 // withoutDryRunCondition takes the condition that lets a dry run through out of the policy and the webhook: 0.66.0 did not have it
 // (TestADryRunIsLetThroughWhereArgoCDWrites covers it).
 func withoutDryRunCondition(docs map[string]obj) map[string]obj {
-	hook, _ := get(docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "webhooks", 0).(obj)
-	policy, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec").(obj)
-	for _, o := range []obj{hook, policy} {
+	for _, k := range []string{"ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry", "ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"} {
+		dropDryRunCondition(docs[k])
+	}
+	return docs
+}
+
+// dropDryRunCondition does that in one document, in place.
+func dropDryRunCondition(d obj) {
+	hooks, _ := get(d, "webhooks").([]any)
+	for _, x := range append(hooks[:len(hooks):len(hooks)], get(d, "spec")) { // a webhook has one entry per key of the namespace label
+		o, _ := x.(obj)
 		if conds, ok := o["matchConditions"].([]any); ok {
 			o["matchConditions"] = slices.DeleteFunc(conds, func(c any) bool { return get(c, "name") == "not-a-dry-run" })
 		}
 	}
-	return docs
 }
 
 // CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden

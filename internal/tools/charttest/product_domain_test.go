@@ -309,6 +309,7 @@ func canonical(t *testing.T, render string) string {
 // wait Job's trusted-key arguments in the admission rule, and its second form (the Job that is no hook, with its ConfigMap). #682: Argo CD's keep annotation on the volume claims.
 // clearance-protected-namespace: the policy and its bindings (nil: a document that the previous release did not have), and the
 // webhook's rule for a Namespace.
+// #838: the condition that lets a dry run through (TestADryRunIsLetThroughWhereArgoCDWrites holds it).
 func withoutLaterChanges(d obj) obj {
 	if name, _ := get(d, "metadata", "name").(string); strings.HasPrefix(name, "clearance-protected-namespace") {
 		return nil
@@ -322,6 +323,7 @@ func withoutLaterChanges(d obj) obj {
 				w["rules"] = rules[:1]
 			}
 		}
+		dropDryRunCondition(d)
 		return d
 	}
 	if d["kind"] == "PersistentVolumeClaim" {
@@ -341,6 +343,7 @@ func withoutLaterChanges(d obj) obj {
 				o["expression"] = withoutTrustArgs(e)
 			}
 		}
+		dropDryRunCondition(d)
 		return d
 	}
 	if d["kind"] != "Deployment" || get(d, "metadata", "name") != "clearance-observe-k8s" {
