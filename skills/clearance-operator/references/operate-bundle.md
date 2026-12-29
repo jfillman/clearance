@@ -427,6 +427,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
 | **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `gate.approverAliases` | [Below](#names-that-match) |
 | Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `gate.outsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
+| How old a sign-in may be | Without a limit, any sign-in that is still valid may clear a change or open break-glass. | `gate.freshAuthTier2`: `8h`; after a test, `gate.freshAuthTier3Breakglass`: `15m` | [Below](#how-old-a-sign-in-may-be) |
 | The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `token.signingKey.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
@@ -437,8 +438,23 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
 empty, it tries `<issuer>/keys`, which many providers do not have.
 
-If the identity provider is outside the cluster, open the way to it in `networkPolicy.extraEgress`. If
-people are outside the cluster, they also need [a route](#your-platform) to the core.
+The core and the API fetch the provider's keys from that address, so with `networkPolicy.enabled` they must be able to reach it.
+**A provider that runs in the same cluster needs a rule of its own** in `networkPolicy.extraEgress`. Without it nobody can sign in:
+the core refuses every person's token. Use the port of the provider's pod, not of its Service:
+
+```yaml
+networkPolicy:
+  extraEgress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sign-in}}   # the provider's namespace
+      ports: [{protocol: TCP, port: 5556}]                                           # the port its pod listens on
+```
+
+A provider outside the cluster on port 443 works without a rule only while `networkPolicy.kubeAPIServer.cidrs` still allows every
+address. When you narrow that setting, or when the provider has another port, add its address here too. The web UI and Slack
+have their own settings: `networkPolicy.web.idp.to` with `.ports`, and `networkPolicy.slack.extraEgress`.
+
+If people are outside the cluster, they also need [a route](#your-platform) to the core.
 
 ### Names that match
 
@@ -453,6 +469,30 @@ and nothing warns you. Do one of these:
 clear it. Clearance must refuse with
 [`DG-PROPOSER`](https://docs.clearancehq.dev/gate/exceptions.md). If it does not, authors can approve their own changes.
 [The people behind a change](https://docs.clearancehq.dev/gate/people.md#the-people-behind-a-change-built) has the whole rule.
+
+### How old a sign-in may be
+
+A limit makes the core refuse an older sign-in with [`DG-AUTH-NOT-FRESH`](https://docs.clearancehq.dev/core/tokens.md#fresh-sign-in-g3), and the person signs
+in again. Both limits are off until you set them.
+
+**First check that your identity provider puts `auth_time` in the ID token.** It says when the person really signed in. Without it the
+core uses `iat`, the time the token was issued. Many providers issue a new token without asking the person anything, so the
+limit then says little about the person. The [web UI](https://docs.clearancehq.dev/web.md#step-up-a-fresh-login) also needs `auth_time`: without it, its
+request for a new sign-in fails.
+
+- **`gate.freshAuthTier2: 8h`** is for everybody whose provider sends `auth_time`. Alone, it also holds for tier 3 changes. Break-glass
+  then has no limit.
+- **`gate.freshAuthTier3Breakglass: 15m`** is for tier 3 changes and break-glass. Set it only after this test has passed.
+
+**The test.** On a test install, set `15m`. Sign in, wait more than 15 minutes, run `clearance login` again and open break-glass on a
+test app. It can fail, because `clearance login` [does not ask the provider for a new sign-in](https://github.com/jfillman/clearance/issues/823).
+If the provider still knows the person, the new token can carry the old `auth_time`, and the core refuses it too. With `8h` this can
+also happen, but less often. There are two ways through:
+
+- sign out at the provider, and run `clearance login` again; or
+- to clear a change, use the web UI, which does ask the provider for a new sign-in. It cannot open break-glass: only the CLI can.
+
+A person that a delegate names, in Slack or your own portal, is not checked unless `gate.freshAuthDelegates` is `require`.
 
 ### The API server's address
 
@@ -638,6 +678,31 @@ The CA must reach each client's namespace as a ConfigMap (a public certificate, 
 `ca.crt` key of the `<release>-<core|api>-tls` Secret in the release namespace: copy the certificate (not the key) to a ConfigMap,
 or let trust-manager publish it. With a shared cluster CA, trust-manager's `Bundle` is the cleaner way (one source, a ConfigMap in
 every namespace that asks for it); a Bundle can read its source only from the trust namespace.
+
+### An identity provider behind a private CA
+
+`CLEARANCE_CA_FILE` is not for the people's identity provider, and there is no setting of its own for that CA. What works is Go's
+`SSL_CERT_FILE` with a mounted file, in each component that calls the provider:
+
+| Component | What it asks the provider for |
+|---|---|
+| `core`, `api` | the keys (`oidc.jwksURL`) |
+| `web` | the discovery document, the token endpoint and the keys |
+| `slack` | the same three, for the link pages |
+
+```yaml
+core:   # and the same three settings under api, web and slack
+  extraVolumes:
+    - {name: idp-ca, configMap: {name: idp-ca}}   # a ConfigMap with the CA certificate under ca.crt
+  extraVolumeMounts:
+    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
+  extraEnv:
+    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
+```
+
+The file needs to hold only the private CA: Go also reads the image's certificate directories, so the public roots stay trusted as long as
+`SSL_CERT_DIR` is not set. **It is trust for the whole process.** The provider's CA can then also vouch for every other server that the
+component checks against the system roots, such as GitHub or Slack. Use a CA that you would trust that far.
 
 ## Rollout order (no gate is interrupted)
 
@@ -1053,7 +1118,12 @@ global:
    An image's own `repository`, when set, is used as written and wins over the global value. The Argo CD agent chart's
    `helm status` notes print the plugin sidecar image and the `CLEARANCE_WAIT_IMAGE` to give Argo CD's repo-server, with the
    registry applied; `waitJob.image` and `waitJob.previousImage`, when set, have their registry replaced too, so the admission
-   policy pins the mirror's reference. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
+   policy pins the mirror's reference.
+
+   **The plugin sidecar is not part of a chart, so `global.imageRegistry` does not reach it.** The example files for Argo CD, OpenShift
+   GitOps and the Argo CD Operator name `ghcr.io` twice: in the sidecar's `image` and in `CLEARANCE_WAIT_IMAGE`. Change both by hand, to the two
+   references that the agent chart's notes print (`helm get notes <release>`). `CLEARANCE_WAIT_IMAGE` must be the same reference as
+   `waitJob.image`; otherwise the admission policy does not know the wait Job. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
    yourself.
 
 ### OpenShift: an ImageDigestMirrorSet

@@ -416,7 +416,9 @@ The order is **settings before image**:
    `CLEARANCE_TOKEN_FILE`, a writable `/tmp`, user 999 and the same environment. Fix every `fail`.
 2. Change the sidecar's **environment** first when the notes say a setting is required: the old image ignores a setting it
    does not know, so settings added ahead of the image are harmless.
-3. Then pin the new image (by digest), and let the repo-server roll.
+3. Then pin the new image (by digest), and let the repo-server roll. Coming from an image before 0.69.0 on OpenShift GitOps, also
+   remove the init container you may have added for `argocd-cmp-server`: a new sidecar does not remove it
+   ([how](sidecar.md#on-openshift-gitops)).
 4. **Hard-refresh every gated Application once the new sidecar is ready.** Argo CD's manifest cache is keyed by the
    source and its parameters, not by the sidecar's image, so an Application keeps the previous image's render until the
    cache expires or it is refreshed ([gate.md](../gate/plugin.md#rolling-out-a-plugin-release)).

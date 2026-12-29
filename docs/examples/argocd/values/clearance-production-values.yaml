@@ -29,6 +29,10 @@ gate:
   outsideGroups: ["group:default/reviewers"]
   # One entry for each person: the sign-in name and the Git login.
   approverAliases: ["alice@example.com=alice", "bob@example.com=bob", "carol@example.com=carol"]
+  # How old a sign-in may be. First check that your identity provider puts auth_time in the ID token: docs/install/settings.md.
+  freshAuthTier2: 8h   # to clear a tier 2 change; a tier 3 change too, while the next setting is off
+  # Only after you have tried the test in docs/install/settings.md: `clearance login` may not give a newer sign-in.
+  # freshAuthTier3Breakglass: 15m   # to clear a tier 3 change, and to open or close break-glass
 
 # The key that signs the token of each cleared change.
 token:

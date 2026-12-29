@@ -54,8 +54,8 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   `providers/argocd/crd/admission.yaml` (the installer renders `true`). On a CREATE the API server stamps `metadata.creationTimestamp` with its
   own clock before admission runs, overwriting what the client sent, so the policy can refuse a CREATE after the grant's `spec.expiresAt`. It
   says nothing on an UPDATE, and every Argo CD re-sync is an UPDATE, so it is defence in depth, not the fix. It is stricter than the webhook:
-  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); verify it live with a dry-run create
-  under a grant whose `expiresAt` has passed before it is turned on.
+  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); verify it live with a create
+  under a grant whose `expiresAt` has passed before it is turned on (not a dry run, which is let through).
 
 **Guardrails.**
 
@@ -65,7 +65,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
-  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, and not the resources
+  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, no dry run, and not the resources
   the policy excludes (`clearancegrants`, core `events` and `endpoints`, `events.k8s.io` events, `endpointslices`, `leases`), so the agent can
   bootstrap and the control plane keeps writing. A ValidatingWebhookConfiguration has no `excludeResourceRules`, hence the conditions. Every
   expression is `has()`-guarded (a CEL error in a match condition refuses under `Fail`); each guard and each exclusion has a test, in CEL and

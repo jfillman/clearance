@@ -191,7 +191,7 @@ type buildOptionSpec struct {
 	values map[string]bool
 }
 
-// allowedBuildOptions is the whole set of kustomize build options the plugin passes on (kustomize 5.8.1). The build
+// allowedBuildOptions is the whole set of kustomize build options the plugin passes on (kustomize 5.8.3). The build
 // options arrive as a plugin parameter, which the Application's author controls, so this is an allow list: an option
 // is here only when it cannot widen what kustomize reads or runs. Everything else is refused, notably
 // --load-restrictor LoadRestrictionsNone (reads files outside the kustomization, such as the verifier token),

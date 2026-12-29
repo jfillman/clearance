@@ -11,6 +11,49 @@ This page is about install, which puts Clearance in place with charts, images, u
 Upgrading from an older release? Read the notes in between first: [0.76.0 to 0.77.0](https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md), and before that
 [0.69.1 to 0.75.0](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
+## 0.81.0: the Argo CD plugin has kustomize 5.8.3 and Helm 4.3.3 {#plugin-kustomize}
+
+This is for an install with the Argo CD plugin. Two rare kinds of Application render differently with the new image. For every
+other Application there is nothing to do.
+
+**With kustomize:** a `secretGenerator` with `behavior: merge` merges into a Secret that has `stringData` in Git. The plugin's
+kustomize was 5.8.1, which leaves the keys of `stringData` out of the merged Secret. Argo CD 3.4.19, 3.5.13 and 3.6.7 have 5.8.3,
+which keeps them, and now the plugin does too.
+
+**With Helm:** a text at the end of an object keeps the blank lines at its own end. The plugin's Helm was 4.2.1, which cuts them.
+4.3.3 keeps them, and fixes [seven published Helm vulnerabilities](https://helm.sh/blog/security-release-v4.3.3-v3.22.2/). It
+happens only when all three are true:
+
+1. The template file holds several objects, and another one follows this object after `---`.
+2. The text is the last thing in its object, with no other key and no comment after it.
+3. The text is written with `|+` or `>+`. `toYaml` writes `|+` too, for a value that ends in more than one line break.
+
+What to do:
+
+- **After you upgrade the plugin image**, such an Application renders a changed object: a Secret with more keys, or a text with
+  more blank lines at its end. That is a new change, so it needs a new clearance. Look at it before you clear it.
+- **To find the first case**, look in your Git repositories for `behavior: merge` under a `secretGenerator`.
+- **To find the second case**, look in your chart templates for `|+` and `>+`. A search does not find what `toYaml` writes. The sure
+  way is to render the chart with both Helm versions and compare.
+- **If a pipeline of yours renders on its own** and clears the change before the sync, give it the same Helm and kustomize as the
+  plugin image. With another version it can clear objects that the plugin does not render, and the sync is held.
+- **A chart whose `values.schema.json` points to a file or an address outside itself does not render.** Copy what it points to into
+  the schema.
+- **Rollback** is open. The older image leaves the keys and the blank lines out again, and that is a new change too.
+
+## 0.81.0: a network policy with an empty address list is refused {#empty-address-lists}
+
+This is for an install of `clearance-argocd-agent`, `clearance-observe-k8s` or `clearance-observe-aws` that sets
+`networkPolicy.enabled: true` and leaves one of the policy's address lists empty. Until now such a rule allowed **every** address, so
+the policy did less than its name says. From 0.81.0 the chart does not render, and the message names the list.
+
+- **Before you upgrade**, set the lists: [what each one is for, and how to find the addresses](https://docs.clearancehq.dev/install/values-workloads.md#the-other-charts-egress-to-the-core).
+  `[0.0.0.0/0]`, with `::/0` for IPv6, allows every address as before, except on Cilium.
+- **On Cilium** the empty list also let the pod reach the API server and the core, and no address does that for a node or a pod of
+  the cluster. Without [the policy for Cilium](https://docs.clearancehq.dev/install/values-workloads.md#on-cilium) the agent and the observer lose the API server after the upgrade.
+- A list that is too narrow cuts the pod off. After the upgrade, look at the pod's log for connections that time out.
+- An upgrade that is refused changes nothing: the release you have keeps running.
+
 ## 0.78.0: the chart's database outlives the release
 
 This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD

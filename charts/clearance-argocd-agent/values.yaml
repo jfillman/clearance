@@ -252,7 +252,7 @@ gate:
 admission:
   enabled: false
   # The CREATE-only clock (I-44, option 2'): refuse a CREATE after the active grant's expiresAt. Verify it live on a
-  # dry-run create under a grant with a past expiresAt before turning it on.
+  # create under a grant with a past expiresAt before turning it on (not a dry run: that is let through).
   createClock: false
 
 grantExpiry:
@@ -338,6 +338,10 @@ hostAliases: []
 #    hostnames: [clearance.example.com, clearance-api.example.com]
 
 # Egress for the agent: DNS, the kube-apiserver and the core/api. Off by default; turn it on with the CIDRs.
+# With the policy on, an empty list is refused, because a rule without addresses allows every address. [0.0.0.0/0] allows every
+# IPv4 address; add ::/0 for IPv6.
+# On Cilium an address never matches a node or a pod of the cluster: use clearancePeers for a core in the cluster, and a
+# CiliumNetworkPolicy of your own for the API server (docs/install/values-workloads.md has it).
 #
 # clearanceCIDRs and clearancePorts open the rule to the core and the api. A NetworkPolicy is checked after a Service address
 # is translated to a pod address, so with the core in this cluster a Service ClusterIP never matches: clearanceCIDRs must

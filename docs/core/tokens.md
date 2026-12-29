@@ -30,8 +30,8 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
 
 | Variable | Applies to |
 |---|---|
-| `CLEARANCE_FRESH_AUTH_TIER2` | clearing a tier 2 change |
-| `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | clearing a tier 3 change, and opening or closing break-glass. **Recommended `15m`.** When unset, a tier 3 clear falls back to the tier 2 limit (a higher tier is never less strict than a lower one) and break-glass has none |
+| `CLEARANCE_FRESH_AUTH_TIER2` | clearing a tier 2 change. **Recommended `8h`** |
+| `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | clearing a tier 3 change, and opening or closing break-glass. **Recommended `15m`**, once [the test of a new sign-in](../install/settings.md#how-old-a-sign-in-may-be) has passed. When unset, a tier 3 clear falls back to the tier 2 limit (a higher tier is never less strict than a lower one) and break-glass has none |
 
   Deny, resolutions, and clearing tier 0 and 1 (by policy) have no class. The check runs after the person is identified
   and the admin check (break-glass) has passed, before any state is read for the write, so a refused write records

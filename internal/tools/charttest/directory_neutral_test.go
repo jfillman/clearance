@@ -35,7 +35,7 @@ func dropBackstageDeprecation(render string) (string, int) {
 }
 
 // SEP-3: with only the deprecated backstage values set, the render is main's before directory.backstage existed (the
-// golden, Helm v3.21.3) byte for byte, apart from one deprecation comment in each of the core's and the api's env.
+// golden, Helm v3.22.2) byte for byte, apart from one deprecation comment in each of the core's and the api's env.
 func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	got, err := helm(t, "-f", "testdata/backstage-old-values.yaml")
 	if err != nil {
@@ -56,7 +56,7 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d product-domain settings, want 2 (the core and the api)", n)
 	}
-	// The golden is Helm v3.21.3's text (the chart workflow's helm): byte for byte under it. Another helm (the go workflow
+	// The golden is Helm v3.22.2's text (the chart workflow's helm): byte for byte under it. Another helm (the go workflow
 	// runs the CMP image's) formats the same manifests differently, so there the decoded documents are compared.
 	same := func(render string) bool { return render == string(golden) }
 	if v := helmVersion(t); v != goldenHelm {
@@ -76,7 +76,7 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 }
 
 // goldenHelm is the helm that rendered backstage-old-main.golden.yaml.
-const goldenHelm = "v3.21.3"
+const goldenHelm = "v3.22.2"
 
 func helmVersion(t *testing.T) string {
 	t.Helper()

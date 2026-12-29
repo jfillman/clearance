@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // execRun is Runner on the real machine, recording every call.
@@ -413,6 +416,51 @@ func TestKustomize(t *testing.T) {
 	_, err := render(t, &recorder{}, Request{AppName: "k", Namespace: "ns", KustomizeBuildOptions: "--enable-helm", Sources: []Source{{RepoURL: repo, Path: "app"}}})
 	if !IsUnsupported(err) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// TestKustomizeKeepsStringData: a secretGenerator that merges into a plain Secret keeps its stringData, as the kustomize
+// of Argo CD 3.4.19, 3.5.13 and 3.6.7 does. kustomize 5.8.1 and older drop it.
+func TestKustomizeKeepsStringData(t *testing.T) {
+	need(t, "kustomize")
+	repo := gitRepo(t, map[string]string{
+		"app/kustomization.yaml": "resources: [secret.yaml]\nsecretGenerator:\n- name: app\n  behavior: merge\n  literals: [added=generated]\n",
+		"app/secret.yaml":        "apiVersion: v1\nkind: Secret\nmetadata: {name: app}\nstringData: {plain: from-git}\n",
+	})
+	res := mustRender(t, &recorder{}, Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "app"}}})
+	has(t, res, "added: Z2VuZXJhdGVk", "plain: ZnJvbS1naXQ=")
+}
+
+// TestHelmKeepsTheBlankLinesOfAText: Helm 4.3 keeps the blank lines at the end of an object's last text when another object
+// follows in the same template file; 4.2 cuts them. A render that changes with the image's Helm needs a new clearance, so
+// the next move of the version must show here and get an upgrade note.
+func TestHelmKeepsTheBlankLinesOfAText(t *testing.T) {
+	need(t, "helm")
+	next := "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: next}\ndata: {a: x}\n"
+	repo := gitRepo(t, map[string]string{
+		"chart/Chart.yaml":            chartYAML,
+		"chart/values.yaml":           "text: \"one\\n\\n\"\n",
+		"chart/templates/typed.yaml":  "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: typed}\ndata:\n  a: |+\n    one\n\n" + next,
+		"chart/templates/toyaml.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: toyaml}\ndata:\n  {{- toYaml (dict \"a\" .Values.text) | nindent 2 }}\n" + strings.Replace(next, "next", "next2", 1),
+	})
+	res := mustRender(t, &recorder{}, Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "chart"}}})
+	got := map[string]string{}
+	for dec := yaml.NewDecoder(bytes.NewReader(res.Manifests)); ; {
+		var o struct {
+			Metadata struct{ Name string }
+			Data     map[string]string
+		}
+		if err := dec.Decode(&o); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		got[o.Metadata.Name] = o.Data["a"]
+	}
+	for name, want := range map[string]string{"typed": "one\n\n\n", "toyaml": "one\n\n\n", "next": "x", "next2": "x"} {
+		if got[name] != want {
+			t.Errorf("%s: the text is %q, want %q", name, got[name], want)
+		}
 	}
 }
 

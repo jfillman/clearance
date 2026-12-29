@@ -45,8 +45,8 @@ Each of core, api, web and slack can be exposed by any mix of a Gateway API `HTT
 `Route` (`openshiftRoutes.<component>`) and a Kubernetes `Ingress` (`ingress.<component>`). All are off by default, and `parentRefs` is
 required only when the HTTPRoute is on.
 
-```
-route:
+```yaml
+openshiftRoutes:
   core:
     enabled: true
     host: clearance.apps.example.test   # optional: the platform assigns one when empty
@@ -56,7 +56,23 @@ route:
 ```
 
 Edge termination sends plain http to the pod, so `tls.plainHttp` stays true; `reencrypt` sends https to the pod's `tls.port` and
-takes `tls.destinationCACertificate` for the CA that signed it. With `networkPolicy.enabled`, allow the router in
+takes `tls.destinationCACertificate` for the CA that signed it. A core or an API that takes only https (`tls.plainHttp: false`)
+therefore needs `reencrypt`; the chart refuses `edge` there:
+
+```yaml
+tls: {enabled: true, plainHttp: false}
+openshiftRoutes:
+  core:
+    enabled: true
+    tls:
+      termination: reencrypt
+      destinationCACertificate: |       # ca.crt of the Secret <fullname>-core-tls
+        -----BEGIN CERTIFICATE-----
+        ...
+```
+
+The web UI and Slack serve plain http only, so their Routes are always `edge`, and the chart refuses them, and every `Ingress`, with
+`tls.plainHttp: false`. With `networkPolicy.enabled`, allow the router in
 `networkPolicy.<component>.from` (on OpenShift, a namespaceSelector on `network.openshift.io/policy-group: ingress`).
 
 The verify page has the same three choices: `verifyPage.httpRoute.enabled` (default true), `verifyPage.openshiftRoute` and

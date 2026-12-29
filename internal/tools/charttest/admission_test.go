@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"cel.dev/cel-go/cel"
+
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/providers/argocd/crd"
 )
@@ -79,6 +81,89 @@ func TestAdmissionPolicyFileIsTheChartsRender(t *testing.T) {
 	// A render that matched because both sides were empty proves nothing.
 	if strings.Count(want, "kind: ValidatingAdmissionPolicy\n") != 4 || strings.Count(want, "kind: ValidatingAdmissionPolicyBinding\n") != 4 {
 		t.Fatal("the render is not four policies and four bindings")
+	}
+}
+
+// A dry run is let through by the rules that look at what Argo CD writes, and by those only: each copy of the two policies and
+// each entry of the webhook has the condition, under every prefix. A dry run of a grant is refused like the write itself.
+// In steps 1 and 2 of a move to a domain the chart renders the webhook alone; the policies are crd.Policy's (its own test).
+func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
+	env, err := cel.NewEnv(cel.Variable("request", cel.DynType))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admits := func(t *testing.T, expr string, req map[string]any) bool {
+		t.Helper()
+		ast, iss := env.Compile(expr)
+		if iss.Err() != nil {
+			t.Fatalf("%s: %v", expr, iss.Err())
+		}
+		prg, err := env.Program(ast)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _, err := prg.Eval(map[string]any{"request": req})
+		if err != nil {
+			t.Fatalf("%s errors on %v: %v", expr, req, err)
+		}
+		return v.Value() == true
+	}
+	domain := func(step, policies string) []string {
+		return []string{"--set", "productDomain=clearance.example", "--set", "domainMigration.step=" + step, "--set", "admission.enabled=" + policies}
+	}
+	for name, c := range map[string]struct {
+		args                   []string
+		argocd, writers, hooks int
+	}{"the legacy names": {nil, 2, 1, 1}, "step 1": {domain("1", "false"), 0, 0, 2}, "step 2": {domain("2", "false"), 0, 0, 2},
+		"step 3": {domain("3", "true"), 2, 1, 2}} {
+		t.Run(name, func(t *testing.T) {
+			docs := agentDocs(t, append(append([]string{"-f", admissionValues}, geOn...), c.args...)...)
+			argocd, writers := 0, 0
+			check := func(where string, conds []any) {
+				t.Helper()
+				found := 0
+				for _, x := range conds {
+					if get(x, "name") != "not-a-dry-run" {
+						continue
+					}
+					found++
+					e, _ := get(x, "expression").(string)
+					if !admits(t, e, map[string]any{}) || !admits(t, e, map[string]any{"dryRun": false}) || admits(t, e, map[string]any{"dryRun": true}) {
+						t.Errorf("%s: %q does not hold for a real write, or holds for a dry run", where, e)
+					}
+				}
+				if found != 1 {
+					t.Errorf("%s has the condition %d times, want once", where, found)
+				}
+			}
+			for k, d := range docs {
+				policy, ok := strings.CutPrefix(k, "ValidatingAdmissionPolicy/<nil>/")
+				if !ok {
+					continue
+				}
+				conds, _ := get(d, "spec", "matchConditions").([]any)
+				switch {
+				case strings.HasPrefix(policy, "clearance-protected-writes"), strings.HasPrefix(policy, "clearance-argocd-limits"):
+					argocd++
+					check(policy, conds)
+				case strings.HasPrefix(policy, "clearance-grant-writer"):
+					writers++
+					if s := fmt.Sprint(get(d, "spec")); len(conds) == 0 || strings.Contains(s, "dryRun") {
+						t.Errorf("%s: a dry run must be judged like a write: %v", policy, conds)
+					}
+				default:
+					t.Errorf("%s: does it let a dry run through? Add it here", policy)
+				}
+			}
+			hooks, _ := docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"]["webhooks"].([]any)
+			for _, h := range hooks {
+				conds, _ := get(h, "matchConditions").([]any)
+				check(fmt.Sprintf("the webhook %v", get(h, "name")), conds)
+			}
+			if argocd != c.argocd || writers != c.writers || len(hooks) != c.hooks {
+				t.Fatalf("%d policies on Argo CD's writes, %d on the grants and %d webhook entries, want %d, %d and %d", argocd, writers, len(hooks), c.argocd, c.writers, c.hooks)
+			}
+		})
 	}
 }
 
@@ -247,8 +332,8 @@ func TestAdmissionArgoCDLimits(t *testing.T) {
 				t.Errorf("%s: want failurePolicy Fail and no namespaceSelector (a Namespace UPDATE is matched on its new labels)", c.name)
 			}
 			conds, _ := get(p, "spec", "matchConditions").([]any)
-			if len(conds) != 1 {
-				t.Fatalf("%s: %d match conditions, want 1 (the user)", c.name, len(conds))
+			if len(conds) != 2 {
+				t.Fatalf("%s: %d match conditions, want 2 (the user, and no dry run)", c.name, len(conds))
 			}
 			user, _ := get(conds[0], "expression").(string)
 			if !strings.Contains(user, "'system:serviceaccount:argocd-apps:argocd-application-controller'") || !strings.HasPrefix(user, "has(request.userInfo)") {

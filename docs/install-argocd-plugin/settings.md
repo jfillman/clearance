@@ -129,8 +129,8 @@ are inherited by anything it starts. The plugin's own bounds (the wall time, std
 hold everywhere; the kernel's (CPU, memory, file size, Landlock) on Linux, which is where the sidecar runs.
 
 **The defaults and why.** Measured on the parity fixture (`providers/argocd/cmp/testdata/parity-gate-api`, a real
-Application's render: 5.7 KB of manifests from the Airframe application chart) with the image's helm v4.2.1 and kustomize
-v5.8.1:
+Application's render: 5.7 KB of manifests from the Airframe application chart) with helm v4.2.1 and kustomize v5.8.1, the
+image's versions then:
 
 | Bound | Default | Measured | Why this default |
 |---|---|---|---|

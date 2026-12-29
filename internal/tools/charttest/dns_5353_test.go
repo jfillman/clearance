@@ -52,7 +52,8 @@ func TestEveryChartsDNSEgressAllows5353(t *testing.T) {
 	})
 	t.Run("clearance-observe-k8s", func(t *testing.T) {
 		wantDNSPorts(t, "clearance-observe-k8s", renderObserve(t, "--set", "networkPolicy.enabled=true",
-			"--set", "networkPolicy.controlPlaneCIDRs={10.0.0.0/24}"), 1)
+			"--set", "networkPolicy.controlPlaneCIDRs={10.0.0.0/24}", "--set", "networkPolicy.apiServerCIDRs={10.0.0.1/32}",
+			"--set", "networkPolicy.clearanceCIDRs={192.0.2.10/32}"), 1)
 	})
 	t.Run("clearance-observe-aws", func(t *testing.T) {
 		text, err := observeHelm(t, "-f", "../../../charts/clearance-observe-aws/ci/minimal-values.yaml", "--set", "networkPolicy.enabled=true")

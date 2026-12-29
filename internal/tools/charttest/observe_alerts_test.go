@@ -96,7 +96,9 @@ func TestObserveAlertsNetworkPolicyNote(t *testing.T) {
 	if !strings.Contains(string(notes), "networkPolicy.metricsFrom is empty") {
 		t.Error("NOTES.txt does not warn about a blocked scrape")
 	}
-	if _, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "networkPolicy.enabled=true"); err != nil {
+	if _, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "networkPolicy.enabled=true",
+		"--set", "networkPolicy.controlPlaneCIDRs={10.0.0.0/24}", "--set", "networkPolicy.apiServerCIDRs={10.0.0.1/32}",
+		"--set", "networkPolicy.clearanceCIDRs={192.0.2.10/32}"); err != nil {
 		t.Errorf("the render fails: %v", err)
 	}
 }

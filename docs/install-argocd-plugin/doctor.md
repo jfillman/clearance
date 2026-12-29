@@ -62,8 +62,8 @@ ok    core-auth      the core accepted the token (an authenticated read of a cha
 ok    chart-repos    https://git.example.test/platform/charts.git is allowed as https://git.example.test/platform/charts
 ok    cache          /tmp/clearance-cmp-cache is writable
 ok    git            /usr/bin/git git version 2.49.1
-ok    helm           /usr/local/bin/helm v4.2.1
-ok    kustomize      /usr/local/bin/kustomize v5.8.1
+ok    helm           /usr/local/bin/helm v4.3.3
+ok    kustomize      /usr/local/bin/kustomize v5.8.3
 warn  netns          unavailable: renders run WITHOUT a private network namespace (...)  fix: optional hardening: ...
 ok    fs-sandbox     on: render steps can read only the system directories, their source and their own scratch; the token is out of their reach (Landlock, mode try)
 ok    render-limits  wall 30s per render (slot wait included), per step CPU 30s, memory 512Mi, stdout 32Mi; scratch 512Mi per render; 4 renders at once; fits the container's memory limit of 2.5 GiB

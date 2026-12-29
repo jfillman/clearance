@@ -338,8 +338,8 @@ func TestMatchConditionsAreGuardedAndExcludeWhatThePolicyExcludes(t *testing.T) 
 		}
 		conds = append(conds, cond{m["name"].(string), prg})
 	}
-	if len(conds) != 6 {
-		t.Fatalf("%d matchConditions, want the user's and five exclusions", len(conds))
+	if len(conds) != 7 {
+		t.Fatalf("%d matchConditions, want the user's, no dry run and five exclusions", len(conds))
 	}
 	argo := "system:serviceaccount:argocd:argocd-application-controller" // argocd.namespace in testdata
 	if !slices.Contains(argsOf(geContainer(t, docs)), "--argocd-user="+argo) {
@@ -406,6 +406,8 @@ func TestMatchConditionsAreGuardedAndExcludeWhatThePolicyExcludes(t *testing.T) 
 			"userInfo, no username": {func(r map[string]any) { r["userInfo"] = map[string]any{} }, false},
 			"another user":          {func(r map[string]any) { r["userInfo"] = map[string]any{"username": "x"} }, false},
 			"a subresource":         {func(r map[string]any) { r["subResource"] = "status" }, false},
+			"a dry run":             {func(r map[string]any) { r["dryRun"] = true }, false},
+			"dryRun false":          {func(r map[string]any) { r["dryRun"] = false }, true},
 			"no resource":           {func(r map[string]any) { delete(r, "resource") }, true},
 			"resource, no group":    {func(r map[string]any) { r["resource"] = map[string]any{"resource": "configmaps"} }, true},
 			"resource, no resource": {func(r map[string]any) { r["resource"] = map[string]any{"group": "clearance.hangar.io"} }, true},

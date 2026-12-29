@@ -539,6 +539,19 @@ var waitTrustArgs = regexp.MustCompile(`(?s)\(variables\.waitctr\.args\.size\(\)
 
 var previousImagePin = regexp.MustCompile(`variables\.waitctr\.image in \['([^']+)', 'registry\.invalid/clearance-wait@sha256:1{64}'\] `)
 
+// withoutDryRunCondition takes the condition that lets a dry run through out of the policy and the webhook: 0.66.0 did not have it
+// (TestADryRunIsLetThroughWhereArgoCDWrites covers it).
+func withoutDryRunCondition(docs map[string]obj) map[string]obj {
+	hook, _ := get(docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "webhooks", 0).(obj)
+	policy, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec").(obj)
+	for _, o := range []obj{hook, policy} {
+		if conds, ok := o["matchConditions"].([]any); ok {
+			o["matchConditions"] = slices.DeleteFunc(conds, func(c any) bool { return get(c, "name") == "not-a-dry-run" })
+		}
+	}
+	return docs
+}
+
 // CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden
 // file is that render, made from the 0.66.0 chart: admission on with every optional pin, the grant-expiry webhook on).
 // The comparison is of the decoded documents (Helm's order differs between releases); both sides are non-empty.
@@ -551,7 +564,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
-	want, have := decodeDocs(t, string(golden)), withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, got)))))
+	want, have := decodeDocs(t, string(golden)), withoutDryRunCondition(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, got))))))
 	// The one deliberate difference: the grant-expiry webhook configuration no longer carries the version label
 	// (TestGrantExpiryWebhookConfigIndependentOfAppVersion). Nothing else of it may differ.
 	if l, ok := get(want["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "metadata", "labels").(obj); ok {
@@ -583,7 +596,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		t.Error("waitJob.statusURL is empty but the render mentions it")
 	}
 	// Explicitly empty is the same as unset.
-	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, off))))), have) {
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutDryRunCondition(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, off)))))), have) {
 		t.Error("waitJob.statusURL= differs from unset")
 	}
 }

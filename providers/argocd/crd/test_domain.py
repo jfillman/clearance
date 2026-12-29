@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, load_policies, sync_job, wait_data, wait_job  # noqa: E402
+from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, judging_dry_runs, load_policies, sync_job, wait_data, wait_job  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -65,7 +65,8 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="clearance-n7-"))
     cli = work / "clearance"
     subprocess.run(["go", "build", "-o", str(cli), "./cmd/clearance"], cwd=ROOT, check=True)
-    legacy_policies = load_policies(deny=True)
+    # The questions below are dry runs, so the policies run without the condition that lets one through.
+    legacy_policies = judging_dry_runs(load_policies(deny=True))
     # The installer's render, as text (the command reads the file's own layout): Deny, both fields flipped.
     text = (HERE / "admission.yaml").read_text()
     assert text.count("validationActions: [Warn, Audit]") == 5 and text.count("    parameterNotFoundAction: Allow") == 2
@@ -81,7 +82,7 @@ def main():
     assert new_crd and new_crd[0]["spec"]["group"] == D
 
     def new_policies(step):
-        return [d for d in yaml.safe_load_all(render("policy", "--step", str(step), "--policy", str(legacy_file))) if d]
+        return judging_dry_runs([d for d in yaml.safe_load_all(render("policy", "--step", str(step), "--policy", str(legacy_file))) if d])
 
     results, cel_errors = [], []
 

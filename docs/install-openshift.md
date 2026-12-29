@@ -160,7 +160,8 @@ What the values do on OpenShift:
   ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#openshift-and-platform-assigned-ids)). With the default `fixed`,
   SCC admission refuses the pods.
 - **`openshiftRoutes.web`** exposes the web UI through an OpenShift `Route` with edge termination. `openshiftRoutes.core` and `openshiftRoutes.api` exist
-  too and are off: the plugin and the agent reach the core inside the cluster. Both HTTPRoute and `Ingress` are still
+  too and are off: the plugin and the agent reach the core inside the cluster. A Route to a core that takes only https needs
+  `termination: reencrypt` ([below](#a-route-to-an-https-core)). Both HTTPRoute and `Ingress` are still
   available ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#exposure)).
 - **`gate.unknownClusterScopedTier: 3`**: a changed cluster-scoped object whose kind no table names is tier 3 (the product
   default is 2). OpenShift's configuration is mostly cluster-scoped. The known OpenShift, OpenShift AI, GPU operator and KServe
@@ -168,6 +169,8 @@ What the values do on OpenShift:
 - **NetworkPolicy** is default-deny and the example names OpenShift's peers: the `openshift-gitops` namespace (the repo-server
   calls the core), the router (`network.openshift.io/policy-group: ingress`, calls the web UI), and your issuer and database.
   Narrow `networkPolicy.kubeAPIServer.cidrs` to your API server's addresses (`oc get endpoints kubernetes -n default`).
+  If your issuer runs **in this cluster**, replace the address in `networkPolicy.extraEgress` and `networkPolicy.web.idp` with a
+  `namespaceSelector` and the port of the issuer's pod ([example](install/settings.md#level-2-before-production)); otherwise nobody can sign in.
 
   **Three kinds of pod call the core**: the Argo CD repo-server (its plugin sidecar registers changes), the Clearance agent, and the
   PreSync **wait Jobs**, which run in the destination namespace of every application that has a change held for people. The first two
@@ -183,6 +186,29 @@ What the values do on OpenShift:
 
   This is reachability only; the core still authenticates the Job's projected service-account token. The label key follows
   `productDomain`. Without this peer the wait Job times out calling the core and a cleared change never syncs.
+
+### A Route to an https core
+
+**Rendered.** With `edge`, the router calls the pod over plain http. When the core takes only https (`tls.plainHttp: false`), that
+cannot work and the chart refuses it. Use `reencrypt`, and give the router the CA that signed the core's certificate:
+
+```yaml
+tls:
+  enabled: true
+openshiftRoutes:
+  core:
+    enabled: true
+    host: clearance-core.apps.example.test
+    tls:
+      termination: reencrypt
+      destinationCACertificate: |   # ca.crt of the Secret clearance-core-tls
+        -----BEGIN CERTIFICATE-----
+        ...
+```
+
+Also admit the router in `networkPolicy.core.from`, as the example does for the web UI. This Route works with plain http on or off.
+Turning plain http off is [the last step of moving to TLS](tls.md#rollout-order-no-gate-is-interrupted). **Keep `tls.plainHttp: true` while the web UI
+has a Route:** the chart refuses `false` together with `openshiftRoutes.web`, because the web UI's Route is always `edge`.
 
 ### DNS egress
 
@@ -306,7 +332,8 @@ enforcing install. A merge patch replaces the whole `sidecarContainers` and `vol
 or repo-server volumes, append these instead (`oc edit`, or `oc patch --type json` with an `add` at
 `/spec/repo/sidecarContainers/-` and `/spec/repo/volumes/-`). For a user-defined, namespace-scoped Argo CD instance, set `argocd.namespace` and
 `argocd.applicationControllerServiceAccount` in the agent values to that instance's, and patch that instance's own `ArgoCD`
-resource. The agent chart also prints this patch after install when `notes.openshiftGitops` is set (the preset sets it).
+resource. If you once added an init container for the plugin, remove it now: neither patch does that
+([how](install-argocd-plugin/sidecar.md#on-openshift-gitops)). The agent chart also prints this patch after install when `notes.openshiftGitops` is set (the preset sets it).
 
 A user-defined, namespace-scoped Argo CD instance, and a cluster-scoped one whose controller was narrowed, cannot create
 KServe `InferenceService` objects until its controller's service account has a Role for them in each namespace the

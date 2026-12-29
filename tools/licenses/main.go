@@ -191,7 +191,7 @@ func programs(args []string, out io.Writer) error {
 			mods[m] = true
 		}
 		// The text of the Go release at hand stands for the release the program was built with. LICENSE and PATENTS are
-		// identical in go1.24.0 (kustomize), go1.26.4 (Helm) and go1.26.12 (compared 2026-12-25): compare again when one moves.
+		// identical in go1.27.1 (kustomize), go1.27.4 (Helm) and go1.26.12 (compared 2026-12-28): compare again when one moves.
 		if err := textsUnder(strings.TrimSpace(string(goroot)), "go/"+strings.Fields(info.GoVersion)[0], false, files); err != nil {
 			return err
 		}

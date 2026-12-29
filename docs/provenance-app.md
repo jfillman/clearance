@@ -77,6 +77,13 @@ customer may turn comments on for agent PRs only, the way a CI check can.
 GitHub's custom deployment protection rules let an App approve or reject a GitHub Actions deployment to an
 environment. This is the deployment gate's enforcement for customers who deploy with Actions instead of Argo CD.
 
+**Public repositories, or GitHub Enterprise.** On GitHub Free, Pro and Team, only public repositories can use these rules
+([GitHub's page](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)). In a
+private repository on those plans nothing makes GitHub wait for Clearance, and `clearance register` does not stop a deployment
+by itself: it exits 3 for a held change, and the `register` action does not count that as a failure. Use a gate whose `release` step
+refuses inside the workflow instead: [the Terraform gate](terraform-gate.md#without-the-protection-rule) for plans, or
+[the command gate](cli-gate.md) for other targets.
+
 1. The customer adds the App as a protection rule on the environments they mark protected.
 2. A workflow job targeting such an environment makes GitHub send `deployment_protection_rule` with the environment,
    the commit SHA and a callback URL.

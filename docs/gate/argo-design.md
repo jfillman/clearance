@@ -257,6 +257,15 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   the grant to list the object's key at exactly that stamp. `auditAnnotations` carries `grant: <name>`. **One**
   binding, `paramRef` by selector `clearance.hangar.io/active=true` with no namespace: the grant is read from the
   object's own namespace, and the agent keeps exactly one active per namespace.
+- **A dry run is let through** by `clearance-protected-writes`, by `clearance-argocd-limits` and by the grant-expiry webhook
+  (the match condition `not-a-dry-run`). The API server stores nothing for a dry run. Argo CD compares with one when it uses
+  server-side diff, so a refusal there would leave an application `Unknown` while its change is held. Two things follow:
+    - A dry run as Argo CD's controller does not say whether the gate would admit the write: the answer is always yes. Ask with a real
+      write.
+    - With no active grant, a Deny binding refuses a dry run too, because the API server looks for the grant before it reads the
+      match conditions (below).
+
+  `clearance-grant-writer` judges a dry run like a write.
 - **`clearance-argocd-limits`** (no param, so it matches nobody but Argo CD's application controller and never touches
   the control plane) closes what the protected-writes policy cannot see. In a namespace labelled
   `clearance.hangar.io/protected=true` it refuses the controller's write to **any subresource** (`/scale` would change
@@ -340,7 +349,7 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   (Argo's `scale` and `status` writes, Endpoints and EndpointSlices, removal of the protected label and deletion of a Namespace that carries it refused; the
   controller-manager's Endpoints and EndpointSlice writes, an HPA's `scale`, a person's removal of the label or deletion of the
   Namespace, and Argo's deletion of a Namespace without the label admitted);
-  grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
+  a dry run of each refused write (let through, and nothing stored); grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
 - **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled
   `clearance.hangar.io/injected: wait`. The policy exempts only a Job that is **exactly what the CMP builds**

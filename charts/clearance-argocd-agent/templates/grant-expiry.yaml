@@ -306,6 +306,8 @@ webhooks:
           has(request.userInfo) && has(request.userInfo.username) &&
           request.userInfo.username {{ include "agent.userTest" (dict "first" (include "agent.ge.argocdUser" .) "more" $gatedToo) }} &&
           (!has(request.subResource) || request.subResource == '')
+      - name: not-a-dry-run # as in the policy clearance-protected-writes
+        expression: "!has(request.dryRun) || request.dryRun != true"
       - name: not-clearancegrants
         expression: >-
           !(has(request.resource) && has(request.resource.group) && {{ with include "agent.domain" . }}request.resource.group in [{{ (include "agent.legacyGroup" $) | squote }}, {{ . | squote }}]{{ else }}request.resource.group == {{ (include "agent.legacyGroup" .) | squote }}{{ end }} &&

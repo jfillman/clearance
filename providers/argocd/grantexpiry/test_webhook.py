@@ -162,8 +162,9 @@ def run(binary, enforce):
             print(("PASS " if results[-1] else "FAIL ") + f"[{mode}] the chart gives the webhook the same users this binary runs with: {users}")
             need(["apply", "-f", "-"], vwc)
             # The configuration takes a moment: wait until an unlisted object is refused (enforce) or warned about (audit).
-            for _ in range(60):
-                ok, out = k.kubectl(["create", "--dry-run=server", "-f", "-"], cm("probe", H1), ARGO)
+            # A real write, of a new object each time: the configuration lets a dry run through.
+            for i in range(60):
+                ok, out = k.kubectl(["create", "-f", "-"], cm(f"probe-{i}", H1), ARGO)
                 if "grant-expiry" in out:
                     break
                 time.sleep(0.5)
@@ -176,8 +177,8 @@ def run(binary, enforce):
                   "does not list /ConfigMap/unlisted", warn=not enforce)
             # I-44: the agent stopped; the grant is past expiresAt and still valid and active. Only the clock can see it.
             need(["patch", "clearancegrant", "g1", "-n", "prot", "--type=merge", "-p", json.dumps({"spec": {"expiresAt": PAST}})], who=AGENT)
-            for _ in range(40):  # the webhook's cache follows the watch
-                ok, out = k.kubectl(["patch", "configmap", "app-cm", "-n", "prot", "--dry-run=server", "--type=merge", "-p", '{"data":{"k":"w"}}'], as_user=ARGO)
+            for i in range(40):  # the webhook's cache follows the watch
+                ok, out = k.kubectl(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", json.dumps({"data": {"k": f"w{i}"}})], as_user=ARGO)
                 if "expired" in out:
                     break
                 time.sleep(0.5)
@@ -192,6 +193,17 @@ def run(binary, enforce):
 
             print(f"-- matchConditions on the API server: not called ({mode})")
             # With the grant expired every call would be refused or warned about: a silent admit means not called.
+            def version():
+                ok, out = sh(["get", "configmap", "app-cm", "-n", "prot", "-o", "jsonpath={.metadata.resourceVersion}"])
+                if not ok or not out:
+                    raise RuntimeError("cannot read app-cm: " + out)
+                return out
+            before = version()
+            check("a dry run by Argo of the UPDATE refused above", True,
+                  sh(["patch", "configmap", "app-cm", "-n", "prot", "--dry-run=server", "--type=merge", "-p", '{"data":{"k":"dry"}}'], who=ARGO))
+            check("a dry run by Argo of a CREATE", True, sh(["create", "--dry-run=server", "-f", "-"], cm("dry", H1), ARGO))
+            results.append(version() == before and not sh(["get", "configmap", "dry", "-n", "prot"])[0])
+            print(("PASS " if results[-1] else "FAIL ") + f"[{mode}] the dry runs stored nothing")
             check("another service account", True, sh(["create", "-f", "-"], cm("by-other", H1), OTHER))
             check("CF-46: a listed controller without requireGrant", True, sh(["create", "-f", "-"], cm("by-limited", H1), LIMITED))
             check("an admin", True, sh(["create", "-f", "-"], cm("by-admin", H1)))
@@ -225,8 +237,8 @@ def run(binary, enforce):
 
             print(f"-- the grant is live again ({mode})")
             need(["patch", "clearancegrant", "g1", "-n", "prot", "--type=merge", "-p", json.dumps({"spec": {"expiresAt": FUTURE}})], who=AGENT)
-            for _ in range(40):
-                ok, out = k.kubectl(["patch", "configmap", "app-cm", "-n", "prot", "--dry-run=server", "--type=merge", "-p", '{"data":{"k":"w"}}'], as_user=ARGO)
+            for i in range(40):
+                ok, out = k.kubectl(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", json.dumps({"data": {"k": f"x{i}"}})], as_user=ARGO)
                 if ok and "Warning" not in out:
                     break
                 time.sleep(0.5)
@@ -252,6 +264,8 @@ def run(binary, enforce):
         time.sleep(1)
         check("a listed object at its hash while no webhook answers: " + ("refused (Fail)" if enforce else "admitted (Ignore)"),
               not enforce, sh(["create", "-f", "-"], cm("down", H1), ARGO), "failed calling webhook" if enforce else None)
+        check("a dry run by Argo while no webhook answers: not called, admitted", True,
+              sh(["create", "--dry-run=server", "-f", "-"], cm("down-dry", H1), ARGO))
         check("another writer while no webhook answers: not called, admitted", True, sh(["create", "-f", "-"], cm("down-other", H1), OTHER))
     results.append(not cel_errors)
     print(("PASS " if not cel_errors else "FAIL ") + f"[{mode}] no CEL error in any response" + ("" if not cel_errors else "\n" + cel_errors[0]))

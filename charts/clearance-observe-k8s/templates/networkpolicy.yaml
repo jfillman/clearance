@@ -1,5 +1,10 @@
 {{- include "observe-k8s.values" . -}}
 {{- if .Values.networkPolicy.enabled }}
+{{- /* A NetworkPolicy rule with an empty to, from or ports matches everything, so an empty list is refused (#794). */ -}}
+{{- if not .Values.networkPolicy.controlPlaneCIDRs }}{{ fail "networkPolicy.controlPlaneCIDRs is empty, and a rule without addresses allows every address: give the addresses the API server sends audit events from (the control plane nodes: kubectl get nodes -o wide; with a managed control plane, your provider names them), or [0.0.0.0/0] and, with IPv6, ::/0 for every address. On Cilium no address matches a node or a pod: see docs/install/values-workloads.md" }}{{ end }}
+{{- if not .Values.networkPolicy.apiServerCIDRs }}{{ fail "networkPolicy.apiServerCIDRs is empty, and a rule without addresses allows every address: give the API server's addresses (kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes), or [0.0.0.0/0] and, with IPv6, ::/0 for every address. On Cilium no address matches a node or a pod: see docs/install/values-workloads.md" }}{{ end }}
+{{- if not (or .Values.networkPolicy.clearanceCIDRs .Values.networkPolicy.clearancePeers) }}{{ fail "networkPolicy.clearanceCIDRs and networkPolicy.clearancePeers are empty, and a rule without addresses allows every address: select the core's and the api's pods in clearancePeers, or give their addresses in clearanceCIDRs ([0.0.0.0/0], and with IPv6 ::/0, is every address; on Cilium no address matches a pod, so use clearancePeers there)" }}{{ end }}
+{{- if not .Values.networkPolicy.clearancePorts }}{{ fail "networkPolicy.clearancePorts is empty, and a rule without ports allows every port: give the ports of the core and the api (default [80, 443])" }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

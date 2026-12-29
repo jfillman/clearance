@@ -13,7 +13,8 @@
 #
 # There is no runAsUser, runAsGroup or fsGroup anywhere below: the repo-server's SCC (restricted-v2) assigns an arbitrary
 # uid in group 0, and the image works for any such uid. Replace the placeholders: the core's URL, the chart allow list and
-# the image digests.
+# the image digests. With a mirror registry, also change ghcr.io in both images below (image and CLEARANCE_WAIT_IMAGE): the
+# charts' global.imageRegistry does not apply to this file (docs/verify-images.md). An ImageDigestMirrorSet needs no change here.
 apiVersion: argoproj.io/v1beta1
 kind: ArgoCD
 metadata:

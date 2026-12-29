@@ -212,8 +212,11 @@ gate:
   # CLEARANCE_FRESH_AUTH_TIER2 / CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS: the longest sign-in age (the ID token's
   # auth_time, else iat) that may clear a tier 2 change / clear a tier 3 change and open or close break-glass; Go
   # durations from 1m to 24h. Empty tier 2: no requirement (the product default). Empty tier 3: a tier 3 change takes the tier 2
-  # limit, and break-glass has no requirement; 15m is the recommendation.
+  # limit, and break-glass has no requirement. The recommendation is 8h for tier 2, and 15m for tier 3 and
+  # break-glass once the test in docs/install/settings.md ("How old a sign-in may be") has passed.
+  # @docs level=2 feature=signin
   freshAuthTier2: ""
+  # @docs level=2 feature=signin
   freshAuthTier3Breakglass: ""
   # CLEARANCE_FRESH_AUTH_DELEGATES: exempt (default) | require. require makes a delegate-named person's write carry the
   # person's sign-in time (X-Clearance-Auth-Time) and checks it against the same limits.
@@ -951,8 +954,9 @@ slack:
     caConfigMap: ""
     caKey: ca.crt
   # Extra volumes and mounts for the slack pod, appended after the chart's own (as core.extraVolumes and api.extraVolumes are).
-  # Unlike tls.caConfigMap, which sets the trust for slack's calls to the core and the api, these add a file for one purpose only
-  # (for example a CA bundle that SSL_CERT_FILE in extraEnv points at, for an https JWKS fetch). Empty: none.
+  # Unlike tls.caConfigMap, which sets the trust for slack's calls to the core and the api, these add files and by themselves
+  # change no trust. For an identity provider behind a private CA, SSL_CERT_FILE in extraEnv can name one; the whole process then trusts
+  # that CA beside the public roots (docs/tls.md). Empty: none.
   extraVolumes: []
   extraVolumeMounts: []
   # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m, 6h). ledgerReminderEvery: how often the ops channel is told again that

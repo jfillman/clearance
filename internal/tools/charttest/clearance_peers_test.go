@@ -81,7 +81,7 @@ func TestNetworkPoliciesAreByteIdenticalWithoutClearancePeers(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got != string(want) {
-				t.Errorf("the NetworkPolicies with today's values differ from %s (main's render, Helm v3.21.3)", c.golden)
+				t.Errorf("the NetworkPolicies with today's values differ from %s (main's render, Helm v3.22.2)", c.golden)
 			}
 			// An explicitly empty list is the same as unset.
 			empty, _ := renderPoliciesWith(t, c.dir, c.ns, "--set-json", "networkPolicy.clearancePeers=[]")

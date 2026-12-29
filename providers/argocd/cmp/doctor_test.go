@@ -72,7 +72,7 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &doctorFixture{argo: "3.4.6", dir: dir, token: filepath.Join(dir, "token"), plugin: filepath.Join(dir, "plugins"), server: filepath.Join(dir, "argocd-cmp-server"),
-		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.1"}}
+		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.3.3", "kustomize": "v5.8.3"}}
 	if err := os.WriteFile(f.token, []byte("tok-secret-value\n"), 0o440); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestDoctorAllGood(t *testing.T) {
 			t.Errorf("no %s check", name)
 		}
 	}
-	doctorWant(t, cs, "helm", levelOK, "v4.2.1")
+	doctorWant(t, cs, "helm", levelOK, "v4.3.3")
 	if f.core.nonGet != 0 {
 		t.Errorf("doctor sent %d non-GET requests to the core", f.core.nonGet)
 	}
@@ -450,7 +450,7 @@ func TestDoctorTools(t *testing.T) {
 	cs, _, code := f.run(t)
 	doctorWant(t, cs, "kustomize", levelFail, "not on PATH")
 	doctorWant(t, cs, "git", levelOK, "git version 2.45.0")
-	doctorWant(t, cs, "helm", levelOK, "v4.2.1")
+	doctorWant(t, cs, "helm", levelOK, "v4.3.3")
 	if code != 1 {
 		t.Errorf("exit %d", code)
 	}

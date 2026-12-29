@@ -98,7 +98,12 @@ global:
    An image's own `repository`, when set, is used as written and wins over the global value. The Argo CD agent chart's
    `helm status` notes print the plugin sidecar image and the `CLEARANCE_WAIT_IMAGE` to give Argo CD's repo-server, with the
    registry applied; `waitJob.image` and `waitJob.previousImage`, when set, have their registry replaced too, so the admission
-   policy pins the mirror's reference. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
+   policy pins the mirror's reference.
+
+   **The plugin sidecar is not part of a chart, so `global.imageRegistry` does not reach it.** The example files for Argo CD, OpenShift
+   GitOps and the Argo CD Operator name `ghcr.io` twice: in the sidecar's `image` and in `CLEARANCE_WAIT_IMAGE`. Change both by hand, to the two
+   references that the agent chart's notes print (`helm get notes <release>`). `CLEARANCE_WAIT_IMAGE` must be the same reference as
+   `waitJob.image`; otherwise the admission policy does not know the wait Job. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
    yourself.
 
 ### OpenShift: an ImageDigestMirrorSet

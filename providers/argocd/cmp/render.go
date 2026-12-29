@@ -56,7 +56,9 @@ func OSRun(ctx context.Context, dir string, env []string, name string, args ...s
 	}
 	// The sidecar's environment carries no credential for these tools: git and helm get a bare one. GOMEMLIMIT makes
 	// the Go tools (helm, kustomize) collect before they reach the memory bound rather than fail at it.
+	// git uses a bare repository only when it is named (--git-dir), as Argo CD sets it since 3.4.19, 3.5.13 and 3.6.7.
 	fullEnv := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit",
 		"TMPDIR=" + scratch, "GOMEMLIMIT=" + strconv.FormatInt(lim.Memory/4*3, 10)}, env...)
 	tool, err := exec.LookPath(name)
 	if err != nil {

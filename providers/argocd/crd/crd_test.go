@@ -164,9 +164,19 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 			t.Fatalf("step %d: the wait Job's label", step)
 		}
 		// CF-24: the Argo CD limits policy has no param and no stamp; SEP-18: it reads the protected label under both.
-		if lc := get(limits, "spec", "matchConditions").([]any); len(lc) != 1 || get(limits, "spec", "paramKind") != nil ||
+		if lc := get(limits, "spec", "matchConditions").([]any); len(lc) != 2 || get(limits, "spec", "paramKind") != nil ||
 			!strings.Contains(fmt.Sprint(get(limits, "spec", "variables")), "['clearance.example/protected', 'clearance.hangar.io/protected']") {
 			t.Fatalf("step %d: the limits policy: %v", step, get(limits, "spec", "variables"))
+		}
+		// A dry run is let through by every policy on Argo CD's writes, the copy for the domain's label included, and by no other.
+		for _, x := range d {
+			if x["kind"] != "ValidatingAdmissionPolicy" {
+				continue
+			}
+			name := get(x, "metadata", "name").(string)
+			if has := strings.Contains(sel(x, "spec", "matchConditions"), "name:not-a-dry-run"); has == strings.HasPrefix(name, "clearance-grant-writer") {
+				t.Fatalf("step %d: %s lets a dry run through: %v", step, name, has)
+			}
 		}
 		conds := get(d[0], "spec", "matchConditions").([]any)
 		deferred := false

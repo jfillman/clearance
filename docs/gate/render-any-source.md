@@ -171,8 +171,18 @@ KUBECONFIG=<same> clearance-cmp parity --apps apps.json --instance <label> --clu
 `--argo-dir` reads Argo CD's manifests from files captured earlier (`<dir>/<application>.yaml`; `--save-argo` keeps
 them), which is how the unit tests run offline; `--save-plugin` keeps the plugin's output, to diff a difference. The
 command reads private repositories with the operator's own git credential helper and prints and stores none. It needs
-`helm`, `kustomize` and `git` on the PATH, **of the versions Argo CD runs** (finding 1); the report names the ones it
+`helm`, `kustomize` and `git` on the PATH, **of the versions the plugin image has** (finding 1); the report names the ones it
 used.
+
+**Result, 2026-12-28** (Argo CD v3.5.13, which has helm v4.2.1; renderer helm v4.3.3, kustomize v5.8.3; four Argo CD instances of
+a development lab): 165 Applications, 219 sources (95 Helm, 78 directory, 45 ref, 1 kustomize). 154 are **identical** (2,689
+objects), 6 **differ** and 2 are **unsupported**, from findings 2 to 4, and 3 are **not comparable**: the plugin already renders
+them. Those 11 were also rendered with both Helm versions. Their objects are equal, apart from one chart that renders the clock
+and a random password (finding 3).
+
+**Result, 2026-12-27** (Argo CD v3.5.13; helm v4.2.1, kustomize v5.8.3; two Argo CD instances of a development lab): 109
+Applications, 157 sources (69 Helm, 49 directory, 38 ref, 1 kustomize). 103 are **identical** (2,091 objects), 5
+**differ** and 1 is **unsupported**, from findings 2 to 4.
 
 **Result, 2026-11-11** (Argo CD v3.5.0; renderer helm v4.2.1, kustomize v5.8.1; every Application of the Argo CD instances of the first installs; 186 sources rendered: 83 Helm, 65 directory, 37 ref, 1 kustomize found by its
 `kustomization.yaml`): 143 Applications, of which 133 were **identical** (2,130 objects hash-identical), 6 **differ**, 3 are **unsupported** and
@@ -182,13 +192,22 @@ and its original sources are not in the cluster.
 
 **Findings.**
 
-1. **The renderer's Helm must be Argo CD's Helm.** Argo CD v3.5.0 ships Helm 4.2.1 and kustomize 5.8.1
-   (`hack/tool-versions.sh`); the sidecar image had Helm 3.21.3. With Helm 3 the first run differed on one Application, whose
-   config is rendered from a value the Application sets to `null`: Helm 3 kept `opencensus: null` in the
-   rendered config, Argo CD's Helm 4 did not. The Dockerfile now pins Helm v4.2.1 and kustomize v5.8.1 (checksum-verified, both
-   architectures) and says to move them with Argo CD. This also changes the tool the chart-mode path runs once
-   the image is rebuilt, to the one Argo CD uses for the same chart; the 11 Applications on the chart mode's chart above
-   (`charts/<application-chart>` from git) are identical.
+1. **Another Helm can render another object.** The image has Helm v4.3.3 and kustomize v5.8.3 (checksum-verified, both
+   architectures). It follows the newest Helm 4 with its fixes, so its Helm can be newer than your Argo CD's:
+
+   | | Helm | kustomize |
+   |---|---|---|
+   | The plugin image | 4.3.3 | 5.8.3 |
+   | Argo CD v3.4.19 | 3.19.4 | 5.8.3 |
+   | Argo CD v3.5.13 | 4.2.1 | 5.8.3 |
+   | Argo CD v3.6.7 | 4.3.3 | 5.8.3 |
+
+   (Argo CD's versions are in its `hack/tool-versions.sh`.) What a difference means: Argo CD applies what the plugin rendered,
+   so nothing that was not cleared gets through. But an Application can render differently when you move it to the
+   plugin, or when the image's Helm moves, and then it needs a new clearance. Two such differences are known. Helm 3 keeps a
+   value that the Application sets to `null` (in the first run, `opencensus: null` in a rendered config), and Helm 4 leaves it
+   out. Helm 4.3 keeps the blank lines at the end of a text where 4.2 cuts them
+   ([when](../upgrade/notes-by-release.md#plugin-kustomize)). Re-run the parity suite when a version moves.
 2. **`annotations: null`.** A chart that renders `annotations:` with no value hashes with a null there (so does the
    Tekton check). Argo CD's repo-server replaces it with a map when it adds the tracking annotation, and the agent
    (G-ARGO-3) recomputes a hash from the live object with an empty annotations map deleted, so the stamp of such an
@@ -229,7 +248,7 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
   repository at the carrier's revision needs none (it is rendered from Argo CD's checkout, above), and may be private;
   every other source must be reachable without one. A private chart or `$ref` repository would need a credential per
   call (mint, do not cache) and egress from the repo-server pod to the git host, the chart repositories and the registry.
-* **Tool versions.** They must follow Argo CD's (finding 1): move them together and re-run the parity suite, ideally as
+* **Tool versions.** The image's and Argo CD's can differ (finding 1): re-run the parity suite when one of them moves, ideally as
   a drift check against the live Argo CD.
 * **The generic mode fetches every time.** The chart fetch cache and the pre-render cache serve the chart mode
   (`chartRepo`). The generic mode's git and Helm fetches (8 s at the slowest; the 80 s budget is shared with a core call)

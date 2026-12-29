@@ -67,6 +67,10 @@ spec:
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
         (!has(request.subResource) || request.subResource == '')
+    # A dry run stores nothing. Argo CD compares with one when it uses server-side diff, and a refusal there would leave the
+    # application Unknown while its change is held: no sync, and so no wait Job.
+    - name: not-a-dry-run
+      expression: "!has(request.dryRun) || request.dryRun != true"
   variables:
     - name: ann
       expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
@@ -262,8 +266,8 @@ spec:
     # CREATE after the active grant's spec.expiresAt. On an UPDATE it is the original creation time and says nothing, so
     # an UPDATE is never checked here: the grant-expiry webhook is the clock for every operation (docs/gate.md). Stricter
     # than the webhook on purpose: it reads only the grant's own expiresAt, so it also refuses a CREATE a live carried
-    # entry would admit once the grant itself has expired. Verify it live (a dry-run create under a grant with a past
-    # expiresAt) before turning it on.
+    # entry would admit once the grant itself has expired. Verify it live (a create under a grant with a past
+    # expiresAt; not a dry run, which is let through) before turning it on.
     - name: createclock
       expression: "false"
   validations:
@@ -344,6 +348,8 @@ spec:
       expression: >-
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller'
+    - name: not-a-dry-run # as in clearance-protected-writes
+      expression: "!has(request.dryRun) || request.dryRun != true"
   # The namespace is read in variables, not in matchConditions: the API server gives match conditions no namespaceObject.
   variables:
     - name: label

@@ -59,6 +59,22 @@ true` makes it Deny once the grant-expiry webhook enforces ([gate.md](../gate/ar
 No separate installer step renders the policy. In Warn, a change to the application's own Namespace goes live before its approval, because
 Argo CD applies the Namespace before the wait Job; Deny refuses it until the change is cleared.
 
+**Server-side diff.** Argo CD can compare an application with a dry run of a server-side apply. It does so when the controller's setting
+or the annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true` asks for it, and from Argo CD 3.6 also for every application
+with the sync option `ServerSideApply=true`. With `gate.enforce: true` that works from the agent chart 0.81.0. Before that version the
+policy refuses the dry run while a change is held, or after it was denied: the application is `Unknown`, no sync starts and no wait Job
+comes. Nothing gets through. With an older chart, turn server-side diff off for the application:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
+```
+
+- **A protected namespace with no active grant** refuses the dry run on every version, so an application there can still be `Unknown`.
+- **An application with `ServerSideApply=true` has no `last-applied-configuration`**, so the agent cannot compare the content of its live
+  objects with the stamp ([the exception scan](../gate/argo-agent.md)). It still checks each stamp against the grant.
+
 **More than one Argo CD on the cluster.** The policy matches the controllers it is told about and no other: an Argo CD
 instance that is not listed can, with RBAC, delete a protected Namespace, take its label off and write anything in it, even
 with `gate.enforce: true`. List every other application controller of the cluster in the agent chart (from 0.77.0; needs
@@ -140,7 +156,7 @@ plugin runs is fenced in:
 
 | You need | Detail |
 |---|---|
-| **Argo CD 3.4 to 3.6** | Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1: the Helm of Argo CD 3.5.13 with an older kustomize patch (it has 5.8.3), and another Helm than 3.4.19 (3.19.4) and 3.6.7 (4.3.3). The parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters, and has not been run on 3.5.13 yet; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), and between kustomize patches (5.8.2 changed how a `secretGenerator` merges a Secret's `stringData`), so on any version other than 3.5.0 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
+| **Argo CD 3.4 to 3.6** | Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.3.3 and kustomize v5.8.3. The three Argo CD versions have the same kustomize; 3.6.7 has the same Helm, 3.5.13 has 4.2.1 and 3.4.19 has 3.19.4 ([what a difference means](../gate/render-any-source.md#the-parity-suite), finding 1). The parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application of four Argo CD 3.5.13 instances of a development lab, with these versions ([result](../gate/render-any-source.md#the-parity-suite)); it has not been run on 3.4.19 or 3.6.7. The conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), between Helm 4.2 and 4.3 (blank lines at the end of a text), and between kustomize patches (5.8.2 changed how a `secretGenerator` merges a Secret's `stringData`), so run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
 | **A reachable Clearance core** | `CLEARANCE_URL`, an http(s) URL the repo-server pod can reach, ideally https terminated at a route. The core must run a release that has the deployment gate ([install.md](../install.md)). The core's `NetworkPolicy` (`networkPolicy.core.from`) must allow the repo-server's namespace, and your own egress rules must let the repo-server pod reach the core and the chart repositories. |
 | **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](../core/configuration.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](../install/chart.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](../core/configuration.md#configuration)). |
 | **The gitops repository** | Argo CD fetches it as the plugin's source, with its own credentials. The sidecar mounts **no** repository credential. The AppProject's `sourceRepos` must list it as for any Application. |
@@ -249,7 +265,18 @@ which the plugin does not support: its repo-server is older than the plugin's mi
 - **OpenShift GitOps' own `argocd-cmp-server`.** Its `argocd-cmp-server` is linked against glibc. The image runs it as it is,
   so the `ArgoCD` patch needs no init container. Plugin images before 0.69.0 were Alpine (musl) and could not start it;
   if you added an init container that copies a static upstream `argocd-cmp-server` into the sidecar, remove it and point
-  the sidecar's command back at `/var/run/argocd/argocd-cmp-server`.
+  the sidecar's command back at `/var/run/argocd/argocd-cmp-server`. A patch of `sidecarContainers` leaves
+  `spec.repo.initContainers` as it is, so this is a step of its own. Do it after the sidecar has the new image and command: a sidecar
+  that still starts the copied file cannot start without it. First see what the field holds, then empty it. For an instance of
+  your own, put its namespace and name in place of `openshift-gitops`:
+
+  ```shell
+  oc -n openshift-gitops get argocd openshift-gitops -o jsonpath='{.spec.repo.initContainers[*].name}'
+  oc -n openshift-gitops patch argocd openshift-gitops --type merge -p '{"spec":{"repo":{"initContainers":null}}}'
+  ```
+
+  The patch removes **every** init container in the field. If one of them is yours for another purpose, delete only the old
+  entry with `oc edit`.
 - **No fixed UID.** The example sets no `runAsUser` and no `fsGroup`. The repo-server's SCC (`restricted-v2`) assigns an
   arbitrary UID in group 0 and an `fsGroup` from the namespace's range. The image is group-0 writable where it must be
   (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke

@@ -429,11 +429,11 @@ pages:
             empty: {default: 4h, from: "internal/gate/breakglass.go: MaxBreakglassTTL = 4 * time.Hour"}
           - set: gate.freshAuthTier2
             type: duration
-            text: "How recent a person's sign-in must be to clear a tier 2 change."
+            text: "How recent a person's sign-in must be to clear a tier 2 change. `8h` is a good value."
             empty: {means: "any valid sign-in will do"}
           - set: gate.freshAuthTier3Breakglass
             type: duration
-            text: "The same for a tier 3 change and for break-glass. `15m` is a good value."
+            text: "The same for a tier 3 change and for break-glass. `15m` is a good value [once you have tried it](../settings.md#how-old-a-sign-in-may-be)."
             empty: {means: "tier 3 uses the tier 2 limit; break-glass has none"}
           - set: gate.freshAuthDelegates
             text: "`require` also checks the sign-in time of a person a delegate names."

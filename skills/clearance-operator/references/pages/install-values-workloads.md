@@ -99,13 +99,19 @@ for the steps and [The evidence ledger](https://docs.clearancehq.dev/core/ledger
 
 The agent chart (`clearance-argocd-agent`), `clearance-observe-k8s` and `clearance-observe-aws` each have an optional
 NetworkPolicy (`networkPolicy.enabled`, off by default) whose last egress rule lets the pod reach the core and the api. Three
-values build that rule:
+values build that rule.
+
+With the policy on, the chart refuses an empty address or port list, because a NetworkPolicy rule without addresses allows every
+address, and one without ports every port. If you want every address, `[0.0.0.0/0]` is every IPv4 address, and IPv6 needs `::/0`
+beside it. On Cilium that does not include the cluster's own nodes and pods ([below](#on-cilium)).
 
 | Value | Meaning |
 |---|---|
+| `networkPolicy.apiServerCIDRs` | The agent and `clearance-observe-k8s` only: the API server's addresses, which the pod reads the cluster through. They are the addresses behind the `kubernetes` Service, not its ClusterIP: `kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes`. |
+| `networkPolicy.controlPlaneCIDRs` | `clearance-observe-k8s` only: the addresses that may call the audit webhook and the probe port, so the control plane nodes (`kubectl get nodes -o wide`). With a managed control plane your provider names them. |
 | `networkPolicy.clearanceCIDRs` | `ipBlock` peers. With the core in the same cluster they must cover the core's and the api's **pod** addresses (the cluster's pod CIDR, or a narrower range), not a Service ClusterIP. With the core reached from outside the cluster, its addresses (the ingress or load balancer). |
 | `networkPolicy.clearancePorts` | Default `[80, 443]`. With the core in the same cluster, the core's and the api's **container** ports (8080 with the `clearance` chart, or its `tls.port` with TLS on), not the Service ports. From outside, the ingress or Service ports. |
-| `networkPolicy.clearancePeers` | Default `[]`. NetworkPolicy peers added to the same rule, each a `namespaceSelector`, a `podSelector` or both (an `ipBlock` is refused by the schema: addresses go in `clearanceCIDRs`). They select the core and api pods by label, so no address has to be known. Empty, the policy renders as before. |
+| `networkPolicy.clearancePeers` | Default `[]`. NetworkPolicy peers added to the same rule, each a `namespaceSelector`, a `podSelector` or both (an `ipBlock` is refused by the schema: addresses go in `clearanceCIDRs`). They select the core and api pods by label, so no address has to be known. One of `clearanceCIDRs` and `clearancePeers` is needed. |
 
 `clearance-observe-k8s` also has an opt-in metrics listener ([observe-k8s.md](https://docs.clearancehq.dev/observe-k8s/collector.md#metrics)):
 
@@ -129,11 +135,46 @@ For a core in the same cluster, select its pods (labels from the `clearance` cha
 networkPolicy:
   enabled: true
   apiServerCIDRs: [<the API server's addresses>]   # the agent and observe-k8s only
+  controlPlaneCIDRs: [<the control plane nodes' addresses>]   # observe-k8s only
   clearancePeers:
     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
       podSelector: {matchLabels: {app.kubernetes.io/instance: clearance}}
   clearancePorts: [8080]
 ```
+
+### On Cilium
+
+By default, Cilium matches an address with neither a node nor a pod of the cluster. Its agent's setting `policy-cidr-match-mode`
+changes that: `nodes` for nodes and, only in releases after 1.19, `pods` for pods
+([Cilium's documentation](https://docs.cilium.io/en/stable/security/policy/layer3/#cidr-select-nodes)). So with
+`networkPolicy.enabled` in these charts, and without that setting:
+
+- For a core in the cluster use `clearancePeers`, not `clearanceCIDRs`.
+- For an API server that runs on the cluster's nodes, `apiServerCIDRs` and `controlPlaneCIDRs` have no effect, but must not be empty.
+  Add a `CiliumNetworkPolicy` of your own. Cilium allows what either policy allows. For the agent (its grant-expiry webhook needs
+  the same, with its own labels):
+
+  ```yaml
+  apiVersion: cilium.io/v2
+  kind: CiliumNetworkPolicy
+  metadata: {name: clearance-argocd-agent-kube-apiserver, namespace: clearance}
+  spec:
+    endpointSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
+    egress:
+      - toEntities: [kube-apiserver]
+        toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
+  ```
+
+  For `clearance-observe-k8s`, select its pods and add the way in for the audit events:
+
+  ```yaml
+  spec:
+    ingress:
+      - fromEntities: [kube-apiserver]
+        toPorts: [{ports: [{port: "8443", protocol: TCP}]}]
+  ```
+
+### The pod CIDR instead
 
 The alternative is the pod CIDR in `clearanceCIDRs` (wider: every pod in the cluster on those ports). The core's own policy must
 also admit the caller (`networkPolicy.core.from` and `networkPolicy.api.from` above).

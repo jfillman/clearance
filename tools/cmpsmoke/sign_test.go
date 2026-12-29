@@ -61,6 +61,7 @@ func TestTheDoublesTokens(t *testing.T) {
 }
 
 // Between /clear-renders and the release a render is cleared and the wait Job's read is not; after /hold the next change is held.
+// After /deny both read a denied change.
 func TestTheDoublesGap(t *testing.T) {
 	ctx := context.Background()
 	s, err := newSigning("", "", "", "held")
@@ -101,6 +102,15 @@ func TestTheDoublesGap(t *testing.T) {
 	check("released", "cleared", "cleared")
 	s.hold("held")
 	check("held again", "holding", "holding")
+	if err := s.deny("held"); err != nil {
+		t.Fatal(err)
+	}
+	check("denied", "denied", "denied")
+	s.hold("held")
+	if s.deny("held") == nil {
+		t.Error("a denial of a change that is not there")
+	}
+	check("held after a denial", "holding", "holding")
 }
 
 // A superseded change ends for its wait Job and the next render is another one; a failed wait leaves the change held for renders; and

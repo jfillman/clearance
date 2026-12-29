@@ -32,6 +32,10 @@
 # with the annotation ServerSideDiff=true: a server-side dry run then compares them, which refuses a Job with another pod template. Then the syncs that
 # docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off self-heal does not wait.
 #
+# Near the end the agent chart's admission policy is installed in Deny (AGENT_CHART: another copy of the chart, default this checkout's),
+# with this test in the agent's place, for one Application that Argo CD applies and compares on the server's side: while its change is held,
+# and after a denial, Argo CD must still compare it.
+#
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
 # default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), UNWAITED=no (leave out the
@@ -132,6 +136,17 @@ chart_files "$src/gitops/helm/app"
 write "$src/gitops/helm/app/values-ci.yaml" <<'Y'
 greeting: from-a-helm-source
 Y
+# Two objects, of which only the first differs from version to version.
+chart_files "$src/gitops/helm/pair"
+write "$src/gitops/helm/pair/templates/other.yaml" <<'Y'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-other
+data:
+  same: in-every-version
+Y
+for v in one two three; do echo "greeting: $v" | write "$src/gitops/helm/pair/values-$v.yaml"; done
 write "$src/gitops/kustomize/app/kustomization.yaml" <<'Y'
 namePrefix: kz-
 resources: [configmap.yaml]
@@ -211,7 +226,7 @@ spec:
           image: $double_image
           imagePullPolicy: Never
           args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /git,
-                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,late-hold,${moving_apps// /,}"]
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,compare,compare-first,late-hold,${moving_apps// /,}"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -647,6 +662,150 @@ if [ -n "$job" ]; then
   kubectl -n conf-gap-delete-ns patch "$job" --type=merge -p '{"metadata":{"finalizers":null}}' > /dev/null
   kubectl wait --for=delete namespace/conf-gap-delete-ns --timeout=60s > /dev/null 2>&1 && seen "gap-delete-ns: gone after the Job's finalizer was taken off" || seen "gap-delete-ns: still there without the Job's finalizer"
 fi
+
+# ---- a comparison on the server's side, with the policy in Deny ---------------------------------------------------------
+# With server-side diff Argo CD compares by a dry run of a server-side apply, as its own controller. While a change is held no grant lists its
+# content, so a policy that refused the dry run would leave the Application Unknown: no sync, no wait Job, and no drift found either.
+step "server-side diff in a protected namespace, the policy in Deny"
+domain=clearancehq.dev # the example values' product domain, at step 3
+agent_chart="${AGENT_CHART:-$root/charts/clearance-argocd-agent}"
+as_agent=system:serviceaccount:clearance-system:clearance-argocd-agent
+as_argocd="system:serviceaccount:$ns_argo:argocd-application-controller"
+pair() { # VERSION: the plugin's sources, the chart with two objects at a version
+  sources '[{"repoURL":"'"$gitops_url"'","path":"helm/pair","targetRevision":"main","helm":{"valueFiles":["values-'"$1"'.yaml"]}}]'
+}
+server_side() { # NAME: an Application at version one that Argo CD applies and compares on the server's side
+  app "$1" "$(pair one)" 0 | sed -e 's/^metadata: {/&annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true}, /' -e 's/CreateNamespace=true/&, ServerSideApply=true/'
+}
+policy() { # TEMPLATE...: templates of the agent chart, for this Argo CD, in Deny (with no grant-expiry webhook, which needs cert-manager)
+  local t args=()
+  for t in "$@"; do args+=(--show-only "templates/$t.yaml"); done
+  helm template agent "$agent_chart" -n clearance-system -f "$root/internal/tools/charttest/testdata/admission-example-values.yaml" "${args[@]}" \
+    --set "productDomain=$domain,domainMigration.step=3,gate.enforce=true,grantExpiry.acceptResidualRisk=true" \
+    --set "argocd.namespace=$ns_argo,argocd.applicationControllerServiceAccount=$ns_argo/argocd-application-controller" \
+    --set "waitJob.image=$wait_image,waitJob.url=$base_url,waitJob.previousImage=,waitJob.previousURL=,waitJob.caConfigMap="
+}
+give_grant() { # APP: what the agent does after a clear: the one active, valid grant lists what the app's newest render registered
+  in_register | python3 -c '
+import json, sys
+app, domain = sys.argv[1:]
+r = [x for x in map(json.loads, sys.stdin) if x.get("app") == app][-1]
+objects = {"%s/%s/%s" % (o["apiVersion"].rpartition("/")[0], o["kind"], o["name"]): {"rendered": o["digest"], "changed": True} for o in r["objects"]}
+assert len(objects) == 2, objects
+print(json.dumps({"apiVersion": domain + "/v1", "kind": "ClearanceGrant",
+  "metadata": {"name": "conformance", "namespace": "conf-" + app, "labels": {domain + "/active": "true"}},
+  "spec": {"subject": {"commit": r["head"], "tree": r["treeDigest"]}, "expiresAt": "2099-01-01T00:00:00Z",
+           "clearance": {"id": "chg-held-" + app, "tier": 2}, "objects": objects}}))' "$1" "$domain" > "$work/grant.json" &&
+    kubectl apply --as="$as_agent" -f "$work/grant.json" > /dev/null &&
+    kubectl -n "conf-$1" patch "clearancegrants.$domain" conformance --as="$as_agent" --subresource=status --type=merge -p '{"status":{"valid":true,"reason":"verified"}}' > /dev/null
+}
+by_argocd() { # NAME [ARG...]: a ConfigMap that nobody cleared, written as Argo CD's controller
+  kubectl -n conf-compare create configmap "$@" --from-literal=a=b --as="$as_argocd" 2>&1
+}
+compared() { # APP: its state, and what its conditions say
+  echo "sync=$(field "$1" '{.status.sync.status}') health=$(field "$1" '{.status.health.status}') operation=$(field "$1" '{.status.operationState.phase}') conditions: $(conditions "$1" | tr '\n' ' ' | cut -c1-600)"
+}
+still_compares() { # WHEN: after an ordinary refresh the held version still differs, with no error
+  refresh compare normal || bad "compare, $1: Argo CD did not do the refresh in 90s"
+  sleep 5
+  if [ "$(field compare '{.status.sync.status}')" = OutOfSync ] && [[ "$(conditions compare)" != *ComparisonError* ]]; then ok "compare, $1: OutOfSync, with no error in the comparison"; else bad "compare, $1: not compared: $(compared compare)"; fi
+}
+ask() { # VERSION [manual]: Git asks for a version of compare; manual turns the automated syncs off
+  kubectl -n "$ns_argo" get application compare -o json | python3 -c '
+import json, sys
+a = json.load(sys.stdin)
+for p in a["spec"]["source"]["plugin"]["parameters"]:
+    if p["name"] == "sources":
+        p["string"] = sys.argv[1]
+if sys.argv[2:] == ["manual"]:
+    a["spec"]["syncPolicy"]["automated"] = None
+print(json.dumps({"spec": a["spec"]}))' "$(pair "$1" | sed -n "s/^ *string: '\(.*\)'$/\1/p")" ${2:+"$2"} > "$work/move.json" &&
+    kubectl -n "$ns_argo" patch application compare --type=merge --patch-file "$work/move.json" > /dev/null || bad "compare: cannot ask for version $1"
+}
+move() { # VERSION: Git asks for another version, whose change is held; it must be compared, and its wait Job must come
+  local end=$((SECONDS + 150)) job="" was
+  was="$(field compare '{.status.operationState.startedAt}')"
+  in_double --post-data= http://127.0.0.1:8080/hold/compare > /dev/null || bad "compare: the double does not hold again"
+  ask "$1"
+  while [ "$SECONDS" -lt "$end" ]; do
+    job="$(kubectl -n conf-compare get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.metadata.name}{end}' 2> /dev/null)"
+    [ -n "$job" ] && [ "$(field compare '{.status.operationState.phase}')" = Running ] && [ "$(field compare '{.status.operationState.startedAt}')" != "$was" ] && break
+    job=""
+    sleep 3
+  done
+  seen "compare, version $1 held: wait Job ${job:-none}, $(compared compare)"
+  [ -n "$job" ] && ok "compare, version $1: held, and its wait Job runs" || { bad "compare, version $1: no wait Job in 150s"; return 1; }
+}
+greeting() { kubectl -n conf-compare get configmap compare-config -o jsonpath='{.data.greeting}' 2> /dev/null; }
+server_side_diff() {
+  local i="" out=""
+  # As in an install: the version that runs was synced before the namespace was protected, and the label comes after the grant.
+  server_side compare > "$work/compare.yaml"
+  apps_deadline=$((SECONDS + timeout))
+  kubectl apply -f "$work/compare.yaml" > /dev/null || { bad "compare: cannot create the Application"; return; }
+  waiting compare
+  in_double --post-data= http://127.0.0.1:8080/release/compare > /dev/null || bad "compare: the double did not clear version one"
+  cleared compare compare-config one held
+  policy crd-product | kubectl apply -f - > /dev/null && kubectl wait --for=condition=Established "crd/clearancegrants.$domain" --timeout=60s > /dev/null || { bad "cannot install the grants' CRD"; return; }
+  kubectl create clusterrolebinding conformance-agent --clusterrole=cluster-admin --user="$as_agent" > /dev/null || bad "cannot give the agent's name its rights"
+  policy admission > "$work/admission.yaml" && kubectl apply -f "$work/admission.yaml" > /dev/null || { bad "cannot install the admission policy"; return; }
+  give_grant compare || { bad "compare: cannot write the grant of version one"; return; }
+  kubectl label namespace conf-compare "$domain/protected=true" > /dev/null || bad "cannot protect the namespace"
+  for i in $(seq 1 60); do
+    out="$(by_argocd "by-argocd-$i")" || { echo "$out" | grep -q "clearance-protected-writes" && break; }
+    sleep 1
+  done
+  echo "$out" | grep -q "clearance-protected-writes.*denied request" && ok "the policy denies a write of Argo CD that no grant lists" || { bad "the policy never denied: $out"; return; }
+
+  if move two; then
+    still_compares "version two held"
+    by_argocd held-write > /dev/null && bad "compare: Argo CD wrote an object that no grant lists while the change is held" || ok "compare: a write that no grant lists is still denied"
+    out="$(by_argocd held-dry --dry-run=server)" && ok "compare: the same as a dry run is let through" || bad "compare: a dry run is refused: $out"
+    kubectl -n conf-compare get configmap held-dry > /dev/null 2>&1 && bad "compare: a dry run stored an object" || ok "compare: the dry run stored nothing"
+    [ "$(greeting)" = one ] && ok "compare: version one still runs" || bad "compare: greeting=$(greeting) while version two is held"
+    give_grant compare || bad "compare: cannot write the grant of version two"
+    in_double --post-data= http://127.0.0.1:8080/release/compare > /dev/null || bad "compare: the double did not clear version two"
+    until_done compare 120 || bad "compare: the sync had not ended 120s after the clear"
+    [ "$(greeting) $(field compare '{.status.operationState.phase}')" = "two Succeeded" ] && ok "compare: version two is applied after the clear" || bad "compare: greeting=$(greeting), $(field compare '{.status.operationState}')"
+    refresh compare normal && [ "$(field compare '{.status.sync.status} {.status.health.status}')" = "Synced Healthy" ] && ok "compare: then Synced and Healthy" || bad "compare: not in sync after version two: $(compared compare)"
+  fi
+
+  if move three; then
+    in_double --post-data= http://127.0.0.1:8080/deny/compare > /dev/null || bad "compare: the double did not deny version three"
+    until_done compare 120 || bad "compare: the sync had not ended 120s after the denial"
+    [ "$(field compare '{.status.operationState.phase}')" != Succeeded ] && [ "$(greeting)" = two ] && ok "compare: version three is denied and not applied" || bad "compare: greeting=$(greeting), sync $(field compare '{.status.operationState.phase}') after a denial"
+    still_compares "version three denied"
+    # The denied version differs in both objects, since each names its tree. So for drift Git goes back to version two, with automated
+    # syncs off, and one object is changed by hand.
+    ask two manual
+    for i in $(seq 1 20); do refresh compare normal; [ "$(field compare '{.status.sync.status}')" = Synced ] && break; sleep 3; done
+    [ "$(field compare '{.status.sync.status}')" = Synced ] && ok "compare: back at version two, in sync" || bad "compare: not in sync at version two: $(compared compare)"
+    kubectl -n conf-compare patch configmap compare-other --type=merge -p '{"data":{"same":"by-hand"}}' > /dev/null || bad "compare: cannot change compare-other"
+    sleep 3
+    refresh compare normal || bad "compare: Argo CD did not do the refresh in 90s"
+    sleep 3
+    out="$(field compare '{range .status.resources[?(@.status=="OutOfSync")]}{.kind}/{.name} {end}')"
+    [ "$out" = "ConfigMap/compare-other " ] && ok "compare: drift is found, in the changed object alone" || bad "compare: drift: want ConfigMap/compare-other alone, have: ${out:-none}; $(compared compare)"
+  fi
+
+  # What the API server does with no active grant: it looks for the grant before it reads the conditions, and a Deny binding then refuses.
+  # So these two are what was seen, and no check.
+  kubectl -n conf-compare label "clearancegrants.$domain" conformance "$domain/active-" --as="$as_agent" > /dev/null || bad "compare: cannot take the grant's label off"
+  sleep 5
+  refresh compare normal || true
+  sleep 5
+  seen "compare, no active grant any more: $(compared compare)"
+  kubectl create namespace conf-compare-first > /dev/null && kubectl label namespace conf-compare-first "$domain/protected=true" > /dev/null || bad "cannot make the second protected namespace"
+  server_side compare-first | kubectl apply -f - > /dev/null || bad "compare-first: cannot create the Application"
+  for i in $(seq 1 20); do [ -n "$(field compare-first '{.status.operationState.phase}{.status.conditions[0].type}')" ] && break; sleep 3; done
+  sleep 5
+  seen "compare-first, its first sync with no active grant: $(compared compare-first)"
+  seen "compare-first, the operation says: $(field compare-first '{.status.operationState.message}' | tr '\n' ' ' | cut -c1-400)"
+
+  kubectl -n "$ns_argo" delete application compare compare-first --timeout=60s > /dev/null 2>&1 || bad "cannot delete the Applications compare and compare-first"
+  kubectl delete -f "$work/admission.yaml" > /dev/null || bad "cannot remove the admission policy"
+}
+server_side_diff
 
 # Last: it empties the manifest cache of every Application. An ordinary refresh then renders again.
 step "clearance#801: an empty manifest cache and an ordinary refresh"

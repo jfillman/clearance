@@ -211,20 +211,20 @@ Secrets as `*_FILE`; everything else is the environment (the chart renders these
 
 ### Trust and extra volumes
 
-`slack.tls.caConfigMap` (with `slack.tls.caKey`, default `ca.crt`) sets `CLEARANCE_CA_FILE`: the CA that signed the core's and the api's certificates, trusted for slack's calls to the core and the api only (`docs/tls.md`). To give slack a file for some other purpose, use `slack.extraVolumes` and `slack.extraVolumeMounts`: they are rendered after the chart's own volumes and mounts, as `core.extraVolumes` and `api.extraVolumes` are, and by themselves change no trust. For example, a CA bundle for an https JWKS fetch, which only that fetch reads:
+`slack.tls.caConfigMap` (with `slack.tls.caKey`, default `ca.crt`) sets `CLEARANCE_CA_FILE`: the CA that signed the core's and the api's certificates, trusted for slack's calls to the core and the api only (`docs/tls.md`). To give slack a file for some other purpose, use `slack.extraVolumes` and `slack.extraVolumeMounts`: they are rendered after the chart's own volumes and mounts, as `core.extraVolumes` and `api.extraVolumes` are, and by themselves change no trust. For an identity provider behind a private CA, add its CA this way and name it in `SSL_CERT_FILE`:
 
 ```yaml
 slack:
   extraVolumes:
-    - name: jwks-ca
+    - name: idp-ca
       configMap: {name: idp-ca}
   extraVolumeMounts:
-    - {name: jwks-ca, mountPath: /etc/idp-ca, readOnly: true}
+    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
   extraEnv:
     - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
 ```
 
-The difference: `tls.caConfigMap` is the trust for the calls to the core and the api, and nothing else reads it; the extra volumes add a file only for the setting you point at it. Note that `SSL_CERT_FILE` replaces the system roots for the whole process, so a bundle set this way must also hold the roots slack needs for Slack's own endpoints.
+The whole process reads `SSL_CERT_FILE`, not one call only. The link pages need it for three calls to the provider: its discovery document, its token endpoint and its keys. The public roots stay trusted, because Go also reads the certificate directories, so the file needs to hold only the private CA. Do not set `SSL_CERT_DIR`: that takes the public roots away, and Slack's own endpoints need them. The drawback: this CA can then also vouch for every other server that slack checks against the system roots, Slack's included. [TLS](tls.md#an-identity-provider-behind-a-private-ca) has the same for the core, the api and the web UI.
 
 Slash commands: `/clearance link`, `status`, `dm on|off` (direct messages about changes waiting on you), `unlink`.
 

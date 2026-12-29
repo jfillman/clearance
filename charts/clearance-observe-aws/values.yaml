@@ -119,6 +119,9 @@ tls:
   caKey: ca.crt
 
 # Egress for the collector: DNS, the public AWS endpoints and the core/api. Off by default; turn it on with the CIDRs.
+# With the policy on, an empty list is refused, because a rule without addresses allows every address. [0.0.0.0/0] allows every
+# IPv4 address; add ::/0 for IPv6.
+# On Cilium an address never matches a pod of the cluster: use clearancePeers for a core in the cluster.
 #
 # clearanceCIDRs and clearancePorts open the rule to the core and the api. A NetworkPolicy is checked after a Service address
 # is translated to a pod address, so with the core in this cluster a Service ClusterIP never matches: clearanceCIDRs must
