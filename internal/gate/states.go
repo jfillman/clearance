@@ -95,11 +95,16 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 				}
 				live = running(last)
 			}
+			if !live {
+				if live = w.askUse(c); w.err != nil {
+					return
+				}
+			}
 		}
 		if live {
-			// The change its target runs stays live on its cluster until a successor applies (retireSuperseded): its token
-			// stays in the grant feed so its stamps stay valid, and is no clearance any more (Clearance serves none,
-			// CheckNonce refuses it).
+			// The change its target runs, or may run (askUse), stays live on its cluster until a successor applies
+			// (retireSuperseded): its token stays in the grant feed so its stamps stay valid, and is no clearance any more
+			// (Clearance serves none, CheckNonce refuses it).
 			w.touch(c.ID, c.Cluster)
 			return
 		}
@@ -112,8 +117,9 @@ func (w *writer) move(c *Change, to, why string, extra map[string]any) {
 func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 
 // retireSuperseded revokes the tokens of the superseded changes of by's app, environment and cluster that were kept
-// live because they were applied (move): by has now applied, so the objects they stamped are replaced, and their
-// stamps stop being valid. Recorded as deploy.revoke.
+// live because they were applied, or may have been (move): by has now applied, so the objects they stamped are replaced, and
+// their stamps stop being valid. Recorded as deploy.revoke. A change registered after by that waits for the agent's answer
+// stays: its sync can be the one that runs now, and by's outcome a late one.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -134,6 +140,16 @@ func (w *writer) retireSuperseded(by *Change) {
 		}
 		if old == nil || old.State != StateSuperseded || old.App != by.App || old.Env != by.Env || old.Cluster != by.Cluster {
 			continue
+		}
+		if old.CreatedAt.After(by.CreatedAt.Time) {
+			u, err := grantUse(w.ctx, w.tx, old.ID)
+			if err != nil {
+				w.err = err
+				return
+			}
+			if u != nil && !u.InUse {
+				continue
+			}
 		}
 		w.revoke(old, "successor "+by.ID+" applied", map[string]any{"by": by.Head})
 	}

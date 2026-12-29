@@ -1,0 +1,561 @@
+package gate_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/token"
+)
+
+// pushed registers the pushed commit digit, a second after the last one: cleared by policy for imageBump, held for secret.
+func (f *fixture) pushed(t *testing.T, digit string, objects any) *gate.Change {
+	t.Helper()
+	f.clock.advance(time.Second)
+	return f.register(t, "ci", change(map[string]any{"objects": objects, "pr": json.Number("0"), "head": strings.Repeat(digit, 40),
+		"treeDigest": treeOf(digit)}))
+}
+
+// says sends the agent's grant report and fails unless the core then asks for exactly want. A nil inUse is an agent that
+// does not answer.
+func (f *fixture) says(t *testing.T, inUse map[string]bool, want ...string) {
+	t.Helper()
+	asked, err := f.svc.GrantReport(f.ctx, "hangar-prod", inUse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(want)
+	slices.Sort(asked)
+	if !slices.Equal(asked, want) {
+		t.Fatalf("the core asks for %v, want %v", asked, want)
+	}
+}
+
+func (f *fixture) revokes(t *testing.T, id string) int {
+	t.Helper()
+	n := 0
+	for _, r := range f.records(t, "deploy.revoke") {
+		if ch, _ := r["change"].(map[string]any); ch["id"] == id {
+			n++
+		}
+	}
+	return n
+}
+
+// question is a fixture whose agent answers, with A cleared and then superseded by B, which holds for people.
+func question(t *testing.T) (f *fixture, ks token.KeySet, a, b *gate.Change) {
+	t.Helper()
+	f, ks = withTokens(t)
+	f.says(t, map[string]bool{})
+	a = f.pushed(t, "1", imageBump)
+	b = f.pushed(t, "2", secret)
+	if got := f.get(t, a.ID).State; got != "superseded" || b.State != "holding" {
+		t.Fatalf("A is %s, B is %s", got, b.State)
+	}
+	return f, ks, a, b
+}
+
+// B is registered while A is being applied, or before A's outcome has arrived. A keeps its grant while the core asks and after the
+// agent says that A is in use, and loses it once, when B is applied.
+func TestAVersionInUseKeepsItsGrantUntilItsSuccessorApplies(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.inFeed(t, ks, "B is held, A not answered for", a.ID)
+	f.says(t, map[string]bool{}, a.ID)
+	f.says(t, map[string]bool{a.ID: true})
+	f.says(t, map[string]bool{})
+	f.clock.advance(week + time.Hour)
+	f.refresh(t)
+	f.inFeed(t, ks, "a week on, B still held or expired", a.ID)
+	if n := f.revokes(t, a.ID); n != 0 {
+		t.Fatalf("%d revokes of a version in use", n)
+	}
+	c := f.pushed(t, "3", imageBump)
+	f.inFeed(t, ks, "C is cleared, not applied", a.ID, c.ID)
+	f.syncedTree(t, c.ID, treeOf("3"), false)
+	f.inFeed(t, ks, "C is applied", c.ID)
+	if n := f.revokes(t, a.ID); n != 1 {
+		t.Fatalf("%d revokes of A, want one", n)
+	}
+
+}
+
+// The same with B itself: people clear it and it is applied.
+func TestAVersionInUseEndsWhenTheHeldSuccessorIsClearedAndApplied(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		f, ks, a, b := question(t)
+		if answered {
+			f.says(t, map[string]bool{a.ID: true})
+		}
+		f.clearedBy(t, b.ID, "root", "erin")
+		f.inFeed(t, ks, "B is cleared", a.ID, b.ID)
+		f.syncedTree(t, b.ID, treeOf("2"), false)
+		f.inFeed(t, ks, "B is applied", b.ID)
+		if n := f.revokes(t, a.ID); n != 1 {
+			t.Fatalf("answered %t: %d revokes of A, want one", answered, n)
+		}
+	}
+}
+
+// Z ran and was reported. A is applied, B is registered, and only then A's outcome arrives: it is A's, and Z ends, not A.
+func TestALateOutcomeIsAttachedAndEndsTheOlderVersion(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("answered %t", answered), func(t *testing.T) {
+			f, ks := withTokens(t)
+			f.says(t, map[string]bool{})
+			z := f.pushed(t, "a", imageBump)
+			f.syncedTree(t, z.ID, treeOf("a"), false)
+			a := f.pushed(t, "1", imageBump)
+			f.pushed(t, "2", secret)
+			f.inFeed(t, ks, "B is held", a.ID, z.ID)
+			if answered {
+				f.says(t, map[string]bool{a.ID: true})
+			}
+			f.syncedTree(t, a.ID, treeOf("1"), false)
+			f.inFeed(t, ks, "A's outcome", a.ID)
+			r := f.records(t, "deploy.outcome")
+			if got := f.get(t, a.ID); r[len(r)-1]["unattached"] != nil || got.Outcome == nil || !got.Outcome.Applied || !got.Outcome.Matched {
+				t.Fatalf("the outcome is not A's: %v, %+v", r[len(r)-1]["unattached"], got.Outcome)
+			}
+			f.says(t, map[string]bool{}) // known now: nothing to ask
+			f.clock.advance(week + time.Hour)
+			f.refresh(t)
+			f.inFeed(t, ks, "past A's horizon", a.ID)
+			l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api")
+			if err != nil || l.ChangeID != a.ID || l.InTime == nil || !*l.InTime {
+				t.Fatalf("%+v %v", l, err)
+			}
+		})
+	}
+}
+
+// A late outcome of a sync that failed is A's too, and says nothing about whether A is in use.
+func TestALateFailedOutcomeLeavesTheQuestionOpen(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.synced(t, a.ID, false)
+	if got := f.get(t, a.ID); got.Outcome == nil || got.Outcome.Applied {
+		t.Fatalf("%+v", got.Outcome)
+	}
+	f.inFeed(t, ks, "a failed sync", a.ID)
+	f.says(t, map[string]bool{}, a.ID)
+}
+
+// The outcome of the version before A can arrive after B is registered, while A's sync runs. It takes nothing from A: the agent,
+// which looks later, says what becomes of A.
+func TestALateOutcomeOfAnOlderVersionLeavesTheQuestionOpen(t *testing.T) {
+	f, ks := withTokens(t)
+	f.says(t, map[string]bool{})
+	z := f.pushed(t, "a", imageBump)
+	a := f.pushed(t, "1", imageBump)
+	f.pushed(t, "2", secret)
+	f.inFeed(t, ks, "both wait for an answer", a.ID, z.ID)
+	f.syncedTree(t, z.ID, treeOf("a"), false)
+	f.inFeed(t, ks, "Z's outcome", a.ID, z.ID)
+	f.says(t, map[string]bool{}, a.ID)
+	f.syncedTree(t, a.ID, treeOf("1"), false)
+	f.inFeed(t, ks, "A's outcome", a.ID)
+}
+
+// An agent that says that A is not in use ends A's token, once.
+func TestAChangeNotInUseIsRevokedOnce(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.says(t, map[string]bool{}, a.ID)
+	f.says(t, map[string]bool{a.ID: false})
+	f.inFeed(t, ks, "not in use")
+	f.says(t, map[string]bool{a.ID: false})
+	f.says(t, map[string]bool{a.ID: true})
+	f.syncedTree(t, a.ID, treeOf("1"), false)
+	f.refresh(t)
+	f.inFeed(t, ks, "after later answers and a late outcome")
+	if n := f.revokes(t, a.ID); n != 1 || len(f.records(t, "deploy.revoke")) != 1 {
+		t.Fatalf("%d revokes of A, want one", n)
+	}
+	if f.get(t, a.ID).Outcome != nil {
+		t.Fatal("an outcome of a revoked change was attached")
+	}
+}
+
+// A second answer does not end a token that was answered for, and an answer for a change that is not asked for does nothing.
+func TestAnAnswerCountsOnlyForAnOpenQuestion(t *testing.T) {
+	f, ks, a, b := question(t)
+	f.says(t, map[string]bool{b.ID: true, "ch-nope": true}, a.ID)
+	if f.tokenLive(t, b.ID) {
+		t.Fatal("an answer gave a held change a token")
+	}
+	f.says(t, map[string]bool{a.ID: true})
+	f.says(t, map[string]bool{a.ID: false})
+	f.inFeed(t, ks, "answered true first", a.ID)
+	c := f.pushed(t, "3", imageBump) // cleared, never superseded
+	f.says(t, map[string]bool{c.ID: false})
+	f.inFeed(t, ks, "a cleared change", a.ID, c.ID)
+	asked, err := f.svc.GrantReport(f.ctx, "other-cluster", map[string]bool{a.ID: false})
+	if err != nil || len(asked) != 0 {
+		t.Fatal(asked, err)
+	}
+	f.inFeed(t, ks, "another cluster's agent", a.ID, c.ID)
+}
+
+// Whatever ended or never gave a token, no answer and no outcome makes one live.
+func TestNoAnswerGivesATokenBack(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, f *fixture) string
+	}{
+		{"denied", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", secret)
+			if _, err := f.svc.Deny(f.ctx, principals["erin"], a.ID, "no", ""); err != nil {
+				t.Fatal(err)
+			}
+			f.pushed(t, "2", secret)
+			return a.ID
+		}},
+		{"expired", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", secret)
+			f.clock.advance(week + time.Hour)
+			if _, err := f.svc.Expire(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.get(t, a.ID).State; got != "expired" {
+				t.Fatal(got)
+			}
+			f.pushed(t, "2", secret)
+			return a.ID
+		}},
+		{"superseded while held", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", secret)
+			f.pushed(t, "2", secret)
+			return a.ID
+		}},
+		{"an exception before the supersession", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", imageBump)
+			f.report(t, exceptionOf(f, "out-of-band", a.ID))
+			f.pushed(t, "2", secret)
+			return a.ID
+		}},
+		{"an exception while the question is open", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", imageBump)
+			f.pushed(t, "2", secret)
+			f.says(t, map[string]bool{}, a.ID)
+			f.report(t, exceptionOf(f, "out-of-band", a.ID))
+			if n := f.revokes(t, a.ID); n != 1 || f.get(t, a.ID).State != "superseded" {
+				t.Fatalf("%d revokes, %s", n, f.get(t, a.ID).State)
+			}
+			return a.ID
+		}},
+		{"lapsed", func(t *testing.T, f *fixture) string {
+			a := f.pushed(t, "1", imageBump)
+			f.clock.advance(week + time.Hour)
+			f.pushed(t, "2", secret)
+			return a.ID
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, ks := withTokens(t)
+			f.says(t, map[string]bool{})
+			id := c.setup(t, f)
+			for _, used := range []bool{true, false, true} {
+				if _, err := f.svc.GrantReport(f.ctx, "hangar-prod", map[string]bool{id: used}); err != nil {
+					t.Fatal(err)
+				}
+				f.syncedTree(t, id, treeOf("1"), false)
+				f.refresh(t)
+				if f.tokenLive(t, id) {
+					t.Fatalf("a token is live after the answer %t", used)
+				}
+			}
+			if _, err := f.st.Feed(f.ctx, "hangar-prod"); err == nil {
+				f.inFeed(t, ks, "after every answer")
+			}
+			if n := f.revokes(t, id); n > 1 {
+				t.Fatalf("%d revokes", n)
+			}
+		})
+	}
+}
+
+// After the answer "in use" an exception is recorded and the token stays, as for every superseded version that runs. A refused
+// attempt says nothing about the change, so it ends no open question either.
+func TestAnExceptionAfterTheAnswerLeavesTheToken(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.report(t, exceptionOf(f, "attempted-refused", a.ID))
+	f.inFeed(t, ks, "a refused attempt", a.ID)
+	f.says(t, map[string]bool{a.ID: true})
+	f.report(t, exceptionOf(f, "out-of-band", a.ID))
+	f.refresh(t)
+	f.inFeed(t, ks, "an exception of a version in use", a.ID)
+}
+
+// While the question is open, and after it, the token is no clearance.
+func TestAChangeAskedForIsNoClearance(t *testing.T) {
+	f, ks, a, _ := question(t)
+	check := func(when string) {
+		t.Helper()
+		if c, tk, err := f.svc.Clearance(f.ctx, a.ID); err != nil || tk != nil || c.State != "superseded" {
+			t.Fatalf("%s: the read serves %v, %v", when, tk, err)
+		}
+		if _, err := token.Verify(f.ctx, f.token(t, a.ID).Envelope, ks, token.Options{Issuer: "clearance-test", Now: f.clock.now, Nonces: f.svc}); err == nil {
+			t.Fatalf("%s: the nonce check takes the token", when)
+		}
+	}
+	check("open")
+	f.clock.advance(10 * time.Minute) // due: the read refreshes it first
+	check("open, due for a refresh")
+	f.says(t, map[string]bool{a.ID: true})
+	check("in use")
+}
+
+// An outcome that shows another tree ends a version that was answered for, whether it names no change or an unknown one, and
+// leaves a question that is open to the agent.
+func TestAnotherTreeEndsAVersionInUse(t *testing.T) {
+	for _, c := range []struct {
+		name, id, tree string
+		mixed, ends    bool
+	}{
+		{name: "another tree", tree: treeOf("other"), ends: true},
+		{name: "another tree, an unknown change", id: "ch-0000000000ab", tree: treeOf("other"), ends: true},
+		{name: "its own tree", tree: treeOf("1")},
+		{name: "mixed stamps", tree: treeOf("other"), mixed: true},
+		{name: "no stamp"},
+	} {
+		for _, answered := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, answered %t", c.name, answered), func(t *testing.T) {
+				f, ks, a, _ := question(t)
+				if answered {
+					f.says(t, map[string]bool{a.ID: true})
+				}
+				f.syncedTree(t, c.id, c.tree, c.mixed)
+				f.refresh(t)
+				if c.ends && answered {
+					f.inFeed(t, ks, "another tree")
+					if n := f.revokes(t, a.ID); n != 1 {
+						t.Fatalf("%d revokes", n)
+					}
+					return
+				}
+				f.inFeed(t, ks, "A stays", a.ID)
+			})
+		}
+	}
+}
+
+// A cluster whose agent does not answer is not asked: the token is revoked at once.
+func TestWithoutAnAnsweringAgentTheTokenIsRevokedAtOnce(t *testing.T) {
+	f, ks := withTokens(t)
+	f.says(t, nil)
+	a := f.pushed(t, "1", imageBump)
+	f.pushed(t, "2", secret)
+	f.inFeed(t, ks, "an agent that does not answer")
+	if n := f.revokes(t, a.ID); n != 1 {
+		t.Fatalf("%d revokes", n)
+	}
+}
+
+// An agent that was replaced by one that does not answer ends the open questions, and not what was answered.
+func TestAReportWithoutAnswersEndsTheOpenQuestions(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.says(t, map[string]bool{a.ID: true})
+	c := f.pushed(t, "3", imageBump)
+	f.pushed(t, "4", secret)
+	f.says(t, map[string]bool{}, c.ID)
+	f.says(t, nil)
+	f.inFeed(t, ks, "a report without in_use", a.ID)
+	if f.revokes(t, c.ID) != 1 || f.revokes(t, a.ID) != 0 {
+		t.Fatal("want one revoke of C and none of A")
+	}
+	d := f.pushed(t, "5", imageBump)
+	f.pushed(t, "6", secret)
+	if f.tokenLive(t, d.ID) {
+		t.Fatal("the core still asks")
+	}
+}
+
+// 15 minutes of reports without an answer end the token. Time in which nobody reports does not count, but for the first two
+// minutes of it.
+func TestAnAgentThatCannotAnswerHas15Minutes(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.says(t, map[string]bool{}, a.ID)
+	reports := func(d time.Duration) {
+		t.Helper()
+		for end := f.clock.now().Add(d); f.clock.now().Before(end); {
+			f.clock.advance(5 * time.Second)
+			f.says(t, map[string]bool{}, a.ID)
+		}
+	}
+	reports(7 * time.Minute)
+	for range 12 { // two hours of silence
+		f.clock.advance(10 * time.Minute)
+		f.refresh(t)
+	}
+	f.inFeed(t, ks, "nobody reported", a.ID)
+	f.says(t, map[string]bool{}, a.ID)
+	reports(5*time.Minute + 30*time.Second)
+	f.refresh(t)
+	f.inFeed(t, ks, "14 and a half minutes", a.ID)
+	f.clock.advance(30 * time.Second)
+	f.says(t, map[string]bool{})
+	f.inFeed(t, ks, "15 minutes")
+	if n := f.revokes(t, a.ID); n != 1 {
+		t.Fatalf("%d revokes", n)
+	}
+}
+
+// With no agent that reports, the token ends at the horizon it had before the supersession, and an answer after that is too late.
+func TestAnOpenQuestionEndsAtTheHorizonFromBefore(t *testing.T) {
+	f, ks := withTokens(t)
+	f.says(t, map[string]bool{})
+	a := f.pushed(t, "1", imageBump)
+	horizon := f.clock.now().Add(week)
+	f.clock.advance(3 * 24 * time.Hour)
+	f.refresh(t)
+	f.pushed(t, "2", secret)
+	for f.clock.now().Add(5 * time.Minute).Before(horizon) {
+		f.clock.advance(5 * time.Minute)
+		if _, _, err := f.svc.Refresh(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tk := f.token(t, a.ID)
+	if tk.RevokedAt != nil || !tk.ExpiresAt.After(f.clock.now()) || tk.ExpiresAt.After(horizon) {
+		t.Fatalf("just before the horizon %v: expires %v, revoked %v", horizon, tk.ExpiresAt, tk.RevokedAt)
+	}
+	f.clock.advance(6 * time.Minute)
+	f.says(t, map[string]bool{a.ID: true})
+	f.syncedTree(t, a.ID, treeOf("1"), false)
+	f.refresh(t)
+	f.inFeed(t, ks, "after the horizon")
+	if f.tokenLive(t, a.ID) || f.get(t, a.ID).Outcome != nil {
+		t.Fatal("A lives on after its horizon")
+	}
+}
+
+// A target has at most 16 open questions; a later change is revoked at once. Another application's are its own.
+func TestATargetHasALimitOfOpenQuestions(t *testing.T) {
+	f, ks := withTokens(t)
+	f.says(t, map[string]bool{})
+	var ids []string
+	for i := range gate.MaxOpenUses + 3 {
+		f.clock.advance(time.Second)
+		c := f.register(t, "ci", change(map[string]any{"objects": imageBump, "pr": json.Number("0"), "head": fmt.Sprintf("%040x", i+1), "treeDigest": treeOf(fmt.Sprint(i))}))
+		ids = append(ids, c.ID)
+	}
+	want := append(slices.Clone(ids[:gate.MaxOpenUses]), ids[len(ids)-1]) // the oldest 16, and the one that is cleared
+	f.inFeed(t, ks, "18 superseded", want...)
+	for _, id := range ids[gate.MaxOpenUses : len(ids)-1] {
+		if n := f.revokes(t, id); n != 1 {
+			t.Fatalf("%d revokes of a change over the limit", n)
+		}
+	}
+	other := func(digit string) *gate.Change {
+		f.clock.advance(time.Second)
+		return f.register(t, "ci", change(map[string]any{"objects": imageBump, "cluster": "hangar-prod", "env": "staging", "pr": json.Number("0"),
+			"head": strings.Repeat(digit, 40), "treeDigest": treeOf("s" + digit)}))
+	}
+	x := other("e")
+	other("f")
+	if !f.tokenLive(t, x.ID) {
+		t.Fatal("another target's questions count against this one")
+	}
+}
+
+// The mark is in the store: refreshes and a new core over the same store keep the token and the question.
+func TestAnOpenQuestionOutlivesRefreshesAndARestart(t *testing.T) {
+	f, ks, a, _ := question(t)
+	nonce := f.token(t, a.ID).Nonce
+	for range 2 {
+		f.clock.advance(10 * time.Minute)
+		f.refresh(t)
+		f.inFeed(t, ks, "refreshed", a.ID)
+	}
+	next := gate.NewService(f.svc.Config, f.st, f.clock.now)
+	next.Owners, next.Directory, next.Tools, next.Parse, next.Tokens = f.svc.Owners, f.svc.Directory, f.svc.Tools, f.svc.Parse, f.svc.Tokens
+	f.svc = next
+	f.clock.advance(20 * time.Minute) // the core was down for longer than a token lives
+	f.refresh(t)
+	f.inFeed(t, ks, "after a restart", a.ID)
+	if got := f.token(t, a.ID).Nonce; got != nonce {
+		t.Fatal("the refresh gave another nonce")
+	}
+	f.says(t, map[string]bool{}, a.ID)
+	f.says(t, map[string]bool{a.ID: true})
+	f.clock.advance(time.Hour)
+	f.refresh(t)
+	f.inFeed(t, ks, "in use", a.ID)
+}
+
+// earlier is a store as a core from before the question uses it: it knows nothing of the two tables.
+type earlier struct{ store.Store }
+
+type earlierTx struct{ store.Tx }
+
+func (s earlier) Atomic(ctx context.Context, fn func(store.Tx) error) error {
+	return s.Store.Atomic(ctx, func(tx store.Tx) error { return fn(earlierTx{tx}) })
+}
+
+func (earlierTx) GrantUse(context.Context, string) (store.GrantUse, error) {
+	return store.GrantUse{}, store.ErrNotFound
+}
+func (earlierTx) DeleteGrantUse(context.Context, string) error { return nil }
+
+// After a rollback the earlier core revokes the token at its refresh. The rows it leaves behind give nothing back when this
+// release starts again.
+func TestARollbackRevokesAndComingBackGivesNothingBack(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		f, ks, a, _ := question(t)
+		if answered {
+			f.says(t, map[string]bool{a.ID: true})
+		}
+		now := f.svc.Store
+		f.svc.Store = earlier{now}
+		f.clock.advance(10 * time.Minute)
+		f.refresh(t)
+		f.inFeed(t, ks, "the earlier core")
+		f.svc.Store = now
+		f.says(t, map[string]bool{a.ID: true})
+		f.syncedTree(t, a.ID, treeOf("1"), false)
+		f.refresh(t)
+		f.inFeed(t, ks, "back on this release")
+		if open, err := f.st.GrantUsesOpen(f.ctx, "hangar-prod"); err != nil || len(open) != 0 {
+			t.Fatal(open, err)
+		}
+	}
+}
+
+// writes counts the transactions.
+type writes struct {
+	store.Store
+	n int
+}
+
+func (s *writes) Atomic(ctx context.Context, fn func(store.Tx) error) error {
+	s.n++
+	return s.Store.Atomic(ctx, fn)
+}
+
+// A report writes nothing while no change waits for an answer and the agent is of the kind it was.
+func TestAReportWithNothingToAskWritesNothing(t *testing.T) {
+	f, _ := withTokens(t)
+	w := &writes{Store: f.svc.Store}
+	f.svc.Store = w
+	f.says(t, nil)
+	f.says(t, nil)
+	if w.n != 0 {
+		t.Fatalf("%d writes for an agent that never answered", w.n)
+	}
+	f.says(t, map[string]bool{})
+	if w.n != 1 {
+		t.Fatalf("%d writes for the first answer", w.n)
+	}
+	a := f.pushed(t, "1", imageBump)
+	f.syncedTree(t, a.ID, treeOf("1"), false)
+	n := w.n
+	f.says(t, map[string]bool{})
+	f.says(t, map[string]bool{"ch-nope": true})
+	if w.n != n {
+		t.Fatalf("%d writes for reports with nothing to ask", w.n-n)
+	}
+}

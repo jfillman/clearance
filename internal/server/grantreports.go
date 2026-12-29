@@ -23,6 +23,12 @@ import (
 // leaves it. It is kept in memory and is advisory: it writes no record, and a core that restarts answers `granted: false`
 // until the agent's next pass; the admission policy, not this flag, is what refuses an unlisted write.
 //
+// The same call asks about superseded changes (gate.GrantReport). When a new head replaces a version before the core knows that
+// it was applied, the core keeps that version's token and answers the report with `asked`, the change ids whose use it does not
+// know. The agent looks at the live objects and sends a second report with `in_use`. That part is not in memory: any core can take
+// the next report. An agent that answers such questions sends `in_use` in every report, empty when there is nothing to say; an
+// agent from before the question leaves it out, and the core then asks it nothing.
+//
 // Who may report is the provider's `protection` list ("<principal glob>=<cluster>"), as for PUT /v1/protection/{cluster}.
 
 // MaxGrantReportChanges bounds one report (a feed lists at most token.MaxFeedEntries tokens).
@@ -34,19 +40,24 @@ const maxPendingReads = 64
 // maxGrantReportBody is PUT /v1/grant-reports/{cluster}'s body cap.
 const maxGrantReportBody = 1 << 20
 
-// GrantReportRequest is PUT /v1/grant-reports/{cluster}'s body: the change ids the cluster's active grants list.
+// GrantReportRequest is PUT /v1/grant-reports/{cluster}'s body: the change ids the cluster's active grants list. InUse is, for
+// each change of the last answer's Asked that the agent could look up, whether live objects carry its tree. Present and empty is
+// an agent that answers and has nothing to say; absent (nil) is one that does not answer.
 type GrantReportRequest struct {
-	Changes []string `json:"changes" contract:"required"`
+	Changes []string        `json:"changes" contract:"required"`
+	InUse   map[string]bool `json:"in_use,omitempty"`
 }
 
 // GrantReportResult is what a report did, and what the agent should hurry for: Granted is how many of the reported
 // changes the core took (a change of another cluster, or not cleared, is not), Pending are this cluster's cleared
 // changes that no report lists yet, and Holding counts its changes held for people (one of them may clear at any time).
+// Asked are the superseded changes whose use the core does not know; absent when there is none.
 type GrantReportResult struct {
 	Cluster string   `json:"cluster"`
 	Granted int      `json:"granted"`
 	Pending []string `json:"pending"`
 	Holding int      `json:"holding"`
+	Asked   []string `json:"asked,omitempty"`
 }
 
 // grantReports is the newest report per cluster.
@@ -82,7 +93,10 @@ func init() {
 			"lists. The set replaces the cluster's earlier one. GET /v1/clearances/{id} answers granted: true for a change in " +
 			"it, which the PreSync wait Job waits for before it lets Argo CD sync. The answer lists the cluster's cleared " +
 			"changes not yet reported (pending) and how many are held for people (holding), so the agent can run its grant " +
-			"pass at once. Writes no record. Only a provider whose `protection` list pairs the caller's principal with this cluster.",
+			"pass at once. asked are superseded changes whose use the core does not know: the agent looks for their tree on the " +
+			"live objects and sends the report again with in_use, true or false for each. An agent that answers sends in_use in " +
+			"every report, empty when it has nothing to say; one that leaves it out is not asked. The report writes no record; a " +
+			"change that is not in use has its token revoked (deploy.revoke). Only a provider whose `protection` list pairs the caller's principal with this cluster.",
 		Request:   GrantReportRequest{},
 		Responses: append([]Response{{200, "what was taken, and what is still pending", GrantReportResult{}}}, errs(400, 401, 403, 404, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.reportGranted },
@@ -136,6 +150,17 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if len(body.InUse) > MaxGrantReportChanges {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("a report answers for at most %d changes", MaxGrantReportChanges))
+		return
+	}
+	// First, so that a change revoked by this report is not counted as granted below.
+	asked, err := s.opt.Gate.GrantReport(r.Context(), cluster, body.InUse)
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "grant report: the use of superseded changes could not be taken", "cluster", cluster, "error", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "the report could not be taken")
+		return
+	}
 	now := s.opt.Clock()
 	live, err := s.opt.Store.LiveTokens(r.Context(), cluster, now, token.MaxFeedEntries+1)
 	if err != nil {
@@ -188,7 +213,7 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slices.Sort(pending)
-	writeJSON(w, http.StatusOK, GrantReportResult{Cluster: cluster, Granted: len(taken), Pending: pending, Holding: holding})
+	writeJSON(w, http.StatusOK, GrantReportResult{Cluster: cluster, Granted: len(taken), Pending: pending, Holding: holding, Asked: asked})
 }
 
 // changeCleared says whether a stored change record is in state cleared.

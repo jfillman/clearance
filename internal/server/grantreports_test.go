@@ -130,3 +130,80 @@ func TestGrantReportFailsWhenAPendingChangeCannotBeRead(t *testing.T) {
 	g := &fixture{t: t, core: f.core, srv: ts}
 	g.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, map[string]any{"changes": []any{}}).want(t, 503, "could not be taken")
 }
+
+// A new head replaces a cleared change before the core knows that the change was applied: the answer asks for it (`asked`), and
+// the next report says (`in_use`). Only an agent that sends in_use, empty or not, is asked.
+func TestGrantReportAsksWhetherASupersededChangeIsInUse(t *testing.T) {
+	report := func(f *fixture, body string) []any {
+		t.Helper()
+		asked, _ := f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, body).want(t, 200, "").body["asked"].([]any)
+		return asked
+	}
+	// superseded clears a change and registers a new head after it. It returns the first change's id.
+	superseded := func(f *fixture) string {
+		t.Helper()
+		id := f.do("POST", "/v1/clearances", ci, registration(headSHA)).want(t, 200, "").body["id"].(string)
+		f.do("POST", "/v1/clearances/"+id+"/clear", "user:erin", nil).want(t, 200, "")
+		f.do("POST", "/v1/clearances", ci, registration(fmt.Sprintf("%040x", 7))).want(t, 200, "")
+		if a := f.do("GET", "/v1/clearances/"+id, ci, nil).want(t, 200, ""); a.body["state"] != "superseded" || a.body["token"] != nil {
+			t.Fatalf("the superseded change: %v", a.body)
+		}
+		return id
+	}
+	revokes := func(f *fixture, id string) (n int) {
+		for _, rec := range f.records() {
+			if ch, _ := rec["change"].(map[string]any); rec["tool"] == "deploy.revoke" && ch["id"] == id {
+				n++
+			}
+		}
+		return n
+	}
+	for name, c := range map[string]struct {
+		before  string // the report before the new head
+		asked   bool
+		answer  string // %s is the change id
+		revoked int
+	}{
+		"in use":                      {`{"changes": [], "in_use": {}}`, true, `{"changes": [], "in_use": {%q: true}}`, 0},
+		"not in use":                  {`{"changes": [], "in_use": {}}`, true, `{"changes": [], "in_use": {%q: false}}`, 1},
+		"the agent no longer answers": {`{"changes": [], "in_use": {}}`, true, `{"changes": [%q]}`, 1},
+		"null is not an answer":       {`{"changes": [], "in_use": {}}`, true, `{"changes": [%q], "in_use": null}`, 1},
+		"an agent that never answers": {`{"changes": []}`, false, `{"changes": [%q], "in_use": {}}`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := protectionFixture(t, "")
+			if got := report(f, c.before); got != nil {
+				t.Fatalf("asked with nothing superseded: %v", got)
+			}
+			id := superseded(f)
+			if c.asked {
+				if got := report(f, `{"changes": [], "in_use": {}}`); len(got) != 1 || got[0] != id {
+					t.Fatalf("asked %v, want %s", got, id)
+				}
+			}
+			r := f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, fmt.Sprintf(c.answer, id)).want(t, 200, "")
+			if r.body["asked"] != nil {
+				t.Errorf("asked after the answer: %v", r.body)
+			}
+			if r.body["granted"] != float64(0) {
+				t.Errorf("a revoked change was taken as granted: %v", r.body)
+			}
+			if n := revokes(f, id); n != c.revoked {
+				t.Errorf("%d revoke records, want %d", n, c.revoked)
+			}
+		})
+	}
+}
+
+func TestGrantReportChecksInUse(t *testing.T) {
+	f := protectionFixture(t, "")
+	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, `{"changes": [], "in_use": {"ch-1": "yes"}}`).want(t, 400, "bad request")
+	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, `{"changes": [], "in_use": []}`).want(t, 400, "bad request")
+	many := map[string]bool{}
+	for i := 0; i <= server.MaxGrantReportChanges; i++ {
+		many[fmt.Sprint(i)] = true
+	}
+	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, map[string]any{"changes": []any{}, "in_use": many}).want(t, 400, "answers for at most")
+	// The caller's cluster is checked before anything is taken from the answer.
+	f.do("PUT", "/v1/grant-reports/hangar-prod", agentDev, `{"changes": [], "in_use": {}}`).want(t, 403, "may not report grants")
+}
