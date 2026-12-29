@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 import yaml
@@ -1779,77 +1780,97 @@ def run_namespace(deny):
         else:
             raise RuntimeError("the policy never took effect: " + out)
 
-        for listed in ("not listed", "listed", "carried"):
-            for h in (H1, H2):
-                g = grant("g1", {"/ConfigMap/app-cm": H1})
-                if listed == "listed":
-                    g = grant("g1", {"/ConfigMap/app-cm": H1, "/Namespace/prot": h})
-                elif listed == "carried":
-                    g["spec"]["carried"] = [{"change": "ch-0", "tree": "e" * 64, "expiresAt": "2099-01-01T00:00:00Z",
-                                             "objects": {"/Namespace/prot": {"rendered": h, "changed": True}}}]
-                put_grant("prot", g)
-                for c in cases:
-                    if c["new"].get("annotations", {}).get(R, H1) != h:
-                        continue
-                    reset("prot", c["old"])
-                    want = not c["checked"] if listed == "not listed" else not c.get("stampRemoved")
-                    why = None if want else "takes the annotation" if c.get("stampRemoved") else "does not list /Namespace/prot at " + h
-                    check(f"{listed}: {c['name']}", want, update("prot", c["new"]), why)
+        def part(what, run_part):
+            """One part of the matrix. Each sets the state it needs, so one that cannot go on does not hide the next."""
+            try:
+                run_part()
+            except Exception:  # noqa: BLE001 - whatever it is, it is this part's failure
+                results.append(False)
+                print(f"FAIL [{mode}/namespace] {what} did not get to its end\n{traceback.format_exc()}--- last lines of apiserver.log ---\n{log_tail(k.dir / 'apiserver.log')}")
 
-        # The API server keeps the old spec on this kind of update, so the policy does not compare it.
-        put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
-        reset("prot", plain)
-        doc = ns("prot", plain)
-        doc["spec"] = {"finalizers": ["kubernetes", "example.com/more"]}
-        ok, out = sh(["replace", "--dry-run=server", "-o", "json", "-f", "-"], doc, ARGO)
-        kept = ok and "Warning:" not in out and json.loads(out)["spec"]["finalizers"] == ["kubernetes"]
-        check("a changed spec is not stored, and not refused", True, (kept, out))
+        def table():
+            for listed in ("not listed", "listed", "carried"):
+                for h in (H1, H2):
+                    g = grant("g1", {"/ConfigMap/app-cm": H1})
+                    if listed == "listed":
+                        g = grant("g1", {"/ConfigMap/app-cm": H1, "/Namespace/prot": h})
+                    elif listed == "carried":
+                        g["spec"]["carried"] = [{"change": "ch-0", "tree": "e" * 64, "expiresAt": "2099-01-01T00:00:00Z",
+                                                 "objects": {"/Namespace/prot": {"rendered": h, "changed": True}}}]
+                    put_grant("prot", g)
+                    for c in cases:
+                        if c["new"].get("annotations", {}).get(R, H1) != h:
+                            continue
+                        reset("prot", c["old"])
+                        want = not c["checked"] if listed == "not listed" else not c.get("stampRemoved")
+                        why = None if want else "takes the annotation" if c.get("stampRemoved") else "does not list /Namespace/prot at " + h
+                        check(f"{listed}: {c['name']}", want, update("prot", c["new"]), why)
 
-        # A migration's steps 1 and 2: the installer's file with the domain's four stamps added, as its comment says.
-        with_domain = load_policies(deny)
-        ignored = [v for d in with_domain if d["metadata"]["name"] == "clearance-protected-namespace" and d["kind"] == "ValidatingAdmissionPolicy"
-                   for v in d["spec"]["variables"] if v["name"] == "ignored"]
-        assert len(ignored) == 1, ignored
-        ignored[0]["expression"] = "[" + "".join(f"'clearance.example/{s}', " for s in ("rendered", "tree", "grant", "release")) + ignored[0]["expression"][1:]
-        reset("prot", domain_cases[0]["old"])
-        check("without the domain's stamps in the list, its tree counts as a change", False, update("prot", domain_cases[0]["new"]), "does not list /Namespace/prot")
-        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": with_domain})
-        for _ in range(60):  # until the new list takes effect
-            ok, out = update("prot", domain_cases[0]["new"])
-            if ok and "Warning:" not in out:
-                break
-            time.sleep(1)
-        for c in domain_cases:
-            reset("prot", c["old"])
-            check(f"with the domain's stamps in the list: {c['name']}", not c["checked"], update("prot", c["new"]))
+        def spec():
+            # The API server keeps the old spec on this kind of update, so the policy does not compare it.
+            put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
+            reset("prot", plain)
+            doc = ns("prot", plain)
+            doc["spec"] = {"finalizers": ["kubernetes", "example.com/more"]}
+            ok, out = sh(["replace", "--dry-run=server", "-o", "json", "-f", "-"], doc, ARGO)
+            kept = ok and "Warning:" not in out and json.loads(out)["spec"]["finalizers"] == ["kubernetes"]
+            check("a changed spec is not stored, and not refused", True, (kept, out))
 
-        put_grant("prot", grant("g1", {"/Namespace/prot": H3}))
-        reset("prot", plain)
-        check("listed at another hash: a label changes", False, update("prot", changed), "does not list /Namespace/prot at " + H1)
-        check("the administrator changes the same label", True, update("prot", changed, who=None))
-        check("another service account changes it", True, update("prot", changed, who=OTHER))
-        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":false}}'], who=AGENT)
-        time.sleep(1.5)
-        check("a grant that is not valid", False, update("prot", changed), "is not valid")
-        check("a grant that is not valid, nothing changes", True, update("prot", plain))
-        check("no active grant: Argo CD's change is allowed", True, update("bare", changed))
-        check("no active grant: the administrator's change is allowed", True, update("bare", changed, who=None))
-        check("a namespace that is not protected", True, update("open", changed, protected=False))
+        def domain():
+            # A migration's steps 1 and 2: the installer's file with the domain's four stamps added, as its comment says.
+            with_domain = load_policies(deny)
+            ignored = [v for d in with_domain if d["metadata"]["name"] == "clearance-protected-namespace" and d["kind"] == "ValidatingAdmissionPolicy"
+                       for v in d["spec"]["variables"] if v["name"] == "ignored"]
+            assert len(ignored) == 1, ignored
+            ignored[0]["expression"] = "[" + "".join(f"'clearance.example/{s}', " for s in ("rendered", "tree", "grant", "release")) + ignored[0]["expression"][1:]
+            put_grant("prot", grant("g1", {"/ConfigMap/app-cm": H1}))
+            reset("prot", domain_cases[0]["old"])
+            check("without the domain's stamps in the list, its tree counts as a change", False, update("prot", domain_cases[0]["new"]), "does not list /Namespace/prot")
+            need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": with_domain})
+            for _ in range(60):  # until the new list takes effect
+                ok, out = update("prot", domain_cases[0]["new"])
+                if ok and "Warning:" not in out:
+                    break
+                time.sleep(1)
+            for c in domain_cases:
+                reset("prot", c["old"])
+                check(f"with the domain's stamps in the list: {c['name']}", not c["checked"], update("prot", c["new"]))
 
-        # Near the limits: 256 KiB of annotations in all, and many labels. An expression over its cost limit would refuse the write.
-        many = {f"example.com/a{i}": "v" * 90 for i in range(1500)}
-        many["blob"] = "x" * 60000
-        many[R] = H1
-        big = {"annotations": many, "labels": {f"example.com/l{i}": "v" * 60 for i in range(500)}}
-        put_grant("big", grant("g1", {"/ConfigMap/app-cm": H1}))
-        reset("big", big)
-        moved = json.loads(json.dumps(big))
-        moved["annotations"]["clearance.hangar.io/tree"] = "t2"
-        check("a large Namespace, nothing real changes", True, update("big", moved))
-        moved["annotations"]["example.com/a1499"] = "w"
-        check("a large Namespace, one annotation changes", False, update("big", moved), "does not list /Namespace/big")
-        put_grant("big", grant("g1", {"/Namespace/big": H1}))
-        check("a large Namespace, one annotation changes, listed", True, update("big", moved))
+        def who():
+            put_grant("prot", grant("g1", {"/Namespace/prot": H3}))
+            reset("prot", plain)
+            check("listed at another hash: a label changes", False, update("prot", changed), "does not list /Namespace/prot at " + H1)
+            check("the administrator changes the same label", True, update("prot", changed, who=None))
+            check("another service account changes it", True, update("prot", changed, who=OTHER))
+            need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":false}}'], who=AGENT)
+            time.sleep(1.5)
+            check("a grant that is not valid", False, update("prot", changed), "is not valid")
+            check("a grant that is not valid, nothing changes", True, update("prot", plain))
+            check("no active grant: Argo CD's change is allowed", True, update("bare", changed))
+            check("no active grant: the administrator's change is allowed", True, update("bare", changed, who=None))
+            check("a namespace that is not protected", True, update("open", changed, protected=False))
+
+        def large():
+            # Near the limits: 256 KiB of annotations in all, and many labels. An expression over its cost limit would refuse the write.
+            many = {f"example.com/a{i}": "v" * 90 for i in range(1500)}
+            many["blob"] = "x" * 60000
+            many[R] = H1
+            big = {"annotations": many, "labels": {f"example.com/l{i}": "v" * 60 for i in range(500)}}
+            put_grant("big", grant("g1", {"/ConfigMap/app-cm": H1}))
+            reset("big", big)
+            moved = json.loads(json.dumps(big))
+            moved["annotations"]["clearance.hangar.io/tree"] = "t2"
+            check("a large Namespace, nothing real changes", True, update("big", moved))
+            moved["annotations"]["example.com/a1499"] = "w"
+            check("a large Namespace, one annotation changes", False, update("big", moved), "does not list /Namespace/big")
+            put_grant("big", grant("g1", {"/Namespace/big": H1}))
+            check("a large Namespace, one annotation changes, listed", True, update("big", moved))
+
+        part("the table of cases", table)
+        part("a changed spec", spec)
+        part("who is matched, and no valid grant", who)
+        part("a large Namespace", large)
+        part("a migration to a product domain", domain)  # last: it changes the policy
     results.append(not cel_errors)
     print(("PASS " if not cel_errors else "FAIL ") + f"[{mode}/namespace] no CEL evaluation error" + ("" if not cel_errors else "\n     " + cel_errors[0][:400]))
     return results
@@ -1862,7 +1883,14 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False) + run_additional(deny=True) + run_additional(deny=False) + run_namespace(deny=True) + run_namespace(deny=False)
+    results = []
+    for group in (run, run_platform, run_status, run_previous_image, run_previous_url, run_bypass, run_additional, run_namespace):
+        for deny in (True, False):
+            try:
+                results += group(deny)
+            except Exception:  # noqa: BLE001 - a group that stops is a failure of its own, and the next ones still run
+                results.append(False)
+                print(f"FAIL {group.__name__}({'Deny' if deny else 'Warn'}) did not get to its end\n{traceback.format_exc()}")
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 
