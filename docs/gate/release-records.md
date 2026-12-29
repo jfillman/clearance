@@ -196,7 +196,8 @@ let them expire on their own `exp`):
 3. `feed.Match(tokens)`: the tokens beside it are exactly the entries, each the issuance named
    (`ErrFeedIncomplete` otherwise).
 4. Each token: `token.Verify` with `Expect{Cluster}` (signature, expiry, binding). No nonce check is needed: the
-   feed is the revocation list.
+   feed is the revocation list. An entry can be a replaced change: the version that still runs, or one that
+   [may be in use](exceptions.md#the-state-machine). Its objects may be live, but it is no clearance to deploy.
 5. Then create or update a ClearanceGrant per entry, delete the grants no entry names, and remember `seq`.
 
 A reader that persists its `MinSeq` survives restarts; one that does not accepts any fresh feed after a restart,

@@ -100,7 +100,7 @@ This is the deployment boundary's outage policy. The runtime gateway's (R-3: fai
 | `holding` | `superseded` | a new head registers (same PR; for a push, same app, env and cluster) | none |
 | `holding` | `degraded` | a provider reports it let the change land during an outage (`deploy.degraded`, `allow`) | none |
 | `holding` | `exception` | a `deploy.exception` names it | none |
-| `cleared` | `superseded` | a new head registers | **revoked** (`deploy.revoke`), unless the change was applied (below) |
+| `cleared` | `superseded` | a new head registers | **revoked** (`deploy.revoke`), unless the change was applied or may be in use (below) |
 | `cleared` | `exception` | a `deploy.exception` names it (drift, a digest mismatch, out of band) | **revoked** (`deploy.revoke` "token revoked: exception: <kind>") |
 
 `denied`, `expired`, `superseded`, `degraded` and `exception` are final: nothing moves a change out of them, and a new
@@ -119,8 +119,29 @@ yet: it stays in the signed grant feed, re-issued like any live token and past t
 `deploy.exception` for live objects while the newer head still holds. When a later change for the same app,
 environment and cluster records an applied `deploy.outcome`, the older change's token is revoked (`deploy.revoke`,
 "successor <id> applied") and its stamps stop being valid. A change superseded without an applied outcome is revoked
-at once, as before. Everything that reads the feed's grants (the Argo CD agent, the observe-k8s collector's
+at once, unless it may be in use (next). Everything that reads the feed's grants (the Argo CD agent, the observe-k8s collector's
 `ClearanceGrant` lookups) follows this with no change of its own: the feed's shape and signature are unchanged.
+
+**A change that may be in use is asked about.** A new head can be registered while Argo CD still applies the version before it, or
+before that version's outcome has arrived. The core then does not know whether that version runs. If it revoked the token at
+once, the running version would lose its grant. So from 0.82.0 it keeps the token and asks the cluster's Argo CD agent, in the
+answer to its [grant report](argo-agent.md#is-a-replaced-version-in-use). The state is `superseded` at once, and as above the token
+is no clearance any more: the read serves none and the nonce check refuses it. What ends the question:
+
+| What happens | The token |
+| --- | --- |
+| The agent finds live objects of that version | stays, by the rules of a replaced version that runs: until a later change is applied, or an outcome shows another tree |
+| The agent finds none | **revoked** ("not in use on the cluster") |
+| The version's applied outcome arrives | stays, by the same rules: the outcome is attached although the change is superseded |
+| A later change is applied | **revoked** ("successor <id> applied") |
+| A `deploy.exception` names the change (`attempted-refused` excepted) | **revoked** ("exception: <kind>"). Once the agent has said that the version is in use, the exception is recorded and the token stays |
+| The agent reports for 15 minutes and gives no answer | **revoked**. Time in which no agent reports does not count |
+| The agent is replaced by one that does not answer | **revoked** at its first report |
+| The change's horizon from before it was superseded passes | lapses |
+
+The core asks only when the change was cleared and its token still lives, and only for a cluster whose agent sends `in_use` in its
+reports (0.82.0 or later). At most 16 changes of one app, environment and cluster can wait for an answer. In every other case the token
+is revoked at once. A revocation is final: no answer and no outcome brings a token back.
 
 Two behaviour changes from C-1, both to keep the token consistent with the state: a new head now moves a **cleared**
 older head to `superseded` (it stayed `cleared` with a revoked token), so a GitHub deployment of the old head is
