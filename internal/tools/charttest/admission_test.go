@@ -84,7 +84,7 @@ func TestAdmissionPolicyFileIsTheChartsRender(t *testing.T) {
 	}
 }
 
-// A dry run is let through by the rules that look at what Argo CD writes, and by those only: each copy of the two policies and
+// A dry run is let through by the rules that look at what Argo CD writes, and by those only: each copy of the three policies and
 // each entry of the webhook has the condition, under every prefix. A dry run of a grant is refused like the write itself.
 // In steps 1 and 2 of a move to a domain the chart renders the webhook alone; the policies are crd.Policy's (its own test).
 func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
@@ -114,8 +114,8 @@ func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
 	for name, c := range map[string]struct {
 		args                   []string
 		argocd, writers, hooks int
-	}{"the legacy names": {nil, 2, 1, 1}, "step 1": {domain("1", "false"), 0, 0, 2}, "step 2": {domain("2", "false"), 0, 0, 2},
-		"step 3": {domain("3", "true"), 2, 1, 2}} {
+	}{"the legacy names": {nil, 3, 1, 1}, "step 1": {domain("1", "false"), 0, 0, 2}, "step 2": {domain("2", "false"), 0, 0, 2},
+		"step 3": {domain("3", "true"), 3, 1, 2}} {
 		t.Run(name, func(t *testing.T) {
 			docs := agentDocs(t, append(append([]string{"-f", admissionValues}, geOn...), c.args...)...)
 			argocd, writers := 0, 0
@@ -143,7 +143,8 @@ func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
 				}
 				conds, _ := get(d, "spec", "matchConditions").([]any)
 				switch {
-				case strings.HasPrefix(policy, "clearance-protected-writes"), strings.HasPrefix(policy, "clearance-argocd-limits"):
+				case strings.HasPrefix(policy, "clearance-protected-writes"), strings.HasPrefix(policy, "clearance-protected-namespace"),
+					strings.HasPrefix(policy, "clearance-argocd-limits"):
 					argocd++
 					check(policy, conds)
 				case strings.HasPrefix(policy, "clearance-grant-writer"):
