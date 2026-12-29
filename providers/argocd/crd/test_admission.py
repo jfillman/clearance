@@ -1754,6 +1754,7 @@ def run_namespace(deny):
             """g as the only grant of namespace name, valid."""
             need(["delete", "clearancegrant", "--all", "-n", name], who=AGENT)
             if g:
+                g["metadata"]["namespace"] = name
                 need(["create", "-f", "-"], g, AGENT)
                 need(["patch", "clearancegrant", g["metadata"]["name"], "-n", name, "--subresource=status", "--type=merge", "-p",
                       '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
