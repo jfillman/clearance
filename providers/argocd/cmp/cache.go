@@ -19,7 +19,7 @@ type CacheEntry struct {
 	Outage    string    `json:"outage"` // allow-and-record or hold: what to do with this tree while the core is unreachable
 	Tree      string    `json:"tree"`
 	CachedAt  time.Time `json:"cachedAt"`
-	ExpiresAt time.Time `json:"expiresAt"` // the clearance's own expiry, and its token's when one is required: never served after it
+	ExpiresAt time.Time `json:"expiresAt"` // never served after it: the clearance's own expiry, and its token's when one is required (trust.go, ask)
 	// Token is the clearance token (its DSSE envelope) and Keys the JWKS of the keys it names, when the plugin requires a
 	// token (trust.go): checked again on every use, so an entry somebody wrote into the directory is not believed.
 	Token json.RawMessage `json:"token,omitempty"`

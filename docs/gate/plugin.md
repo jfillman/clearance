@@ -79,10 +79,12 @@ kustomize's exit status, a refusal of a path or source, a tree that cannot be ha
 plugin's. The class matters for one thing beyond the message: only a fault or a dependency may fall back to the
 last-known-good render, below.
 
-The outage policy is C-6's: while the core is unreachable a tree that was cleared (within its own expiry) and whose
+The outage policy is C-6's: while the core is unreachable a tree that was cleared (within its own expiry; see below for the version that runs longer than that) and whose
 tier's action is `allow-and-record` is served from the cache, at tiers 0 and 1 only and for at most 24 hours after the core
 last confirmed it; anything else holds, because an unknown tier is never allowed. With a
-[trusted key](trust-model.md#argo-cd-the-plugin-the-wait-job-and-the-agent) it is served only while its clearance token is valid. **Not built:** posting the `deploy.degraded` record for what was let through during an outage (the plugin
+[trusted key](trust-model.md#argo-cd-the-plugin-the-wait-job-and-the-agent) it is served only while its clearance token is valid. The version that runs stays cleared after its own expiry (7 days by default).
+From then on its token alone ends the time it may be served; without a trusted key that time is one `CLEARANCE_CMP_CACHE_TTL`, because nothing signed
+says how long it may be, so such an application is held soon after an outage begins. **Not built:** posting the `deploy.degraded` record for what was let through during an outage (the plugin
 keeps no outbox).
 
 The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches it against the namespace's

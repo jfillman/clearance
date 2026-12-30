@@ -68,7 +68,14 @@ func ask(ctx context.Context, d Deps, cfg Config, root string, req *client.Chang
 	}
 	a.Entry = CacheEntry{ID: ch.ID, Tier: ch.Tier, Outage: ch.Outage, Tree: root, CachedAt: now, ExpiresAt: now.Add(cfg.CacheTTL), Held: heldClearOf(&ch.Change)}
 	if exp, err := time.Parse(time.RFC3339Nano, ch.ExpiresAt); err == nil && !exp.IsZero() {
-		a.Entry.ExpiresAt = exp
+		switch {
+		case now.Before(exp):
+			a.Entry.ExpiresAt = exp
+		case cfg.Trust.Require:
+			// The version that runs, longer than its hold was good for: the core still says cleared, and its own expiry is over. The
+			// token, which the core issues again only while the change counts, is the end of the entry (verify, below).
+			a.Entry.ExpiresAt = now.Add(maxRemembered)
+		} // Without a token nothing signed says how long it may be served: one CacheTTL, as set above.
 	}
 	if !cfg.Trust.Require {
 		return a, nil

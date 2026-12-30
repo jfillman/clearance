@@ -59,7 +59,7 @@ type renderEntry struct {
 	Outage    string                `json:"outage"`
 	Tree      string                `json:"tree"`
 	CachedAt  time.Time             `json:"cachedAt"`  // when the core last said cleared
-	ExpiresAt time.Time             `json:"expiresAt"` // the clearance's own expiry
+	ExpiresAt time.Time             `json:"expiresAt"` // as CacheEntry.ExpiresAt
 	StreamSum string                `json:"streamSha256"`
 	Stream    []byte                `json:"stream"`
 	// Held is set when the change was held before it was cleared (heldclear.go). The wait Job itself is never in Stream.
