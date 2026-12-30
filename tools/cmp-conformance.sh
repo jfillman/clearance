@@ -1133,7 +1133,9 @@ kubectl delete namespace conf-heal-flush --timeout=90s > /dev/null 2>&1 && ok "h
 # The control: with the setting off the same sync does not wait. If this ever fails, Argo CD has changed and the parts above prove nothing.
 step "the control: the same with CLEARANCE_WAIT_SYNC_JOB=off"
 set_plugin CLEARANCE_WAIT_SYNC_JOB=off
-self_heal heal-off; move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
+# Self-heal goes on last: Argo CD can have a render in its cache from before the setting, with another wait Job, and would sync that one.
+move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
+self_heal heal-off
 end=$((SECONDS + 120))
 while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
 [ "$(version heal-off)" = two ] && unapproved heal-off && ok "heal-off: without the ordinary Job, self-heal applies a held version" || bad "heal-off: version two was not applied in 120s: the control shows nothing"

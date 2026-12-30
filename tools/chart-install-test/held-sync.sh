@@ -384,7 +384,7 @@ open(dst, "w").write(out)
 PY
 chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${CMP_CHART_CACHE:-$work/argocd-chart}") || die "cannot fetch the argo-cd chart"
 argocd=(argocd "$chart" -n argocd -f "$work/argocd-values.yaml" --set dex.enabled=false --set notifications.enabled=false --set "global.image.tag=$ARGOCD_VERSION")
-images=$(helm template "${argocd[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u | grep -vxF "$CMP_IMAGE")
+images=$(helm template "${argocd[@]}" | tr -d "\"'" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$CMP_IMAGE")
 [ -n "$images" ] || die "no image in the argo-cd chart"
 for i in $images; do node_image_as "$i" || die "cannot pull $i"; done
 helm install "${argocd[@]}" --wait --timeout 8m > /dev/null || die "Argo CD was not installed"
