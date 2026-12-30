@@ -653,6 +653,62 @@ func TestChangesListFiltersPagingAndFormats(t *testing.T) {
 	}
 }
 
+func TestChangesListAllStopsAtLimit(t *testing.T) {
+	makeItems := func(n int) []any {
+		items := make([]any, 0, n)
+		for i := 0; i < n; i++ {
+			items = append(items, map[string]any{
+				"id": fmt.Sprintf("c-%d", i), "app": "gate-api", "env": "prod", "tier": 0,
+				"state": "holding", "proposer": "user:alice", "updated_at": "2026-11-01T10:00:00+00:00",
+			})
+		}
+		return items
+	}
+
+	t.Run("more than limit warns to stderr", func(t *testing.T) {
+		_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances": func(w http.ResponseWriter, r *http.Request) {
+			jsonAnswer(w, 200, map[string]any{"items": makeItems(2001), "next": "cursor-more"})
+		}})
+		h := newHarness(t, api)
+		code, out, errw := h.run((*Env).ChangesList, "--all", "-o", "json")
+		if code != 0 {
+			t.Fatalf("%d %s", code, errw)
+		}
+		if !strings.Contains(out, `"c-0"`) || !strings.Contains(out, `"c-2000"`) {
+			t.Fatalf("stdout missing items: len=%d", len(out))
+		}
+		if strings.Contains(out, "stopped at 2000") {
+			t.Errorf("warning leaked to stdout: %s", out)
+		}
+		if !strings.Contains(errw, "stopped at 2000 items") || !strings.Contains(errw, "there is more") {
+			t.Errorf("missing warning: %q", errw)
+		}
+		if !strings.Contains(errw, "--since") {
+			t.Errorf("warning does not name a flag this command has: %q", errw)
+		}
+		if strings.Contains(errw, "--until") {
+			t.Errorf("warning names a flag changes list does not have: %q", errw)
+		}
+	})
+
+	t.Run("exactly at limit with nothing after says nothing", func(t *testing.T) {
+		_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances": func(w http.ResponseWriter, r *http.Request) {
+			jsonAnswer(w, 200, map[string]any{"items": makeItems(2000), "next": nil})
+		}})
+		h := newHarness(t, api)
+		code, out, errw := h.run((*Env).ChangesList, "--all", "-o", "json")
+		if code != 0 {
+			t.Fatalf("%d %s", code, errw)
+		}
+		if !strings.Contains(out, `"c-1999"`) {
+			t.Fatalf("stdout missing last item")
+		}
+		if errw != "" {
+			t.Errorf("unexpected stderr: %q", errw)
+		}
+	})
+}
+
 func TestChangesShow(t *testing.T) {
 	f, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances/c-1": ok(change1), "/v1/clearances/nope": status(404, "no such change")})
 	h := newHarness(t, api)
