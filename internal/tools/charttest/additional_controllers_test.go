@@ -13,7 +13,7 @@ import (
 )
 
 // CF-46: argocd.additionalApplicationControllers. Every entry is matched by clearance-argocd-limits; one with
-// requireGrant: true also by clearance-protected-writes and the grant-expiry webhook, and by nothing else.
+// requireGrant: true also by clearance-protected-writes, clearance-protected-namespace and the grant-expiry webhook, and by nothing else.
 
 const (
 	gatedUser   = "system:serviceaccount:argocd-apps:argocd-application-controller"
@@ -75,7 +75,8 @@ func TestAdditionalControllersLandInTheNamedPolicies(t *testing.T) {
 				}
 				return e
 			}
-			exprs := map[string]string{"clearance-protected-writes": cond("clearance-protected-writes"), "clearance-argocd-limits": cond("clearance-argocd-limits")}
+			exprs := map[string]string{"clearance-protected-writes": cond("clearance-protected-writes"), "clearance-argocd-limits": cond("clearance-argocd-limits"),
+				"clearance-protected-namespace": cond("clearance-protected-namespace")}
 			hooks, _ := docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"]["webhooks"].([]any)
 			if len(hooks) != c.hooks {
 				t.Fatalf("%d webhooks, want %d", len(hooks), c.hooks)
@@ -142,7 +143,7 @@ func TestNoAdditionalControllersIsTodaysRender(t *testing.T) {
 	if err != nil || unset != empty {
 		t.Fatalf("an empty list changes the render: %v", err)
 	}
-	if strings.Contains(unset, "additionalApplicationControllers") || strings.Count(unset, "request.userInfo.username == '"+gatedUser+"'") != 3 {
+	if strings.Contains(unset, "additionalApplicationControllers") || strings.Count(unset, "request.userInfo.username == '"+gatedUser+"'") != 4 {
 		t.Fatal("the render without entries is not the single-controller form")
 	}
 	file, err := os.ReadFile(admissionFile)

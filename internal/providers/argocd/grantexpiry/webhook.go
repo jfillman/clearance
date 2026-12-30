@@ -138,7 +138,8 @@ type request struct {
 	UserInfo    *struct {
 		Username string `json:"username"`
 	} `json:"userInfo,omitempty"`
-	Object json.RawMessage `json:"object,omitempty"`
+	Object    json.RawMessage `json:"object,omitempty"`
+	OldObject json.RawMessage `json:"oldObject,omitempty"` // read only for a Namespace
 }
 
 type gvr struct {
@@ -162,13 +163,13 @@ type status struct {
 }
 
 // inScope mirrors the configuration's matchConditions (and the policy's): a named Argo CD controller, a main resource
-// (no subresource), CREATE or UPDATE of a namespaced object, not an excluded resource. The API server calls the webhook
+// (no subresource), CREATE or UPDATE of a namespaced object, not an excluded resource, or UPDATE of a Namespace. The API server calls the webhook
 // only for these; a request outside them is allowed without a decision.
 func (h *Handler) inScope(r *request) bool {
 	if r.UserInfo == nil || !slices.Contains(h.cfg.ArgoCDUsers, r.UserInfo.Username) || r.SubResource != "" || r.Namespace == "" {
 		return false
 	}
-	if r.Operation != "CREATE" && r.Operation != "UPDATE" {
+	if r.Operation != "CREATE" && r.Operation != "UPDATE" || r.isNamespace() && r.Operation != "UPDATE" {
 		return false
 	}
 	if r.Resource != nil {
@@ -209,7 +210,9 @@ func (h *Handler) Review(r *request) *response {
 		Spec json.RawMessage `json:"spec"`
 		agent.RawContent
 	}
-	if err := json.Unmarshal(r.Object, &obj); err != nil || len(r.Object) == 0 {
+	if r.isNamespace() {
+		v = h.reviewNamespace(r)
+	} else if err := json.Unmarshal(r.Object, &obj); err != nil || len(r.Object) == 0 {
 		v = Verdict{Reason: "the request carries no readable object"}
 	} else if grants, ok := h.lookup.Active(r.Namespace); !ok {
 		v = Verdict{Reason: "the grant cache is not synced with the API server"}

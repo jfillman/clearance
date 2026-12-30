@@ -212,6 +212,12 @@ hooks. For them a held render also has the wait as an ordinary Job. [What it doe
 **It is not a control.** The two Jobs make the sync readable and keep Argo CD from applying while a person is deciding, but a sync can
 leave them out ([when](second-wait-job.md#what-still-does-not-wait)). Admission is what refuses: every object that the namespace's grant does not list.
 
+**The application's own Namespace does not wait.** Argo CD applies it before the Job. In a protected namespace with the policies in
+Deny, a sync that changes a label or an annotation of the Namespace is refused until the change is cleared, so that first sync fails, and Argo CD's
+retry applies everything after the clear. With `retry.limit: 0`, or for a sync started by hand, start the sync again. While the policies only
+warn (`gate.enforce: false`), the change to the Namespace is live before the approval, and it stays after a deny
+([the policy and its limits](argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
+
 ### Rolling out a plugin release
 
 Every Application that names `plugin.name: clearance` goes through one sidecar, so one bad `clearance-cmp` release stops

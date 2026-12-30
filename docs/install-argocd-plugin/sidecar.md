@@ -56,7 +56,8 @@ turn enforcement on.
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>` of Argo CD's application controller, for example
 `openshift-gitops/openshift-gitops-argocd-application-controller` on OpenShift GitOps). It renders in Warn; `gate.enforce:
 true` makes it Deny once the grant-expiry webhook enforces ([gate.md](../gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
-No separate installer step renders the policy.
+No separate installer step renders the policy. In Warn, a change to the application's own Namespace goes live before its approval, because
+Argo CD applies the Namespace before the wait Job; Deny refuses it until the change is cleared.
 
 **Server-side diff.** Argo CD can compare an application with a dry run of a server-side apply. It does so when the controller's setting
 or the annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true` asks for it, and from Argo CD 3.6 also for every application
@@ -107,7 +108,7 @@ kubectl get pods -A -l app.kubernetes.io/name=argocd-application-controller \
 | Entry | Refused (`gate.enforce: true`), or admitted with a warning (`false`) |
 | --- | --- |
 | every entry | Deleting a protected Namespace or taking the protected label off it; in a protected namespace, a write to any subresource (`scale`, `status`), to Endpoints or to EndpointSlices (`clearance-argocd-limits`) |
-| `requireGrant: true` | Also every create and update in a protected namespace of an object that does not carry the plugin's stamp or that the active grant does not list at that hash (`clearance-protected-writes`), and one listed only in expired entries (the grant-expiry webhook, when `grantExpiry.enabled`) |
+| `requireGrant: true` | Also every create and update in a protected namespace of an object that does not carry the plugin's stamp or that the active grant does not list at that hash (`clearance-protected-writes`), an unlisted change to the protected Namespace itself (`clearance-protected-namespace`), and one listed only in expired entries (the grant-expiry webhook, when `grantExpiry.enabled`) |
 
 - **`requireGrant` is `false` unless you set it**, because a platform instance often owns quotas or RBAC in the same namespace,
   and no grant lists those. Its other writes there are then admitted, as they are today.

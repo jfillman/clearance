@@ -3,7 +3,8 @@
 // the namespace's active ClearanceGrant is status.valid and lists the object at its stamped hash. CEL has no clock, so
 // expiry reaches admission only through the agent flipping status.valid; an agent that stops leaves an expired grant
 // admitting writes. This package is a ValidatingWebhook beside the policy that compares every matching grant entry's
-// expiry with its own clock. It mirrors the policy's matching, it can only refuse, and the policy must pass as well.
+// expiry with its own clock. It mirrors the policy's matching, it can only refuse, and the policy must pass as well. It does the
+// same beside clearance-protected-namespace, for an UPDATE of the protected Namespace itself (namespace.go).
 package grantexpiry
 
 import (

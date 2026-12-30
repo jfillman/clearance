@@ -458,11 +458,19 @@ func withoutAgentPreviousURL(docs map[string]obj) map[string]obj {
 	return docs
 }
 
-// withoutArgoCDLimits drops the clearance-argocd-limits policy and binding, which 0.66.0 did not render (CF-24 added them;
-// TestAdmissionArgoCDLimits covers them).
+// withoutArgoCDLimits drops what 0.66.0 did not render: the clearance-argocd-limits policy and binding (CF-24 added them;
+// TestAdmissionArgoCDLimits covers them), the clearance-protected-namespace ones (TestAdmissionProtectedNamespace) and the
+// webhook's rule for a Namespace, the second.
 func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
 	delete(docs, "ValidatingAdmissionPolicy/<nil>/clearance-argocd-limits")
 	delete(docs, "ValidatingAdmissionPolicyBinding/<nil>/clearance-argocd-limits")
+	delete(docs, "ValidatingAdmissionPolicy/<nil>/clearance-protected-namespace")
+	delete(docs, "ValidatingAdmissionPolicyBinding/<nil>/clearance-protected-namespace")
+	if w, ok := get(docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "webhooks", 0).(obj); ok {
+		if rules, _ := w["rules"].([]any); len(rules) == 2 {
+			w["rules"] = rules[:1]
+		}
+	}
 	return docs
 }
 

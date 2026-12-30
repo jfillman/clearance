@@ -58,7 +58,8 @@ func policyThenBinding(t *testing.T, stream string) string {
 	p, b := "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"
 	return pick(p, "clearance-protected-writes") + "---\n" + pick(b, "clearance-protected-writes") + "---\n" +
 		pick(p, "clearance-argocd-limits") + "---\n" + pick(b, "clearance-argocd-limits") + "---\n" +
-		pick(p, "clearance-grant-writer") + "---\n" + pick(b, "clearance-grant-writer")
+		pick(p, "clearance-grant-writer") + "---\n" + pick(b, "clearance-grant-writer") + "---\n" +
+		pick(p, "clearance-protected-namespace") + "---\n" + pick(b, "clearance-protected-namespace")
 }
 
 func TestAdmissionPolicyFileIsTheChartsRender(t *testing.T) {
@@ -78,12 +79,12 @@ func TestAdmissionPolicyFileIsTheChartsRender(t *testing.T) {
 			"regenerate it with UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender")
 	}
 	// A render that matched because both sides were empty proves nothing.
-	if strings.Count(want, "kind: ValidatingAdmissionPolicy\n") != 3 || strings.Count(want, "kind: ValidatingAdmissionPolicyBinding\n") != 3 {
-		t.Fatal("the render is not three policies and three bindings")
+	if strings.Count(want, "kind: ValidatingAdmissionPolicy\n") != 4 || strings.Count(want, "kind: ValidatingAdmissionPolicyBinding\n") != 4 {
+		t.Fatal("the render is not four policies and four bindings")
 	}
 }
 
-// A dry run is let through by the rules that look at what Argo CD writes, and by those only: each copy of the two policies and
+// A dry run is let through by the rules that look at what Argo CD writes, and by those only: each copy of the three policies and
 // each entry of the webhook has the condition, under every prefix. A dry run of a grant is refused like the write itself.
 // In steps 1 and 2 of a move to a domain the chart renders the webhook alone; the policies are crd.Policy's (its own test).
 func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
@@ -113,8 +114,8 @@ func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
 	for name, c := range map[string]struct {
 		args                   []string
 		argocd, writers, hooks int
-	}{"the legacy names": {nil, 2, 1, 1}, "step 1": {domain("1", "false"), 0, 0, 2}, "step 2": {domain("2", "false"), 0, 0, 2},
-		"step 3": {domain("3", "true"), 2, 1, 2}} {
+	}{"the legacy names": {nil, 3, 1, 1}, "step 1": {domain("1", "false"), 0, 0, 2}, "step 2": {domain("2", "false"), 0, 0, 2},
+		"step 3": {domain("3", "true"), 3, 1, 2}} {
 		t.Run(name, func(t *testing.T) {
 			docs := agentDocs(t, append(append([]string{"-f", admissionValues}, geOn...), c.args...)...)
 			argocd, writers := 0, 0
@@ -142,7 +143,8 @@ func TestADryRunIsLetThroughWhereArgoCDWrites(t *testing.T) {
 				}
 				conds, _ := get(d, "spec", "matchConditions").([]any)
 				switch {
-				case strings.HasPrefix(policy, "clearance-protected-writes"), strings.HasPrefix(policy, "clearance-argocd-limits"):
+				case strings.HasPrefix(policy, "clearance-protected-writes"), strings.HasPrefix(policy, "clearance-protected-namespace"),
+					strings.HasPrefix(policy, "clearance-argocd-limits"):
 					argocd++
 					check(policy, conds)
 				case strings.HasPrefix(policy, "clearance-grant-writer"):
@@ -194,7 +196,7 @@ func TestAdmissionModesAndIdentities(t *testing.T) {
 	}
 	for k, o := range decodeDocs(t, deny) {
 		if strings.HasPrefix(k, "ValidatingAdmissionPolicyBinding/") && !strings.Contains(fmt.Sprint(get(o, "spec", "validationActions")), "Deny") ||
-			get(o, "spec", "paramRef", "parameterNotFoundAction") == "Allow" {
+			get(o, "spec", "paramRef", "parameterNotFoundAction") == "Allow" && !strings.Contains(k, "/clearance-protected-namespace") {
 			t.Fatalf("Deny render: %s still in Warn", k)
 		}
 	}
@@ -227,8 +229,8 @@ func TestAdmissionNeedsTheControllerIdentity(t *testing.T) {
 // With no CA ConfigMap and no previous URL the policy carries neither, and still parses.
 func TestAdmissionWithoutTheOptionalPins(t *testing.T) {
 	out := admissionRender(t, "--set", "waitJob.caConfigMap=", "--set", "waitJob.previousURL=")
-	if len(decodeDocs(t, out)) != 6 {
-		t.Fatal("not six documents")
+	if len(decodeDocs(t, out)) != 8 {
+		t.Fatal("not eight documents")
 	}
 	for _, w := range []string{"clearance-ca", "ca-bundle", "previous"} {
 		if strings.Contains(out, w+"'") || strings.Contains(out, "'"+w) {
@@ -359,6 +361,63 @@ func TestAdmissionArgoCDLimits(t *testing.T) {
 			}
 			if vs, _ := get(p, "spec", "validations").([]any); len(vs) != 3 {
 				t.Errorf("%s: %d validations, want 3", c.name, len(vs))
+			}
+		}
+	}
+}
+
+// clearance-protected-namespace: the gated controllers' UPDATE of a protected Namespace, bound once per key of the label with a
+// product domain. Its action follows gate.enforce; without an active grant it allows in Deny too, or nobody could change the Namespace.
+func TestAdmissionProtectedNamespace(t *testing.T) {
+	for _, c := range []struct {
+		suffix   string
+		bindings map[string]string // binding -> the key its selector wants
+		args     []string
+	}{{"", map[string]string{"clearance-protected-namespace": ""}, nil},
+		{".clearance.example", map[string]string{"clearance-protected-namespace": "clearance.example/protected", "clearance-protected-namespace-legacy-label": "clearance.hangar.io/protected"},
+			[]string{"--set", "productDomain=clearance.example", "--set", "domainMigration.step=3"}}} {
+		for _, deny := range []bool{false, true} {
+			args, action := append([]string{}, c.args...), "Warn"
+			if deny {
+				args, action = append(args, "--set", "gate.enforce=true", "--set", "grantExpiry.enabled=true", "--set", "grantExpiry.enforce=true"), "Deny"
+			}
+			docs := decodeDocs(t, admissionRender(t, args...))
+			name := "clearance-protected-namespace" + c.suffix
+			p := docs["ValidatingAdmissionPolicy/<nil>/"+name]
+			if p == nil {
+				t.Fatalf("%s is not rendered", name)
+			}
+			rules, _ := get(p, "spec", "matchConstraints", "resourceRules").([]any)
+			if len(rules) != 1 || fmt.Sprint(get(rules[0], "operations"), get(rules[0], "resources")) != "[UPDATE] [namespaces]" || get(p, "spec", "failurePolicy") != "Fail" {
+				t.Errorf("%s: rules %v", name, rules)
+			}
+			if get(p, "metadata", "annotations", "argocd.argoproj.io/sync-wave") != "1" {
+				t.Errorf("%s: the agent comes first", name)
+			}
+			if conds, _ := get(p, "spec", "matchConditions").([]any); len(conds) != 2 || get(conds[1], "name") != "not-a-dry-run" ||
+				get(conds[1], "expression") != "!has(request.dryRun) || request.dryRun != true" {
+				t.Errorf("%s: a dry run is not left alone: %v", name, conds)
+			}
+			if inPolicy := get(p, "spec", "matchConstraints", "namespaceSelector") != nil; inPolicy != (c.suffix == "") {
+				t.Errorf("%s: a selector in the policy: %v", name, inPolicy)
+			}
+			seen := 0
+			for k, o := range docs {
+				if !strings.HasPrefix(k, "ValidatingAdmissionPolicyBinding/<nil>/clearance-protected-namespace") {
+					continue
+				}
+				seen++
+				key, ok := c.bindings[strings.TrimSuffix(get(o, "metadata", "name").(string), c.suffix)]
+				if !ok || get(o, "spec", "policyName") != name || fmt.Sprint(get(o, "spec", "validationActions")) != "["+action+" Audit]" ||
+					get(o, "spec", "paramRef", "parameterNotFoundAction") != "Allow" {
+					t.Errorf("%s (%s): %v", k, action, o)
+				}
+				if key != "" && get(o, "spec", "matchResources", "namespaceSelector", "matchLabels", key) != "true" {
+					t.Errorf("%s does not select %s: %v", k, key, o)
+				}
+			}
+			if seen != len(c.bindings) {
+				t.Errorf("%s: %d bindings, want %d", name, seen, len(c.bindings))
 			}
 		}
 	}

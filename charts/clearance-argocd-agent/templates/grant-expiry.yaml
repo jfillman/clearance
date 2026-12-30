@@ -289,6 +289,12 @@ webhooks:
         operations: [CREATE, UPDATE]
         resources: ["*"]
         scope: Namespaced
+      # The protected Namespace itself, as clearance-protected-namespace checks it.
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [namespaces]
+        scope: Cluster
     clientConfig:
       service: {namespace: {{ .Release.Namespace }}, name: {{ $name }}, path: /validate, port: 443}
       {{- if not $cm.enabled }}

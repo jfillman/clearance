@@ -237,7 +237,7 @@ func TestANewInstallTakesTheNewNames(t *testing.T) {
 	if !reflect.DeepEqual(crds, []string{"clearancegrants.clearancehq.dev"}) {
 		t.Errorf("CRDs %v, want only clearancegrants.clearancehq.dev", crds)
 	}
-	if len(policies) != 7 { // SEP-18: the protected-writes policy has a second binding, for the legacy label
+	if len(policies) != 10 { // SEP-18: the protected-writes and protected-namespace policies have a second binding, for the legacy label
 		t.Errorf("policies %v", policies)
 	}
 	for _, p := range policies {
@@ -288,7 +288,10 @@ func canonical(t *testing.T, render string) string {
 	t.Helper()
 	var each []string
 	for _, d := range decodeAll(t, render) {
-		v, _ := dropDomainSetting(withoutLaterChanges(d))
+		if d = withoutLaterChanges(d); d == nil {
+			continue
+		}
+		v, _ := dropDomainSetting(d)
 		b, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
@@ -305,8 +308,25 @@ func canonical(t *testing.T, render string) string {
 // recorded release moves on. SC-7: the collector's --detail-namespaces flag. trusted keys: the
 // wait Job's trusted-key arguments in the admission rule, and its second form (the Job that is no hook, with its ConfigMap).
 // #682: Argo CD's keep annotation on the volume claims.
+// clearance-protected-namespace: the policy and its bindings (nil: a document that the previous release did not have), and the
+// webhook's rule for a Namespace.
 // #838: the condition that lets a dry run through (TestADryRunIsLetThroughWhereArgoCDWrites holds it).
 func withoutLaterChanges(d obj) obj {
+	if name, _ := get(d, "metadata", "name").(string); strings.HasPrefix(name, "clearance-protected-namespace") {
+		return nil
+	}
+	if d["kind"] == "ValidatingWebhookConfiguration" {
+		d = deepCopy(d).(obj)
+		hooks, _ := d["webhooks"].([]any)
+		for _, h := range hooks {
+			w, _ := h.(obj)
+			if rules, _ := w["rules"].([]any); len(rules) == 2 && fmt.Sprint(get(rules[1], "resources")) == "[namespaces]" {
+				w["rules"] = rules[:1]
+			}
+		}
+		dropDryRunCondition(d)
+		return d
+	}
 	if d["kind"] == "PersistentVolumeClaim" {
 		d = deepCopy(d).(obj)
 		if a, _ := get(d, "metadata", "annotations").(obj); a["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false" {
@@ -324,11 +344,6 @@ func withoutLaterChanges(d obj) obj {
 				o["expression"] = withoutTrustArgs(e)
 			}
 		}
-		dropDryRunCondition(d)
-		return d
-	}
-	if d["kind"] == "ValidatingWebhookConfiguration" {
-		d = deepCopy(d).(obj)
 		dropDryRunCondition(d)
 		return d
 	}
@@ -425,7 +440,9 @@ func TestTheLegacyDomainAndACustomGrantAPIRenderThePreviousRelease(t *testing.T)
 				}
 				want, have := decodeDocs(t, out.String()), withoutDomainSetting(decodeDocs(t, got))
 				for k := range have {
-					have[k] = withoutLaterChanges(have[k])
+					if have[k] = withoutLaterChanges(have[k]); have[k] == nil {
+						delete(have, k)
+					}
 				}
 				for k, w := range want {
 					if !reflect.DeepEqual(w, have[k]) {

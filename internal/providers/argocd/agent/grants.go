@@ -178,8 +178,8 @@ func (a *Agent) grantDelay() time.Duration {
 }
 
 // grantedIDs are the changes of the verified feed whose every namespaced object an active, valid, unexpired grant lists
-// at the cleared hash (in its own objects or in a carried tree): what admission now lets through (CF-38). A change that
-// names no namespaced object has nothing to wait for and counts.
+// at the cleared hash (in its own objects or in a carried tree): what admission now lets through (CF-38). So must a Namespace
+// be that the change renders, where a grant is active in it. A change that names neither has nothing to wait for and counts.
 func grantedIDs(claims []*token.Claims, grants []Grant, now time.Time) []string {
 	has := map[string]map[string]map[string]bool{} // namespace -> object key -> the hashes an active grant lists
 	add := func(ns, key, hash string) {
@@ -219,6 +219,15 @@ func grantedIDs(claims []*token.Claims, grants []Grant, now time.Time) []string 
 	for _, c := range claims {
 		ok := true
 		for _, o := range c.Objects {
+			if ns := namespaceOf(o); ns != "" {
+				// Only where a grant is active does a policy ask for the Namespace (withNamespaces). A change that creates its
+				// namespace has none there yet, and must not wait for one.
+				if activeIn[ns] > 0 && !has[ns][namespaceKey(ns)][o.Rendered] {
+					ok = false
+					break
+				}
+				continue
+			}
 			if o.Namespace == "" {
 				continue
 			}
@@ -287,7 +296,7 @@ func (a *Agent) fetchAndApply(ctx context.Context) error {
 	case a.cfg.OptIn.Enabled:
 		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now()), have)
 	default:
-		rerr = a.reconcile(ctx, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now()), have)
 	}
 	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
 	return errors.Join(rerr, a.reportGranted(ctx, v))
@@ -310,12 +319,7 @@ func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
 			}
 		}
 		for ns, objs := range byNS {
-			g := Grant{Namespace: ns, Name: c.Subject, Labels: map[string]string{LabelManagedBy: ManagedBy,
-				LabelChange: c.Subject, LabelApp: c.Target.App}}
-			g.Spec.Subject.Commit, g.Spec.Subject.Tree = c.Subjects.Commit, c.Subjects.TreeRoot
-			g.Spec.ExpiresAt = time.Unix(c.Expires, 0).UTC().Format(time.RFC3339)
-			g.Spec.Clearance.ID, g.Spec.Clearance.Tier = c.Clearance.ID, c.Tier
-			g.Spec.Objects = map[string]GrantObject{}
+			g := newGrant(c, ns)
 			for _, o := range objs {
 				group, _, _ := strings.Cut(o.APIVersion, "/")
 				if !strings.Contains(o.APIVersion, "/") {
@@ -353,10 +357,23 @@ func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
 		}
 		out = append(out, c.g)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name
-	})
+	sortGrants(out)
 	return out
+}
+
+func sortGrants(gs []Grant) {
+	sort.Slice(gs, func(i, j int) bool { return gs[i].Namespace+"/"+gs[i].Name < gs[j].Namespace+"/"+gs[j].Name })
+}
+
+// newGrant is change c's grant in namespace ns, not active and with no objects yet.
+func newGrant(c *token.Claims, ns string) Grant {
+	g := Grant{Namespace: ns, Name: c.Subject, Labels: map[string]string{LabelManagedBy: ManagedBy,
+		LabelChange: c.Subject, LabelApp: c.Target.App}}
+	g.Spec.Subject.Commit, g.Spec.Subject.Tree = c.Subjects.Commit, c.Subjects.TreeRoot
+	g.Spec.ExpiresAt = time.Unix(c.Expires, 0).UTC().Format(time.RFC3339)
+	g.Spec.Clearance.ID, g.Spec.Clearance.Tier = c.Clearance.ID, c.Tier
+	g.Spec.Objects = map[string]GrantObject{}
+	return g
 }
 
 type carryCand struct {
