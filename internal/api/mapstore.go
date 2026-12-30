@@ -8,6 +8,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/store"
 )
 
@@ -26,7 +27,9 @@ type GateRow struct {
 	Provider, RegisteredBy, Boundary, Tool, Decision, Coverage, App, Env string
 	// Applied and Matched are a deploy.outcome's outcome.applied and matched ("true" or "false"; "" on any other record).
 	Applied, Matched string
-	Count, Changes   int64
+	// Waiting: a deploy.clear that left its change holding (not evidence.ClearEndedWait).
+	Waiting        bool
+	Count, Changes int64
 }
 
 // ScopeRow is a group of a scope's observation records in a window: observations, and assessments with their coverage
@@ -86,12 +89,13 @@ func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]Ga
 	cols := "COALESCE(NULLIF(x.provider->>'name', " + core + "), ''), COALESCE(c.record->>'registered_by', ''), " +
 		"COALESCE(x.boundary, ''), COALESCE(x.tool, ''), COALESCE(x.decision, ''), " +
 		"COALESCE(x.coverage, ''), CASE WHEN x.boundary = 'deployment' THEN COALESCE(x.app, '') ELSE '' END, " +
-		"COALESCE(x.change->>'env', ''), COALESCE(x.outcome->>'applied', ''), COALESCE(x.matched, '')"
+		"COALESCE(x.change->>'env', ''), COALESCE(x.outcome->>'applied', ''), COALESCE(x.matched, ''), " +
+		"COALESCE(x.tool = 'deploy.clear' AND x.change->>'state' = " + b.arg(gate.StateHolding) + "::text, false)"
 	rows, done, err := s.R.Query(ctx, with+"SELECT "+cols+", count(*), count(DISTINCT x.change->>'id') "+
 		"FROM clearance_evidence e CROSS JOIN LATERAL jsonb_to_record(e.record) AS x(provider jsonb, boundary text, tool text, "+
 		"decision text, coverage text, app text, change jsonb, outcome jsonb, matched text, unattached text) "+
 		"LEFT JOIN clearance_changes c ON c.id = x.change->>'id' WHERE "+b.sql()+
-		" GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 LIMIT "+b.arg(MaxGateRows+1), b.args...)
+		" GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 LIMIT "+b.arg(MaxGateRows+1), b.args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -101,7 +105,7 @@ func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]Ga
 	for rows.Next() {
 		var g GateRow
 		if err := rows.Scan(&g.Provider, &g.RegisteredBy, &g.Boundary, &g.Tool, &g.Decision, &g.Coverage, &g.App, &g.Env,
-			&g.Applied, &g.Matched, &g.Count, &g.Changes); err != nil {
+			&g.Applied, &g.Matched, &g.Waiting, &g.Count, &g.Changes); err != nil {
 			return nil, false, fmt.Errorf("pg: %w", err)
 		}
 		out = append(out, g)

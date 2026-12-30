@@ -638,3 +638,40 @@ func TestMapDoesNotCountAReportThatIsNotTheChanges(t *testing.T) {
 		})
 	})
 }
+
+// An approval that leaves the change waiting has decided nothing yet: the change is in the decided lane once a clear ended its wait.
+// The exceptions list has the change's exception before and after.
+func TestMapCountsAChangeAsDecidedOnceItsWaitEnded(t *testing.T) {
+	clear := func(ts, state string) store.Event {
+		return deploy(ts, "deploy.clear", "gate-api", "c-1", "allow", map[string]any{"change": map[string]any{"id": "c-1", "app": "gate-api", "env": "prod", "state": state}})
+	}
+	w := mapWorld()
+	w.events = append(w.events, deploy("2026-11-10T09:41:00Z", "deploy.exception", "gate-api", "c-1", "deny", map[string]any{"exception": map[string]any{"kind": "drift"}}),
+		clear("2026-11-10T09:42:00Z", "holding"))
+	for _, tc := range []struct {
+		name    string
+		decided float64
+	}{{"one of two approvals", 0}, {"both", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mapEach(t, w, func(t *testing.T, h *harness) {
+				target := pick(t, sub(h.ok("/v1/map", "audit"), "nodes")["targets"], "id", "gate-api-prod")
+				if l := sub(target, "lanes"); float64(num(l["decided"])) != tc.decided || num(l["requested"]) != 1 {
+					t.Errorf("lanes: %v, want %v decided of 1 requested", l, tc.decided)
+				}
+				listed := 0
+				for _, x := range h.ok("/v1/exceptions?kind=drift", "audit")["items"].([]any) {
+					if r := x.(map[string]any); sub(r, "change")["id"] == "c-1" {
+						listed++
+						if r["resolution"] != nil {
+							t.Errorf("the list resolves the exception: %v", r)
+						}
+					}
+				}
+				if listed != 1 {
+					t.Errorf("the exceptions list has the change's exception %d times", listed)
+				}
+			})
+		})
+		w.events = append(w.events, clear("2026-11-10T09:43:00Z", "cleared"))
+	}
+}

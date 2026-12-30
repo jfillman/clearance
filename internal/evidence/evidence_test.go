@@ -468,3 +468,22 @@ func TestStandingOfEveryReason(t *testing.T) {
 		t.Error("a report without a reason counts")
 	}
 }
+
+func TestClearEndedWait(t *testing.T) {
+	rec := func(tool string, change any) map[string]any { return map[string]any{"tool": tool, "change": change} }
+	for name, c := range map[string]struct {
+		r    map[string]any
+		want bool
+	}{
+		"the change is cleared":       {rec("deploy.clear", map[string]any{"state": "cleared"}), true},
+		"the change still waits":      {rec("deploy.clear", map[string]any{"state": "holding"}), false},
+		"the change says no state":    {rec("deploy.clear", map[string]any{"id": "ch-1"}), true},
+		"no change":                   {rec("deploy.clear", nil), true},
+		"another record of the gate":  {rec("deploy.request", map[string]any{"state": "cleared"}), false},
+		"a record that names no tool": {map[string]any{}, false},
+	} {
+		if got := ClearEndedWait(c.r); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

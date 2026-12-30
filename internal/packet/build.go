@@ -549,6 +549,7 @@ func (b *builder) changesSection() section {
 	byChange := map[string]*Change{}
 	cleared := map[string]bool{} // by change key: its subject is that of the clear that ended its wait
 	var order []*Change
+	apps := applies{b: b, clears: map[*Change]*clearance{}, last: map[string]*Change{}}
 	add := func(r Record) {
 		tool := str(r, "tool")
 		if tool == gate.KindReadback && str(r, "boundary") == "deployment" {
@@ -575,7 +576,7 @@ func (b *builder) changesSection() section {
 			if env == "" {
 				env = str(ch, "env")
 			}
-			c = &Change{ID: key, App: str(r, "app"), Env: env, Place: cluster, State: "holding", FirstTS: b.ts(r)}
+			c = &Change{ID: key, App: str(r, "app"), Env: env, Place: cluster, State: orDefault(b.c.start[key], gate.StateHolding), FirstTS: b.ts(r)}
 			if c.App == "" {
 				c.App = str(ch, "app")
 			}
@@ -587,7 +588,7 @@ func (b *builder) changesSection() section {
 		if s := subjectOf(r); s != nil {
 			// A waiting change can take another tree, so its first record is not what was cleared. The clear that ended the
 			// wait names that; before it, the newest record of the gate does. What a provider reports replaces neither.
-			ended := tool == "deploy.clear" && str(obj(r, "change"), "state") != gate.StateHolding
+			ended := evidence.ClearEndedWait(r)
 			core := str(obj(r, "provider"), "name") == evidence.CoreProviderName
 			if c.Subject == nil || core && (ended || !cleared[key]) {
 				c.Subject = s
@@ -607,27 +608,24 @@ func (b *builder) changesSection() section {
 			// The newest record's: a re-registration of a holding change is assessed again.
 			c.ApplyPath = &ApplyPath{Declared: str(ap, "declared"), Status: str(ap, "status")}
 		}
+		c.State = stateAfter(c.State, r)
 		switch tool {
 		case "deploy.request":
 			c.Request = ptr(seqOf(r))
-			if str(r, "decision") == "deny" {
-				c.State = "denied"
-			}
 		case "deploy.clear":
-			c.Clear, c.State = ptr(seqOf(r)), "cleared"
+			if !evidence.ClearEndedWait(r) {
+				break // an approval: its seq is in Seqs, and the change is as it was
+			}
+			c.Clear = ptr(seqOf(r))
 			if cb := str(r, "cleared_by"); cb != "" {
 				c.ClearedBy = cb
 			}
 			c.ClearVerified = verifiedField(r, "decision") && verifiedField(r, "tier")
-		case "deploy.deny":
-			c.State = "denied"
+			apps.cleared(c, r)
 		case "deploy.expire", "deploy.revoke":
-			// A token revoked or lapsed after the change was applied does not undo what the outcome says.
-			if c.State == "holding" || c.State == "cleared" {
-				c.State = map[string]string{"deploy.expire": "expired", "deploy.revoke": "revoked"}[tool]
-			}
+			apps.ended(c, r)
 		case gate.KindException:
-			c.State = "exception"
+			apps.ended(c, r)
 			c.Exceptions = append(c.Exceptions, seqOf(r))
 		case "deploy.outcome":
 			o := b.outcomeOf(r)
@@ -644,6 +642,9 @@ func (b *builder) changesSection() section {
 				c.State = "rolled-back"
 			case o.Applied != nil && *o.Applied:
 				c.State = "applied"
+			}
+			if word := apps.outcome(c, r); word != "" && !fail {
+				c.State = word // applied, but not under the clearance: the state stays what ended that
 			}
 		case "deploy.attestation":
 			at := obj(r, "attestation")
@@ -702,11 +703,24 @@ func (b *builder) outcomeOf(r Record) *Outcome {
 
 // ---- human-cleared ---------------------------------------------------------------------------------------------
 
+// approvalKey is what an approval's own record and the clear that lists the approval both say: the change and its tree, the
+// person, and when. The tree, because the person can approve again once the change takes another one, in the same second.
+type approvalKey struct{ change, tree, person, at string }
+
 func (b *builder) humanCleared() section {
 	out := []HumanChange{}
+	approvals := map[approvalKey][]int64{} // the deploy.clear records seen, by who wrote them and when
 	add := func(r Record) {
 		if str(r, "tool") != "deploy.clear" {
 			return
+		}
+		id, tree := str(obj(r, "change"), "id"), str(obj(r, "change"), "tree")
+		if id != "" {
+			k := approvalKey{id, tree, str(r, "principal"), str(r, "ts")}
+			approvals[k] = append(approvals[k], seqOf(r))
+		}
+		if !evidence.ClearEndedWait(r) {
+			return // the clear that ends the wait lists every approval that counted
 		}
 		l, _ := r["approvals"].([]any)
 		if len(l) == 0 {
@@ -716,15 +730,35 @@ func (b *builder) humanCleared() section {
 		var as []token.Approval
 		for _, x := range l {
 			m, _ := x.(map[string]any)
-			hc.Approvers = append(hc.Approvers, Approver{Person: str(m, "person"), Sub: str(m, "sub"), Iss: str(m, "iss"), Role: str(m, "role"),
-				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind"), OwnChangeCheck: str(m, "own_change_check")})
+			a := Approver{Person: str(m, "person"), Sub: str(m, "sub"), Iss: str(m, "iss"), Role: str(m, "role"),
+				Via: str(m, "via"), At: str(m, "at"), Kind: str(m, "kind"), OwnChangeCheck: str(m, "own_change_check")}
+			if seqs := approvals[approvalKey{id, tree, a.Person, a.At}]; len(seqs) == 1 { // more than one: not known which
+				a.ApprovalSeq = ptr(seqs[0])
+			}
+			hc.Approvers = append(hc.Approvers, a)
 			as = append(as, token.Approval{Sub: str(m, "sub"), Iss: str(m, "iss"), Person: str(m, "person"), Via: str(m, "via"),
 				Role: str(m, "role"), At: str(m, "at"), Kind: str(m, "kind")})
+		}
+		var before, unknown []string
+		for _, a := range hc.Approvers {
+			switch {
+			case a.ApprovalSeq != nil:
+			case a.At != "" && a.At < b.c.from && len(approvals[approvalKey{id, tree, a.Person, a.At}]) == 0:
+				before = append(before, a.Person)
+			default:
+				unknown = append(unknown, a.Person)
+			}
 		}
 		hc.Statement = token.ApproversStatement(as)
 		hc.Printed = hc.Statement
 		if hc.Printed == "" {
 			hc.Printed = "approvers: not provable from the records (an approval has no recorded kind, or two share a subject)"
+		}
+		if len(before) > 0 {
+			hc.Printed += "; approval recorded before this packet's window, so its record is not named: " + strings.Join(before, ", ")
+		}
+		if len(unknown) > 0 {
+			hc.Printed += "; no single record of this packet fits the approval, so none is named: " + strings.Join(unknown, ", ")
 		}
 		out = append(out, hc)
 	}
