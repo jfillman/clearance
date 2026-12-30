@@ -217,8 +217,9 @@ openshiftRoutes:
 ```
 
 Also admit the router in `networkPolicy.core.from`, as the example does for the web UI. This Route works with plain http on or off.
-Turning plain http off is [the last step of moving to TLS](tls.md#rollout-order-no-gate-is-interrupted). **Keep `tls.plainHttp: true` while the web UI
-has a Route:** the chart refuses `false` together with `openshiftRoutes.web`, because the web UI's Route is always `edge`.
+Turning plain http off is [the last step of moving to TLS](tls.md#rollout-order-no-gate-is-interrupted). The web UI's Route is always `edge` and
+works with `tls.plainHttp: false` too (since 0.81.0): the web UI itself serves plain http, so the hop from the router to it stays plain
+inside the cluster. Admit only the router there (`networkPolicy.web.from`).
 
 ### DNS egress
 

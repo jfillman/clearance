@@ -10,10 +10,11 @@
 {{- $term := $rt.tls.termination | default "edge" }}
 {{- if not (has $term (list "edge" "reencrypt")) }}{{ fail (printf "openshiftRoutes.%s.tls.termination must be edge or reencrypt, got %q" $component $term) }}{{ end }}
 {{- $port := "http" }}
+{{- /* The web UI and clearance-slack serve plain http whatever tls.plainHttp says: only the core and the api lose that port. */}}
 {{- if eq $term "reencrypt" }}
 {{- if not (and (has $component (list "core" "api")) (include "clearance.tlsOn" $)) }}{{ fail (printf "openshiftRoutes.%s.tls.termination reencrypt needs tls.enabled and the core or the api: the other components serve plain http only" $component) }}{{ end }}
 {{- $port = "https" }}
-{{- else if not $.Values.tls.plainHttp }}{{ fail (printf "tls.plainHttp false is not supported with openshiftRoutes.%s edge termination: the route's backend is the plain port; use reencrypt" $component) }}{{ end }}
+{{- else if and (has $component (list "core" "api")) (not $.Values.tls.plainHttp) }}{{ fail (printf "tls.plainHttp false is not supported with openshiftRoutes.%s edge termination: the route's backend is the plain port; use reencrypt" $component) }}{{ end }}
 ---
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -63,7 +64,7 @@ spec:
   wildcardPolicy: None
 {{- end }}
 {{- if and $ig.enabled $on }}
-{{- if not $.Values.tls.plainHttp }}{{ fail (printf "tls.plainHttp false is not supported with ingress.%s.enabled: the Ingress backend is the plain port" $component) }}{{ end }}
+{{- if and (has $component (list "core" "api")) (not $.Values.tls.plainHttp) }}{{ fail (printf "tls.plainHttp false is not supported with ingress.%s.enabled: the Ingress backend is the plain port" $component) }}{{ end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress

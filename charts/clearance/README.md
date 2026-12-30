@@ -71,8 +71,8 @@ openshiftRoutes:
         ...
 ```
 
-The web UI and Slack serve plain http only, so their Routes are always `edge`, and the chart refuses them, and every `Ingress`, with
-`tls.plainHttp: false`. With `networkPolicy.enabled`, allow the router in
+The web UI and Slack serve plain http only, so their Routes are always `edge`. They, an `Ingress` and an `HTTPRoute` of these two
+also work with `tls.plainHttp: false`; an `Ingress` or an `HTTPRoute` of the core or the API does not. With `networkPolicy.enabled`, allow the router in
 `networkPolicy.<component>.from` (on OpenShift, a namespaceSelector on `network.openshift.io/policy-group: ingress`).
 
 The verify page has the same three choices: `verifyPage.httpRoute.enabled` (default true), `verifyPage.openshiftRoute` and

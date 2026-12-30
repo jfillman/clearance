@@ -901,7 +901,8 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- if and .Values.extauthz.enabled (not (.Values.extauthz.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with extauthz.enabled needs extauthz.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's certificate (docs/tls.md); clearance-extauthz calls the core over https" }}{{ end }}
 {{- if .Values.otelExport.enabled }}{{ fail "tls.plainHttp false is not supported with otelExport.enabled: the exporter calls the api over plain http and has no CA setting for it (otelExport.caConfigMap is the OTLP receiver's)" }}{{ end }}
 {{- if and .Values.slack.enabled (not (.Values.slack.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with slack.enabled needs slack.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); clearance-slack calls both over https" }}{{ end }}
-{{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
+{{- /* Not the web UI and clearance-slack: they serve plain http whatever tls.plainHttp says. */}}
+{{- range $c := list "core" "api" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}
 {{- end -}}

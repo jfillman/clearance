@@ -120,19 +120,13 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 | `web` | the discovery document, the token endpoint and the keys |
 | `slack` | the same three, for the link pages |
 
-```yaml
-core:   # and the same three settings under api, web and slack
-  extraVolumes:
-    - {name: idp-ca, configMap: {name: idp-ca}}   # a ConfigMap with the CA certificate under ca.crt
-  extraVolumeMounts:
-    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
-  extraEnv:
-    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
-```
+The CA is trusted **besides** the system roots, and **for the calls to the provider only**. It does not vouch for the core, the api, Slack or
+GitHub, and `CLEARANCE_CA_FILE`, the CA of the core and the api, does not vouch for the provider. Each component reads the file when it
+starts: after a change of the CA, restart them. A file that is missing or holds no certificate stops the start with an error that names the
+setting.
 
-The file needs to hold only the private CA: Go also reads the image's certificate directories, so the public roots stay trusted as long as
-`SSL_CERT_DIR` is not set. **It is trust for the whole process.** The provider's CA can then also vouch for every other server that the
-component checks against the system roots, such as GitHub or Slack. Use a CA that you would trust that far.
+Up to 0.80.x the way was `SSL_CERT_FILE` with a mounted file. It still works. It is trust for the whole process, so the provider's CA can
+then also vouch for every other server that the component checks against the system roots. Use the setting above in its place.
 
 ## Rollout order (no gate is interrupted)
 
@@ -141,8 +135,10 @@ component checks against the system roots, such as GitHub or Slack. Use a CA tha
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while
-   clearance-grc, clearance-otel (`otelExport.enabled`) or an HTTPRoute is enabled (the chart wires each of them over plain
-   http): the chart refuses it.
+   clearance-grc or clearance-otel (`otelExport.enabled`) is enabled, or while the core or the api has an HTTPRoute, an Ingress or an
+   `edge` Route: each of them uses the plain port, and the chart refuses it. The web UI and clearance-slack may have any of the three:
+   they serve plain http whatever `tls.plainHttp` says. The hop from the router or the gateway to these two therefore stays plain http
+   inside the cluster; admit only the router there (`networkPolicy.web.from`, `networkPolicy.slack.from`).
    clearance-slack and the web UI are supported but stay on plain http while `tls.plainHttp` is true; in that same final update, set
    `web.tls.caConfigMap` and `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
    `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves each to https URLs (and its NetworkPolicy
