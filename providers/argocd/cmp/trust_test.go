@@ -601,3 +601,66 @@ func TestAPinnedPluginTakesNeitherDocumentInThePlaceOfTheOther(t *testing.T) {
 		wantCode(t, err, CodeRefusedToken)
 	}
 }
+
+// The version that runs stays cleared after its own expiry (#809). It used to be remembered with that expiry, which is past, so
+// nothing remembered was ever served: a full render each time, and a hold at the first outage.
+func TestTheVersionThatRunsIsRememberedAfterItsOwnExpiry(t *testing.T) {
+	type step struct {
+		after  time.Duration
+		served bool
+	}
+	for _, tc := range []struct {
+		name  string
+		pin   bool
+		tier  int
+		steps []step // during the outage, each after the one before
+	}{
+		{"with a token, until the token ends", true, 1, []step{{13 * time.Minute, true}, {time.Minute, false}}},
+		{"with a token, tier 2", true, 2, []step{{time.Minute, false}}},
+		{"without a token, one cache time", false, 1, []step{{30 * time.Second, true}, {time.Minute, false}}},
+		{"without a token, tier 2", false, 2, []step{{2 * time.Minute, false}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, c := pinnedEnv(t, true)
+			c.tier = tc.tier
+			c.change = func(ch *client.Change) {
+				ch.ExpiresAt, ch.Tier = e.now.Add(-24*time.Hour).Format(time.RFC3339Nano), tc.tier
+			}
+			if !tc.pin {
+				e.cfg.Trust = trust.Trust{}
+			}
+			first := e.gen(t)
+			e.now = e.now.Add(time.Minute)
+			if again, err := e.run(t); err != nil || again != first || c.calls != 1 {
+				t.Fatalf("within the cache time: %v, %d calls, the same output: %v", err, c.calls, again == first)
+			}
+			c.down = true
+			for i, s := range tc.steps {
+				e.now = e.now.Add(s.after)
+				out, err := e.run(t)
+				if !s.served {
+					wantCode(t, err, CodeRefusedOutageHold)
+				} else if err != nil || out != first {
+					t.Fatalf("step %d of the outage: not served: %v", i, err)
+				}
+			}
+		})
+	}
+}
+
+// Nothing of it is served once the core has said no.
+func TestTheVersionThatRunsIsForgottenAfterADenial(t *testing.T) {
+	e, c := pinnedEnv(t, true)
+	c.change = func(ch *client.Change) { ch.ExpiresAt = e.now.Add(-24 * time.Hour).Format(time.RFC3339Nano) }
+	e.gen(t)
+	e.now = e.now.Add(5 * time.Minute)
+	c.change = func(ch *client.Change) { ch.State = "denied" }
+	_, err := e.run(t)
+	wantCode(t, err, CodeRefusedDenied)
+	if left := remembered(t, e); len(left) != 0 {
+		t.Fatalf("still remembered: %v", left)
+	}
+	c.down = true
+	_, err = e.run(t)
+	wantCode(t, err, CodeRefusedOutageHold)
+}
