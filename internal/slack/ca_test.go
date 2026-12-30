@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,9 +94,13 @@ func TestIdPCAFileIsUsedForTheIdPOnly(t *testing.T) {
 	}))
 	t.Cleanup(idp.Close)
 	ca, ctx := caFileOf(t, idp), context.Background()
+	tok := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tok, []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	service := func(set func(*Config)) *Service {
 		cfg := Config{APIURL: idp.URL, CoreURL: idp.URL, IdPIssuer: idp.URL, SlackBase: idp.URL, SlackAPIBase: idp.URL + "/api", BotToken: "xoxb-x",
-			SATokenFile: ca, MinPostInterval: time.Millisecond, ReplayWindow: time.Minute}
+			OnBehalfOfHeader: "X-On-Behalf", SATokenFile: tok, MinPostInterval: time.Millisecond, ReplayWindow: time.Minute}
 		set(&cfg)
 		svc, err := Build(cfg, NewMemStore(), nil)
 		if err != nil {
@@ -124,8 +129,8 @@ func TestIdPCAFileIsUsedForTheIdPOnly(t *testing.T) {
 	if _, err := svc.Slack.OpenDM(ctx, "U1"); err == nil {
 		t.Error("the IdP's CA was trusted for Slack's API")
 	}
-	if _, err := svc.Clear.Person(ctx, "u"); err == nil {
-		t.Error("the IdP's CA was trusted for the core and the api")
+	if _, err := svc.Clear.Person(ctx, "u"); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Errorf("the call to the core and the api was not refused for its certificate: %v", err)
 	}
 }
 

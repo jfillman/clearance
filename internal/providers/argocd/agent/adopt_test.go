@@ -535,6 +535,50 @@ func TestAnAdoptedApplicationFollowsItsParent(t *testing.T) {
 	w.unadopted(0, 0)
 }
 
+// The state on disk can be older than what the core took last. After a restart its pairs are no proof, also when the pass sends no
+// report, because another Application has no environment.
+func TestTheFormWaitsForAReportOfThisRun(t *testing.T) {
+	w := formWorld(t, noRule, nil)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile() // the core has taken the pair, and the state has it
+	w.putForm("web-prod", origHelm)
+	before := spec(w.app("web-prod"))
+	w.addApp("api-prod", "app-api-prod", protect())
+	w.kube.nsReadErr["app-api-prod"] = errBoom
+	w.a = w.restartRule()
+	_ = w.reconcile()
+	if spec(w.app("web-prod")) != before {
+		t.Fatal("adopted on the pairs that an earlier run left in the state")
+	}
+	delete(w.kube.nsReadErr, "app-api-prod")
+	w.clock.add(2 * time.Minute)
+	w.mustReconcile()
+	w.clock.add(2 * time.Minute)
+	w.mustReconcile()
+	if !strings.HasPrefix(w.status()[formKey], agent.StatusSwitched) {
+		t.Fatalf("adopted once the core has taken a report: %v", w.status())
+	}
+}
+
+// A pass that stops early says why for each Application in the form, and keeps what the status said of the others.
+func TestAPassThatStopsSaysWhyNothingIsAdopted(t *testing.T) {
+	w := formWorld(t, "not a rule", nil)
+	const other, was = "argocd-apps/api-prod", "from an earlier pass"
+	w.kube.data["clearance-system/clearance-argocd-agent-state"] = map[string]string{"optin.json": fmt.Sprintf("{%q:%q}", other, was)}
+	w.addApp("web-prod", "app-web-prod", protect(), form(origHelm))
+	if err := w.reconcile(); err == nil {
+		t.Fatal("setup: a rule that cannot be read stops the pass")
+	}
+	if st := w.status(); !strings.HasPrefix(st[formKey], "blocked: nothing is switched: ") || st[other] != was {
+		t.Fatalf("the status of a pass that stopped: %v", st)
+	}
+	w.writeRule(noRule)
+	w.mustReconcile()
+	if st := w.status()[formKey]; strings.HasPrefix(st, "blocked") {
+		t.Fatalf("the status after the rule is good again: %s", st)
+	}
+}
+
 // The metric is there only with the opt-in on, and it counts the form also while a pass cannot adopt anything.
 func TestTheUnadoptedMetric(t *testing.T) {
 	if got := newWorld(t).metrics(); strings.Contains(got, "clearance_agent_unadopted_applications") {

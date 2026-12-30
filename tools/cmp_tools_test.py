@@ -59,6 +59,7 @@ class ToolsCheck(unittest.TestCase):
             "no request": (lambda p: init(p)["resources"]["requests"].clear(), "requests no ephemeral-storage"),
             "a limit": (lambda p: init(p)["resources"]["limits"].update({"ephemeral-storage": "100Mi"}), "limits ephemeral-storage"),
             "a writable mount": (lambda p: side(p)["volumeMounts"][0].pop("readOnly"), "can write"),
+            "a second, writable mount": (lambda p: side(p)["volumeMounts"].append({"name": "argocd-tools", "mountPath": "/w"}), "can write to the tools at /w"),
             "no mount": (lambda p: side(p)["volumeMounts"].clear(), "0 of the sidecar's mount"),
             "no setting": (lambda p: side(p)["env"].clear(), "0 of CLEARANCE_CMP_TOOLS_DIR"),
             "another path": (lambda p: init(p)["volumeMounts"][0].update(mountPath="/tools"), "mounts"),
@@ -118,6 +119,17 @@ class Compare(unittest.TestCase):
             with self.subTest(name):
                 found = self.diff(ARGO, plugin)
                 self.assertTrue(found and any(want in f for f in found), found)
+
+    def test_the_same_kind_and_name_in_two_groups(self):
+        def widget(version, text="x"):
+            return ARGO.replace("apiVersion: v1", "apiVersion: " + version).replace("ConfigMap\n", "Widget\n").replace('"x', '"' + text)
+
+        both = widget("a.example/v1") + "---" + widget("b.example/v1")
+        self.assertEqual(self.diff(both, both), [])
+        found = self.diff(both, widget("a.example/v1") + "---" + widget("b.example/v1", "y"))
+        self.assertTrue(len(found) == 1 and "Widget.b.example ns/a" in found[0], found)
+        with self.assertRaises(ValueError):  # two versions of one group are one object
+            compare.objects(widget("a.example/v1") + "---" + widget("a.example/v2"), "example.test", "ns")
 
     def test_what_cannot_be_compared(self):
         for name, text in (("nothing", ""), ("an object twice", ARGO + "---" + ARGO)):

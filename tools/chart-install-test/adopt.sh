@@ -246,7 +246,7 @@ no_object() { # APP CASE: no ConfigMap was in its namespace at any time until no
     ok "case $2: no object of $1 was in the cluster at any time"
   else
     echo "$out"
-    bad "case $2: an object of $1 was in the cluster before its change was cleared, or the log could not be read"
+    bad "case $2: an object of $1 was in the cluster before its change was cleared, or the watch missed a time (GAP), or the log could not be read"
   fi
 }
 expect_adopted_and_held() { # APP CASE SECONDS
@@ -416,7 +416,7 @@ if until_ok 180 pair_held first; then
   held_at=$(cat "$work/held-at")
   expect_adopted_and_held first 3 180
   if written_at=$(py rewritten "$apps" first); then
-    # Both clocks are this machine's: the kind node is a container. One second for the rounding.
+    # Both clocks are this machine's: the kind node is a container. The API server gives whole seconds, so one second for the rounding.
     ahead=$(awk -v h="$held_at" -v w="$written_at" 'BEGIN { printf "%.1f", w - h }')
     if awk -v d="$ahead" 'BEGIN { exit !(d >= -1) }'; then
       ok "case 3: the core held the pair before the source was rewritten (${ahead}s)"

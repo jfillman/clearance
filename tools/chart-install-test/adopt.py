@@ -2,8 +2,8 @@
 """The parts of adopt.sh that read JSON. adopt_test.py tests them without a cluster.
 
   adopt.py watch configmaps|applications    logs every event of a kubectl watch, until it is stopped
-  adopt.py seen LOG NAMESPACE               fails, and prints the events, when a ConfigMap was in NAMESPACE at any time
-  adopt.py rewritten LOG APP                when the agent was first seen to have written APP's source; fails when it never was
+  adopt.py seen LOG NAMESPACE               fails, and prints the events, when a ConfigMap was in NAMESPACE at any time, or can have been
+  adopt.py rewritten LOG APP                when the agent wrote APP's source, by the API server's clock; fails when it never did
   adopt.py params LOG APP                   every set of plugin parameters that APP was seen with, one per line, in order
   adopt.py held-since APP ENV               stdin: GET /v1/protection. When the core's set that holds the pair last changed
   adopt.py same-source APP:FILE APP:FILE    fails when the two Applications' plugin sources differ in more than the app's name
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-RESOURCES = {"configmaps": ["configmaps", "-A"], "applications": ["applications.argoproj.io", "-n", "argocd"]}
+RESOURCES = {"configmaps": "/api/v1/configmaps", "applications": "/apis/argoproj.io/v1alpha1/namespaces/argocd/applications"}
 # Kubernetes puts this one into every namespace.
 NOT_OURS = {"kube-root-ca.crt"}
 
@@ -46,28 +46,67 @@ def plugin_source(app):
     return None
 
 
+def source_written(app):
+    """When the last write of the Application's source was made, by the API server's clock in whole seconds; None when it does not say."""
+    times = [m["time"] for m in app["metadata"].get("managedFields") or []
+             if m.get("time") and {"f:source", "f:sources"} & set((m.get("fieldsV1") or {}).get("f:spec") or {})]
+    return max((datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp() for t in times), default=None)
+
+
 def describe(event):
-    """One log line for a watch event: its type, namespace/name, and for an Application the names of its plugin's parameters."""
+    """One log line for a watch event: its type, namespace/name, and for an Application the names of its plugin's parameters and when
+    its source was written."""
     obj = event["object"]
     md = obj.get("metadata", {})
     line = f"{event['type']} {md.get('namespace', '-')}/{md.get('name', '-')}"
     if obj.get("kind") == "Application":
         src = plugin_source(obj)
         names = [p.get("name", "") for p in (src or {}).get("plugin", {}).get("parameters") or []]
-        line += " " + (",".join(names) or "-")
+        t = source_written(obj)
+        line += " " + (",".join(names) or "-") + " " + ("-" if t is None else f"{t:.3f}")
     return line
 
 
-def watch(what):
-    args = ["kubectl", "get", *RESOURCES[what], "--watch", "-o", "json", "--output-watch-events"]
-    while True:
-        # A watch that ended starts again with every object that exists, so an object is missed only if it came and went between.
-        print(f"{time.time():.3f} START", flush=True)
-        p = subprocess.Popen(args, stdout=subprocess.PIPE, text=True)
-        for event in documents(p.stdout):
-            print(f"{time.time():.3f} {describe(event)}", flush=True)
+def get(path):
+    """The JSON documents that the API server answers path with, as they come."""
+    p = subprocess.Popen(["kubectl", "get", "--raw", path], stdout=subprocess.PIPE, text=True)
+    try:
+        yield from documents(p.stdout)
+    finally:
+        p.stdout.close()
         p.wait()
-        time.sleep(1)
+
+
+def follow(path, get, wait):
+    """The events of path without end. A watch that ends goes on from the last version it had, so nothing between is missed. When the API
+    server no longer has that version, or an answer cannot be used, a GAP comes before the new list: something can have come and gone."""
+    version, first = None, True
+    while True:
+        if version is None:
+            answer = next(iter(get(path)), None)
+            if not answer or answer.get("kind") == "Status":
+                wait()
+                continue
+            if not first:
+                yield {"type": "GAP", "object": {}}
+            first = False
+            kind = answer["kind"].removesuffix("List")
+            for o in answer["items"]:
+                yield {"type": "ADDED", "object": {"kind": kind, **o}}
+            version = answer["metadata"]["resourceVersion"]
+        for event in get(f"{path}?watch=1&allowWatchBookmarks=true&resourceVersion={version}"):
+            if event.get("type") not in ("ADDED", "MODIFIED", "DELETED", "BOOKMARK"):
+                version = None  # an error, as when the version is too old
+                break
+            version = event["object"]["metadata"]["resourceVersion"]
+            if event["type"] != "BOOKMARK":
+                yield event
+        wait()
+
+
+def watch(what):
+    for event in follow(RESOURCES[what], get, lambda: time.sleep(1)):
+        print(f"{time.time():.3f} " + (describe(event) if event["type"] != "GAP" else "GAP -/-"), flush=True)
 
 
 def events(path):
@@ -75,26 +114,26 @@ def events(path):
         for line in f:
             parts = line.split()
             if len(parts) >= 3 and line.endswith("\n"):
-                yield float(parts[0]), parts[1], parts[2], (parts[3] if len(parts) > 3 else "")
+                yield float(parts[0]), parts[1], parts[2], parts[3:]
 
 
 def seen(path, namespace):
     return [f"{t:.3f} {kind} {key}" for t, kind, key, _ in events(path)
-            if key.split("/")[0] == namespace and key.split("/")[1] not in NOT_OURS]
+            if kind == "GAP" or (key.split("/")[0] == namespace and key.split("/")[1] not in NOT_OURS)]
 
 
 def params(path, app):
     out = []
-    for _, _, key, names in events(path):
-        if key == "argocd/" + app and (not out or out[-1] != names):
-            out.append(names)
+    for _, _, key, more in events(path):
+        if key == "argocd/" + app and (not out or out[-1] != more[0]):
+            out.append(more[0])
     return out
 
 
 def rewritten(path, app):
-    for t, _, key, names in events(path):
-        if key == "argocd/" + app and "switched" in names.split(","):
-            return t
+    for _, _, key, more in events(path):
+        if key == "argocd/" + app and "switched" in more[0].split(",") and more[1] != "-":
+            return float(more[1])
     return None
 
 

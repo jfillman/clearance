@@ -173,19 +173,56 @@ func (a *Agent) countUnadopted(classes []appClass) {
 	}
 }
 
-// countUnadoptedStopped sets the metric for a pass that cannot adopt anything (an old CRD, no good gate rule): every
-// Application in the form waits. When the Applications cannot be read, the last count stays.
-func (a *Agent) countUnadoptedStopped(ctx context.Context) {
+// unadoptedStopped sets the metric, and writes why to the status, for a pass that cannot adopt anything (an old CRD, no good gate
+// rule): every Application in the form is blocked. When the Applications cannot be read, the last count and statuses stay.
+func (a *Agent) unadoptedStopped(ctx context.Context, why string) {
 	apps, _, err := a.kube.ListApplications(ctx)
 	if err != nil {
 		return
 	}
-	var n int64
+	var forms []string
 	for _, app := range apps {
 		if a.adoptionOf(app).present {
-			n++
+			forms = append(forms, appClass{app: app}.key())
 		}
 	}
 	a.unadopted[unadoptedWaiting].Store(0)
-	a.unadopted[unadoptedBlocked].Store(n)
+	a.unadopted[unadoptedBlocked].Store(int64(len(forms)))
+	if err := a.writeStopped(ctx, forms, "blocked: "+why); err != nil {
+		a.log.Warn("the status of the Applications in the adoption form could not be written", "err", err)
+	}
+}
+
+// writeStopped gives the Applications of keys the status st in what was last written, and keeps every other entry: the pass has not
+// looked at those Applications.
+func (a *Agent) writeStopped(ctx context.Context, keys []string, st string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	s := a.opt()
+	if !s.loaded {
+		data, err := a.kube.GetData(ctx, a.cfg.StateNS, a.cfg.StateName)
+		if err != nil {
+			return err // without the other entries nothing is written
+		}
+		s.written, s.loaded = data[optInStateKey], true
+	}
+	cur := map[string]string{}
+	if s.written != "" {
+		if err := json.Unmarshal([]byte(s.written), &cur); err != nil {
+			return fmt.Errorf("reading the last status: %w", err)
+		}
+	}
+	for _, k := range keys {
+		cur[k] = st
+	}
+	raw, err := json.Marshal(cur)
+	if err != nil || string(raw) == s.written {
+		return err
+	}
+	if err := a.kube.PutData(ctx, a.cfg.StateNS, a.cfg.StateName, map[string]string{optInStateKey: string(raw)}); err != nil {
+		return err
+	}
+	s.written = string(raw)
+	return nil
 }

@@ -46,9 +46,14 @@ func TestExposureWithPlainHTTPOff(t *testing.T) {
 						port = fmt.Sprint(p.(map[string]any)["port"])
 					}
 				}
-				want := map[string]string{"Route": "targetPort:http", "Ingress": "name:http", "HTTPRoute": "port:" + port}[kind]
-				if spec := fmt.Sprint(o["spec"]); port == "" || !strings.Contains(spec, want) {
-					t.Errorf("the backend is not the plain port %q: %s", port, spec)
+				want := map[string]string{"Route": "http", "Ingress": "http", "HTTPRoute": port}[kind]
+				got := get(o, map[string][]any{
+					"Route":     {"spec", "port", "targetPort"},
+					"Ingress":   {"spec", "rules", 0, "http", "paths", 0, "backend", "service", "port", "name"},
+					"HTTPRoute": {"spec", "rules", 0, "backendRefs", 0, "port"},
+				}[kind]...)
+				if port == "" || fmt.Sprint(got) != want {
+					t.Errorf("the backend is %v, not the plain port %q", got, want)
 				}
 			})
 		}

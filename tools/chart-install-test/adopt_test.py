@@ -9,9 +9,10 @@ import unittest
 import adopt
 
 
-def app(name, params, annotations=None, shape="source"):
+def app(name, params, annotations=None, shape="source", written=None):
     src = {"repoURL": "u", "path": "p", "plugin": {"name": "clearance", "parameters": [{"name": k, "string": v} for k, v in params]}}
-    return {"kind": "Application", "metadata": {"namespace": "argocd", "name": name, "annotations": annotations or {}},
+    fields = [{"time": f"1970-01-01T00:00:{t:02}Z", "fieldsV1": {"f:" + part: {"f:" + field: {}}}} for t, part, field in written or []]
+    return {"kind": "Application", "metadata": {"namespace": "argocd", "name": name, "annotations": annotations or {}, "managedFields": fields},
             "spec": {"source": src} if shape == "source" else {"sources": [src]}}
 
 
@@ -40,14 +41,54 @@ class Log(unittest.TestCase):
 
     def test_the_log_of_a_new_watch_is_read(self):
         with open(self.log((1, "ADDED", app("a", FORM))), "a") as f:
-            f.write("2.000 START\n3.000 ADDED argo")  # a new start, and a line that is still being written
+            f.write("2.000 GAP -/-\n3.000 ADDED argo")  # a gap, and a line that is still being written
         self.assertEqual(adopt.params(f.name, "a"), ["adopt,sources"])
 
     def test_the_rewrite(self):
-        p = self.log((1, "ADDED", app("a", FORM)), (2, "MODIFIED", app("a", FORM)), (3, "MODIFIED", app("a", SWITCHED)))
+        # The event came at 9. The source was written at 3, and the status after that.
+        written = [(1, "spec", "source"), (3, "spec", "source"), (5, "status", "source"), (6, "spec", "project")]
+        p = self.log((1, "ADDED", app("a", FORM)), (2, "MODIFIED", app("a", FORM)), (9, "MODIFIED", app("a", SWITCHED, written=written)))
         self.assertEqual(adopt.rewritten(p, "a"), 3)
         self.assertIsNone(adopt.rewritten(p, "b"))
         self.assertEqual(adopt.params(p, "a"), ["adopt,sources", "sources,app,env,cluster,switched"])
+
+    def test_a_gap_is_no_proof_that_nothing_was_there(self):
+        with open(self.log((1, "ADDED", {"kind": "ConfigMap", "metadata": {"namespace": "b", "name": "x"}})), "a") as f:
+            f.write("2.000 GAP -/-\n")
+        self.assertEqual(adopt.seen(f.name, "adopt-a"), ["2.000 GAP -/-"])
+
+
+class Follow(unittest.TestCase):
+    """An API server that keeps every event, and a watch that ends after each answer."""
+
+    def run_follow(self, answers, n):
+        asked = []
+
+        def get(path):
+            asked.append(path.partition("resourceVersion=")[2])
+            return iter(answers.pop(0))
+        events = adopt.follow("/x", get, lambda: None)
+        return [(e["type"], e["object"].get("metadata", {}).get("name")) for e in (next(events) for _ in range(n))], asked
+
+    @staticmethod
+    def event(kind, name, version):
+        return {"type": kind, "object": {"metadata": {"name": name, "resourceVersion": version}}}
+
+    @staticmethod
+    def listed(version, *names):
+        return [{"kind": "ConfigMapList", "metadata": {"resourceVersion": version}, "items": [{"metadata": {"name": n}} for n in names]}]
+
+    def test_what_came_and_went_while_the_watch_was_down_is_there(self):
+        got, asked = self.run_follow([self.listed("1", "a"), [self.event("ADDED", "b", "2"), self.event("BOOKMARK", None, "5")], [],
+                                      [self.event("ADDED", "c", "6"), self.event("DELETED", "c", "7")]], 4)
+        self.assertEqual(got, [("ADDED", "a"), ("ADDED", "b"), ("ADDED", "c"), ("DELETED", "c")])
+        self.assertEqual(asked, ["", "1", "5", "5"])
+
+    def test_a_version_that_is_gone_gives_a_gap(self):
+        gone = {"type": "ERROR", "object": {"kind": "Status", "code": 410}}
+        got, asked = self.run_follow([[], self.listed("1", "a"), [gone], self.listed("9", "a")], 3)
+        self.assertEqual(got, [("ADDED", "a"), ("GAP", None), ("ADDED", "a")])
+        self.assertEqual(asked, ["", "", "1", ""])
 
 
 class Answers(unittest.TestCase):

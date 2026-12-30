@@ -645,14 +645,14 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		return nil
 	}
 	if !a.optInSchemaOK(ctx, false) {
-		a.countUnadoptedStopped(ctx)
+		a.unadoptedStopped(ctx, "the installed ClearanceGrant CRD does not have what the opt-in writes, so nothing is switched")
 		return nil // the CRD lacks what the opt-in writes: nothing here runs, and the problem is reported once
 	}
 	// The gate rule first: with a rule configured and no good copy of it, nothing is switched and nothing is put back (a
 	// rule-gated Application would read as ungated).
 	rule, err := a.loadRule(ctx)
 	if err != nil {
-		a.countUnadoptedStopped(ctx)
+		a.unadoptedStopped(ctx, "nothing is switched: "+truncate(err.Error(), 300))
 		return fmt.Errorf("%w: nothing is switched or put back", err)
 	}
 	apps, _, err := a.kube.ListApplications(ctx)
@@ -964,9 +964,13 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 func (a *Agent) pairAccepted(c appClass) bool {
 	a.repMu.Lock()
 	unknown := a.reportUnknown // the last report got no answer: what the core holds is unknown until one is acknowledged
+	taken := !a.lastSend.IsZero()
 	a.repMu.Unlock()
 	if unknown {
 		return false
+	}
+	if c.adopt.present && !taken {
+		return false // the pairs in the state are from an earlier run of the agent, and can be older than what the core took since
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

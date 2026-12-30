@@ -29,7 +29,8 @@ def objects(text, domain, namespace):
             if not notes:
                 del md["annotations"]
         md.setdefault("namespace", namespace)
-        key = "%s %s/%s" % (o["kind"], md["namespace"], md["name"])
+        group = o["apiVersion"].rpartition("/")[0]  # two groups can have the same kind; the version is not part of the identity
+        key = "%s %s/%s" % (o["kind"] + ("." + group if group else ""), md["namespace"], md["name"])
         if key in found:
             raise ValueError("%s is there twice" % key)
         found[key] = o

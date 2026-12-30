@@ -480,6 +480,7 @@ docker rm "$runs" "$next" "$plugin"
 
 # The gated Applications, each with its original sources in place of the plugin.
 kubectl -n "$NAMESPACE" get applications.argoproj.io -o json | jq '.items |= [.[]
+  | select(.spec.source.plugin.name | IN("clearance", "clearance-canary"))
   | (.spec.source.plugin.parameters // [] | map(select(.name == "sources"))) as $sources
   | select($sources != [])
   | .revision = .spec.source.targetRevision
@@ -487,8 +488,11 @@ kubectl -n "$NAMESPACE" get applications.argoproj.io -o json | jq '.items |= [.[
 
 # What Argo CD has for each of them now, without the plugin's stamps.
 jq -r '.items[] | "\(.metadata.name) \(.revision)"' apps.json | while read -r app revision; do
-  ./argocd --core app manifests "$app" --source git --revision "$revision" < /dev/null \
-    | sed -E "/^    $DOMAIN\/(rendered|tree|grant|release): /d" > "argo/$app.yaml" || echo "$app: Argo CD has no manifests"
+  if ./argocd --core app manifests "$app" --source git --revision "$revision" < /dev/null > manifests.tmp; then
+    sed -E "/^    $DOMAIN\/(rendered|tree|grant|release): /d" manifests.tmp > "argo/$app.yaml"
+  else
+    echo "$app: Argo CD has no manifests"
+  fi
 done
 ./argocd --core cluster get https://kubernetes.default.svc -o json > cluster.json
 

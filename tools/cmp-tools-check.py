@@ -4,7 +4,7 @@ of the Argo CD it runs (docs/install-argocd-plugin/settings.md, "Helm and kustom
 
   - the init container copy-argocd-tools runs the repo-server's own image, whatever values set that image;
   - it has no rights it does not need, it is the only container that can write to the tools' volume, and it mounts nothing else;
-  - the sidecar mounts that volume read-only, at the path that CLEARANCE_CMP_TOOLS_DIR names.
+  - the sidecar mounts that volume at the path that CLEARANCE_CMP_TOOLS_DIR names, and read-only wherever it mounts it.
 
 Usage: python3 tools/cmp-tools-check.py RENDERED_FILE [IMAGE]    (IMAGE: the image both must have)
 CI runs it on what the argo-cd chart and kustomize make of the documented installs (cmp-ha, cmp-conformance)."""
@@ -51,7 +51,8 @@ def check(docs, image=None):
 
     where = one([e for e in side["env"] if e["name"] == SETTING], SETTING)["value"]
     mount = one([m for m in side["volumeMounts"] if m["mountPath"] == where], "the sidecar's mount at " + where)
-    need(mount.get("readOnly") is True, "the sidecar can write to " + where)
+    for m in side["volumeMounts"]:  # a second mount of the volume, at any path, is a way to write to it too
+        need(m["name"] != mount["name"] or m.get("readOnly") is True, "the sidecar can write to the tools at " + m["mountPath"])
     need(init["volumeMounts"] == [{"name": mount["name"], "mountPath": where}], "%s mounts %s" % (INIT, init["volumeMounts"]))
     others = [c["name"] for c in inits + containers if c is not init and c is not side
               for m in c.get("volumeMounts") or [] if m["name"] == mount["name"]]

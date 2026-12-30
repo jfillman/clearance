@@ -107,7 +107,7 @@ func TestIssuerCAFileIsUsedForTheIdPOnly(t *testing.T) {
 	if _, err := p.keys.Client.Get(p.d.JWKSURI); err != nil {
 		t.Errorf("the keys: %v", err)
 	}
-	if _, err := exchange(t.Context(), s.hc, p.d, "c", "s", "r", "code", "v"); err == nil || strings.Contains(err.Error(), "certificate") {
+	if _, err := exchange(t.Context(), s.hc, p.d, "c", "s", "r", "code", "v"); err == nil || !strings.Contains(err.Error(), "returned no id_token") {
 		t.Errorf("the token endpoint: %v", err) // it answers, with no token
 	}
 	req, _ := http.NewRequest("GET", idp.URL, nil)
