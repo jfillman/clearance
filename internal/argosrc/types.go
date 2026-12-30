@@ -177,6 +177,22 @@ func (e *SourcesError) Unwrap() error { return e.Err }
 
 func sourcesErr(err error) error { return &SourcesError{Err: err} }
 
+// ToolStartError is a Runner's error for a program that could not be started at all, so it never ran on the sources: a
+// fault of the installation, not of the Application. It keeps its type through every error of a render.
+type ToolStartError struct {
+	Path string // the program's file
+	Err  error
+}
+
+func (e *ToolStartError) Error() string { return e.Path + " cannot be started: " + e.Err.Error() }
+func (e *ToolStartError) Unwrap() error { return e.Err }
+
+// IsToolStart is whether err (or one it wraps) is a ToolStartError.
+func IsToolStart(err error) bool {
+	var te *ToolStartError
+	return errors.As(err, &te)
+}
+
 // srcErrorf is a SourcesError whose message is "source <i>: " followed by the formatted rest.
 func srcErrorf(format string, i int, a ...any) error {
 	return sourcesErr(fmt.Errorf("source %d: "+format, append([]any{i}, a...)...))

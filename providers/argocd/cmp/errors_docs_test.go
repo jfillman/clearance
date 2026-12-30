@@ -29,7 +29,7 @@ var codeDocs = map[string]codeDoc{
 	},
 	CodeFaultTool: {
 		"`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).",
-		`Check the image and the container's memory limit.`,
+		"Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs.",
 	},
 	CodeFaultTimeout: {
 		"The render ran out of time: its wall time (`CLEARANCE_CMP_RENDER_TIMEOUT`), or the time left before the core's reserved call.",

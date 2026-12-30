@@ -946,6 +946,7 @@ reference is split into the pages below; the status of what is built is the firs
 - [The deployment gate: platform kinds, the change id and the Terraform plan](https://docs.clearancehq.dev/gate/subjects.md): What a change can be: OpenShift and KServe platform kinds, registering from GitLab CI, the change id, the manifest-tree digest and the Terraform plan subject.
 - [The Argo CD plugin and the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md): The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
 - [The Argo CD plugin: settings, benchmarks and parity](https://docs.clearancehq.dev/gate/plugin-settings.md): The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
+- [The Argo CD plugin's release gates](https://docs.clearancehq.dev/gate/plugin-release-gates.md): The CI jobs that the Argo CD plugin must pass before a release: what each one runs, and when it fails.
 - [The Argo CD plugin: rendering any source](https://docs.clearancehq.dev/gate/render-any-source.md): How the plugin renders any Application source, its parameter contract and failure modes, the parity suite, and the wiring and checks for a workload cluster.
 - [The Argo CD plugin: the annotation opt-in and its gate rule](https://docs.clearancehq.dev/gate/annotation-opt-in.md): The annotation opt-in: how a tenant turns the plugin on, who can set it, the platform's gate rule, and what the agent writes.
 - [The Argo CD plugin: the parent, the merged grant and what a crash leaves](https://docs.clearancehq.dev/gate/annotation-parent.md): How an opted-in Application behaves under an app-of-apps or ApplicationSet parent, the parent-source annotation, and the merged grant.
@@ -1777,6 +1778,16 @@ Full page: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md
 
 ---
 
+# Argo CD plugin with more than one repo-server
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/ha.md (depth 3)
+
+The Argo CD plugin with more than one repo-server replica: a values file, what the replicas do not share, and what a drain does.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/ha.md
+
+---
+
 # Checking the Argo CD plugin with doctor
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md (depth 3)
@@ -2114,6 +2125,16 @@ Source: https://docs.clearancehq.dev/gate/plugin-settings.md (depth 3)
 The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
 
 Full page: https://docs.clearancehq.dev/gate/plugin-settings.md
+
+---
+
+# The plugin's release gates
+
+Source: https://docs.clearancehq.dev/gate/plugin-release-gates.md (depth 3)
+
+The CI jobs that the Argo CD plugin must pass before a release: what each one runs, and when it fails.
+
+Full page: https://docs.clearancehq.dev/gate/plugin-release-gates.md
 
 ---
 

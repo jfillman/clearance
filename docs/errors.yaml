@@ -526,7 +526,7 @@ codes:
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>"
     meaning: "`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory)."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
-    fix: "Check the image and the container's memory limit."
+    fix: "Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs."
     source: providers/argocd/cmp/errors.go (CodeFaultTool) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-WAIT-IMAGE
     component: install

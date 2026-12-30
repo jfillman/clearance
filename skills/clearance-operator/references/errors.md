@@ -625,7 +625,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>
 - What it means: `helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
-- The fix: Check the image and the container's memory limit.
+- The fix: Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs.
 - Page: https://docs.clearancehq.dev/e/CMP-FAULT-TOOL/
 
 ### CMP-FAULT-WAIT-IMAGE

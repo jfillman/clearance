@@ -59,6 +59,7 @@ var Settings = []Setting{
 	{Name: ModeEnv, Rule: RuleDefault, Default: "enforce"},
 	{Name: GlobEngineEnv, Rule: RuleDefault, Default: "3.5"},
 	{Name: FSSandboxEnv, Rule: RuleDefault, Default: "try"},
+	{Name: ToolsDirEnv, Rule: RuleOptional},
 	{Name: EnvRenderTimeout, Rule: RuleDefault, Default: "30s"},
 	{Name: EnvMaxCPU, Rule: RuleDefault, Default: "30s"},
 	{Name: EnvMaxMemory, Rule: RuleDefault, Default: "512Mi"},

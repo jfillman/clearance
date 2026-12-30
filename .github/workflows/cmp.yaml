@@ -191,6 +191,14 @@ jobs:
           assert pod["securityContext"]["fsGroup"] == 999, pod.get("securityContext")
           print("ok: 2 repo-server replicas, a PDB (minAvailable 1) selecting them, the clearance-cmp sidecar on a per-pod emptyDir")
           PY
+      # Every documented install but OpenShift GitOps gives the sidecar the helm and kustomize of the Argo CD beside it. Rendered
+      # here with the images set in several ways; cmp-conformance runs the first of them.
+      - name: the documented installs copy helm and kustomize out of the repo-server's own image
+        run: |
+          set -euo pipefail
+          tools/install-cmp-tools.sh "$RUNNER_TEMP/cmp-tools"
+          python3 tools/cmp_tools_test.py
+          PATH="$RUNNER_TEMP/cmp-tools:$PATH" tools/cmp-installs-check.sh "$(tools/fetch-argocd-chart.sh 10.20.14 "$RUNNER_TEMP/argocd-charts")"
       - name: a cold replica, a crashed one, and renders sharing one cache
         run: |
           set -euo pipefail
@@ -208,11 +216,15 @@ jobs:
   # plugin cannot read and an unlisted chart repository each show their own error code in the Application's
   # ComparisonError; doctor passes; /metrics counts the runs. Then the sidecar trusts the double's signing key, and only changes
   # with that key's token sync, a held one through its real wait Job. One leg per Argo CD version the install guide lists as
-  # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg takes well under 15 minutes, so
+  # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg is meant to stay under 20 minutes, so
   # this runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
   # current minor also runs on the hosted arm64 runner (I-74): kind, its node image and Argo CD's images are multi-arch.
+  # The sidecar renders with the helm and kustomize of the Argo CD beside it, and each leg compares its renders with that Argo CD's
+  # own (tools/cmp-conformance-tools.sh). `tools: image` is the leg without CLEARANCE_CMP_TOOLS_DIR, on a version whose Helm is
+  # not the image's. `next` is the Argo CD that the upgrade recipe of the docs is run for; its Helm must render the source
+  # `versions` differently (4.2 and 4.3 do).
   cmp-conformance:
-    name: cmp-conformance (Argo CD ${{ matrix.argocd }}${{ matrix.arch == 'arm64' && ', arm64' || '' }})
+    name: cmp-conformance (Argo CD ${{ matrix.argocd }}${{ matrix.arch == 'arm64' && ', arm64' || '' }}${{ matrix.tools == 'image' && ', image tools' || '' }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -223,7 +235,8 @@ jobs:
           # chart of that minor with its Argo CD image moved to the patch (tools/cmp-conformance.sh sets global.image.tag).
           - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest} # the current minor
           - {argocd: v3.6.7, chart: 10.20.14, arch: arm64, runner: ubuntu-24.04-arm} # the current minor, on arm64
-          - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest} # the previous minor
+          - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest, next: v3.6.7} # the previous minor
+          - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest, tools: image} # the same, with the image's tools
           - {argocd: v3.4.19, chart: 10.2.2, arch: amd64, runner: ubuntu-latest}  # the oldest minor upstream still supports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -277,10 +290,12 @@ jobs:
           KIND_CLUSTER: clearance
           ARTIFACTS: ${{ runner.temp }}/cmp-conformance
           CMP_CHART_CACHE: ${{ runner.temp }}/argocd-charts
+          TOOLS: ${{ matrix.tools || 'argocd' }}
+          NEXT_ARGOCD: ${{ matrix.next }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: cmp-conformance-${{ matrix.argocd }}-${{ matrix.arch }}
+          name: cmp-conformance-${{ matrix.argocd }}-${{ matrix.arch }}-${{ matrix.tools || 'argocd' }}
           path: ${{ runner.temp }}/cmp-conformance
           if-no-files-found: warn
       - if: always()

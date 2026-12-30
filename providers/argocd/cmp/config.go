@@ -78,6 +78,7 @@ type Config struct {
 	RegisterWait    time.Duration // how long one call to the core may take
 	Netns           string        // CLEARANCE_CMP_NETNS: try (default), require or off (netns.go)
 	FSSandbox       string        // CLEARANCE_CMP_FS_SANDBOX: try (default), require or off (fssandbox.go)
+	ToolsDir        string        // CLEARANCE_CMP_TOOLS_DIR: where helm and kustomize come from; "" the image's own (toolsdir.go)
 	GlobEngine      string        // CLEARANCE_ARGOCD_GLOB: 3.5 (default) or 3.6, the matcher of a Directory source's include and exclude (globengine.go)
 	Mode            string        // CLEARANCE_CMP_MODE: enforce (default) or record-only (mode.go)
 	Limits          Limits        // the render limits (limits.go); the zero value is DefaultLimits
@@ -122,6 +123,7 @@ func ParseConfig(get func(string) string) (Config, error) {
 		WaitImage:    get("CLEARANCE_WAIT_IMAGE"), WaitHost: get("CLEARANCE_WAIT_HOST_ALIAS"),
 		CAFile: get("CLEARANCE_CA_FILE"), WaitCAConfigMap: get("CLEARANCE_WAIT_CA_CONFIGMAP"),
 		StatusURL: get("CLEARANCE_STATUS_URL"),
+		ToolsDir:  get(ToolsDirEnv), // not trimmed: a blank value is refused below, never read as unset
 		PodIDs:    orDefault(strings.TrimSpace(get(PodIDsEnv)), PodIDsFixed),
 		LinkBase:  strings.TrimRight(strings.TrimSpace(get("CLEARANCE_CMP_LINK_BASE")), "/"),
 	}
@@ -315,6 +317,9 @@ func (c Config) validate() error {
 			errs = append(errs, fmt.Errorf("CLEARANCE_TOKEN_FILE %s is under %s, which every render step may read: mount the token under /var/run/secrets (the default, /var/run/secrets/tokens/clearance), or set %s=off to say it is unprotected",
 				c.TokenFile, hit[0], FSSandboxEnv))
 		}
+	}
+	if err := checkToolsDir(c.ToolsDir, c.TokenFile); err != nil {
+		errs = append(errs, err)
 	}
 	if c.LinkBase != "" {
 		if u, err := url.Parse(c.LinkBase); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

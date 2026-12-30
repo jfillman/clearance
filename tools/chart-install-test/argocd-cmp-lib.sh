@@ -77,7 +77,7 @@ argocd_install() { # CHART_VERSION ARGO_CD_VERSION VALUES CHART_CACHE_DIR IMAGE
   local tgz args images img got
   tgz=$("$root/tools/fetch-argocd-chart.sh" "$1" "$4") || return 1
   args=(argocd "$tgz" -n argocd -f "$3" --set dex.enabled=false --set notifications.enabled=false --set "global.image.tag=$2")
-  images=$(helm template "${args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u | grep -vxF "$5")
+  images=$(helm template "${args[@]}" | tr -d "\"'" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$5")
   [ -n "$images" ] || { echo "no image found in the argo-cd chart's render"; return 1; }
   for img in $images; do node_image_as "$img" || return 1; done
   helm install "${args[@]}" --create-namespace --wait --timeout 8m >/dev/null || return 1

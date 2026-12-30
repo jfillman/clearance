@@ -595,6 +595,13 @@ func parityMain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "parity:", err)
 		return 2
 	}
+	// The programs to compare with: those of the Argo CD that runs, or of the one it is to be upgraded to (toolsdir.go).
+	dir := os.Getenv(ToolsDirEnv)
+	if err := checkToolsDir(dir, ""); err != nil {
+		fmt.Fprintln(stderr, "parity:", err)
+		return 2
+	}
+	SetToolsDir(dir)
 	tools := toolVersions(context.Background(), parityRun)
 	rep := RunParity(context.Background(), ParityOpts{Run: parityRun, Argo: argo, Cluster: cluster, Scopes: scopes, Instance: *instance, KustomizeOpts: *kopts, GlobEngine: globEngine,
 		Only: *only, Parallel: *par, Timeout: *timeout, SavePlugin: *savePlugin, Progress: stderr}, list)

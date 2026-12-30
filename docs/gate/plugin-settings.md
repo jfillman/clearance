@@ -35,7 +35,7 @@ doubtful entry is discarded and the work is done again.
 | **Chart fetch** (`charts/`) | the `git clone` (about nine tenths of a render) | the allow list's spelling of the repository and the **commit the tag resolves to now** | until evicted (bounds below) |
 | **Pre-render** (`renders/`) | the fetch, `helm` and `kustomize` (never the decision) | a hash of every input of the output (below) | the rendered bytes are reused until the clearance's `expiresAt`, and at most `CLEARANCE_CMP_RENDER_CACHE_TTL` |
 | **Cleared tree** (`*.json`) | the core call, after a render | app, environment, cluster and tree digest | `CLEARANCE_CMP_CACHE_TTL` (2 min), and the outage policy above; at most 4096 entries, the oldest written going first |
-| **Last-known-good** (`lkg/`, off by default) | a failed render, after a plugin fault or an unavailable dependency only; never the decision | the pre-render key less the plugin's version and sandbox mode | until evicted (1024 entries, 256 MiB) or a hold or denial of the tree |
+| **Last-known-good** (`lkg/`, off by default) | a failed render, after a plugin fault or an unavailable dependency only; never the decision | the pre-render key less the plugin's version, its tools' and the sandbox mode | until evicted (1024 entries, 256 MiB) or a hold or denial of the tree |
 
 **Chart fetch cache.** Every render asks the remote what the pinned revision is (`git ls-remote`, one round trip), so a tag
 that moved is a different key and is fetched; the tag's name is never a key. An entry is the checked-out tree (no `.git`)
@@ -55,9 +55,11 @@ be written (read-only, full) never fails a render, which then clones for itself 
 
 **Pre-render cache.** The key is a hash of the Application (name, destination namespace, project, app, environment,
 cluster), `ARGOCD_APP_REVISION`, the resolved chart commit (the same lookup), every plugin parameter, the destination's
-Kubernetes version and API versions, the core's URL and the plugin's version. The value is the emitted stream, already
-stamped, the change id, and **the registration request** a fresh render of these inputs sends. The cache skips the
-clone, Helm and kustomize; **it never decides**. A hit is handled like this:
+Kubernetes version and API versions, the core's URL and the plugin's version (with
+`CLEARANCE_CMP_TOOLS_DIR` also the state of the
+[tools directory](../install-argocd-plugin/settings.md#helm-and-kustomize-from-argo-cd-optional)). The value is the emitted stream, already
+stamped, the change id, and **the registration request** a fresh render of these inputs sends. The cache skips the clone,
+Helm and kustomize; **it never decides**. A hit is handled like this:
 
 | On a hit | The plugin | Core call |
 | --- | --- | --- |

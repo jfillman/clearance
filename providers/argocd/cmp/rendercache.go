@@ -25,8 +25,8 @@ import (
 // cluster), the gitops revision Argo CD checked out (ARGOCD_APP_REVISION, a full commit: it fixes every value file and
 // the kustomize directory), the commit the chart's tag resolves to now (a lookup on the remote, never the tag), every
 // plugin parameter, the destination's Kubernetes and API versions, the core's URL and the plugin's version (the
-// image, and with it Helm's and kustomize's). The value is the stream the plugin emitted, already stamped, and the
-// cleared change's id.
+// image, and with it Helm's and kustomize's; with CLEARANCE_CMP_TOOLS_DIR also what toolsKey says of the programs there).
+// The value is the stream the plugin emitted, already stamped, and the cleared change's id.
 //
 // Only a cleared outcome is stored, with the registration request the render sent. The cache skips the clone, Helm and
 // kustomize, never the decision: serveRender asks the core as often as without the cache (not at all inside the tree
@@ -42,7 +42,9 @@ var pluginVersion = "dev"
 const (
 	renderCacheMaxEntries = 256
 	renderCacheMaxStream  = 8 << 20
-	renderKeyVersion      = 2 // 2: an unset CLEARANCE_RELEASE_ANNOTATION no longer selects the former built-in chart annotation (OS-12)
+	// 2: an unset CLEARANCE_RELEASE_ANNOTATION no longer selects the former built-in chart annotation (OS-12).
+	// 3: the key holds the tools of CLEARANCE_CMP_TOOLS_DIR.
+	renderKeyVersion = 3
 )
 
 // renderEntry is one cached render.
@@ -67,9 +69,14 @@ type renderEntry struct {
 }
 
 // renderKey is the key of a run, or "" when the run may not use the cache: generic mode, a revision that is not a
-// full commit (a branch name says nothing of the files), or a chart repository whose tag did not resolve.
+// full commit (a branch name says nothing of the files), a chart repository whose tag did not resolve, or a tools
+// directory that cannot be read whole.
 func renderKey(cfg Config) string {
 	if cfg.RenderCacheTTL <= 0 || cfg.Sources != "" || !sha40.MatchString(cfg.Revision) || (cfg.ChartRepo != "" && cfg.chartCommit == "") {
+		return ""
+	}
+	tools, ok := toolsKey(cfg.ToolsDir)
+	if !ok {
 		return ""
 	}
 	build := pluginVersion
@@ -92,10 +99,11 @@ func renderKey(cfg Config) string {
 		CoreURL, Netns                              string
 		Stamp                                       string `json:",omitempty"`
 		ReleaseAnnotation                           string `json:",omitempty"` // which chart annotation is the release id (OS-12)
+		Tools                                       string `json:",omitempty"` // CLEARANCE_CMP_TOOLS_DIR
 	}{renderKeyVersion, build, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
 		cfg.SourcePath, cfg.Project, cfg.App, cfg.Env, cfg.Cluster,
 		cfg.ChartRepo, cfg.ChartRev, cfg.ChartPath, cfg.chartCommit,
-		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns, stampKey(cfg), cfg.ReleaseAnnotation})
+		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns, stampKey(cfg), cfg.ReleaseAnnotation, tools})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

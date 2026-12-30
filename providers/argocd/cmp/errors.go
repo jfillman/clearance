@@ -189,7 +189,7 @@ func classifyRender(ctx context.Context, err error, lookup chartLookupResult, ge
 		return newErr(CodeFaultSandbox, "the render steps cannot get a private network namespace (CLEARANCE_CMP_NETNS=require)", err)
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), ctx.Err() != nil:
 		return newErr(CodeFaultTimeout, "the render ran out of time", err)
-	case errors.As(err, &ee):
+	case errors.As(err, &ee), argosrc.IsToolStart(err):
 		return newErr(CodeFaultTool, "a render tool could not be started", err)
 	case errors.As(err, &xe) && xe.ProcessState != nil && !xe.Exited():
 		return newErr(CodeFaultTool, "a render tool was killed before it finished", err)

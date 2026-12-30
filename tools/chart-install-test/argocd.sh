@@ -168,7 +168,7 @@ argocd_chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${AR
 argocd_args=(argocd "$argocd_chart" -n argocd --set dex.enabled=false --set notifications.enabled=false
   --set "global.hostAliases[0].ip=$(address clearance-git)" --set "global.hostAliases[0].hostnames[0]=gitops.example.test")
 # Pull its images first (tools/node-images.sh), under the names the chart gives them.
-helm template "${argocd_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u > "$work/argocd-images"
+helm template "${argocd_args[@]}" | tr -d "\"'" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u > "$work/argocd-images"
 test -s "$work/argocd-images"
 while read -r img; do node_image_as "$img"; done < "$work/argocd-images"
 helm install "${argocd_args[@]}" --create-namespace --wait --timeout 8m > /dev/null

@@ -10,7 +10,8 @@
 //   - -token "": any non-empty bearer token is accepted (the in-cluster plugin sends a projected service-account token);
 //   - -sign: cleared changes carry a clearance token, and -unsigned, -other-key, -other-tree and -hold name the apps answered
 //     otherwise (sign.go);
-//   - -git-root DIR: the bare repositories under DIR are served read-only over git's smart HTTP protocol at /git/.
+//   - -git-root DIR: the bare repositories under DIR are served read-only over git's smart HTTP protocol at /git/;
+//   - -chart-root DIR: the Helm repository in DIR (index.yaml and packages) is served at /charts/.
 package main
 
 import (
@@ -47,6 +48,7 @@ func main() {
 	denyApps := flag.String("deny", "", "apps (comma-separated) whose register call answers a denied change")
 	garbleApps := flag.String("garble", "", "apps (comma-separated) whose register call answers 200 with a body that is not a change")
 	gitRoot := flag.String("git-root", "", "a directory of bare git repositories to serve read-only over smart HTTP at /git/")
+	chartRoot := flag.String("chart-root", "", "a directory with a Helm repository (index.yaml and packages) to serve at /charts/")
 	sign := flag.Bool("sign", false, "sign clearance tokens with a key made at the start; GET /pin is its thumbprint")
 	unsigned := flag.String("unsigned", "", "with -sign, apps (comma-separated) answered as cleared with no token")
 	otherKey := flag.String("other-key", "", "with -sign, apps whose token another key signs, which GET /v1/keys serves too")
@@ -154,6 +156,9 @@ func main() {
 			"GIT_PROJECT_ROOT=" + *gitRoot, "GIT_HTTP_EXPORT_ALL=1", "HOME=/tmp",
 			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*",
 		}})
+	}
+	if *chartRoot != "" {
+		mux.Handle("GET /charts/", http.StripPrefix("/charts/", http.FileServer(http.Dir(*chartRoot))))
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	if err := os.WriteFile(*portFile, []byte(fmt.Sprint(port)), 0o644); err != nil {

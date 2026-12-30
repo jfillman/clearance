@@ -422,6 +422,7 @@ func main() {
 	}
 	SetNetns(cfg.Netns)
 	SetFSSandbox(cfg.FSSandbox, cfg.TokenFile)
+	SetToolsDir(cfg.ToolsDir)
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(256 << 20) // the plugin itself: a soft bound, so the GC works before the container's limit does
 	}

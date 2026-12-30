@@ -374,8 +374,8 @@ still point at the gitops repository with plugin parameters. The Application is 
 again and the plugin is never called for it. **If the admission policy is enforcing, remove the Application's protection
 first** ([gate.md](../gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)), or objects without a stamp are refused.
 
-For the whole cluster: no Application may name `clearance`; then delete the `clearance-cmp` container, the `cmp-tmp` and
-`clearance-token` volumes from the repo-server (reverse the [sidecar's values](sidecar.md#the-sidecar)) and let it roll. The core keeps its records;
+For the whole cluster: no Application may name `clearance`; then delete the `clearance-cmp` container, the `copy-argocd-tools` init
+container, and the `cmp-tmp`, `argocd-tools` and `clearance-token` volumes from the repo-server (reverse the [sidecar's values](sidecar.md#the-sidecar)) and let it roll. The core keeps its records;
 a verifier entry for the repo-server's account can be removed from `CLEARANCE_VERIFIERS` afterwards. Removing the
 sidecar while an Application still names `clearance` leaves it with a `ComparisonError` (Argo CD cannot find the
 plugin), never an un-gated sync.
@@ -437,6 +437,89 @@ old image does not know is ignored. If you rolled the **settings** forward (a ne
 
 **The adoption form** (new in 0.81.0) needs the agent first, then the plugin image, then the templates that use it. With an older agent an
 Application in that form applies nothing until the agent is upgraded. Adopted Applications are not affected by a rollback of the agent.
+
+### Before you upgrade Argo CD
+
+With [helm and kustomize from Argo CD](settings.md#helm-and-kustomize-from-argo-cd-optional), an upgrade of Argo CD also changes
+the programs that the plugin renders with. A chart can then render to something else. For a gated Application that is a new
+change: it is held for a clearance, or cleared by your policy, like any other. What runs stays as it is until then.
+
+You can see it before the upgrade. `clearance-cmp parity` renders each Application with the programs of the **new** Argo CD
+and compares the result with what the Argo CD that runs now has for it. It changes nothing in the cluster. With the programs of
+the Argo CD that runs now it would show no difference. To answer, Argo CD runs the plugin for each gated Application, so a
+commit that Clearance has not seen yet is registered as a change, as at Argo CD's next refresh.
+
+You need a Linux machine with `docker`, `kubectl` and `jq`, that can reach the cluster and the repositories. The current
+namespace of your kubeconfig must be Argo CD's, and you must be an administrator of that namespace: `argocd --core` reads
+Argo CD's own Secrets with your kubeconfig. Work in an empty directory. First name the versions:
+
+```shell
+export RUNS=v3.5.13               # the Argo CD that runs now
+export NEW=v3.6.7                 # the Argo CD you want to upgrade to
+export PLUGIN='ghcr.io/jfillman/clearance-cmp@sha256:<digest>'   # the image of your sidecar
+export NAMESPACE=argocd           # Argo CD's namespace
+export DOMAIN=clearancehq.dev     # the sidecar's CLEARANCE_PRODUCT_DOMAIN
+```
+
+Then take the programs out of the images, ask Argo CD for what it has now, and compare:
+
+```shell
+mkdir new argo
+runs=$(docker create "quay.io/argoproj/argocd:$RUNS")
+next=$(docker create "quay.io/argoproj/argocd:$NEW")
+plugin=$(docker create "$PLUGIN" none)
+docker cp "$runs:/usr/local/bin/argocd" argocd
+docker cp "$next:/usr/local/bin/helm" new/helm
+docker cp "$next:/usr/local/bin/kustomize" new/kustomize
+docker cp "$plugin:/usr/local/bin/clearance-cmp" clearance-cmp
+docker rm "$runs" "$next" "$plugin"
+
+# The gated Applications, each with its original sources in place of the plugin.
+kubectl -n "$NAMESPACE" get applications.argoproj.io -o json | jq '.items |= [.[]
+  | select(.spec.source.plugin.name | IN("clearance", "clearance-canary"))
+  | (.spec.source.plugin.parameters // [] | map(select(.name == "sources"))) as $sources
+  | select($sources != [])
+  | .revision = .spec.source.targetRevision
+  | .spec.sources = ($sources[0].string | fromjson) | del(.spec.source)]' > apps.json
+
+# What Argo CD has for each of them now, without the plugin's stamps.
+jq -r '.items[] | "\(.metadata.name) \(.revision)"' apps.json | while read -r app revision; do
+  if ./argocd --core app manifests "$app" --source git --revision "$revision" < /dev/null > manifests.tmp; then
+    sed -E "/^    $DOMAIN\/(rendered|tree|grant|release): /d" manifests.tmp > "argo/$app.yaml"
+  else
+    echo "$app: Argo CD has no manifests"
+  fi
+done
+./argocd --core cluster get https://kubernetes.default.svc -o json > cluster.json
+
+CLEARANCE_CMP_TOOLS_DIR="$PWD/new" ./clearance-cmp parity --apps apps.json --argo-dir argo --cluster-info cluster.json
+```
+
+The last command prints the versions it used and a line for each Application that is not identical. `differs` names the first
+objects that change, so you can plan the clearance:
+
+```text
+8 Applications: identical 7, differs 1, unsupported 0, not-comparable 0, error 0; 8 objects hash-identical
+tools: helm v4.3.3+gcd79a89; kustomize v5.8.3; git git version 2.49.1
+differs /shop-prod: ConfigMap/shop-prod-config differs at /data/text
+```
+
+- An Application with a **held** change also differs by its wait Job. Clear the change first, or leave that line aside.
+- Not covered: an Application that uses the chart parameters (`chartRepo`) and not `sources`; one whose destination is another
+  cluster than Argo CD's own is rendered for this cluster's Kubernetes version; and Argo CD's resource tracking must be by
+  annotation, which is its default. Private repositories are read with your own git credentials.
+- If `argocd-cm` sets `kustomize.buildOptions`, add `--kustomize-build-options` with the same text.
+- An Application that is **not gated yet** is compared with Argo CD's own render by the command of
+  [the parity suite](../gate/render-any-source.md#the-parity-suite), with the same `CLEARANCE_CMP_TOOLS_DIR`.
+
+**The upgrade itself.** With the official chart and with the kustomization of this guide, the programs follow the Argo CD image, so
+there is nothing to change. With the Argo CD Operator, change the image of `copy-argocd-tools` in the same edit as the version of
+Argo CD. Afterwards:
+
+1. Run `doctor` in the sidecar. `tools-dir` is `ok` when the programs are those of the Argo CD that runs, patch version included.
+2. **Hard-refresh every gated Application.** Argo CD keeps rendered manifests for 24 hours by default, and that cache knows
+   neither the setting nor the programs. Until the refresh an Application can show the old render, and the change comes later, at
+   a time you did not choose.
 
 ## What the plugin does not do
 
