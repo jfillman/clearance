@@ -325,7 +325,9 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 						p.Failed(err.Error())
 						return
 					}
-					objs = slices.DeleteFunc(objs, func(o map[string]any) bool { return annotations(o)["argocd.argoproj.io/hook"] != nil })
+					objs = slices.DeleteFunc(objs, func(o map[string]any) bool {
+						return annotations(o)["argocd.argoproj.io/hook"] != nil || isWaitObject(o)
+					})
 					if feeds, err = newClearedFeed(heldID, ch.App, ch.Env, ch.Cluster, ch.Head, objs); err != nil {
 						p.Failed("the grant feed: " + err.Error())
 						return

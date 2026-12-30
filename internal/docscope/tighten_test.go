@@ -3,6 +3,8 @@ package docscope
 import (
 	"strings"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/pyyaml"
 )
 
 // gone is a field that is not in the file.
@@ -63,7 +65,7 @@ func TestWhatATightenFieldAllows(t *testing.T) {
 		c := config(t, `[{"pattern":"/v","agentScope":"tighten",`+tc.rule+`},{"pattern":"/x","agentScope":"open"}]`, proposeFinding)
 		for _, r := range tc.rows {
 			name := tc.rule + ": " + cut(r.before) + " -> " + cut(r.after)
-			ps, err := c.Problems(file(field(r.before), field(r.after)))
+			ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(field(r.before), field(r.after)))
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
 				continue
@@ -94,7 +96,7 @@ func TestTheMessageOfAValueThatCannotBeCompared(t *testing.T) {
 		"v: '5'\n": "cicd.yaml: /v changed from a value this rule cannot compare ('5' -> 3)",
 		"{}\n":     "cicd.yaml: /v changed from a value this rule cannot compare (unset = '2' -> 3)",
 	} {
-		ps, err := c.Problems(file(before, "v: 3\n"))
+		ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(before, "v: 3\n"))
 		if err != nil || len(ps) != 1 || ps[0].Message != want || ps[0].Hint != "tighter" {
 			t.Errorf("%q: %+v %v", before, ps, err)
 		}
@@ -174,7 +176,7 @@ func TestAKeyThatIsListedMoreThanOnce(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	ps, err := c.Problems(file(envs(flight)+"1\n", envs(ground, flight)+"1\n"))
+	ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(envs(flight)+"1\n", envs(ground, flight)+"1\n"))
 	if err != nil || len(ps) != 1 || ps[0].Message != "cicd.yaml: 'prod' is listed more than once" ||
 		ps[0].Hint != "Keep one entry for each name. When the file already lists it twice, a person cleans it up." {
 		t.Errorf("%+v %v", ps, err)
@@ -212,7 +214,7 @@ func TestWhenAnItemIsCounted(t *testing.T) {
 		{"equals: 2 becomes 2.0", Condition{Equals: 2}, "{n: a, required: 2}", "{n: a, required: 2.0}", ""},
 		{"equals: a missing one does not count", Condition{Equals: true}, "{n: a}", "", ""},
 	} {
-		ps, err := counted(tc.when).Problems(file("flows: {ci: {steps: ["+tc.before+"]}}\n", "flows: {ci: {steps: ["+tc.after+"]}}\n"))
+		ps, err := counted(tc.when).Problems(t.Context(), pyyaml.NewBudget(1_000_000), file("flows: {ci: {steps: ["+tc.before+"]}}\n", "flows: {ci: {steps: ["+tc.after+"]}}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}

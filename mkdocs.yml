@@ -107,6 +107,7 @@ nav:
           - The sender and the verifier: sync/sender-and-verifier.md
           - Search and coverage over a mirrored stream: sync/search.md
       - The evidence packet: packet.md
+      - How the packet reads a change: packet/changes.md
       - Verifying a packet offline: verify.md
       - The self-gate, Clearance on its own pull requests: self-gate.md
       - Verifying images, offline and from a mirror: verify-images.md
