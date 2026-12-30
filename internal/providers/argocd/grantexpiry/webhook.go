@@ -207,6 +207,7 @@ func (h *Handler) Review(r *request) *response {
 			Annotations map[string]string `json:"annotations"`
 		} `json:"metadata"`
 		Spec json.RawMessage `json:"spec"`
+		agent.RawContent
 	}
 	if err := json.Unmarshal(r.Object, &obj); err != nil || len(r.Object) == 0 {
 		v = Verdict{Reason: "the request carries no readable object"}
@@ -214,7 +215,7 @@ func (h *Handler) Review(r *request) *response {
 		v = Verdict{Reason: "the grant cache is not synced with the API server"}
 	} else {
 		o := Object{APIVersion: obj.APIVersion, Kind: obj.Kind, Name: obj.Metadata.Name, Labels: obj.Metadata.Labels,
-			Annotations: stampUnderLegacyKey(obj.Metadata.Annotations, h.cfg.Product), Spec: obj.Spec}
+			Annotations: stampUnderLegacyKey(obj.Metadata.Annotations, h.cfg.Product), Spec: obj.Spec, Content: obj.RawContent.Of(obj.APIVersion, obj.Kind, obj.Metadata.Name)}
 		v = Decide(o, grants, h.cfg.Now(), h.cfg.Skew, h.cfg.Pins)
 	}
 	h.metrics.decided(v)

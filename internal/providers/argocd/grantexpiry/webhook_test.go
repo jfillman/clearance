@@ -12,6 +12,7 @@ import (
 	"time"
 
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 const argo = "system:serviceaccount:argocd-apps:argocd-application-controller"
@@ -136,6 +137,52 @@ func TestEnforceRefusesARequestWithNoReadableObject(t *testing.T) {
 	r := post(t, handler(t, Enforce, liveOnly), reqFor(nil, func(r map[string]any) { delete(r, "object") }))
 	if r.Allowed {
 		t.Fatalf("enforce refuses a request it cannot read: %+v", r)
+	}
+}
+
+// In another kind data, binaryData and immutable can be of any type: that is no unreadable object, and the grant decides. The wait's own
+// ConfigMap passes without a grant only when its content can be read.
+func TestTheReviewReadsAnObjectWithOtherContent(t *testing.T) {
+	thing := map[string]any{"apiVersion": "example.com/v1", "kind": "Thing", "metadata": map[string]any{"name": "a", "namespace": "prot",
+		"annotations": map[string]any{agent.AnnRendered: h1}}, "data": map[string]any{"spec": map[string]any{"a": []int{1}}}, "binaryData": 7, "immutable": "yes"}
+	of := func(key string) Lookup {
+		return fakeLookup{synced: true, grants: map[string][]agent.Grant{"prot": {grant("g1", future, objs(key, h1))}}}
+	}
+	if r := post(t, handler(t, Enforce, of(agent.GrantKey("example.com", "Thing", "a"))), reqFor(thing, nil)); !r.Allowed || len(r.Warnings) != 0 {
+		t.Errorf("a granted object with other content: %+v", r)
+	}
+	if r := post(t, handler(t, Enforce, of(cmKey)), reqFor(thing, nil)); r.Allowed || strings.Contains(r.Status.Message, "no readable object") {
+		t.Errorf("without a grant for it the grant decides: %+v", r)
+	}
+
+	h, err := NewHandler(Config{Mode: Enforce, ArgoCDUsers: []string{argo}, Now: func() time.Time { return now },
+		Pins: Pins{WaitPin: agent.WaitPin{Image: "registry.example/wait@sha256:" + strings.Repeat("a", 64), URL: "http://core.example"}}}, liveOnly, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(immutable any) map[string]any {
+		return map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": waitname.ForSync("web", "prod", "c"),
+			"namespace": "prot", "labels": map[string]any{"clearance.hangar.io/injected": "wait"},
+			"annotations": map[string]any{"argocd.argoproj.io/sync-wave": waitname.DataWave}},
+			"data": map[string]any{"change": "ch-1", "tree": strings.Repeat("c", 64)}, "immutable": immutable}
+	}
+	if r := post(t, h, reqFor(wait(false), nil)); !r.Allowed {
+		t.Errorf("the wait's ConfigMap passes: %+v", r)
+	}
+	long := wait(false)
+	long["binaryData"] = map[string]any{"x": strings.Repeat("A", 2<<10)}
+	if r := post(t, h, reqFor(long, nil)); r.Allowed {
+		t.Error("a ConfigMap with the wait's name and a field over the bound passes")
+	}
+	long = wait(false)
+	long["data"] = map[string]any{"change": strings.Repeat("c", 2<<10), "tree": strings.Repeat("c", 64)}
+	if r := post(t, h, reqFor(long, nil)); r.Allowed {
+		t.Error("a ConfigMap with the wait's name and a value over the bound passes")
+	}
+	for _, v := range []any{true, "no"} {
+		if r := post(t, h, reqFor(wait(v), nil)); r.Allowed {
+			t.Errorf("immutable %v passes", v)
+		}
 	}
 }
 

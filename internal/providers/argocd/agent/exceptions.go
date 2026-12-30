@@ -108,7 +108,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				continue
 			}
 			for _, o := range objs {
-				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitJob(o, a.cfg.Wait) {
+				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitObject(o, a.cfg.Wait) {
 					continue
 				}
 				f := judge(o, idx, a.extraGateKeys()...)

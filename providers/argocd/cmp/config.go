@@ -75,6 +75,7 @@ type Config struct {
 	WaitCAConfigMap string // CLEARANCE_WAIT_CA_CONFIGMAP: a ConfigMap (key ca.crt) in each destination namespace the wait Job mounts as its CA; "" none
 	WaitTimeout     time.Duration
 	PodIDs          string        // CLEARANCE_POD_IDS: fixed (default) pins the wait Job to uid and gid 65532; platform omits them for the platform to assign
+	WaitSyncJob     bool          // CLEARANCE_WAIT_SYNC_JOB: on (default) adds the wait Job that is no hook (syncjob.go)
 	RegisterWait    time.Duration // how long one call to the core may take
 	Netns           string        // CLEARANCE_CMP_NETNS: try (default), require or off (netns.go)
 	FSSandbox       string        // CLEARANCE_CMP_FS_SANDBOX: try (default), require or off (fssandbox.go)
@@ -169,6 +170,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 		return c, err
 	}
 	if c.LKG, err = ParseLKG(get(LKGEnv)); err != nil {
+		return c, err
+	}
+	if c.WaitSyncJob, err = ParseSyncJob(get(SyncJobEnv)); err != nil {
 		return c, err
 	}
 	if c.GlobEngine, err = ParseGlobEngine(get(GlobEngineEnv)); err != nil {

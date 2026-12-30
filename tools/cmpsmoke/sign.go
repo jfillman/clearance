@@ -26,7 +26,10 @@ import (
 // A change of a -hold app is held until POST /release/{app}, and then read back cleared (the wait Job's reads). It is never answered
 // as cleared before that, but POST /clear-renders/{app} opens the gap that a real clear has: a render (POST /v1/clearances) is
 // answered as cleared, while the wait Job still reads the change as held, until the release. POST /deny/{app} denies the held change, for
-// both. POST /hold/{app} forgets the change, so the app's next one is held again. An app can be in -hold and in one of the lists above.
+// both. POST /hold/{app} forgets the change, so the app's next one is held again. POST /supersede/{app} ends the change, and the next
+// render gets a new one. POST /fail/{app} answers the wait Job's reads of the change with "denied", while a render still reads it as
+// held. POST /elsewhere/{app}/on answers every render as cleared by another commit's change and leaves the app's own one held, until
+// /elsewhere/{app}/off. An app can be in -hold and in one of the lists above.
 type signing struct {
 	pinned, other                          *token.KeySigner
 	unsigned, otherKey, otherTree, holding map[string]bool
@@ -34,11 +37,14 @@ type signing struct {
 	mu           sync.Mutex
 	held         map[string]map[string]any // change id -> the answer
 	clearRenders map[string]time.Time      // apps whose renders are answered as cleared before the release, and since when
+	superseded   map[string]int            // app -> how many of its changes were superseded
+	failing      map[string]bool           // changes whose wait Job reads "denied"
+	elsewhere    map[string]bool           // apps whose renders another commit's change clears
 }
 
 func newSigning(unsigned, otherKey, otherTree, holding string) (*signing, error) {
 	s := &signing{unsigned: set(unsigned), otherKey: set(otherKey), otherTree: set(otherTree), holding: set(holding), held: map[string]map[string]any{},
-		clearRenders: map[string]time.Time{}}
+		clearRenders: map[string]time.Time{}, superseded: map[string]int{}, failing: map[string]bool{}, elsewhere: map[string]bool{}}
 	for _, k := range []**token.KeySigner{&s.pinned, &s.other} {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
@@ -53,14 +59,28 @@ func newSigning(unsigned, otherKey, otherTree, holding string) (*signing, error)
 
 func heldID(app string) string { return "chg-held-" + app }
 
+// id is the app's change now: a new one after each /supersede. The caller holds mu.
+func (s *signing) id(app string) string {
+	if n := s.superseded[app]; n > 0 {
+		return heldID(app) + "-" + strconv.Itoa(n)
+	}
+	return heldID(app)
+}
+
 // answer puts the token of a cleared change into ch, the double's answer, or holds the change of a -hold app.
 func (s *signing) answer(ctx context.Context, ch map[string]any) error {
 	app, _ := ch["app"].(string)
 	if ch["state"] == "cleared" && s.holding[app] {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		ch["id"] = heldID(app)
-		was := s.held[heldID(app)]
+		if s.elsewhere[app] {
+			at := time.Now().Add(-time.Hour).UTC()
+			ch["id"], ch["pr"], ch["head"], ch["cleared_by"] = "chg-elsewhere-"+app, 7, strings.Repeat("9", 40), "people"
+			ch["created_at"], ch["decided_at"] = at.Format(time.RFC3339Nano), at.Add(time.Minute).Format(time.RFC3339Nano)
+			return s.sign(ctx, ch)
+		}
+		ch["id"] = s.id(app)
+		was := s.held[s.id(app)]
 		if was != nil {
 			ch["created_at"] = was["created_at"]
 		}
@@ -80,7 +100,7 @@ func (s *signing) answer(ctx context.Context, ch map[string]any) error {
 		if was == nil {
 			ch["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
 		}
-		s.held[heldID(app)] = ch
+		s.held[s.id(app)] = ch
 		return nil
 	}
 	return s.sign(ctx, ch)
@@ -123,13 +143,51 @@ func (s *signing) read(id string) map[string]any {
 	for k, v := range s.held[id] {
 		out[k] = v
 	}
+	if s.failing[id] {
+		out["state"] = "denied"
+	}
 	return out
+}
+
+// supersede ends the app's held change; its next render is another change.
+func (s *signing) supersede(app string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.held[s.id(app)]
+	if was == nil || was["state"] != "holding" {
+		return fmt.Errorf("no held change of app %q", app)
+	}
+	ch := map[string]any{} // a copy: a render may still be writing the old answer
+	for k, v := range was {
+		ch[k] = v
+	}
+	ch["state"] = "superseded"
+	s.held[s.id(app)] = ch
+	s.superseded[app]++
+	return nil
+}
+
+// fail lets the wait Job of the app's held change read "denied".
+func (s *signing) fail(app string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held[s.id(app)] == nil {
+		return fmt.Errorf("no held change of app %q", app)
+	}
+	s.failing[s.id(app)] = true
+	return nil
+}
+
+func (s *signing) setElsewhere(app string, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.elsewhere[app] = on
 }
 
 func (s *signing) release(ctx context.Context, app string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	was := s.held[heldID(app)]
+	was := s.held[s.id(app)]
 	if was == nil {
 		return fmt.Errorf("no held change of app %q", app)
 	}
@@ -145,7 +203,7 @@ func (s *signing) release(ctx context.Context, app string) error {
 	if err := s.sign(ctx, ch); err != nil {
 		return err
 	}
-	s.held[heldID(app)] = ch
+	s.held[s.id(app)] = ch
 	return nil
 }
 
@@ -171,7 +229,7 @@ func (s *signing) deny(app string) error {
 func (s *signing) openGap(app string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.held[heldID(app)] == nil {
+	if s.held[s.id(app)] == nil {
 		return fmt.Errorf("no held change of app %q", app)
 	}
 	s.clearRenders[app] = time.Now().UTC()
@@ -182,7 +240,7 @@ func (s *signing) openGap(app string) error {
 func (s *signing) hold(app string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.held, heldID(app))
+	delete(s.held, s.id(app))
 	delete(s.clearRenders, app)
 }
 
@@ -224,6 +282,24 @@ func (s *signing) routes(mux *http.ServeMux, authorized func(*http.Request) bool
 			return
 		}
 		fmt.Fprintln(w, "denied")
+	})
+	for path, do := range map[string]func(string) error{"supersede": s.supersede, "fail": s.fail} {
+		mux.HandleFunc("POST /"+path+"/{app}", func(w http.ResponseWriter, r *http.Request) {
+			if err := do(r.PathValue("app")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			fmt.Fprintln(w, path)
+		})
+	}
+	mux.HandleFunc("POST /elsewhere/{app}/{to}", func(w http.ResponseWriter, r *http.Request) {
+		to := r.PathValue("to")
+		if to != "on" && to != "off" {
+			http.Error(w, "on or off", http.StatusBadRequest)
+			return
+		}
+		s.setElsewhere(r.PathValue("app"), to == "on")
+		fmt.Fprintln(w, "another commit's change answers:", to)
 	})
 	mux.HandleFunc("POST /hold/{app}", func(w http.ResponseWriter, r *http.Request) {
 		s.hold(r.PathValue("app"))

@@ -216,8 +216,8 @@ jobs:
   # plugin cannot read and an unlisted chart repository each show their own error code in the Application's
   # ComparisonError; doctor passes; /metrics counts the runs. Then the sidecar trusts the double's signing key, and only changes
   # with that key's token sync, a held one through its real wait Job. One leg per Argo CD version the install guide lists as
-  # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg is meant to stay under 20 minutes, so
-  # this runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
+  # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg may take up to 45 minutes; still
+  # it runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
   # current minor also runs on the hosted arm64 runner (I-74): kind, its node image and Argo CD's images are multi-arch.
   # The sidecar renders with the helm and kustomize of the Argo CD beside it, and each leg compares its renders with that Argo CD's
   # own (tools/cmp-conformance-tools.sh). `tools: image` is the leg without CLEARANCE_CMP_TOOLS_DIR, on a version whose Helm is
@@ -226,14 +226,14 @@ jobs:
   cmp-conformance:
     name: cmp-conformance (Argo CD ${{ matrix.argocd }}${{ matrix.arch == 'arm64' && ', arm64' || '' }}${{ matrix.tools == 'image' && ', image tools' || '' }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           # The newest patch of each minor. The argo-cd chart follows only the newest minor, so an older one is the last
           # chart of that minor with its Argo CD image moved to the patch (tools/cmp-conformance.sh sets global.image.tag).
-          - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest} # the current minor
+          - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest, unwaited: 'yes'} # the current minor
           - {argocd: v3.6.7, chart: 10.20.14, arch: arm64, runner: ubuntu-24.04-arm} # the current minor, on arm64
           - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest, next: v3.6.7} # the previous minor
           - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest, tools: image} # the same, with the image's tools
@@ -292,6 +292,7 @@ jobs:
           CMP_CHART_CACHE: ${{ runner.temp }}/argocd-charts
           TOOLS: ${{ matrix.tools || 'argocd' }}
           NEXT_ARGOCD: ${{ matrix.next }}
+          UNWAITED: ${{ matrix.unwaited || 'no' }} # what still does not wait: on one version, to keep the others short
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

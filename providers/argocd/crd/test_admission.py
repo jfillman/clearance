@@ -246,6 +246,44 @@ def wait_job(name, image=WAIT_IMAGE, label="wait", hook="PreSync", ns="prot", ex
     return {"apiVersion": "batch/v1", "kind": "Job", "metadata": md, "spec": jspec}
 
 
+WAIT_DATA = "clearance-awaiting-approval-sync-dddddddddd"
+
+
+def from_data(name, key, cm=WAIT_DATA, **ref):
+    return {"name": name, "valueFrom": {"configMapKeyRef": dict({"name": cm, "key": key}, **ref)}}
+
+
+def wait_data(name=WAIT_DATA, ann=None, labels=None, kind="ConfigMap", data=None, **top):
+    """The ConfigMap that sync_job reads, exactly as providers/argocd/cmp/syncjob.go builds it, with one deviation per call."""
+    a = {"argocd.argoproj.io/sync-wave": "-1000000001", "argocd.argoproj.io/compare-options": "IgnoreExtraneous", "argocd.argoproj.io/ignore-healthcheck": "true"}
+    a.update(ann or {})
+    doc = {"apiVersion": "v1", "kind": kind, "metadata": {"name": name, "namespace": "prot", "annotations": {k: v for k, v in a.items() if v is not None},
+                                                          "labels": {"clearance.hangar.io/injected": "wait"} if labels is None else labels}}
+    doc.update(top)
+    if data != {}:
+        doc["stringData" if kind == "Secret" else "data"] = data or {"change": "ch-1", "tree": "c" * 64}
+    return doc
+
+
+def sync_job(suffix, ann=None, name=None, **kw):
+    """The plugin's other wait Job, the one that is no hook: another name (suffix: 10 hex characters), no hook annotation, and its change and
+    tree from the ConfigMap of wait_data. ann changes its annotations, None takes one off. then(ctr) is one change to the finished container."""
+    then = kw.pop("then", None)
+    doc = wait_job(name or "clearance-awaiting-approval-sync-" + suffix, **kw)
+    ctr = doc["spec"]["template"]["spec"]["containers"][0]
+    # A deviation in kw stays as it is: only the right change and the right tree become variables.
+    ctr["args"] = ["$(CLEARANCE_WAIT_CHANGE)" if i == 1 and a == "ch-1" else "$(CLEARANCE_WAIT_TREE)" if i == 5 and a == "c" * 64 else a
+                   for i, a in enumerate(ctr["args"])]
+    ctr["env"] = ctr["env"][:2] + [from_data("CLEARANCE_WAIT_CHANGE", "change"), from_data("CLEARANCE_WAIT_TREE", "tree")] + ctr["env"][2:]
+    if then:
+        then(ctr)
+    a = {"argocd.argoproj.io/sync-wave": "-1000000000", "argocd.argoproj.io/sync-options": "Force=true,Replace=true",
+         "argocd.argoproj.io/compare-options": "IgnoreExtraneous", "argocd.argoproj.io/ignore-healthcheck": "true"}
+    a.update(ann or {})
+    doc["metadata"]["annotations"] = {k: v for k, v in a.items() if v is not None}
+    return doc
+
+
 # The pod securityContext of the wait Job when the plugin runs with CLEARANCE_POD_IDS=platform: no runAsUser, runAsGroup or fsGroup.
 PLATFORM_SC = {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}}
 
@@ -367,6 +405,12 @@ def run_status(deny):
               sh(["create", "-f", "-"], wait_job("wait-status", mutate=with_status(STATUS_URL)), ARGO))
         check("admit: the Job without a status URL (a manifest from before it was set)", True,
               sh(["create", "-f", "-"], wait_job("wait-nostatus"), ARGO))
+        check("admit: the Job that is no hook, with it", True,
+              sh(["create", "-f", "-"], sync_job("aaaaaaaaa5", mutate=with_status(STATUS_URL)), ARGO))
+        check("admit: the Job that is no hook, without it", True, sh(["create", "-f", "-"], sync_job("aaaaaaaaa6"), ARGO))
+        check("refuse: the Job that is no hook, with another one", False,
+              sh(["create", "-f", "-"], sync_job("aaaaaaaaa7", mutate=with_status("http://elsewhere.invalid:8080")), ARGO),
+              "no clearance.hangar.io/rendered annotation")
         for i, (what, kw) in enumerate([
                 ("another status URL", dict(mutate=with_status("http://elsewhere.invalid:8080"))),
                 ("an empty status URL", dict(mutate=with_status(""))),
@@ -814,6 +858,73 @@ def run(deny):
         for i, (what, kw) in enumerate(cases):
             check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-bad{i}", **kw), ARGO),
                   "clearance-protected-writes" if deny else None)
+            if what != "no PreSync hook annotation":  # the other form has none: its own cases are below
+                check("refuse: the ordinary Job with " + what, False, sh(["create", "-f", "-"], sync_job(f"{i:010x}", **kw), ARGO),
+                      "clearance-protected-writes" if deny else None)
+        check("admit: the wait Job that is no hook", True, sh(["create", "-f", "-"], sync_job("aaaaaaaaa0"), ARGO))
+        check("admit: the same of a plugin with trusted keys", True, sh(["create", "-f", "-"], sync_job("aaaaaaaaa1", args=FOUR + TRUST), ARGO))
+        for i, (what, kw) in enumerate([
+                ("no sync wave", dict(ann={"argocd.argoproj.io/sync-wave": None})),
+                ("another sync wave", dict(ann={"argocd.argoproj.io/sync-wave": "0"})),
+                ("a Sync hook annotation", dict(ann={"argocd.argoproj.io/hook": "Sync"})),
+                ("a Helm hook annotation", dict(ann={"helm.sh/hook": "pre-install"})),
+                ("the hook's name", dict(name="clearance-awaiting-approval-aaaaaaaaa2")),
+                ("a longer name", dict(name="clearance-awaiting-approval-sync-aaaaaaaaa22")),
+                ("its change written out", dict(then=lambda c: c["args"].__setitem__(1, "ch-1"))),
+                ("its tree written out", dict(args=FOUR + TRUST, then=lambda c: c["args"].__setitem__(5, "c" * 64))),
+                ("its change as its tree", dict(args=FOUR + TRUST, then=lambda c: c["args"].__setitem__(5, "$(CLEARANCE_WAIT_CHANGE)"))),
+                ("a variable as its timeout", dict(then=lambda c: c["args"].__setitem__(3, "$(CLEARANCE_WAIT_CHANGE)"))),
+                ("neither variable", dict(then=lambda c: c.update(env=c["env"][:2]))),
+                ("no variable for its tree", dict(then=lambda c: c.update(env=c["env"][:3]))),
+                ("the two variables in the other order", dict(then=lambda c: c.update(env=c["env"][:2] + c["env"][:1:-1]))),
+                ("a written change in the variable", dict(then=lambda c: c["env"].__setitem__(2, {"name": "CLEARANCE_WAIT_CHANGE", "value": "ch-1"}))),
+                ("another variable from the ConfigMap", dict(then=lambda c: c["env"].__setitem__(2, from_data("CLEARANCE_CA_FILE", "change")))),
+                ("the core URL from the ConfigMap", dict(then=lambda c: c["env"].__setitem__(0, from_data("CLEARANCE_URL", "change")))),
+                ("an optional reference", dict(then=lambda c: c["env"].__setitem__(2, from_data("CLEARANCE_WAIT_CHANGE", "change", optional=True)))),
+                ("another key", dict(then=lambda c: c["env"].__setitem__(3, from_data("CLEARANCE_WAIT_TREE", "change")))),
+                ("another ConfigMap", dict(then=lambda c: c.update(env=c["env"][:2] + [from_data("CLEARANCE_WAIT_CHANGE", "change", "mine"),
+                                                                                       from_data("CLEARANCE_WAIT_TREE", "tree", "mine")]))),
+                ("two ConfigMaps", dict(then=lambda c: c["env"].__setitem__(3, from_data("CLEARANCE_WAIT_TREE", "tree", WAIT_DATA[:-1] + "0")))),
+                ("a value from a Secret", dict(then=lambda c: c["env"].__setitem__(2, {"name": "CLEARANCE_WAIT_CHANGE", "valueFrom": {
+                    "secretKeyRef": {"name": WAIT_DATA, "key": "change"}}}))),
+                ("a fifth variable", dict(then=lambda c: c["env"].append({"name": "X", "value": "y"})))]):
+            check("refuse: the ordinary Job with " + what, False, sh(["create", "-f", "-"], sync_job(f"bbbbbbbb{i:02x}", **kw), ARGO),
+                  "no clearance.hangar.io/rendered annotation")
+        for what, then in (("a variable as its change", lambda c: c["args"].__setitem__(1, "$(CLEARANCE_WAIT_CHANGE)")),
+                           ("both variables", lambda c: (c["args"].__setitem__(1, "$(CLEARANCE_WAIT_CHANGE)"), c["env"].extend(
+                               [from_data("CLEARANCE_WAIT_CHANGE", "change"), from_data("CLEARANCE_WAIT_TREE", "tree")])))):
+            check("refuse: the hook with " + what, False, sh(["create", "-f", "-"], wait_job(
+                "wait-reads", mutate=lambda s: then(s["containers"][0])), ARGO), "no clearance.hangar.io/rendered annotation")
+            sh(["delete", "job", "wait-reads", "-n", "prot", "--ignore-not-found"])  # Warn lets it land
+        check("admit: the ConfigMap that it reads", True, sh(["create", "-f", "-"], wait_data(), ARGO))
+        check("admit: the next change in it", True, sh(["apply", "--server-side", "--force-conflicts", "-f", "-"], wait_data(data={"change": "ch-2", "tree": "d" * 64}), ARGO))
+        check("admit: the same with immutable false", True, sh(["create", "-f", "-"], wait_data("clearance-awaiting-approval-sync-eeeeeeeeee", immutable=False), ARGO))
+        for i, (what, kw) in enumerate([
+                ("immutable", dict(immutable=True)),
+                ("binaryData", dict(binaryData={"x": "eA=="})),
+                ("no data", dict(data={})),
+                ("a third key", dict(data={"change": "ch-1", "tree": "c" * 64, "x": "y"})),
+                ("no tree", dict(data={"change": "ch-1"})),
+                ("another key for its tree", dict(data={"change": "ch-1", "root": "c" * 64})),
+                ("an empty change", dict(data={"change": "", "tree": "c" * 64})),
+                ("a variable as its change", dict(data={"change": "$(CLEARANCE_URL)", "tree": "c" * 64})),
+                ("a second line in its change", dict(data={"change": "ch-1\nch-2", "tree": "c" * 64})),
+                ("a tree that is no hash", dict(data={"change": "ch-1", "tree": "sha256:" + "c" * 57})),
+                ("the Job's wave", dict(ann={"argocd.argoproj.io/sync-wave": "-1000000000"})),
+                ("no wave", dict(ann={"argocd.argoproj.io/sync-wave": None})),
+                ("a PreSync hook annotation", dict(ann={"argocd.argoproj.io/hook": "PreSync"})),
+                ("a Helm hook annotation", dict(ann={"helm.sh/hook": "pre-install"})),
+                ("no label", dict(labels={})),
+                ("another label value", dict(labels={"clearance.hangar.io/injected": "yes"})),
+                ("another name", dict(name="app-config")),
+                ("the hook's name", dict(name="clearance-awaiting-approval-dddddddddd")),
+                ("another kind, a Secret", dict(kind="Secret"))]):
+            check("refuse: the wait's ConfigMap with " + what, False, sh(["create", "-f", "-"], wait_data(
+                **dict({"name": f"clearance-awaiting-approval-sync-ffffffff{i:02x}"}, **kw)), ARGO), "no clearance.hangar.io/rendered annotation")
+        check("refuse: an UPDATE that gives the admitted ConfigMap a third key", False,
+              sh(["patch", "configmap", WAIT_DATA, "-n", "prot", "--type=merge", "-p", '{"data":{"x":"y"}}'], who=ARGO), "no clearance.hangar.io/rendered annotation")
+        check("another writer may change it: the wait is no control, the grant is", True,
+              sh(["patch", "configmap", WAIT_DATA, "-n", "prot", "--type=merge", "-p", '{"data":{"change":"ch-3"}}'], who=OTHER))
         check("admit: the Job with the CMP's CA volume and mount", True, sh(["create", "-f", "-"], wait_job("wait-ca", ca=CA_CONFIGMAP), ARGO))
         check("admit: the CA volume with the API server's defaultMode 420", True, sh(["create", "-f", "-"], wait_job(
             "wait-ca420", ca=CA_CONFIGMAP, mutate=lambda s: s["volumes"][1]["configMap"].update(defaultMode=420)), ARGO))
@@ -907,6 +1018,15 @@ def run(deny):
         print(("PASS " if r[0] == (not deny) else "FAIL ") +
               f"[{mode}] no active grant: a dry run by Argo is {'refused too (the param resolves before matchConditions)' if deny else 'admitted'}"
               + ("" if r[0] == (not deny) else "\n     " + r[1][:300]))
+        # The wait Jobs need the grant too: the missing param refuses before the exemption is read. So a held first sync into a protected
+        # namespace that has no grant yet is refused as a whole, and does not wait.
+        for what, doc in (("the PreSync wait Job", wait_job("wait-no-grant")), ("the wait Job that is no hook", sync_job("ccccccccc0")),
+                          ("its ConfigMap", wait_data("clearance-awaiting-approval-sync-ccccccccc1"))):
+            r = sh(["create", "-f", "-"], doc, ARGO)
+            good = r[0] == (not deny) and (not deny or "clearance-protected-writes" in r[1])
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}] no active grant: {what} is {'refused' if deny else 'admitted'}"
+                  + ("" if good else "\n     " + r[1][:300]))
 
         r = sh(["create", "-f", "-"], cm("by-other-2"), OTHER)
         results.append(r[0] == (not deny))

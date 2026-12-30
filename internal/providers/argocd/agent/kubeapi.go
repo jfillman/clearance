@@ -545,6 +545,7 @@ func (a *API) ListObjects(ctx context.Context, res Resource, ns string) ([]Objec
 				} `json:"managedFields"`
 			} `json:"metadata"`
 			Spec json.RawMessage `json:"spec"`
+			RawContent
 		} `json:"items"`
 		Kind string `json:"kind"`
 	}
@@ -581,7 +582,8 @@ func (a *API) ListObjects(ctx context.Context, res Resource, ns string) ([]Objec
 				newest, o.Manager = f.Time, f.Manager
 			}
 		}
-		d := ObjectDetail{Object: o, LastApplied: m.Annotations["kubectl.kubernetes.io/last-applied-configuration"]}
+		d := ObjectDetail{Object: o, LastApplied: m.Annotations["kubectl.kubernetes.io/last-applied-configuration"],
+			Content: it.RawContent.Of(o.APIVersion, o.Kind, o.Name)}
 		if o.Kind == "Job" {
 			d.Spec = it.Spec
 		}

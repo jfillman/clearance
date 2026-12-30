@@ -32,6 +32,12 @@
 # two held changes, whose real wait Job (providers/argocd/wait, built here) lets the sync go on after the change is cleared with the
 # trusted key's token, and fails it on another key's.
 #
+# The last parts hold changes at an unchanged gitops revision, still without a policy: the chart's branch moves, and a sync that runs no
+# hooks (self-heal, --strategy apply) must wait for the ordinary wait Job, also when the held change gets another tree or is superseded
+# meanwhile, and when the wait's own settings change. `heal-ssa` has server-side apply, and `heal-ssd` client-side apply
+# with the annotation ServerSideDiff=true: a server-side dry run then compares them, which refuses a Job with another pod template. Then the syncs that
+# docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off self-heal does not wait.
+#
 # Near the end the agent chart's admission policy is installed in Deny (AGENT_CHART: another copy of the chart, default this checkout's),
 # with this test in the agent's place, for one Application that Argo CD applies and compares on the server's side: while its change is held,
 # and after a denial, Argo CD must still compare it.
@@ -40,7 +46,8 @@
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
 # default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), TOOLS (argocd, the
 # default: the documented values as they are; image: without CLEARANCE_CMP_TOOLS_DIR and what belongs to it, so the plugin renders
-# with its image's own programs), NEXT_ARGOCD (an image tag of a newer Argo CD, for the recipe above; it needs sudo).
+# with its image's own programs), NEXT_ARGOCD (an image tag of a newer Argo CD, for the recipe above; it needs sudo),
+# UNWAITED=no (leave out the syncs that still do not wait: the workflow tests them on one Argo CD version).
 set -uo pipefail
 
 image="${1:?usage: tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]}"
@@ -97,7 +104,7 @@ collect() { # the cluster's state and every log, for the workflow's artifact
     done
   done
   kubectl -n "$ns_double" logs deploy/cmp-double > "$artifacts/double.log" 2>&1
-  kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
   cp "$work/argocd-values.yaml" "$work"/*.argo.yaml "$work"/*.plugin.yaml "$work"/recipe*.out "$artifacts/" 2>/dev/null
 }
 finish() {
@@ -187,6 +194,24 @@ double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
 tools_fixtures "$src" "$double/repos" || die "cannot build the sources of the tools' cases"
 mkrepo "$src/charts" "$double/repos/platform/charts.git" v0.0.1 || die "cannot build the chart repository"
+# Another three versions of the chart, on branches: a branch that an Application follows can move to them.
+for v in two three four; do
+  { git -C "$src/charts" checkout -q -b "$v" main && echo "  version: $v" >> "$src/charts/charts/app/templates/configmap.yaml" &&
+    git -C "$src/charts" "${git_id[@]}" commit -q -a -m "$v" && git -C "$src/charts" push -q "$double/repos/platform/charts.git" "$v"; } || die "cannot build version $v of the chart"
+done
+# And one that is cleared and cannot be applied: the API server refuses the port. Its ConfigMap comes first and is applied.
+{ git -C "$src/charts" checkout -q -b broken main && echo "  version: broken" >> "$src/charts/charts/app/templates/configmap.yaml" &&
+  write "$src/charts/charts/app/templates/service.yaml" <<'Y' && git -C "$src/charts" add . &&
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-refused
+spec:
+  ports: [{port: 99999}]
+Y
+  git -C "$src/charts" "${git_id[@]}" commit -q -m broken && git -C "$src/charts" push -q "$double/repos/platform/charts.git" broken; } || die "cannot build the broken version of the chart"
+moving_apps="heal heal-ssa heal-ssd apply tree-moves superseded by-hand comes-back heal-flush heal-off" # late-hold starts later, without a hold
+for a in $moving_apps late-hold; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
 mkrepo "$src/linked" "$double/repos/acme/linked.git" || die "cannot build the linked chart's repository"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
@@ -209,17 +234,24 @@ spec:
   template:
     metadata: {labels: {app: cmp-double}}
     spec:
+      initContainers: # a copy that can be written: the chart's branches move during the test
+        - name: repos
+          image: $double_image
+          imagePullPolicy: Never
+          command: [cp, -R, /srv/git/., /git]
+          securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: git, mountPath: /git}]
       containers:
         - name: double
           image: $double_image
           imagePullPolicy: Never
-          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git, -chart-root, /srv/git/helm,
-                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,compare,compare-first"]
+          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /git, -chart-root, /git/helm,
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,compare,compare-first,late-hold,${moving_apps// /,}"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
-          volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes: [{name: tmp, emptyDir: {}}]
+          volumeMounts: [{name: tmp, mountPath: /tmp}, {name: git, mountPath: /git}]
+      volumes: [{name: tmp, emptyDir: {}}, {name: git, emptyDir: {}}]
 ---
 apiVersion: v1
 kind: Service
@@ -281,7 +313,7 @@ fi
 images="$(tr -d "\"'" < "$work/argocd.yaml" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$image")"
 [ -n "$images" ] || die "no image found in the argo-cd chart's render"
 # Bounded: every pull 180 s at most, and no new try after 6 minutes, so this, helm's 8 minutes and the Applications' TIMEOUT
-# fit in the job's 30 and leave time to collect the logs.
+# fit in the job's 45 and leave time to collect the logs.
 KIND_NODE=$node
 NODE_PULL_DEADLINE=$((SECONDS + 360))
 for img in $images; do
@@ -364,10 +396,10 @@ spec:
 $2
 Y
 }
-chart_params() { # CHART_REPO
+chart_params() { # CHART_REPO [REVISION]
   cat <<Y
         - {name: chartRepo, string: "$1"}
-        - {name: chartRevision, string: v0.0.1}
+        - {name: chartRevision, string: ${2:-v0.0.1}}
         - {name: chartPath, string: charts/app}
         - {name: valueFiles, string: "cluster-a/base.yaml,cluster-a/ci/values.yaml"}
 Y
@@ -473,7 +505,7 @@ fi
 condition_has unlisted 'CLEARANCE_CHART_REPOS' && ok "unlisted: the refusal names CLEARANCE_CHART_REPOS" || bad "unlisted: the refusal does not name the allow list"
 
 step "what reached the core"
-reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>&1)"
+reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log 2>&1)"
 for a in $compared denied fault; do
   echo "$reg" | grep -q "\"app\":\"$a\"" && ok "$a was registered" || bad "$a never reached the core"
 done
@@ -503,7 +535,7 @@ fi
 
 # ---- with a trusted key ---------------------------------------------------------------------------------------------
 step "the sidecar trusts the double's key"
-in_double() { kubectl -n "$ns_double" exec deploy/cmp-double -- wget -qO- "$@"; }
+in_double() { kubectl -n "$ns_double" exec deploy/cmp-double -c double -- wget -qO- "$@"; }
 pin="$(in_double http://127.0.0.1:8080/pin)"
 [ "${#pin}" = 43 ] || die "the double gave no thumbprint: $pin"
 kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "CLEARANCE_TRUSTED_KEY_THUMBPRINTS=$pin" > /dev/null || die "cannot set the trusted key"
@@ -623,14 +655,16 @@ kubectl apply -f "$work/gap.yaml" > /dev/null || die "cannot create the Applicat
 for a in $gap_apps; do waiting "$a"; done
 
 renders() { in_register | grep -c "\"app\":\"$1\""; }
-in_register() { kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>/dev/null; }
-jobs_of() { # the wait Jobs left in the app's namespace, one line each
+in_register() { kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log 2>/dev/null; }
+jobs_of() { # APP [sync]: the wait Jobs left in the app's namespace, one line each: the hook, or the Job that is no hook (it stays by design)
   kubectl -n "conf-$1" get jobs -o json 2>/dev/null | python3 -c '
 import json, sys
 for j in json.load(sys.stdin)["items"]:
     m, s = j["metadata"], j.get("status", {})
+    if m["name"].startswith("clearance-awaiting-approval-sync-") != (sys.argv[1] == "sync"):
+        continue
     print("uid=%s succeeded=%s active=%s finalizers=%s deleting=%s" % (m["uid"][:8], s.get("succeeded", 0), s.get("active", 0),
-          ",".join(m.get("finalizers", [])) or "-", "yes" if m.get("deletionTimestamp") else "no"))'
+          ",".join(m.get("finalizers", [])) or "-", "yes" if m.get("deletionTimestamp") else "no"))' "${2:-hook}"
 }
 until_done() { # APP SECONDS: the running operation has ended
   local end=$((SECONDS + $2))
@@ -683,14 +717,14 @@ seen "gap-none: after the clear, an ordinary refresh: renders $kept_renders -> $
 gap gap-normal normal
 for a in gap-hard gap-next gap-delete-app gap-delete-ns gap-again; do gap "$a" hard; done
 
-# Argo CD keeps the render with the Job: a later full sync runs the Job again, which ends at once.
-step "clearance#801: a later full sync of the same revision from the kept render"
+# Argo CD keeps the render with the Job. Self-heal syncs only what differs and runs no hooks; a full sync runs the Job again, which ends at once.
+step "clearance#801: later syncs of the same revision from the kept render"
 last_sync() { kubectl -n "$ns_argo" get application gap-again -o json | python3 -c '
 import json, sys
 s = json.load(sys.stdin)["status"].get("operationState", {})
-hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job"]
+hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job" and r.get("hookType") not in (None, "", "Sync")]
 print("%s started=%s hook=%s" % (s.get("phase"), s.get("startedAt"), ",".join(r.get("hookPhase", "?") for r in hooks) or "none"))'; }
-later_sync() { # NAME: the next sync has ended and so has its Job, no Job is left and the ConfigMap is there
+later_sync() { # NAME HOOK: the next sync has ended, its Job is as expected, no Job is left and the ConfigMap is there
   local now="" left
   for _ in $(seq 1 60); do
     now="$(last_sync)"
@@ -701,13 +735,17 @@ later_sync() { # NAME: the next sync has ended and so has its Job, no Job is lef
   left="$(jobs_of gap-again)"
   seen "gap-again, $1: $now; Jobs left: ${left:-none}"
   if [ "$now" = "$previous" ]; then bad "gap-again, $1: no sync in 120s"; else
-    case "$now" in "Succeeded "*"hook=Succeeded") ok "gap-again, $1: succeeded, and its Job too" ;; *) bad "gap-again, $1: $now, want both to succeed" ;; esac; fi
+    case "$now" in "Succeeded "*"hook=$2") ok "gap-again, $1: succeeded, its Job: $2" ;; *) bad "gap-again, $1: $now, want its Job: $2" ;; esac; fi
   [ -z "$left" ] && ok "gap-again, $1: no Job is left" || bad "gap-again, $1: a Job is left"
   kubectl -n conf-gap-again get configmap gap-again-config > /dev/null 2>&1 && ok "gap-again, $1: its ConfigMap is there" || bad "gap-again, $1: its ConfigMap is not there"
+  previous="$now"
 }
 previous="$(last_sync)"
+kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "gap-again: cannot turn self-heal on"
+kubectl -n conf-gap-again delete configmap gap-again-config > /dev/null || bad "gap-again: cannot delete its ConfigMap"
+later_sync self-heal none
 kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"hook":{}}}}}' > /dev/null || bad "gap-again: cannot start a sync"
-later_sync "a full sync"
+later_sync "a full sync" Succeeded
 
 step "clearance#801: the next held change"
 old="$(jobs_of gap-next)"
@@ -895,6 +933,210 @@ server_side_diff
 step "clearance#801: an empty manifest cache and an ordinary refresh"
 kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
 gap gap-flush normal
+
+# ---- a held change at an unchanged gitops revision ---------------------------------------------------------------------
+# Self-heal at a revision that Argo CD has synced is a sync of chosen objects, and runs no hooks. The ordinary wait Job must hold it.
+step "the chart's branch moves: syncs without hooks wait too"
+for a in $moving_apps; do app "$a" "$(chart_params "$charts_url" "b-$a")"; done > "$work/moving.yaml"
+sed -i.bak '/name: heal-ssa,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' "$work/moving.yaml"
+sed -i.bak 's/{name: heal-ssd,/{name: heal-ssd, annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true},/' "$work/moving.yaml"
+grep -c ServerSideApply "$work/moving.yaml" | grep -qx 1 && grep -c ServerSideDiff "$work/moving.yaml" | grep -qx 1 || die "heal-ssa is not set for server-side apply, or heal-ssd not for server-side diff"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/moving.yaml" > /dev/null || die "cannot create the Applications"
+for a in $moving_apps; do waiting "$a"; done
+for a in $moving_apps; do in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"; done
+for a in $moving_apps; do cleared "$a" "$a-config" from-the-chart-parameters held; done
+
+self_heal() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "$1: cannot turn self-heal on"; }
+version() { kubectl -n "conf-$1" get configmap "$1-config" -o jsonpath='{.data.version}' 2>/dev/null; }
+partial() { [ -n "$(field "$1" '{.status.operationState.operation.sync.resources}')" ]; } # the running or last sync is of chosen objects
+move() { # APP VERSION: its chart's branch moves, and the next change is held
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- git -c safe.directory='*' -C /git/platform/charts.git update-ref "refs/heads/b-$1" "refs/heads/$2" &&
+    in_double --post-data= "http://127.0.0.1:8080/hold/$1" > /dev/null || bad "$1: the chart's branch did not move to $2"
+}
+holds() { # APP VERSION: the sync waits for the ordinary Job, and VERSION is not live while its change is held
+  local a="$1" end=$((SECONDS + 120))
+  while :; do
+    case "$(jobs_of "$a" sync)" in *active=1*) [ "$(field "$a" '{.status.operationState.phase}')" = Running ] && break ;; esac
+    [ "$(version "$a")" = "$2" ] && { bad "$a: version $2 was applied while its change is held"; return 1; }
+    [ "$SECONDS" -ge "$end" ] && { bad "$a: no sync waits for the ordinary Job after 120s: $(field "$a" '{.status.operationState.phase}: {.status.operationState.message}')"; conditions "$a" | sed 's/^/     /'; return 1; }
+    sleep 1
+  done
+  end=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$end" ]; do
+    [ "$(version "$a")" = "$2" ] && { bad "$a: version $2 was applied while its change is held"; return 1; }
+    sleep 1
+  done
+  [ -z "$(jobs_of "$a")" ] && ok "$a: version $2 waits for the ordinary Job; no hook ran" || bad "$a: a hook ran, so this is not the sync that the part is about"
+}
+lets_go() { # APP VERSION [NEVER] [JOBS]: after the release VERSION is applied, Synced and Healthy, and NEVER is not live before; JOBS (1) finished Jobs stay
+  local a="$1" end=$((SECONDS + 180)) now="" left good
+  in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"
+  while [ "$SECONDS" -lt "$end" ]; do
+    now="$(version "$a") $(field "$a" '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')"
+    [ "$now" = "$2 Synced/Healthy/Succeeded" ] && break
+    [ -n "${3:-}" ] && [ "${now%% *}" = "$3" ] && { bad "$a: version $3 was applied, and nobody approved it"; return 1; }
+    sleep 1
+  done
+  if [ "$now" = "$2 Synced/Healthy/Succeeded" ]; then ok "$a: version $2 is applied after the clear, Synced and Healthy"; else
+    bad "$a: 180s after the clear: $now, want version $2"; conditions "$a" | sed 's/^/     /'; fi
+  left="$(jobs_of "$a" sync)"; good="$(echo "$left" | grep -c 'succeeded=1.*finalizers=- ')"
+  [ "$good" = "${4:-1}" ] && [ "$(echo "$left" | wc -l)" -eq "$good" ] && ok "$a: $good finished, without a finalizer, stays of the ordinary Jobs" || bad "$a: the ordinary Jobs: ${left:-none}, want ${4:-1} finished"
+}
+healing="heal heal-ssa heal-ssd"
+held_heal() { # VERSION [JOBS]: each of them waits for VERSION in a sync without hooks, and has it after the clear
+  local a
+  for a in $healing; do move "$a" "$1"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+  for a in $healing; do
+    holds "$a" "$1" || continue
+    partial "$a" && ok "$a: it is a sync of chosen objects" || bad "$a: it is a full sync, so this is not the sync that the part is about"
+  done
+  for a in $healing; do lets_go "$a" "$1" "" "${2:-1}"; done
+}
+set_plugin() { # NAME=VALUE: a setting of the sidecar, until only the new pod is there
+  kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$1" > /dev/null || die "cannot set $1"
+  kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
+  for _ in $(seq 1 60); do
+    [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && break
+    sleep 2
+  done
+}
+for a in $healing; do self_heal "$a"; done
+held_heal two
+held_heal three # now the finished Job of version two is replaced
+
+move apply two; refresh apply hard || bad "apply: Argo CD did not do the hard refresh in 90s"
+kubectl -n "$ns_argo" patch application apply --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"apply":{}}}}}' > /dev/null || bad "apply: cannot start a sync"
+holds apply two && lets_go apply two
+
+# A sync of chosen objects keeps its list of names while it retries, but renders again: the new wait must have the old one's name.
+step "the held change gets another tree, or is superseded, while its ordinary Job runs"
+point() { # APP VERSION: its chart's branch moves; what the double answers stays
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- git -c safe.directory='*' -C /git/platform/charts.git update-ref "refs/heads/b-$1" "refs/heads/$2" || bad "$1: the chart's branch did not move to $2"
+}
+tell() { in_double --post-data= "http://127.0.0.1:8080/$1" > /dev/null || bad "the double refused $1"; }
+registered() { # APP COUNT: the app was rendered again since COUNT
+  local end=$((SECONDS + 90))
+  until [ "$(renders "$1")" -gt "$2" ]; do [ "$SECONDS" -ge "$end" ] && { bad "$1: not rendered again in 90s"; return 1; }; sleep 2; done
+}
+retried() { [ "$(field "$1" '{.status.operationState.retryCount}')" -ge 1 ] 2>/dev/null; }
+for a in tree-moves superseded; do self_heal "$a"; move "$a" two; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+for a in tree-moves superseded; do holds "$a" two; done
+
+before="$(renders tree-moves)"; point tree-moves three; refresh tree-moves hard || bad "tree-moves: Argo CD did not do the hard refresh in 90s"
+# The release is for version three, so the Job that waits for version two's tree must fail.
+registered tree-moves "$before" && lets_go tree-moves three two && { retried tree-moves && ok "tree-moves: a retry of the same sync went on" || bad "tree-moves: no retry, so this is not what the part is about"; }
+
+point superseded three; tell supersede/superseded; refresh superseded hard || bad "superseded: Argo CD did not do the hard refresh in 90s"
+next_job() { # a running ordinary Job is the next change's, and so is what its pod reads
+  kubectl -n conf-superseded get jobs,configmaps -o json 2>/dev/null | python3 -c '
+import json, sys
+want, job, data = "chg-held-superseded-1", False, False
+for o in json.load(sys.stdin)["items"]:
+    if o["metadata"]["name"].startswith("clearance-awaiting-approval-sync-"):
+        job |= o["kind"] == "Job" and o.get("status", {}).get("active") == 1 and want in o["metadata"]["annotations"].values()
+        data |= o["kind"] == "ConfigMap" and o["data"].get("change") == want
+sys.exit(not (job and data))'
+}
+end=$((SECONDS + 180)); stays=0
+while [ "$SECONDS" -lt "$end" ] && [ "$stays" -lt 30 ]; do # until the next change's Job has run for about 30 s
+  [ -z "$(version superseded)" ] || { bad "superseded: version $(version superseded) was applied, and nobody approved it"; break; }
+  if next_job; then stays=$((stays + 1)); else stays=0; fi
+  sleep 1
+done
+if [ "$stays" = 30 ]; then
+  ok "superseded: the retry waits for the next change"
+  retried superseded && partial superseded && ok "superseded: it is a retry of the same sync of chosen objects" || bad "superseded: no retry of a sync of chosen objects, so this is not what the part is about"
+  lets_go superseded three two
+else bad "superseded: no Job waited for the next change in 180s"; fi
+
+unapproved() { # APP: what is live was rendered while its change was held. A cleared render would stamp the change
+  local cm
+  cm="$(kubectl -n "conf-$1" get configmap "$1-config" -o json 2>/dev/null)"
+  echo "$cm" | grep -q '/rendered": ' && ! echo "$cm" | grep -q '/grant": ' && ok "$1: and its change was still held" || bad "$1: the live version is a cleared one, so this shows nothing"
+}
+
+if [ "${UNWAITED:-yes}" != no ]; then
+# docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
+# Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
+step "what still does not wait, as the page says"
+unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
+  local end=$((SECONDS + 200))
+  while [ "$(version "$1")" != "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || { bad "$1: $3: version $2 was not applied in 200s; does it wait now?"; return 1; }
+  unapproved "$1"
+}
+# The long way round, first half: the wait for version two fails; another commit's change clears it, and then version three.
+self_heal comes-back; move comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+if holds comes-back two; then
+  tell fail/comes-back; tell elsewhere/comes-back/on; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = two ] || bad "comes-back: version two was not applied on another commit's change"
+  until_done comes-back 60 || bad "comes-back: the sync of version two did not end"
+  point comes-back three; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != three ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = three ] || bad "comes-back: version three was not applied on another commit's change"
+fi
+forgotten=$((SECONDS + 130)) # the plugin answers a cleared tree from its own cache for 2 minutes
+
+move by-hand two; refresh by-hand hard || bad "by-hand: Argo CD did not do the hard refresh in 90s"
+kubectl -n "$ns_argo" patch application by-hand --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":[{"kind":"ConfigMap","name":"by-hand-config"}]}}}' > /dev/null || bad "by-hand: cannot start a sync"
+unwaited by-hand two "a sync of chosen objects by hand"
+
+# late-hold has never been held: the finished Job of an earlier hold would be on the list of the sync, and its retry would wait.
+tell elsewhere/late-hold/on
+app late-hold "$(chart_params "$charts_url" b-late-hold)" > "$work/late-hold.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/late-hold.yaml" > /dev/null || die "cannot create late-hold"
+while [ "$(field late-hold '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')" != Synced/Healthy/Succeeded ] && [ "$SECONDS" -lt "$apps_deadline" ]; do sleep 1; done
+self_heal late-hold; point late-hold broken; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+retrying() { field "$1" '{.status.operationState.phase} {.status.operationState.message}' | grep -q '^Running .*Retrying'; }
+end=$((SECONDS + 120)); until retrying late-hold || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
+retrying late-hold && partial late-hold && [ -z "$(jobs_of late-hold)$(jobs_of late-hold sync)" ] && ok "late-hold: the cleared version that cannot be applied is retried, and there is no wait Job" ||
+  bad "late-hold: want a retried sync of chosen objects and no wait Job: $(field late-hold '{.status.operationState.phase}: {.status.operationState.message}')"
+tell elsewhere/late-hold/off; move late-hold two; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+unwaited late-hold two "the retry of a self-heal sync that began before the hold"
+retried late-hold && ok "late-hold: it was a retry" || bad "late-hold: no retry, so this is not what the part is about"
+
+# The second half: version two comes back, and its change is still held. Its old Job is there, failed.
+while [ "$SECONDS" -lt "$forgotten" ]; do sleep 2; done
+until_done comes-back 60 || bad "comes-back: the sync of version three did not end"
+tell elsewhere/comes-back/off; point comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+unwaited comes-back two "a held version that comes back after two approved ones"
+in_register | grep '"app":"comes-back"' | tail -1 | sed 's/^/     its last registration: /' | cut -c1-300
+fi
+
+step "the same without a hard refresh: Argo CD's manifest cache is empty"
+self_heal heal-flush; move heal-flush two
+kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
+refresh heal-flush normal || bad "heal-flush: Argo CD did not do the refresh in 90s"
+holds heal-flush two && lets_go heal-flush two
+
+# With another timeout the Job is another one, under another name. The finished Job of the old name stays beside it, and the Application is
+# Synced all the same. Late in the script: every other Application has a Job of the old name too, from its first sync.
+step "the wait's own settings change while the finished Job is there"
+set_plugin CLEARANCE_WAIT_TIMEOUT=23h
+held_heal four 2
+
+step "deleting an Application whose ordinary Job has ended"
+if [ -n "$artifacts" ]; then # what the Application said is gone with it
+  mkdir -p "$artifacts"
+  kubectl -n "$ns_argo" get applications -o yaml > "$artifacts/applications-before-deletion.yaml" 2>&1
+fi
+wait_data() { kubectl -n "conf-$1" get configmaps -o name 2>/dev/null | grep '/clearance-awaiting-approval-sync-'; }
+[ -n "$(wait_data heal-ssa)" ] || bad "heal-ssa: the wait's ConfigMap is not there before the deletion"
+kubectl -n "$ns_argo" patch application heal-ssa --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "heal-ssa: cannot set the finalizer"
+kubectl -n "$ns_argo" delete application heal-ssa --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of heal-ssa sync)$(wait_data heal-ssa)" ] && ok "heal-ssa: deleted, and its Jobs and their ConfigMap with it" || bad "heal-ssa: not deleted in 90s, or something is left: $(jobs_of heal-ssa sync) $(wait_data heal-ssa)"
+kubectl -n "$ns_argo" delete application heal-flush --timeout=60s > /dev/null 2>&1 || bad "heal-flush: cannot delete the Application alone"
+kubectl delete namespace conf-heal-flush --timeout=90s > /dev/null 2>&1 && ok "heal-flush: its namespace is deleted, with the finished Job in it" || bad "heal-flush: its namespace is not deleted in 90s"
+
+# The control: with the setting off the same sync does not wait. If this ever fails, Argo CD has changed and the parts above prove nothing.
+step "the control: the same with CLEARANCE_WAIT_SYNC_JOB=off"
+set_plugin CLEARANCE_WAIT_SYNC_JOB=off
+self_heal heal-off; move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
+end=$((SECONDS + 120))
+while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+[ "$(version heal-off)" = two ] && unapproved heal-off && ok "heal-off: without the ordinary Job, self-heal applies a held version" || bad "heal-off: version two was not applied in 120s: the control shows nothing"
 
 echo "== clearance#801: what was seen, Argo CD ${want_argocd:-$chart_version}"
 cat "$found"

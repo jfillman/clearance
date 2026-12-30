@@ -1,0 +1,66 @@
+# The core of the held-sync test (tools/chart-install-test/held-sync.sh): a new install with Clearance's product domain. The
+# plugin and a CI job register changes, one person signed in at a stand-in issuer approves them, and the agent reads the
+# grant feed and reports what it granted. held-sync.sh sets the images and the issuer's address.
+productDomain: clearancehq.dev
+database:
+  existingSecret: clearance-db
+token:
+  signingKey:
+    existingSecret: clearance-signing-key
+verifiers: ["argocd/argocd-repo-server", "held-sync/ci"]
+providers:
+  - {name: argocd-cmp, version: "0.1.0", principals: ["argocd/argocd-repo-server"]}
+  - {name: ci, version: "0.1.0", principals: ["held-sync/ci"]}
+  # The wait Jobs run as the default account of the application's namespace and only read the change.
+  - {name: argocd-wait, version: "0.1.0", principals: ["held-*/default"]}
+  - name: argocd-agent
+    version: "0.1.0"
+    principals: ["clearance-system/clearance-argocd-agent"]
+    kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+    protection: ["clearance-system/clearance-argocd-agent=held-kind"] # lets it report grants, which the wait Job waits for
+directory:
+  groups:
+    team-held: {members: ["user:alice@example.test"]}
+  apps:
+    early: {owner: team-held}
+    late: {owner: team-held}
+    moved: {owner: team-held}
+    image: {owner: team-held}
+oidc:
+  issuer: https://idp.held-sync.test
+  audience: clearance-people
+  jwksURL: https://idp.held-sync.test/keys
+  allowedUsers: ["alice@example.test"]
+core:
+  extraEnv: &env
+    - {name: SSL_CERT_FILE, value: /etc/held-sync-ca/ca.crt}
+  extraVolumes: &volumes
+    - {name: held-sync-ca, configMap: {name: held-sync-ca}}
+  extraVolumeMounts: &mounts
+    - {name: held-sync-ca, mountPath: /etc/held-sync-ca, readOnly: true}
+api:
+  enabled: true
+  feedReaders:
+    - {principal: clearance-system/clearance-argocd-agent, cluster: held-kind}
+  extraEnv: *env
+  extraVolumes: *volumes
+  extraVolumeMounts: *mounts
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}} # the wait Jobs
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
+  postgres:
+    to:
+      - podSelector: {matchLabels: {app: postgres}}
+  extraEgress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: held-sync}}, podSelector: {matchLabels: {app: idp}}}]
+      ports: [{protocol: TCP, port: 8443}]

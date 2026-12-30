@@ -47,7 +47,7 @@ this page is the install, the settings, the checks and the failure modes.
   ([Metrics and alerts](operating.md#metrics-and-alerts-optional-off-by-default)).
 
 **The plugin alone does not stop a sync.** It renders, stamps and registers; a refusal shows as a `ComparisonError`
-and a held change as a PreSync wait, but `argocd app sync --strategy apply` skips hooks and a cleared render can be
+and a held change as a wait, but [some syncs do not wait](../gate/second-wait-job.md#what-still-does-not-wait) and a cleared render can be
 followed by a push. What refuses an object that no cleared grant lists is the admission policy and the Argo CD agent
 ([gate.md](../gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)). Install the plugin first, watch it, then
 turn enforcement on.

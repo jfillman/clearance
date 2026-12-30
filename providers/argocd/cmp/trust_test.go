@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -475,12 +476,18 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 		if err != nil || o != Held {
 			t.Fatalf("%v, %v", o, err)
 		}
+		var first []string
+		read := strings.NewReplacer() // what the kubelet puts in for the ordinary Job's two variables
 		for _, x := range objs {
+			if md, _ := x["metadata"].(map[string]any); x["kind"] == "ConfigMap" && isWaitName(md["name"]) {
+				d := x["data"].(map[string]any)
+				read = strings.NewReplacer("$(CLEARANCE_WAIT_CHANGE)", d["change"].(string), "$(CLEARANCE_WAIT_TREE)", d["tree"].(string))
+			}
 			if x["kind"] == "Job" {
 				ctr := x["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 				var out []string
 				for _, a := range ctr["args"].([]any) {
-					out = append(out, a.(string))
+					out = append(out, read.Replace(a.(string)))
 				}
 				spec, _ := json.Marshal(x["spec"])
 				md := x["metadata"].(map[string]any)
@@ -492,13 +499,20 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 					return out
 				}
 				pin := agent.WaitPin{Image: e.cfg.WaitImage, URL: e.cfg.CoreURL}
-				if !agent.IsWaitJob("batch/v1", "Job", md["name"].(string), str(md["labels"]), str(md["annotations"]), spec, pin) {
+				if !agent.IsWaitObject(agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Name: md["name"].(string),
+					Labels: str(md["labels"]), Annotations: str(md["annotations"])}, Spec: spec}, pin) {
 					t.Fatalf("the agent does not take it for the wait Job: %s", spec)
 				}
-				return out
+				if first != nil {
+					if !slices.Equal(first, out) {
+						t.Fatalf("the two Jobs differ: %q and %q", first, out)
+					}
+					return out
+				}
+				first = out
 			}
 		}
-		t.Fatal("no wait Job")
+		t.Fatal("not two wait Jobs")
 		return nil
 	}
 	e, c := pinnedEnv(t, true)
