@@ -63,7 +63,10 @@ type page struct {
 }
 
 // fetchList reads one page, or with all follows the cursor, and returns the document as {items, next} verbatim.
-func fetchList(ctx context.Context, c *Client, path string, q url.Values, l listFlags) (json.RawMessage, []map[string]any, error) {
+// hint names a flag this command actually has that narrows the range, and is
+// left empty for a command with no such flag, so the warning never points at a
+// flag the caller cannot use.
+func fetchList(ctx context.Context, c *Client, path string, q url.Values, l listFlags, errw io.Writer, hint string) (json.RawMessage, []map[string]any, error) {
 	q.Set("limit", strconv.Itoa(l.limit))
 	var all []json.RawMessage
 	var next any
@@ -78,6 +81,13 @@ func fetchList(ctx context.Context, c *Client, path string, q url.Values, l list
 		}
 		all, next = append(all, p.Items...), p.Next
 		if !l.all || p.Next == nil || len(p.Items) == 0 || len(all) >= 2000 {
+			if l.all && len(all) >= 2000 && p.Next != nil && len(p.Items) > 0 && errw != nil {
+				if hint == "" {
+					fmt.Fprintln(errw, "--all stopped at 2000 items; there is more.")
+				} else {
+					fmt.Fprintf(errw, "--all stopped at 2000 items; there is more. Narrow the range (for example with %s) to continue.\n", hint)
+				}
+			}
 			break
 		}
 		q.Set("after", fmt.Sprint(p.Next))
@@ -174,7 +184,7 @@ func (e *Env) Awaiting(ctx context.Context, args []string) int {
 		if err != nil {
 			return err
 		}
-		doc, rows, err := fetchList(ctx, c, "/v1/clearances", url.Values{"awaiting": {"me"}}, lf)
+		doc, rows, err := fetchList(ctx, c, "/v1/clearances", url.Values{"awaiting": {"me"}}, lf, e.Stderr, "")
 		if err != nil {
 			if ae, ok := err.(*APIError); ok && ae.Status == 400 && strings.Contains(ae.Message, "awaiting") {
 				return fail(ExitError, "this clearance-api does not support awaiting=me (it predates the person CLI release)")
@@ -233,7 +243,7 @@ func (e *Env) ChangesList(ctx context.Context, args []string) int {
 		setIf(q, "state", state)
 		setIf(q, "tier", tier)
 		setIf(q, "since", st)
-		doc, rows, err := fetchList(ctx, c, "/v1/clearances", q, lf)
+		doc, rows, err := fetchList(ctx, c, "/v1/clearances", q, lf, e.Stderr, "--since")
 		if err != nil {
 			return err
 		}
@@ -378,7 +388,7 @@ func (e *Env) ChangesHistory(ctx context.Context, args []string) int {
 		if err != nil {
 			return err
 		}
-		doc, rows, err := fetchList(ctx, c, "/v1/clearances/"+url.PathEscape(pos[0])+"/records", url.Values{}, lf)
+		doc, rows, err := fetchList(ctx, c, "/v1/clearances/"+url.PathEscape(pos[0])+"/records", url.Values{}, lf, e.Stderr, "")
 		if err != nil {
 			if isMissingRoute(err) {
 				return fail(ExitNotFound, "this clearance-api has no change history (GET /v1/clearances/{id}/records); it predates the change-history API release")
@@ -458,7 +468,7 @@ func (e *Env) ExceptionsList(ctx context.Context, args []string) int {
 		setIf(q, "app", app)
 		setIf(q, "since", st)
 		setIf(q, "until", until)
-		doc, rows, err := fetchList(ctx, c, "/v1/exceptions", q, lf)
+		doc, rows, err := fetchList(ctx, c, "/v1/exceptions", q, lf, e.Stderr, "--until")
 		if err != nil {
 			return err
 		}
@@ -539,7 +549,7 @@ func (e *Env) EvidenceList(ctx context.Context, args []string) int {
 		setIf(q, "agent", agent)
 		setIf(q, "trace", trace)
 		setIf(q, "business", business)
-		doc, rows, err := fetchList(ctx, c, "/v1/evidence", q, lf)
+		doc, rows, err := fetchList(ctx, c, "/v1/evidence", q, lf, e.Stderr, "--until")
 		if err != nil {
 			return err
 		}
