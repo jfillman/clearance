@@ -97,6 +97,24 @@ the emergency way is closed too. First [check with a real sign-in](https://docs.
 **Rollback** is open: an older core ignores the setting and reads the records with the new field. An older chart refuses the value it
 does not know, so take it out first.
 
+## 0.81.0: evidence packets count some changes differently {#packet-change-rows}
+
+This is for anyone who compares packets over time or reads their files with a program. A packet now counts an apply as cleared only if the
+clearance stood when it was recorded. A change that was applied while it still waited, and then cleared and synced again, is now in
+`deploy-cleared-before-apply` as failed, with the seq of that first apply; before, it was counted as supported.
+
+- **Lower numbers.** For the same window, a packet made after the upgrade can show fewer human-cleared rows (one per change, not one per
+  approval), fewer changes with a `clear_seq`, and fewer supported in `deploy-cleared-before-apply`. The records are the same: the packet now
+  reads a change as cleared only from the record that ended its wait, not before it, and only until its clearance ends. That assertion can go
+  from `met` to `met-with-exceptions`, `claimed-only` or `not-met`; its seqs name the records to look at. In an insurer statement, the count of
+  critical changes can go down for the same reason.
+- **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
+  `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
+  `exception` finds fewer rows; every exception still has its own row under Exceptions.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading.
+- **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
+  `approvers_statement` in the CSV, must allow words after it.
+
 ## 0.79.0: chart settings have new names {#setting-names}
 
 This is for an install whose values use one of the names below. **You do not have to change anything to upgrade.** Each old
