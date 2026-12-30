@@ -402,7 +402,7 @@ func (e *engine) evaluateCall(ctx context.Context, req *EvaluationRequest, args 
 		}
 		return d, e.b.tools[req.Resource.ID]
 	}
-	act, in, states, err := e.buildContext(req, args)
+	act, in, states, err := e.buildContext(ctx, req, args)
 	if err != nil {
 		return failClosed(err), in.Spec
 	}

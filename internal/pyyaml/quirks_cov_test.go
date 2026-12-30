@@ -1,6 +1,7 @@
 package pyyaml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/big"
@@ -268,12 +269,57 @@ func TestMergeKeysAreBounded(t *testing.T) {
 
 // The length of an integer counts: aliases build it again each time.
 func TestLongIntegersAreBounded(t *testing.T) {
-	long := "a: &a 0x1" + strings.Repeat("7", 6400) + "\nb: ["
+	long := "a: &a 0x1" + strings.Repeat("7", 3200) + "\nb: ["
 	if _, err := SafeLoad(long + strings.Repeat("*a,", 1000) + "*a]"); err != nil {
 		t.Errorf("a thousand times: %v", err)
 	}
-	if _, err := SafeLoad(long + strings.Repeat("*a,", 2000) + "*a]"); kind(err) != "ValueError" {
-		t.Errorf("two thousand times: %v", err)
+	if _, err := SafeLoad(long + strings.Repeat("*a,", 4100) + "*a]"); kind(err) != "ValueError" {
+		t.Errorf("four thousand times: %v", err)
+	}
+	for name, s := range map[string]string{"decimal": strings.Repeat("9", 4301), "hexadecimal": "0x" + strings.Repeat("f", 4299), "base 60": "1" + strings.Repeat(":10", 1434)} {
+		if _, err := SafeLoad("a: " + s); kind(err) != "ValueError" {
+			t.Errorf("%s, too many digits: %v", name, err)
+		}
+		if _, err := SafeLoad("a: " + s[:4000]); err != nil {
+			t.Errorf("%s, 4000 characters: %v", name, err)
+		}
+	}
+}
+
+// So does the length of any other value, as a value and as a key: aliases and merge keys repeat it.
+func TestLongValuesAreBounded(t *testing.T) {
+	long := strings.Repeat("k", 64000)
+	for name, s := range map[string]string{
+		"alias": "a: &a " + long + "\nb: [" + strings.Repeat("*a,", 250) + "*a]\n",
+		"merge": "a: &a\n  ? " + long + "\n  : 1\nb: [" + strings.Repeat("{<<: *a},", 250) + "1]\n",
+	} {
+		if _, err := SafeLoad(s); kind(err) != "ValueError" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := SafeLoad("a: |\n " + strings.Repeat("x", 7<<20)); err != nil {
+		t.Errorf("one long text: %v", err)
+	}
+}
+
+// Several texts share a budget, which ends with the caller too.
+func TestBudget(t *testing.T) {
+	b := NewBudget(10)
+	for i := range 2 {
+		if _, err := b.SafeLoad(t.Context(), "[1, 2]"); err != nil {
+			t.Fatalf("text %d: %v", i, err)
+		}
+	}
+	if _, err := b.SafeLoadStream(t.Context(), "[1, 2]"); kind(err) != "ValueError" {
+		t.Errorf("past the budget: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := NewBudget(10).SafeLoad(ctx, "1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("SafeLoad, the caller has gone: %v", err)
+	}
+	if _, err := NewBudget(10).SafeLoadStream(ctx, "1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("SafeLoadStream, the caller has gone: %v", err)
 	}
 }
 

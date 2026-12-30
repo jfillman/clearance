@@ -12,6 +12,7 @@ package docscope
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -331,18 +332,20 @@ func (c *Config) wholeFile(p string, why string) Problem {
 }
 
 // loadIfStr is `yaml.safe_load(x) if isinstance(x, str) else x`.
-func loadIfStr(v any) (any, error) {
+func loadIfStr(ctx context.Context, budget *pyyaml.Budget, v any) (any, error) {
 	if s, ok := v.(string); ok {
-		return pyyaml.SafeLoad(s)
+		return budget.SafeLoad(ctx, s)
 	}
 	return v, nil
 }
 
 // Problems checks every file of a call ({path, before, content}) that is this check's file. A non-YAML error
-// from the loader (a PyYAML ValueError) is returned: the caller fails closed.
-func (c *Config) Problems(files []any) ([]Problem, error) {
+// from the loader (a PyYAML ValueError, the end of the budget or of ctx) is returned: the caller fails closed. What is
+// found counts against the budget too, because it is kept.
+func (c *Config) Problems(ctx context.Context, budget *pyyaml.Budget, files []any) ([]Problem, error) {
 	var problems []Problem
 	r := room{scope.NewRoom()}
+	var err error
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
@@ -353,45 +356,64 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 			continue
 		}
 		fp := pv.(string)
+		if err = budget.Take(1); err != nil {
+			return nil, err
+		}
 		before, _ := fm.GetStr("before")
 		content, _ := fm.GetStr("content")
 		if _, sent := fm.GetStr("op"); sent {
-			problems = append(problems, c.wholeFile(fp, "`op` is not supported: send the file's whole new content"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "`op` is not supported: send the file's whole new content")); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if before == nil {
-			problems = append(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file")); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		base, err := loadIfStr(before)
-		var head any
+		var base, head any
+		base, err = loadIfStr(ctx, budget, before)
 		if err == nil {
-			head, err = loadIfStr(content)
+			head, err = loadIfStr(ctx, budget, content)
 		}
 		if err != nil {
 			var ye *pyyaml.Error
 			if errors.As(err, &ye) {
-				problems = append(problems, c.wholeFile(fp, "does not parse as YAML"))
+				if problems, err = r.add(problems, c.wholeFile(fp, "does not parse as YAML")); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			return nil, err
 		}
 		if _, isMap := base.(*pycompat.Map); base != nil && !isMap {
-			problems = append(problems, c.wholeFile(fp, "the current content (`before`) is not a YAML mapping"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "the current content (`before`) is not a YAML mapping")); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		hm, isMap := head.(*pycompat.Map)
 		if !isMap {
-			problems = append(problems, c.wholeFile(fp, "the new content is not a YAML mapping"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "the new content is not a YAML mapping")); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		found, err := c.scopeProblems(base, hm, r)
+		var found []Problem
+		found, err = c.scopeProblems(base, hm, r)
 		if err != nil {
 			var pe *pyErr
 			if errors.As(err, &pe) {
-				problems = append(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class)))
+				if problems, err = r.add(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class))); err != nil {
+					return nil, err
+				}
 				continue
 			}
+			return nil, err
+		}
+		if err := budget.Take(len(found)); err != nil {
 			return nil, err
 		}
 		if err := r.take(copies * len(found) * len(fp)); err != nil {

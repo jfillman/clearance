@@ -61,7 +61,8 @@ file (`.yaml`, `.yml`, `.json`): `before`, the current content or `""` for a new
 | a denied field that is added, changed or removed, alone or with the part around it | refused, R020 |
 | a changed place that no allowed field covers | refused, R020 |
 | several documents in one file | compared, the first with the first and so on; an extra one with nothing |
-| a text past 200,000 nodes, or with a date that does not exist | refused, R000 |
+| a text past 200,000 values (a long one counts as one more for every 64 characters), or with a date that does not exist or an integer of more than 4,300 characters | refused, R000 |
+| files that together pass 1,000,000 values, counted for every check that reads them, or whose field names, each with all the names above it, together pass 64 MiB in one check | refused, R000 |
 | a file with another name | the denied fields are looked for when the content is a YAML map or list; the allowed fields count when both texts are |
 
 - List entries are compared by position: an entry put in front of one that holds a denied field is refused, although that field
