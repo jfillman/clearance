@@ -674,6 +674,15 @@ until_done() { # APP SECONDS: the running operation has ended
   done
   return 1
 }
+empty_cache() { # restart Argo CD's redis, and wait for the old pod to go: until then it still answers from its cache
+  local end=$((SECONDS + 120))
+  kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null ||
+    { bad "cannot restart Argo CD's redis"; return; }
+  while [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-redis -o name | wc -l)" -ne 1 ]; do
+    [ "$SECONDS" -lt "$end" ] || { bad "Argo CD's old redis is still there after 120s"; return; }
+    sleep 1
+  done
+}
 refresh() { # APP normal|hard: ask Argo CD for a refresh, and wait until it has done it (it takes the annotation off)
   local end=$((SECONDS + 90))
   kubectl -n "$ns_argo" annotate application "$1" "argocd.argoproj.io/refresh=$2" --overwrite > /dev/null || return 1
@@ -931,7 +940,7 @@ server_side_diff
 
 # Last: it empties the manifest cache of every Application. An ordinary refresh then renders again.
 step "clearance#801: an empty manifest cache and an ordinary refresh"
-kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
+empty_cache
 gap gap-flush normal
 
 # ---- a held change at an unchanged gitops revision ---------------------------------------------------------------------
@@ -1108,7 +1117,7 @@ fi
 
 step "the same without a hard refresh: Argo CD's manifest cache is empty"
 self_heal heal-flush; move heal-flush two
-kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
+empty_cache
 refresh heal-flush normal || bad "heal-flush: Argo CD did not do the refresh in 90s"
 holds heal-flush two && lets_go heal-flush two
 

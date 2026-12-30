@@ -376,6 +376,8 @@ for c in v["repoServer"]["extraContainers"]:
     for e in c["env"]:
         e["value"] = values.pop(e["name"], e["value"])
     if c["name"] == "clearance-cmp":
+        # The plugin renders with its image's own helm here, not with Argo CD's: part 6 changes the image's.
+        c["env"].remove(next(e for e in c["env"] if e["name"] == "CLEARANCE_CMP_TOOLS_DIR"))
         c["env"] += [{"name": "CLEARANCE_TRUSTED_KEY_THUMBPRINTS", "value": pin}, {"name": "CLEARANCE_WAIT_SYNC_JOB", "value": "off"}]
 assert not values, values
 out = yaml.safe_dump(v, sort_keys=False)
