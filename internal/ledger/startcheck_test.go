@@ -35,7 +35,7 @@ type keptWitness struct {
 	drop bool
 	// answer, when set, replaces the witness.
 	answer http.HandlerFunc
-	cps    int      // the requests that are not at their own size: this process's checkpoints
+	gone   uint64   // the size of the last checkpoint whose answer it lost
 	sizes  []string // the sizes it answered a checkpoint of this process with (409), while neither drop nor answer is set
 }
 
@@ -57,7 +57,7 @@ func newKeptWitness(t *testing.T, trusts ...keyPair) *keptWitness {
 			w.ServeHTTP(rec, r)
 			if rec.Code == 200 {
 				k.mu.Lock()
-				k.cps++
+				k.gone = w.Size(origin)
 				k.mu.Unlock()
 				panic(http.ErrAbortHandler)
 			}
@@ -122,7 +122,7 @@ func (k *keptWitness) conflicts() []string {
 	return slices.Clone(k.sizes)
 }
 
-func (k *keptWitness) lost() int { k.mu.Lock(); defer k.mu.Unlock(); return k.cps }
+func (k *keptWitness) lost() uint64 { k.mu.Lock(); defer k.mu.Unlock(); return k.gone }
 
 func (k *keptWitness) config(dir string, key ledger.LogKey) ledger.Config {
 	l := &lab{policy: []byte(fmt.Sprintf("witness kept %s %s\nquorum kept\n", k.key.cosig, k.srv.URL))}
@@ -202,7 +202,7 @@ func TestAnOwnCheckpointWhoseAnswerWasLostIsNoFinding(t *testing.T) {
 	s, c, found := started(t, w.config(logDir(t), logKey(cur, old)), st)
 	w.set(true, nil)
 	appendN(t, st, "b", 2)
-	run(t, s, "a cosignature that gets lost", func() bool { return w.lost() > 0 })
+	run(t, s, "a cosignature that gets lost", func() bool { return w.lost() == 5 })
 	w.trust(old, cur) // now the question is answered, with the size of this process's own checkpoint
 	c.Ask(bg)
 	if len(found()) != 0 || w.size() != 5 || c.Comparison().State != ledger.ComparisonUnconfirmed {
@@ -230,7 +230,7 @@ func TestARefusedProofEndsTheExcuseOfALostAnswer(t *testing.T) {
 	s, c, found := started(t, w.config(logDir(t), logKey(cur, old)), st)
 	w.set(true, nil)
 	appendN(t, st, "b", 2)
-	run(t, s, "a cosignature that gets lost", func() bool { return w.lost() > 0 })
+	run(t, s, "a cosignature that gets lost", func() bool { return w.lost() == 5 })
 	var refused atomic.Bool
 	w.set(false, func(rw http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
