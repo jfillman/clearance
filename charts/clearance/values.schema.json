@@ -865,6 +865,12 @@
         "userClaim": {
           "type": "string"
         },
+        "caConfigMap": {
+          "type": "string"
+        },
+        "caKey": {
+          "type": "string"
+        },
         "keyRefresh": {
           "type": [
             "string",

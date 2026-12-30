@@ -100,8 +100,8 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
 | observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
 | observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
-| the web UI (`charts/clearance`) | `web.tls.caConfigMap`, `web.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api; the people IdP and the gateway keep the system roots. With `tls.plainHttp: false` the web UI calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `web.tls.caConfigMap` is set |
-| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. With `tls.plainHttp: false` the chart's Slack deployment calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `slack.tls.caConfigMap` is set |
+| the web UI (`charts/clearance`) | `web.tls.caConfigMap`, `web.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api; the gateway keeps the system roots, and the people IdP has [a setting of its own](#an-identity-provider-behind-a-private-ca). With `tls.plainHttp: false` the web UI calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `web.tls.caConfigMap` is set |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, Slack's own endpoints keep the system roots, and the IdP has [a setting of its own](#an-identity-provider-behind-a-private-ca). With `tls.plainHttp: false` the chart's Slack deployment calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `slack.tls.caConfigMap` is set |
 | Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the
@@ -111,8 +111,16 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 
 ### An identity provider behind a private CA
 
-`CLEARANCE_CA_FILE` is not for the people's identity provider, and there is no setting of its own for that CA. What works is Go's
-`SSL_CERT_FILE` with a mounted file, in each component that calls the provider:
+The CA of the people's identity provider has a setting of its own (new in 0.81.0). Put the CA certificate into a ConfigMap in the
+chart's namespace and name it:
+
+```yaml
+oidc:
+  caConfigMap: idp-ca   # the CA certificate, in PEM
+  caKey: ca.crt         # its key in the ConfigMap; this is the default
+```
+
+The chart mounts it in each component that calls the provider, and sets `CLEARANCE_OIDC_CA_FILE`:
 
 | Component | What it asks the provider for |
 |---|---|

@@ -52,9 +52,11 @@ type session struct {
 type LinkFlow struct {
 	Cfg   *Config
 	Store Store
-	HTTP  *http.Client
-	Log   *slog.Logger
-	Now   func() time.Time
+	HTTP  *http.Client // for Slack
+	// IdPHTTP is for the people IdP: only this client trusts Config.IdPCAFile (Build).
+	IdPHTTP *http.Client
+	Log     *slog.Logger
+	Now     func() time.Time
 	// OnLinked is told when a link is made (the service DMs the person).
 	OnLinked func(ctx context.Context, l Link)
 
@@ -73,6 +75,8 @@ type discovery struct{ Issuer, AuthURL, TokenURL string }
 func NewLinkFlow(cfg *Config, st Store, log *slog.Logger) *LinkFlow {
 	f := &LinkFlow{Cfg: cfg, Store: st, Log: log, tickets: map[string]ticket{}, sessions: map[string]*session{},
 		HTTP: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	idpHTTP := *f.HTTP
+	f.IdPHTTP = &idpHTTP
 	slackJWKS := authn.NewJWKS(cfg.SlackBase + "/openid/connect/keys")
 	slackJWKS.Client = f.HTTP
 	f.slackAuth = authn.NewOIDCAuthenticator(cfg.SlackIssuer, cfg.SlackClientID, slackJWKS, []string{"*"})
@@ -82,7 +86,7 @@ func NewLinkFlow(cfg *Config, st Store, log *slog.Logger) *LinkFlow {
 		jwks = cfg.IdPIssuer + "/keys"
 	}
 	idpJWKS := authn.NewJWKS(jwks)
-	idpJWKS.Client = f.HTTP
+	idpJWKS.Client = f.IdPHTTP
 	f.idpAuth = authn.NewOIDCAuthenticator(cfg.IdPIssuer, cfg.IdPClientID, idpJWKS, cfg.IdPAllowed)
 	f.idpAuth.UserClaim = cfg.IdPUserClaim
 	return f
@@ -198,14 +202,14 @@ func (f *LinkFlow) take(r *http.Request, stage int, state string) *session {
 	return s
 }
 
-func (f *LinkFlow) postForm(ctx context.Context, u string, form url.Values, out any) error {
+func postForm(ctx context.Context, hc *http.Client, u string, form url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, "POST", u, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := f.HTTP.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -232,7 +236,7 @@ func (f *LinkFlow) slackCallback(w http.ResponseWriter, r *http.Request) {
 		OK      bool   `json:"ok"`
 		IDToken string `json:"id_token"`
 	}
-	err := f.postForm(r.Context(), f.Cfg.SlackAPIBase+"/openid.connect.token", url.Values{"client_id": {f.Cfg.SlackClientID},
+	err := postForm(r.Context(), f.HTTP, f.Cfg.SlackAPIBase+"/openid.connect.token", url.Values{"client_id": {f.Cfg.SlackClientID},
 		"client_secret": {f.Cfg.SlackClientSecret}, "code": {q.Get("code")}, "redirect_uri": {f.Cfg.PublicURL + "/link/slack"}}, &tok)
 	if err != nil || !tok.OK || tok.IDToken == "" {
 		f.fail(w, http.StatusBadGateway, "slack token exchange", err)
@@ -294,7 +298,7 @@ func (f *LinkFlow) idpCallback(w http.ResponseWriter, r *http.Request) {
 	var tok struct {
 		IDToken string `json:"id_token"`
 	}
-	if err := f.postForm(r.Context(), d.TokenURL, form, &tok); err != nil || tok.IDToken == "" {
+	if err := postForm(r.Context(), f.IdPHTTP, d.TokenURL, form, &tok); err != nil || tok.IDToken == "" {
 		f.fail(w, http.StatusBadGateway, "idp token exchange", err)
 		return
 	}
@@ -353,7 +357,7 @@ func (f *LinkFlow) discover(ctx context.Context) (*discovery, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := f.HTTP.Do(req)
+	resp, err := f.IdPHTTP.Do(req)
 	if err != nil {
 		return nil, errors.New("OIDC discovery failed")
 	}

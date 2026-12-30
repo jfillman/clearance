@@ -423,6 +423,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- if .Values.oidc.caConfigMap }}
+- name: CLEARANCE_OIDC_CA_FILE
+  value: {{ include "clearance.oidcCAFile" . | quote }}
+{{- end }}
 {{- $_ := include "clearance.keySetPolicy" (dict "path" "oidc" "on" .Values.oidc.issuer "need" "oidc.issuer" "refresh" .Values.oidc.keyRefresh "stale" .Values.oidc.keyMaxStale) }}
 {{- with .Values.oidc.keyRefresh }}
 - name: CLEARANCE_OIDC_KEY_REFRESH
@@ -890,6 +894,7 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- end -}}
 
 {{- define "clearance.tlsGuards" -}}
+{{- if and .Values.oidc.caConfigMap (not .Values.oidc.issuer) }}{{ fail "oidc.caConfigMap needs oidc.issuer: it is the CA of the people's identity provider, and nothing else is checked with it" }}{{ end }}
 {{- if and .Values.tls.clientCAConfigMap (not .Values.tls.enabled) }}{{ fail "tls.clientCAConfigMap needs tls.enabled: client certificates are read on the core's https listener only" }}{{ end }}
 {{- if .Values.tls.enabled }}
 {{- if and (not .Values.tls.certManager.enabled) (not (and .Values.tls.existingSecrets.core (or .Values.tls.existingSecrets.api (not .Values.api.enabled)))) }}{{ fail "tls.enabled needs tls.certManager.enabled (cert-manager makes the certificates) or tls.existingSecrets.core and .api (kubernetes.io/tls Secrets you manage)" }}{{ end }}
@@ -905,6 +910,21 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- range $c := list "core" "api" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+The CA of the people's identity provider (oidc.caConfigMap), for the four components that call it: core, api, web and slack. It
+has a mount of its own, beside clearance-ca, which is the CA of the core and the api.
+*/}}
+{{- define "clearance.oidcCAFile" -}}/etc/clearance-oidc-ca/{{ .Values.oidc.caKey | default "ca.crt" }}{{- end -}}
+{{- define "clearance.oidcCAMount" -}}
+- {name: clearance-oidc-ca, mountPath: /etc/clearance-oidc-ca, readOnly: true}
+{{- end -}}
+{{- define "clearance.oidcCAVolume" -}}
+- name: clearance-oidc-ca
+  configMap:
+    name: {{ .Values.oidc.caConfigMap | quote }}
+    items: [{key: {{ .Values.oidc.caKey | default "ca.crt" | quote }}, path: {{ .Values.oidc.caKey | default "ca.crt" | quote }}}]
 {{- end -}}
 
 {{/*

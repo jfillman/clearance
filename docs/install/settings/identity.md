@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: people, identities and the database
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 77 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 79 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -32,6 +32,8 @@ More: [People and other identities](../values.md#people-and-other-identities).
 | `oidc.allowedUsers` | list | `[]`, **you fill it in**, with `oidc.issuer` | 2, sign-in | Who may sign in, by the claim: `*@example.com`. |
 | `oidc.jwksURL` | text | `""`, then `<issuer>/keys` | 2, sign-in | Where the provider's public keys are: `jwks_uri` in its `/.well-known/openid-configuration`. |
 | `oidc.userClaim` | text | `""`, then `email` | 2, sign-in | The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change. |
+| `oidc.caConfigMap` | text | `""`, the public CAs | 2, sign-in | Your ConfigMap with the CA that signed the provider's certificate, when that CA is a private one. It is trusted for the calls to the provider only. |
+| `oidc.caKey` | text | `ca.crt` | 2, sign-in | The key in that ConfigMap. |
 | `oidc.keyRefresh`<br>`githubActions.keyRefresh`<br>`auth.workload.keyRefresh` | duration | `""`, then `5m` | 4 with sign-in; 3 with CI sign-in, No ClusterRole | How often this issuer's public keys are read again, 1m to 1h. |
 | `oidc.keyMaxStale`<br>`githubActions.keyMaxStale`<br>`auth.workload.keyMaxStale` | duration | `""`, then `1h` | 4 with sign-in; 3 with CI sign-in, No ClusterRole | How long the last good keys are used when the issuer does not answer, up to 24h. |
 
