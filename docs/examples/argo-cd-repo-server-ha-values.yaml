@@ -23,6 +23,31 @@ repoServer:
   # The plugin finishes or fails a render within 80 s (Argo CD kills a plugin at 90 s); a pod being drained is given
   # that long to answer the renders it has started before it is killed.
   terminationGracePeriodSeconds: 90
+  # Copies helm and kustomize out of Argo CD's own image, so that the plugin renders with the versions of your Argo CD
+  # (docs/install-argocd-plugin/settings.md, "Helm and kustomize from Argo CD"). If the copy fails, the pod does not start.
+  initContainers:
+    - name: copy-argocd-tools
+      # The image that the repo-server runs. This is how the chart itself writes it, and the chart fills it in.
+      image: '{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}'
+      imagePullPolicy: '{{ default .Values.global.image.imagePullPolicy .Values.repoServer.image.imagePullPolicy }}'
+      command: [sh, -ec]
+      args:
+        - |
+          cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+          argocd version --client --short > /opt/argocd-tools/argocd-version
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        # The two programs are 70 to 80 MB. Set no ephemeral-storage limit: it would hold for the whole pod, caches included.
+        requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {name: argocd-tools, mountPath: /opt/argocd-tools}
   extraContainers:
     - name: clearance-cmp
       image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
@@ -44,6 +69,8 @@ repoServer:
         - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
         - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
         - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        # Render with the helm and kustomize of your Argo CD, which copy-argocd-tools copies.
+        - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
       resources:
         requests: {cpu: 50m, memory: 128Mi}
         # CLEARANCE_CMP_MAX_RENDERS (4) renders at once, each step bounded at CLEARANCE_CMP_RENDER_MAX_MEMORY (512Mi):
@@ -55,9 +82,11 @@ repoServer:
         - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
         - {name: cmp-tmp, mountPath: /tmp}
         - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+        - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
   volumes:
     # Per pod: each replica's chart cache, pre-render cache, tree cache and last-known-good store are its own.
     - {name: cmp-tmp, emptyDir: {}}
+    - {name: argocd-tools, emptyDir: {}}
     - name: clearance-token
       projected:
         sources:

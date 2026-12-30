@@ -3,6 +3,7 @@ package argosrc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -479,3 +480,36 @@ func TestMissingDependencyThatCannotBeBuiltIsRefused(t *testing.T) {
 type execErr struct{ s string }
 
 func (e *execErr) Error() string { return e.s }
+
+// A helm that cannot be started keeps that type through every step that otherwise turns or drops an error: the package of
+// a local dependency and the dependency build. Any other failure there stays an unsupported dependency.
+func TestAToolThatDoesNotStartKeepsItsType(t *testing.T) {
+	for _, step := range []string{"package", "dependency"} {
+		for _, start := range []bool{true, false} {
+			repo := t.TempDir()
+			write(t, repo, "app/Chart.yaml", "apiVersion: v2\nname: app\nversion: 1.0.0\ndependencies:\n- {name: lib, version: 1.0.0, repository: \"file://../lib\"}\n")
+			write(t, repo, "lib/Chart.yaml", "apiVersion: v2\nname: lib\nversion: 1.0.0\n")
+			sha := strings.Repeat("a", 40)
+			r := &recorder{fake: func(_, name string, args []string) ([]byte, bool, error) {
+				if args[0] == step {
+					if start {
+						return nil, true, &ToolStartError{Path: "/tools/helm", Err: errors.New("exec format error")}
+					}
+					return nil, true, errors.New("no")
+				}
+				if args[0] == "template" {
+					return nil, true, errors.New("found in Chart.yaml, but missing in charts/ directory: lib")
+				}
+				return nil, true, nil
+			}}
+			_, err := Render(context.Background(), Options{Run: r.run, Work: t.TempDir(), Local: []Checkout{{RepoURL: "https://git.example.test/r.git", TargetRevision: "main", Commit: sha, Dir: repo}}},
+				Request{AppName: "a", Namespace: "n", Sources: []Source{{RepoURL: "https://git.example.test/r.git", Path: "app", TargetRevision: "main"}}})
+			if err == nil || IsToolStart(err) != start || !IsSources(err) {
+				t.Errorf("%s, start error %v: %v", step, start, err)
+			}
+			if start && (IsUnsupported(err) || !strings.Contains(err.Error(), "/tools/helm cannot be started")) {
+				t.Errorf("%s: %v", step, err)
+			}
+		}
+	}
+}

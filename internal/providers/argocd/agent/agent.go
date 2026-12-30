@@ -182,7 +182,8 @@ type Agent struct {
 
 	waiting map[string]waitingOutcome // the outcomes that wait for the feed, by application (approved.go)
 
-	feedStats feedStats // metrics.go
+	feedStats feedStats      // metrics.go
+	unadopted unadoptedStats // adopt.go
 
 	schemaMu sync.Mutex
 	schema   schemaState

@@ -125,7 +125,7 @@ func TestArgoCDOperatorExample(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Kind != "ArgoCD" || len(doc.Spec.Repo.Sidecars) != 1 || len(doc.Spec.Repo.Volumes) != 2 {
+	if doc.Kind != "ArgoCD" || len(doc.Spec.Repo.Sidecars) != 1 || len(doc.Spec.Repo.Volumes) != 3 {
 		t.Fatalf("unexpected shape: kind %s, %d sidecars, %d volumes", doc.Kind, len(doc.Spec.Repo.Sidecars), len(doc.Spec.Repo.Volumes))
 	}
 	if !strings.Contains(string(raw), "audience: clearance") {

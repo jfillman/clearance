@@ -128,7 +128,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `waitJob.statusURL` | empty | The base URL `clearance-wait` reads `/readyz` from: the core's `<core name>-status` Service, `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster. When set, the wait Job may carry `CLEARANCE_STATUS_URL` with exactly this value, in the policy's exemption, the agent's exception scan and the webhook (`--wait-status-url`); a Job with any other status URL is refused. Set the plugin's `CLEARANCE_STATUS_URL` to the same value. Empty: no pin; the policy and the Job are as before |
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
-| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
+| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat`. With `metricsListen` and `optIn.enabled` also `ClearanceApplicationNotAdopted` and a PodMonitor for the agent ([the adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version)); remove your own monitor for the agent first |
 | `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
 **Further Argo CD controllers (CF-46).** An unlisted Argo CD controller is neither gated nor limited. What listing one does:

@@ -35,6 +35,7 @@ nav:
       - Installing the Argo CD plugin:
           - The Argo CD plugin guide, overview: install-argocd-plugin.md
           - Argo CD plugin prerequisites and sidecar: install-argocd-plugin/sidecar.md
+          - Argo CD plugin with more than one repo-server: install-argocd-plugin/ha.md
           - Checking the Argo CD plugin with doctor: install-argocd-plugin/doctor.md
           - Argo CD plugin settings and render limits: install-argocd-plugin/settings.md
           - Argo CD plugin metrics, gating and upgrades: install-argocd-plugin/operating.md
@@ -77,6 +78,7 @@ nav:
           - Platform kinds, the change id and Terraform plans: gate/subjects.md
           - The Argo CD plugin and the PreSync wait: gate/plugin.md
           - Plugin settings, benchmarks and parity: gate/plugin-settings.md
+          - The plugin's release gates: gate/plugin-release-gates.md
           - Rendering any source: gate/render-any-source.md
           - The annotation opt-in and its gate rule: gate/annotation-opt-in.md
           - Parents and the merged grant: gate/annotation-parent.md

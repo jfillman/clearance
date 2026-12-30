@@ -69,6 +69,9 @@ spec:
             {{- if ($w.tls | default dict).caConfigMap }}
             - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
             {{- end }}
+            {{- if .Values.oidc.caConfigMap }}
+            {{- include "clearance.oidcCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with $w.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -84,6 +87,9 @@ spec:
           configMap:
             name: {{ ($w.tls | default dict).caConfigMap | quote }}
             items: [{key: {{ ($w.tls | default dict).caKey | default "ca.crt" | quote }}, path: {{ ($w.tls | default dict).caKey | default "ca.crt" | quote }}}]
+        {{- end }}
+        {{- if .Values.oidc.caConfigMap }}
+        {{- include "clearance.oidcCAVolume" . | nindent 8 }}
         {{- end }}
         {{- with $w.extraVolumes }}
         {{- toYaml . | nindent 8 }}
@@ -136,6 +142,9 @@ spec:
             {{- if ($w.tls | default dict).caConfigMap }}
             - name: CLEARANCE_CA_FILE
               value: /etc/clearance-ca/{{ ($w.tls | default dict).caKey | default "ca.crt" }}
+            {{- end }}
+            {{- if .Values.oidc.caConfigMap }}
+            - {name: CLEARANCE_OIDC_CA_FILE, value: {{ include "clearance.oidcCAFile" . | quote }}}
             {{- end }}
             {{- range $k, $env := dict "gatewayURL" "CLEARANCE_WEB_GATEWAY_URL" "upstreamAudience" "CLEARANCE_WEB_UPSTREAM_AUDIENCE" "sessionTTL" "CLEARANCE_WEB_SESSION_TTL" "idleTimeout" "CLEARANCE_WEB_IDLE_TIMEOUT" "freshMaxAge" "CLEARANCE_WEB_FRESH_MAX_AGE" "requestTimeout" "CLEARANCE_WEB_REQUEST_TIMEOUT" "maxSessions" "CLEARANCE_WEB_MAX_SESSIONS" "maxBodyBytes" "CLEARANCE_WEB_MAX_BODY_BYTES" "maxResponseBytes" "CLEARANCE_WEB_MAX_RESPONSE_BYTES" }}
             {{- with index $w $k }}

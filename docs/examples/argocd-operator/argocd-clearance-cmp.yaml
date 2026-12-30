@@ -1,14 +1,14 @@
 # The Clearance plugin with the Argo CD Operator (argoproj-labs/argocd-operator; docs/install-argocd-plugin.md,
 # "With the Argo CD Operator"). The operator owns the repo-server Deployment and reverts a patch of it, so the sidecar is
-# added through the ArgoCD resource. Add the container under spec.repo.sidecarContainers and the volumes under
-# spec.repo.volumes (`kubectl -n argocd edit argocd argocd`, or a JSON patch `add` at /spec/repo/sidecarContainers/- and
-# /spec/repo/volumes/-). Only when the resource has no sidecars and no repo-server volumes yet is a merge patch safe;
-# otherwise it replaces each array whole and removes what is there:
+# added through the ArgoCD resource. Add the init container under spec.repo.initContainers, the container under
+# spec.repo.sidecarContainers and the volumes under spec.repo.volumes (`kubectl -n argocd edit argocd argocd`, or a JSON
+# patch `add` at /spec/repo/initContainers/-, /spec/repo/sidecarContainers/- and /spec/repo/volumes/-). Only when the
+# resource has none of the three yet is a merge patch safe; otherwise it replaces each array whole and removes what is there:
 #
 #   kubectl -n argocd patch argocd argocd --type merge --patch-file argocd-clearance-cmp.yaml
 #
 # Status: built; not yet run on a live cluster. Replace the placeholders: the core's URL, the chart allow list, the image
-# digests, and the ArgoCD resource's name and namespace.
+# digests, the version of your Argo CD, and the ArgoCD resource's name and namespace.
 apiVersion: argoproj.io/v1beta1
 kind: ArgoCD
 metadata:
@@ -16,6 +16,30 @@ metadata:
   namespace: argocd
 spec:
   repo:
+    # Copies helm and kustomize out of Argo CD's own image, so that the plugin renders with the versions of your Argo CD
+    # (docs/install-argocd-plugin/settings.md, "Helm and kustomize from Argo CD"). If the copy fails, the pod does not start.
+    initContainers:
+      - name: copy-argocd-tools
+        # The image of your Argo CD: spec.image and spec.version, or spec.repo.image and spec.repo.version when you set those.
+        # The operator does not fill it in. Change it with every upgrade of Argo CD; doctor warns when that was forgotten.
+        image: quay.io/argoproj/argocd:<the version of your Argo CD>
+        command: [sh, -ec]
+        args:
+          - |
+            cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+            argocd version --client --short > /opt/argocd-tools/argocd-version
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        resources:
+          # The two programs are 70 to 80 MB. Set no ephemeral-storage limit: it would hold for the whole pod, caches included.
+          requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+          - {name: argocd-tools, mountPath: /opt/argocd-tools}
     sidecarContainers:
       - name: clearance-cmp
         image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
@@ -38,6 +62,8 @@ spec:
           # The PreSync wait Job's image: needed the first time a change is held for people.
           - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+          # Render with the helm and kustomize of your Argo CD, which copy-argocd-tools copies.
+          - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
           # The advisory phase (docs/install-argocd-plugin.md): register every render, record what would have happened, refuse and
           # hold nothing, and create no PreSync wait Job. Delete this entry to enforce (the guide gives the order).
           - {name: CLEARANCE_CMP_MODE, value: record-only}
@@ -50,8 +76,10 @@ spec:
           - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
           - {name: cmp-tmp, mountPath: /tmp}
           - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+          - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
     volumes:
       - {name: cmp-tmp, emptyDir: {}}
+      - {name: argocd-tools, emptyDir: {}}
       - name: clearance-token
         projected:
           sources:

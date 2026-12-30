@@ -20,6 +20,12 @@
 # one shows its stable error code in its ComparisonError (a refusal, a plugin fault and a render error, each its own
 # class); `doctor` in the sidecar has no fail and no warn outside a named allow list; the metrics container serves /metrics with those runs counted.
 #
+# With the documented values the sidecar renders with the helm and kustomize of the Argo CD beside it. Three more checks belong to
+# that (tools/cmp-conformance-tools.sh says how, and which Applications are left out):
+#   - the two programs are the files of the repo-server's image, doctor names them, and a chart cannot write to them;
+#   - for each kind of source, what the plugin gives Argo CD is what Argo CD renders for the same source as an ordinary Application;
+#   - with NEXT_ARGOCD, the recipe of the docs shows before an upgrade which Application will render differently.
+#
 # Then the sidecar is given the double's signing key to trust (CLEARANCE_TRUSTED_KEY_THUMBPRINTS; docs/gate/trust-model.md), and
 # six more Applications show, with no admission policy installed, that a cleared answer syncs only with a token that key signed for
 # the rendered tree: one that has it; three that do not (no token, another key's, another tree's), which apply nothing; and
@@ -32,7 +38,9 @@
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
-# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs).
+# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), TOOLS (argocd, the
+# default: the documented values as they are; image: without CLEARANCE_CMP_TOOLS_DIR and what belongs to it, so the plugin renders
+# with its image's own programs), NEXT_ARGOCD (an image tag of a newer Argo CD, for the recipe above; it needs sudo).
 set -uo pipefail
 
 image="${1:?usage: tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]}"
@@ -44,6 +52,12 @@ timeout="${TIMEOUT:-300}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tools/node-images.sh
 . "$root/tools/node-images.sh"
+# shellcheck source=tools/retry.sh
+. "$root/tools/retry.sh"
+# shellcheck source=tools/cmp-conformance-tools.sh
+. "$root/tools/cmp-conformance-tools.sh"
+tools="${TOOLS:-argocd}"
+next_argocd="${NEXT_ARGOCD:-}"
 git_id=(-c user.name=conformance -c user.email=conformance@example.test -c commit.gpgsign=false -c tag.gpgsign=false)
 double_image=clearance-cmp-double:conformance
 wait_image=registry.example.test/clearance-wait:conformance # built here and kind-loaded, never pulled
@@ -53,6 +67,10 @@ base_url="http://cmp-double.$ns_double.svc.cluster.local"
 gitops_url="$base_url/git/acme/gitops.git"
 charts_url="$base_url/git/platform/charts.git"
 unlisted_url="$base_url/git/other/charts.git"
+linked_url="$base_url/git/acme/linked.git"
+helm_url="$base_url/charts"
+domain=clearancehq.dev # CLEARANCE_PRODUCT_DOMAIN in the example
+case "$tools" in argocd | image) ;; *) echo "TOOLS is argocd or image, not $tools"; exit 2 ;; esac
 
 work="$(mktemp -d)"
 started=$SECONDS
@@ -80,10 +98,10 @@ collect() { # the cluster's state and every log, for the workflow's artifact
   done
   kubectl -n "$ns_double" logs deploy/cmp-double > "$artifacts/double.log" 2>&1
   kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
-  cp "$work/argocd-values.yaml" "$artifacts/" 2>/dev/null
+  cp "$work/argocd-values.yaml" "$work"/*.argo.yaml "$work"/*.plugin.yaml "$work"/recipe*.out "$artifacts/" 2>/dev/null
 }
 finish() {
-  echo "cmp-conformance: Argo CD chart $chart_version${want_argocd:+ ($want_argocd)}, $((SECONDS - started))s"
+  echo "cmp-conformance: Argo CD chart $chart_version${want_argocd:+ ($want_argocd)}, tools: $tools, $((SECONDS - started))s"
   if [ "$fail" = 0 ]; then
     echo "cmp-conformance: PASS"
   else
@@ -167,8 +185,10 @@ greeting: from-the-second-change
 Y
 double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
+tools_fixtures "$src" "$double/repos" || die "cannot build the sources of the tools' cases"
 mkrepo "$src/charts" "$double/repos/platform/charts.git" v0.0.1 || die "cannot build the chart repository"
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
+mkrepo "$src/linked" "$double/repos/acme/linked.git" || die "cannot build the linked chart's repository"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
 chmod -R a+rX "$double/repos"
 
@@ -193,7 +213,7 @@ spec:
         - name: double
           image: $double_image
           imagePullPolicy: Never
-          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git,
+          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git, -chart-root, /srv/git/helm,
                  -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,compare,compare-first"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
@@ -214,10 +234,10 @@ ok "the double is ready"
 # ---- Argo CD, with the documented values ----------------------------------------------------------------------------
 step "Argo CD (argo-cd chart $chart_version) with docs/examples/argo-cd-repo-server-values.yaml"
 # The example as it is, with its placeholders replaced: the images by the one under test, the core and the allow list
-# by the double's. Nothing else in it changes.
-python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url" "$wait_image" <<'PY' || die "cannot fill in the example values"
+# by the double's. Nothing else in it changes, but for TOOLS=image, which takes the tools directory out again.
+python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url,$helm_url,$linked_url" "$wait_image" "$tools" <<'PY' || die "cannot fill in the example values"
 import sys, yaml
-src, dst, image, core, charts, wait = sys.argv[1:]
+src, dst, image, core, charts, wait, tools = sys.argv[1:]
 v = yaml.safe_load(open(src))
 set_env = {"CLEARANCE_URL": core, "CLEARANCE_CHART_REPOS": charts,
            "CLEARANCE_WAIT_IMAGE": wait}
@@ -230,6 +250,13 @@ for c in v["repoServer"]["extraContainers"]:
         if e["name"] in set_env:
             e["value"] = set_env[e["name"]]
 assert names == ["clearance-cmp", "clearance-cmp-metrics"], names
+assert [c["name"] for c in v["repoServer"]["initContainers"]] == ["copy-argocd-tools"], "the example's init containers"
+if tools == "image":
+    del v["repoServer"]["initContainers"]
+    sidecar = v["repoServer"]["extraContainers"][0]
+    for entries, name in ((sidecar["env"], "CLEARANCE_CMP_TOOLS_DIR"), (sidecar["volumeMounts"], "argocd-tools"),
+                          (v["repoServer"]["volumes"], "argocd-tools")):
+        entries.remove(next(e for e in entries if e["name"] == name))
 out = yaml.safe_dump(v, sort_keys=False)
 assert "<" not in out and "example.test/platform" not in out, "a placeholder is left in the values"
 open(dst, "w").write(out)
@@ -247,7 +274,11 @@ chart_args=(argocd "$chart_tgz" -n "$ns_argo" -f "$work/argocd-values.yaml"
 # on the redis image) would otherwise leave a pod in ImagePullBackOff until helm's wait gives up. The pods then start
 # from the node's copy (the chart's pullPolicy is IfNotPresent). The image under test is not pulled: it is kind-loaded.
 node="$(kind get nodes --name "$cluster" | head -1)"
-images="$(helm template "${chart_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u | grep -vxF "$image")"
+helm template "${chart_args[@]}" > "$work/argocd.yaml" || die "the argo-cd chart does not render with the example values"
+if [ "$tools" = argocd ]; then
+  python3 "$root/tools/cmp-tools-check.py" "$work/argocd.yaml" || die "the example values do not give the sidecar Argo CD's tools"
+fi
+images="$(tr -d "\"'" < "$work/argocd.yaml" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$image")"
 [ -n "$images" ] || die "no image found in the argo-cd chart's render"
 # Bounded: every pull 180 s at most, and no new try after 6 minutes, so this, helm's 8 minutes and the Applications' TIMEOUT
 # fit in the job's 30 and leave time to collect the logs.
@@ -297,6 +328,13 @@ run_doctor "netns core-tls trusted-key"
 echo "$doctor" | grep -Eq '^warn +trusted-key' && ok "doctor warns that no trusted key is set" || bad "doctor does not warn that no trusted key is set"
 echo "$doctor" | grep -Eq '^ok +core-auth' && ok "doctor: the core accepted the projected token" || bad "doctor: core-auth is not ok"
 
+step "the helm and kustomize the sidecar renders with (TOOLS=$tools)"
+tools_come_from
+if [ "$tools" = argocd ]; then
+  step "a chart that writes into the tools directory"
+  tools_read_only
+fi
+
 # ---- the Applications -----------------------------------------------------------------------------------------------
 step "the Applications"
 app() { # NAME PARAMS_YAML [RETRIES]: an Application whose only source is the plugin, over the gitops repository
@@ -337,17 +375,17 @@ Y
 sources() { # JSON
   printf "        - name: sources\n          string: '%s'\n" "$1"
 }
+linked=linked # its link leads to the tools directory
+[ "$tools" = argocd ] || linked=""
 {
-  app helm "$(sources '[{"repoURL":"'"$gitops_url"'","path":"helm/app","targetRevision":"main","helm":{"valueFiles":["values-ci.yaml"]}}]')"
-  app kustomize "$(sources '[{"repoURL":"'"$gitops_url"'","path":"kustomize/app","targetRevision":"main"}]')"
-  app directory "$(sources '[{"repoURL":"'"$gitops_url"'","path":"directory","targetRevision":"main"}]')"
+  for a in helm kustomize directory pull package build edit versions $linked; do app "$a" "$(sources "$(case_sources "$a")")"; done
   app chart "$(chart_params "$charts_url")"
   app denied "$(chart_params "$charts_url")"
   app fault "$(chart_params "$charts_url")"
   app unlisted "$(chart_params "$unlisted_url")"
 } > "$work/applications.yaml"
 kubectl apply -f "$work/applications.yaml" > /dev/null || die "cannot create the Applications"
-ok "7 Applications created"
+ok "$(grep -c '^kind: Application$' "$work/applications.yaml") Applications created"
 
 field() { kubectl -n "$ns_argo" get application "$1" -o jsonpath="$2" 2>/dev/null; }
 conditions() { field "$1" '{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'; }
@@ -410,27 +448,37 @@ refused() { # APP CODE OTHER_CLASSES_REGEX
   kubectl get namespace "conf-$a" > /dev/null 2>&1 && bad "$a: its destination namespace was created" || ok "$a: nothing was applied"
 }
 
-# One deadline for every Application below, not one each: seven times TIMEOUT would outlast the job and lose the logs.
+# One deadline for every Application below, not one each: a dozen times TIMEOUT would outlast the job and lose the logs.
 apps_deadline=$((SECONDS + timeout))
 step "cleared renders"
 cleared helm helm-config from-a-helm-source
 cleared kustomize kz-config from-a-kustomize-source
 cleared directory directory-config from-a-directory-source
 cleared chart chart-config from-the-chart-parameters
+cleared pull pull-config from-a-pulled-chart
+cleared package package-config from-the-package-chart
+cleared build build-config from-the-build-chart
+cleared edit config-edited from-the-edited-kustomization
+cleared versions versions-config from-the-versions-chart
 
 step "a refusal, a plugin fault and a render error, each its own code"
 refused denied CMP-REFUSED-DENIED 'CMP-(FAULT|DEP|RENDER)-'
 condition_has denied 'hold: .*chg-denied' && ok "denied: the refusal links the change (hold:)" || bad "denied: no hold: line naming the change"
 refused fault CMP-FAULT-CORE-RESPONSE 'CMP-(REFUSED|DEP|RENDER)-'
 refused unlisted CMP-RENDER-REFUSED 'CMP-(REFUSED|DEP|FAULT)-'
+if [ -n "$linked" ]; then
+  refused linked CMP-RENDER-SOURCES 'CMP-(REFUSED|DEP|FAULT)-'
+  condition_has linked 'out-of-bounds symlink: chart/charts' && ok "linked: the refusal names the link" || bad "linked: the refusal does not name the link"
+fi
 condition_has unlisted 'CLEARANCE_CHART_REPOS' && ok "unlisted: the refusal names CLEARANCE_CHART_REPOS" || bad "unlisted: the refusal does not name the allow list"
 
 step "what reached the core"
 reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>&1)"
-for a in helm kustomize directory chart denied fault; do
+for a in $compared denied fault; do
   echo "$reg" | grep -q "\"app\":\"$a\"" && ok "$a was registered" || bad "$a never reached the core"
 done
 echo "$reg" | grep -q '"app":"unlisted"' && bad "an Application refused before its render was registered" || ok "unlisted was refused before anything was registered"
+echo "$reg" | grep -q '"app":"linked"' && bad "the linked chart was registered" || ok "the linked chart was never registered"
 echo "$reg" | grep -q '"_authorization":false' && bad "a register call came without a bearer token" || ok "every register call carried a bearer token"
 
 step "metrics: the metrics container serves /metrics"
@@ -443,6 +491,15 @@ series 'clearance_cmp_render_errors_total\{[^}]*class="refusal",code="CMP-REFUSE
 series 'clearance_cmp_render_errors_total\{[^}]*class="fault",code="CMP-FAULT-CORE-RESPONSE"' && ok "the fault is counted as class fault" || bad "the fault is not counted"
 series 'clearance_cmp_render_errors_total\{[^}]*class="render",code="CMP-RENDER-REFUSED"' && ok "the render error is counted as class render" || bad "the render error is not counted"
 echo "$metrics" | grep -q '^clearance_cmp_metrics_store_up 1$' && ok "the store reads (store_up 1)" || bad "store_up is not 1"
+
+# ---- against Argo CD's own render -----------------------------------------------------------------------------------
+[ -z "$linked" ] || kubectl -n "$ns_argo" delete application linked > /dev/null || bad "cannot delete the Application linked"
+step "the plugin's render against Argo CD's own (TOOLS=$tools)"
+compare_renders
+if [ -n "$next_argocd" ]; then
+  step "before an upgrade to Argo CD $next_argocd: the recipe in docs/install-argocd-plugin/operating.md"
+  upgrade_recipe "$next_argocd"
+fi
 
 # ---- with a trusted key ---------------------------------------------------------------------------------------------
 step "the sidecar trusts the double's key"

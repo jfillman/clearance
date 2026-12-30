@@ -59,6 +59,10 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	if srcDir, err = filepath.Abs(srcDir); err != nil {
 		return "", newErr(CodeFaultInternal, "the source directory cannot be resolved", err)
 	}
+	// ParseConfig refuses this already. Here again, before a cache is read or anything is rendered, for a Config made in another way.
+	if err := cfg.adoptErr(); err != nil {
+		return "", classifyConfig(err)
+	}
 	if cfg.Mode == ModeRecordOnly {
 		// Every render registers (a cached cleared render would skip the record), and a remembered render is never
 		// served: record-only holds and refuses nothing, so there is nothing for either to protect.
@@ -418,6 +422,7 @@ func main() {
 	}
 	SetNetns(cfg.Netns)
 	SetFSSandbox(cfg.FSSandbox, cfg.TokenFile)
+	SetToolsDir(cfg.ToolsDir)
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(256 << 20) // the plugin itself: a soft bound, so the GC works before the container's limit does
 	}

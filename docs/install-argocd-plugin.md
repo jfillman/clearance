@@ -17,6 +17,7 @@ component: gate
 ## The pages
 
 - [Installing the Argo CD plugin: prerequisites and the sidecar](install-argocd-plugin/sidecar.md): Prerequisites for the clearance-cmp Argo CD plugin, and adding its sidecar to the repo-server.
+- [The Argo CD plugin with more than one repo-server](install-argocd-plugin/ha.md): A values file for two replicas, what the replicas do not share, and what a drain does.
 - [The Argo CD plugin: checking it with doctor](install-argocd-plugin/doctor.md): clearance-cmp doctor, the preflight of the Argo CD plugin: every check, when it fails, and a sample of its output.
 - [The Argo CD plugin: settings, last-known-good and render limits](install-argocd-plugin/settings.md): Every environment variable of the Argo CD plugin sidecar, the optional last-known-good fallback, render limits and the filesystem sandbox.
 - [The Argo CD plugin: metrics, gating, turning off and upgrades](install-argocd-plugin/operating.md): Running the Argo CD plugin: metrics and alerts, gating an Application, turning it off, verifying, upgrade and rollback, and limits.

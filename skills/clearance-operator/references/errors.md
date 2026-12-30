@@ -625,7 +625,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>
 - What it means: `helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
-- The fix: Check the image and the container's memory limit.
+- The fix: Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs.
 - Page: https://docs.clearancehq.dev/e/CMP-FAULT-TOOL/
 
 ### CMP-FAULT-WAIT-IMAGE
@@ -683,6 +683,14 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - The usual cause: The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link; clear it again.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED/
+
+### CMP-REFUSED-NOT-ADOPTED
+
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-NOT-ADOPTED: waiting for the Clearance agent to adopt this Application
+- What it means: The Application was created in the adoption form (`adopt: "true"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has.
+- The usual cause: The agent has not run a pass since the Application was created, waits for the core to take the Application's app and environment as protected, does not run, is older than 0.81.0, or cannot adopt the Application as it stands. A refusal is never worked around, so the plugin never falls back.
+- The fix: Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap).
+- Page: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED/
 
 ### CMP-REFUSED-OUTAGE-HOLD
 

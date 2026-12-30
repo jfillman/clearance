@@ -29,7 +29,7 @@ var codeDocs = map[string]codeDoc{
 	},
 	CodeFaultTool: {
 		"`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).",
-		`Check the image and the container's memory limit.`,
+		"Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs.",
 	},
 	CodeFaultTimeout: {
 		"The render ran out of time: its wall time (`CLEARANCE_CMP_RENDER_TIMEOUT`), or the time left before the core's reserved call.",
@@ -154,6 +154,10 @@ var codeDocs = map[string]codeDoc{
 	CodeRefusedAnswer: {
 		`The core answered about another app, environment, cluster, repository or tree than the plugin asked about.`,
 		"Check that `CLEARANCE_URL` is your core.",
+	},
+	CodeRefusedNotAdopted: {
+		"The Application was created in the adoption form (`adopt: \"true\"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has.",
+		"Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap).",
 	},
 }
 

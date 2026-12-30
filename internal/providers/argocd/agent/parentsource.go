@@ -50,6 +50,12 @@ func ParseParentSource(v string) ([]json.RawMessage, error) {
 	if len(v) > MaxParentSourceBytes {
 		return nil, fmt.Errorf("it is %d bytes, over the limit of %d", len(v), MaxParentSourceBytes)
 	}
+	return parseSources(v)
+}
+
+// parseSources reads the sources an Application is meant to have: a JSON array of one or more Argo CD source objects, with a
+// git source to carry the plugin and no source that uses a plugin itself.
+func parseSources(v string) ([]json.RawMessage, error) {
 	var srcs []json.RawMessage
 	if err := json.Unmarshal([]byte(v), &srcs); err != nil {
 		return nil, errors.New("it is not a JSON array of Argo CD source objects")

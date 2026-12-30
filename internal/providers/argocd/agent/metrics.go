@@ -63,6 +63,12 @@ func (a *Agent) ServeMetrics(w http.ResponseWriter, _ *http.Request) {
 		b.WriteString("# HELP clearance_agent_feed_verified_timestamp_seconds When the grant feed last verified.\n# TYPE clearance_agent_feed_verified_timestamp_seconds gauge\n")
 		fmt.Fprintf(&b, "clearance_agent_feed_verified_timestamp_seconds %d\n", at)
 	}
+	if a.cfg.OptIn.Enabled {
+		b.WriteString("# HELP clearance_agent_unadopted_applications Applications created in the adoption form that the agent has not adopted, by reason. They render nothing until it does.\n# TYPE clearance_agent_unadopted_applications gauge\n")
+		for i, name := range unadoptedReasonNames {
+			fmt.Fprintf(&b, "clearance_agent_unadopted_applications{reason=%q} %d\n", name, a.unadopted[i].Load())
+		}
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))
 }

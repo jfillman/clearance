@@ -125,7 +125,9 @@ func (st *state) helm(ctx context.Context, pos int, req Request, s Source, env E
 	if err != nil && isMissingDependency(err) {
 		// A dependency under file:// inside the source is packaged into charts/ without a repository index, so a chart
 		// that mixes it with vendored dependencies renders offline (--skip-refresh below has no index for the others).
-		if serr := st.stageLocalDependencies(ctx, root, appPath, netEnv); serr != nil {
+		if serr := st.stageLocalDependencies(ctx, root, appPath, netEnv); IsToolStart(serr) {
+			return nil, srcErrorf("%w", pos, serr)
+		} else if serr != nil {
 			return nil, unsupported(pos, "a file:// chart dependency that does not match its constraint", serr.Error())
 		}
 		out, err = st.o.Run(ctx, appPath, netEnv, "helm", args...)
@@ -134,7 +136,9 @@ func (st *state) helm(ctx context.Context, pos int, req Request, s Source, env E
 		// runHelmBuild: Argo CD builds the chart's dependencies once, then retries. With the network off (netEnv): a
 		// Chart.yaml inside an allowed source cannot make Helm reach a repository the platform did not list, so a
 		// dependency that is not vendored or under file:// fails here (--skip-refresh: no repository index is fetched).
-		if _, berr := st.o.Run(ctx, appPath, netEnv, "helm", "dependency", "build", "--skip-refresh"); berr != nil {
+		if _, berr := st.o.Run(ctx, appPath, netEnv, "helm", "dependency", "build", "--skip-refresh"); IsToolStart(berr) {
+			return nil, srcErrorf("%w", pos, berr)
+		} else if berr != nil {
 			return nil, unsupported(pos, "a chart dependency that cannot be built here",
 				"helm dependency build failed (the plugin holds no repository definitions or credentials, and no network): "+firstLine(berr.Error()))
 		}
@@ -353,8 +357,8 @@ func ReleaseIDFromValues(docs [][]byte) string {
 
 // stageLocalDependencies packages each `file://` dependency of the chart that lies inside the source into charts/,
 // unless charts/ already holds it. Best effort and offline: whatever it cannot do is left to the build that follows,
-// which refuses a remote dependency. (This reads Chart.yaml only to save work; it is not a security check, the
-// network-off environment is.)
+// which refuses a remote dependency. An error is a version that does not match, or a helm that could not be started.
+// (This reads Chart.yaml only to save work; it is not a security check, the network-off environment is.)
 func (st *state) stageLocalDependencies(ctx context.Context, root, chartDir string, env []string) error {
 	b, err := os.ReadFile(filepath.Join(chartDir, "Chart.yaml"))
 	if err != nil {
@@ -400,7 +404,9 @@ func (st *state) stageLocalDependencies(ctx context.Context, root, chartDir stri
 		if CheckSymlinksIn(real, rootReal) != nil { // helm package follows links: never package a tree that reaches outside the source
 			continue
 		}
-		_, _ = st.o.Run(ctx, chartDir, env, "helm", "package", real, "--destination", dest)
+		if _, err := st.o.Run(ctx, chartDir, env, "helm", "package", real, "--destination", dest); IsToolStart(err) {
+			return err
+		}
 	}
 	return nil
 }

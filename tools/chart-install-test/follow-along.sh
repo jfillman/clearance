@@ -74,7 +74,7 @@ prepare_images() {
   helm template argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$(sed -n 's/.*argo-helm --version \([0-9.]*\).*/\1/p' \
     "$root/docs/start/follow-along.md")" --set dex.enabled=false --set notifications.enabled=false > "$work/argocd.yaml"
   {
-    sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' "$work/argocd.yaml"
+    tr -d "\"'" < "$work/argocd.yaml" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p'
     sed -n 's/^ *image: \([^ {]*\)$/\1/p' "$root"/docs/examples/follow-along/practice/*.yaml "$root/docs/examples/follow-along/web/web.yaml"
     for i in clearance clearance-cmp clearance-wait clearance-argocd-agent clearance-witness; do echo "ghcr.io/jfillman/$i:v$RELEASE"; done
   } | sort -u > "$work/images"

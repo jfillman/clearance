@@ -21,6 +21,29 @@ spec:
       path: /metrics
       interval: 30s
 ---
+{{- /* The agent's own metrics, for the adoption alert below: only where the agent serves them and can adopt. */}}
+{{- $adoption := and .Values.metricsListen .Values.optIn.enabled }}
+{{- if $adoption }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "agent.fullname" . }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+    {{- with .Values.alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels: {{- include "agent.selector" . | nindent 6 }}
+  # The pod's instance label becomes the target label app_kubernetes_io_instance, which the rule below matches with the namespace.
+  podTargetLabels: [app.kubernetes.io/instance]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+---
+{{- end }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -57,4 +80,17 @@ spec:
           annotations:
             summary: "No grant-expiry pod has a synced grant cache"
             description: "Every clearance-grant-expiry pod is out of sync with the API server (or none is scraped). In enforce, protected Argo CD writes are refused until one is."
+    {{- if $adoption }}
+    - name: clearance-agent-adoption
+      rules:
+        - alert: ClearanceApplicationNotAdopted
+          # The sum over the reasons: an Application that goes from one reason to the other is still the same wait. The max is for ha: only
+          # the replica that holds the Lease counts.
+          expr: {{ printf "sum(max by (reason) (clearance_agent_unadopted_applications{namespace=%q, app_kubernetes_io_instance=%q})) > 0" .Release.Namespace .Release.Name }}
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ "{{" }} $value {{ "}}" }} Argo CD Applications created in the adoption form are not adopted: nothing of them is deployed"
+            description: "The Clearance Argo CD agent has left Applications in the adoption form (adopt: true) as they are for 10 minutes. Read each one's reason in the agent's state ConfigMap (optin.json), and the count by reason in clearance_agent_unadopted_applications. A stopped agent cannot report this; ClearanceGrantStatusStale does, but only while there is an active grant."
+    {{- end }}
 {{- end }}

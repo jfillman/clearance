@@ -20,7 +20,7 @@ Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, 
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
 (`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0], G-ARGO-10c);
-these docs record no run against a live cluster. G-ARGO-10d to 10h are not built (below).
+the only cluster test is `tools/chart-install-test/adopt.sh`: the adoption form, and one ordinary switch without a sync. G-ARGO-10d to 10h are not built (below).
 
 An Application opts in with the annotation `<domain>/protect: "true"` (`<domain>` is the install's product domain; exactly
 that value; `True`, `yes`, `1` and the empty string are not it). The agent reads it under the legacy prefix too, at every
@@ -85,7 +85,99 @@ last took and the number of the last report. Everything else is read again from 
 label marker is on the namespace, the original sources are in the Application. In memory only, and so lost: the failed-write backoff, the
 discovery answer, the "warned once" log lines, and which opt-outs the core was told about (a restart tells it once more).
 
+### A new application held from its first version
+
+An Application can be created in a form that renders nothing until the agent has switched it. Automated sync can then be on from the
+start: there is nothing for it to apply before a version is cleared. This is the **adoption form**. It is Beta and new in 0.81.0. It
+needs the agent and the plugin image of 0.81.0 or later; with an older one, or if you do not want the form, use
+[the way with automated sync off](#a-new-application-keep-automated-sync-off-until-it-is-switched).
+
+The Application is created with the plugin source and two parameters: `adopt: "true"`, and `sources`, its real sources as a JSON list.
+
+```yaml
+metadata:
+  annotations:
+    <domain>/protect: "true"        # or the gate rule selects it
+spec:
+  source:
+    repoURL: https://git.example.test/org/gitops.git   # these three are those of the first git source in `sources`
+    targetRevision: main
+    path: apps/shop
+    plugin:
+      name: clearance
+      parameters:
+        - {name: adopt, string: "true"}
+        - {name: sources, string: '[{"repoURL":"https://git.example.test/org/gitops.git","targetRevision":"main","path":"apps/shop"}]'}
+  syncPolicy:
+    automated: {}
+```
+
+With more than one real source, put the form in `spec.sources`, as its only item, and list all the real ones in the parameter.
+[A new child](annotation-parent.md#a-new-child-in-the-adoption-form) has the form for an app-of-apps and for an ApplicationSet.
+
+What happens:
+
+1. The plugin does not know the app, the environment and the cluster, so it renders nothing and registers nothing. Argo CD shows a
+   `ComparisonError` with `CMP-REFUSED-NOT-ADOPTED: waiting for the Clearance agent to adopt this Application`.
+2. On its next pass the agent makes the checks of a normal switch (project, destination, environment, deny list, the parent's entries) and
+   reports the app and environment to the core. It waits until the core holds the pair. **This wait has no exception**: also not for an
+   Application that the gate rule takes back after an exemption while the core cannot be reached.
+3. The agent writes the source that a normal switch writes, with its mark. From then on the Application is a switched Application like
+   any other, and its first version waits for a clearance.
+
+**Do not add `app`, `env`, `cluster` or `switched` yourself.** The agent writes them, and only once the core holds the pair: a core that
+protects only the environments on its list would clear a version of an unknown one at tier 0. The plugin refuses `adopt` beside one of
+them (`CMP-RENDER-PARAMS`), and the agent does not adopt such an Application.
+
+**What is not adopted** stays as it is and renders nothing. The agent's status for it (the command is in step 2 of the next section) says why:
+
+| Status | Reason |
+| --- | --- |
+| `waiting for the core to take its pair` | The core has not taken the report yet, or cannot be reached |
+| `not adopted, so it renders nothing: ...` | Neither the annotation nor the gate rule selects it, the deny list names it, an exemption lifts the rule from it, or its project is not one of the agent's. With the deny list or an exemption, give the Application its real sources |
+| `blocked: ...` | The form is not as described above: a parameter besides the two; an `adopt` other than `true`; `sources` that is not a list of source objects, or that holds a plugin source; more than one source while the form is in `spec.source`; another source beside the form; or a repository, revision or path that is not that of the first git source. Or a check of a normal switch failed |
+
+Only the repository, the revision and the path are compared. A `ref` or `directory` on that git source does not matter. Parameter names are
+compared as Argo CD hands them to a plugin: in upper case, with any other character as `_`, so `App` counts as `app`.
+
+**If the agent does not run, a new application is not deployed at all.** That is what the form is for. To hear of a long wait:
+
+- `clearance_agent_unadopted_applications{reason}` ([the agent's metrics](trust-model.md#the-agents-metrics)) counts the Applications in this form that are
+  not adopted: `waiting_for_core` or `blocked`. With the agent chart's `alerts.enabled`, `metricsListen` and `optIn.enabled`,
+  `ClearanceApplicationNotAdopted` fires when there has been one for 10 minutes.
+- A stopped agent cannot report this itself. The alert for that is `ClearanceGrantStatusStale`, which the same `alerts.enabled` turns on. It reads the
+  grants, so **it cannot fire on a cluster that has no active grant yet**: there, watch the agent's Deployment.
+
+**A namespace that is labelled before the first sync** needs one more step. Where `<domain>/protected=true` is already on the destination
+namespace and the admission policy's binding denies, the policy also refuses the wait Job: the namespace has no grant yet. The change is
+held and nothing is applied, but the first sync fails instead of waiting. Argo CD shows this for the Job `clearance-awaiting-approval-...`:
+
+```text
+one or more objects failed to apply, reason: ... denied request: failed to configure binding: no params found for policy binding with `Deny` parameterNotFoundAction
+```
+
+With Argo CD's default of five retries that sync ended as failed after a little over five minutes. **After the clearance, sync the
+Application by hand**, for example with `argocd app sync shop`: Argo CD started no sync by itself within four minutes, and a refresh did
+not start one either. Seen with Argo CD 3.4.19, 3.5.13 and 3.6.7. A clearance while the first sync still retries was not tested. The
+agent sets the label only after the first clearance, so this concerns only a namespace that somebody labelled earlier.
+
+**`argocd app create` needs `--validate=false` for this form.** The Argo CD API server renders an Application before it creates it, and this one does
+not render: without the flag the command fails and creates nothing (case 12 of `tools/chart-install-test/adopt.sh`).
+
+**An opt-out** gives the Application its real sources, those of the `sources` parameter, and not the form. **An Application that is deleted
+and created again** under the same name is adopted like a new one. Then the plugin's render decides as always: a render with a live clearance
+is applied, and any other is held.
+
+**Not possible:** an Application whose every source is a chart from a chart repository. It cannot carry the plugin, so the agent never
+switches it either.
+
+**Upgrade and rollback.** Upgrade the agent first, then the plugin image, then use the form in templates. With an older agent such an Application
+waits for ever and applies nothing; an older plugin image says `PARAM_APP is required` in place of the message above. After a rollback of the
+agent, Applications that were adopted go on, because they are ordinary switched ones.
+
 ### A new Application: keep automated sync off until it is switched
+
+This is the way without the adoption form.
 
 The agent switches an Application on its next pass (`--optin-interval`, 30 seconds by default). **An Application that is created with
 automated sync on can apply its first version before that, and nobody has cleared that version.** Later versions wait for a clearance.
@@ -291,7 +383,8 @@ annotation removed, in one patch. The test compares the restored Application wit
 
 **What is never switched** (status `blocked`, the Application untouched, the reason in the state ConfigMap's `optin.json` and the
 log): a source that already uses a plugin; an Application already on the plugin that the agent did not switch (see "The marker has two
-halves" below); an Application outside the agent's `--projects` (never read into the opt-in at all); an Application whose
+halves" below), unless it is in the [adoption form](#a-new-application-held-from-its-first-version); an Application outside the agent's `--projects`
+(never read into the opt-in at all; one in the adoption form gets a status line that says so); an Application whose
 `spec.destination` is not this cluster (a `server` other than `https://kubernetes.default.svc`, a `name` other than `in-cluster`);
 an Application whose destination namespace is not one the agent is configured for (`--optin-namespaces`, the chart's
 `protectedNamespaces`: it could never be labelled, and its unlabel could never be done); an Application whose environment label (`applicationLabels.env`)

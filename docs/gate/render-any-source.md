@@ -171,8 +171,8 @@ KUBECONFIG=<same> clearance-cmp parity --apps apps.json --instance <label> --clu
 `--argo-dir` reads Argo CD's manifests from files captured earlier (`<dir>/<application>.yaml`; `--save-argo` keeps
 them), which is how the unit tests run offline; `--save-plugin` keeps the plugin's output, to diff a difference. The
 command reads private repositories with the operator's own git credential helper and prints and stores none. It needs
-`helm`, `kustomize` and `git` on the PATH, **of the versions the plugin image has** (finding 1); the report names the ones it
-used.
+`git` on the PATH, and `helm` and `kustomize` **of the versions your sidecar renders with** (finding 1): on the PATH, or in the
+directory that `CLEARANCE_CMP_TOOLS_DIR` names. The report names the ones it used.
 
 **Result, 2026-12-28** (Argo CD v3.5.13, which has helm v4.2.1; renderer helm v4.3.3, kustomize v5.8.3; four Argo CD instances of
 a development lab): 165 Applications, 219 sources (95 Helm, 78 directory, 45 ref, 1 kustomize). 154 are **identical** (2,689
@@ -204,10 +204,17 @@ and its original sources are not in the cluster.
 
    (Argo CD's versions are in its `hack/tool-versions.sh`.) What a difference means: Argo CD applies what the plugin rendered,
    so nothing that was not cleared gets through. But an Application can render differently when you move it to the
-   plugin, or when the image's Helm moves, and then it needs a new clearance. Two such differences are known. Helm 3 keeps a
-   value that the Application sets to `null` (in the first run, `opencensus: null` in a rendered config), and Helm 4 leaves it
-   out. Helm 4.3 keeps the blank lines at the end of a text where 4.2 cuts them
+   plugin, or when the image's Helm moves, and then it needs a new clearance. Two such differences are known. When the chart's
+   own `values.yaml` has a key with no value (`null`), Helm 3 keeps the key and Helm 4 leaves it out: in the first run that was
+   `opencensus: null` in the rendered config of the tempo chart. When the Application also sets that key to `null`, it is the
+   other way round for Helm 3.19.4, which leaves it out, while Helm 4 keeps it. A `null` that removes one of the chart's values
+   does the same in both. Helm 4.3 keeps the blank lines at the end of a text where 4.2 cuts them
    ([when](../upgrade/notes-by-release.md#plugin-kustomize)). Re-run the parity suite when a version moves.
+
+   The [documented installs](../install-argocd-plugin/sidecar.md#the-sidecar), except the one for OpenShift GitOps, copy both
+   programs out of your Argo CD's image, so there is no such difference on the day an Application moves to the plugin. A
+   render can then change with an upgrade of Argo CD:
+   [Before you upgrade Argo CD](../install-argocd-plugin/operating.md#before-you-upgrade-argo-cd) shows it beforehand.
 2. **`annotations: null`.** A chart that renders `annotations:` with no value hashes with a null there (so does the
    Tekton check). Argo CD's repo-server replaces it with a map when it adds the tracking annotation, and the agent
    (G-ARGO-3) recomputes a hash from the live object with an empty annotations map deleted, so the stamp of such an
@@ -248,7 +255,7 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
   repository at the carrier's revision needs none (it is rendered from Argo CD's checkout, above), and may be private;
   every other source must be reachable without one. A private chart or `$ref` repository would need a credential per
   call (mint, do not cache) and egress from the repo-server pod to the git host, the chart repositories and the registry.
-* **Tool versions.** The image's and Argo CD's can differ (finding 1): re-run the parity suite when one of them moves, ideally as
+* **Tool versions.** Without `CLEARANCE_CMP_TOOLS_DIR` the image's and Argo CD's can differ (finding 1): re-run the parity suite when one of them moves, ideally as
   a drift check against the live Argo CD.
 * **The generic mode fetches every time.** The chart fetch cache and the pre-render cache serve the chart mode
   (`chartRepo`). The generic mode's git and Helm fetches (8 s at the slowest; the 80 s budget is shared with a core call)

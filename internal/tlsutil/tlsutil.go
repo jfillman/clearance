@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -116,6 +117,22 @@ func ClientConfig(caFile string) (*tls.Config, error) {
 		return nil, err
 	}
 	return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, nil
+}
+
+// OIDCCAFileEnv names a PEM file with the CA of the people's identity provider. It is trusted besides the system roots, for the
+// calls to that provider only: CLEARANCE_CA_FILE is the CA of the core and the api, and neither vouches for the other.
+const OIDCCAFileEnv = "CLEARANCE_OIDC_CA_FILE"
+
+// TrustCA makes c trust caFile besides the system roots; "" changes nothing. c must not share its Transport.
+func TrustCA(c *http.Client, caFile string) error {
+	conf, err := ClientConfig(caFile)
+	if err != nil || conf == nil {
+		return err
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = conf
+	c.Transport = t
+	return nil
 }
 
 // ClientCAs is the pool of the CAs whose client certificates a listener accepts: the certificates in caFile only, not the

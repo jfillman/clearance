@@ -46,6 +46,9 @@ const (
 	// shimLandlockPrefix starts the shim's setup-channel message when Landlock itself refused (try mode then runs the
 	// step without it). It is read from that channel only, never from the tool's stderr.
 	shimLandlockPrefix = "clearance-cmp sandbox: landlock: "
+	// shimExecPrefix starts its message when everything was set up and the kernel refused to exec the tool. Read from that
+	// channel only, too: a tool that prints these words has started.
+	shimExecPrefix = "clearance-cmp sandbox: exec "
 )
 
 // ParseFSSandbox reads the setting's value; anything but the three exact values is an error.

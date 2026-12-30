@@ -116,7 +116,7 @@ func shimExec(spec sandboxSpec, path string, argv, env []string) error {
 			return shimSetupFailed(spec, errors.New(shimLandlockPrefix+err.Error()))
 		}
 	}
-	return shimSetupFailed(spec, fmt.Errorf("clearance-cmp sandbox: exec %s: %w", path, syscall.Exec(path, argv, env)))
+	return shimSetupFailed(spec, fmt.Errorf(shimExecPrefix+"%s: %w", path, syscall.Exec(path, argv, env)))
 }
 
 func applyLandlock(spec sandboxSpec) error {

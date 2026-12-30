@@ -162,6 +162,9 @@ spec:
             {{- if include "clearance.dbIAM" . }}
             {{- include "clearance.dbCAMount" . | nindent 12 }}
             {{- end }}
+            {{- if .Values.oidc.caConfigMap }}
+            {{- include "clearance.oidcCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with .Values.core.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -260,6 +263,9 @@ spec:
         {{- end }}
         {{- if include "clearance.dbIAM" . }}
         {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.oidc.caConfigMap }}
+        {{- include "clearance.oidcCAVolume" . | nindent 8 }}
         {{- end }}
         {{- with .Values.core.extraVolumes }}
         {{- toYaml . | nindent 8 }}

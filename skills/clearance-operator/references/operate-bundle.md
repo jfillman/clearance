@@ -670,8 +670,8 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
 | observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
 | observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
-| the web UI (`charts/clearance`) | `web.tls.caConfigMap`, `web.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api; the people IdP and the gateway keep the system roots. With `tls.plainHttp: false` the web UI calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `web.tls.caConfigMap` is set |
-| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. With `tls.plainHttp: false` the chart's Slack deployment calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `slack.tls.caConfigMap` is set |
+| the web UI (`charts/clearance`) | `web.tls.caConfigMap`, `web.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api; the gateway keeps the system roots, and the people IdP has [a setting of its own](#an-identity-provider-behind-a-private-ca). With `tls.plainHttp: false` the web UI calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `web.tls.caConfigMap` is set |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, Slack's own endpoints keep the system roots, and the IdP has [a setting of its own](#an-identity-provider-behind-a-private-ca). With `tls.plainHttp: false` the chart's Slack deployment calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `slack.tls.caConfigMap` is set |
 | Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the
@@ -681,8 +681,16 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 
 ### An identity provider behind a private CA
 
-`CLEARANCE_CA_FILE` is not for the people's identity provider, and there is no setting of its own for that CA. What works is Go's
-`SSL_CERT_FILE` with a mounted file, in each component that calls the provider:
+The CA of the people's identity provider has a setting of its own (new in 0.81.0). Put the CA certificate into a ConfigMap in the
+chart's namespace and name it:
+
+```yaml
+oidc:
+  caConfigMap: idp-ca   # the CA certificate, in PEM
+  caKey: ca.crt         # its key in the ConfigMap; this is the default
+```
+
+The chart mounts it in each component that calls the provider, and sets `CLEARANCE_OIDC_CA_FILE`:
 
 | Component | What it asks the provider for |
 |---|---|
@@ -690,19 +698,13 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 | `web` | the discovery document, the token endpoint and the keys |
 | `slack` | the same three, for the link pages |
 
-```yaml
-core:   # and the same three settings under api, web and slack
-  extraVolumes:
-    - {name: idp-ca, configMap: {name: idp-ca}}   # a ConfigMap with the CA certificate under ca.crt
-  extraVolumeMounts:
-    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
-  extraEnv:
-    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
-```
+The CA is trusted **besides** the system roots, and **for the calls to the provider only**. It does not vouch for the core, the api, Slack or
+GitHub, and `CLEARANCE_CA_FILE`, the CA of the core and the api, does not vouch for the provider. Each component reads the file when it
+starts: after a change of the CA, restart them. A file that is missing or holds no certificate stops the start with an error that names the
+setting.
 
-The file needs to hold only the private CA: Go also reads the image's certificate directories, so the public roots stay trusted as long as
-`SSL_CERT_DIR` is not set. **It is trust for the whole process.** The provider's CA can then also vouch for every other server that the
-component checks against the system roots, such as GitHub or Slack. Use a CA that you would trust that far.
+Up to 0.80.x the way was `SSL_CERT_FILE` with a mounted file. It still works. It is trust for the whole process, so the provider's CA can
+then also vouch for every other server that the component checks against the system roots. Use the setting above in its place.
 
 ## Rollout order (no gate is interrupted)
 
@@ -711,8 +713,10 @@ component checks against the system roots, such as GitHub or Slack. Use a CA tha
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while
-   clearance-grc, clearance-otel (`otelExport.enabled`) or an HTTPRoute is enabled (the chart wires each of them over plain
-   http): the chart refuses it.
+   clearance-grc or clearance-otel (`otelExport.enabled`) is enabled, or while the core or the api has an HTTPRoute, an Ingress or an
+   `edge` Route: each of them uses the plain port, and the chart refuses it. The web UI and clearance-slack may have any of the three:
+   they serve plain http whatever `tls.plainHttp` says. The hop from the router or the gateway to these two therefore stays plain http
+   inside the cluster; admit only the router there (`networkPolicy.web.from`, `networkPolicy.slack.from`).
    clearance-slack and the web UI are supported but stay on plain http while `tls.plainHttp` is true; in that same final update, set
    `web.tls.caConfigMap` and `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
    `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves each to https URLs (and its NetworkPolicy
@@ -942,6 +946,7 @@ reference is split into the pages below; the status of what is built is the firs
 - [The deployment gate: platform kinds, the change id and the Terraform plan](https://docs.clearancehq.dev/gate/subjects.md): What a change can be: OpenShift and KServe platform kinds, registering from GitLab CI, the change id, the manifest-tree digest and the Terraform plan subject.
 - [The Argo CD plugin and the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md): The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
 - [The Argo CD plugin: settings, benchmarks and parity](https://docs.clearancehq.dev/gate/plugin-settings.md): The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
+- [The Argo CD plugin's release gates](https://docs.clearancehq.dev/gate/plugin-release-gates.md): The CI jobs that the Argo CD plugin must pass before a release: what each one runs, and when it fails.
 - [The Argo CD plugin: rendering any source](https://docs.clearancehq.dev/gate/render-any-source.md): How the plugin renders any Application source, its parameter contract and failure modes, the parity suite, and the wiring and checks for a workload cluster.
 - [The Argo CD plugin: the annotation opt-in and its gate rule](https://docs.clearancehq.dev/gate/annotation-opt-in.md): The annotation opt-in: how a tenant turns the plugin on, who can set it, the platform's gate rule, and what the agent writes.
 - [The Argo CD plugin: the parent, the merged grant and what a crash leaves](https://docs.clearancehq.dev/gate/annotation-parent.md): How an opted-in Application behaves under an app-of-apps or ApplicationSet parent, the parent-source annotation, and the merged grant.
@@ -1773,6 +1778,16 @@ Full page: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md
 
 ---
 
+# Argo CD plugin with more than one repo-server
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/ha.md (depth 3)
+
+The Argo CD plugin with more than one repo-server replica: a values file, what the replicas do not share, and what a drain does.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/ha.md
+
+---
+
 # Checking the Argo CD plugin with doctor
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md (depth 3)
@@ -2110,6 +2125,16 @@ Source: https://docs.clearancehq.dev/gate/plugin-settings.md (depth 3)
 The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
 
 Full page: https://docs.clearancehq.dev/gate/plugin-settings.md
+
+---
+
+# The plugin's release gates
+
+Source: https://docs.clearancehq.dev/gate/plugin-release-gates.md (depth 3)
+
+The CI jobs that the Argo CD plugin must pass before a release: what each one runs, and when it fails.
+
+Full page: https://docs.clearancehq.dev/gate/plugin-release-gates.md
 
 ---
 
@@ -2640,6 +2665,16 @@ Source: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md (depth 3)
 The change's clearance expired.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md
+
+---
+
+# CMP-REFUSED-NOT-ADOPTED
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED.md (depth 3)
+
+The Application was created in the adoption form (`adopt: "true"`), and the Argo CD agent has not adopted it yet.
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED.md
 
 ---
 
