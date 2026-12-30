@@ -171,7 +171,7 @@ page reads `/auth/session` for the CSRF token and sends it as `X-CSRF-Token` on 
 - **Core and api over https**: with `tls.plainHttp: false` the default URLs are `https://<release>-core...:<tls.port>` and the api's
   likewise, and the chart refuses to render unless `web.tls.caConfigMap` (a ConfigMap in this namespace) holds the CA that signed
   their certificates, under `web.tls.caKey` (default `ca.crt`). It is mounted at `/etc/clearance-ca` and read as
-  `CLEARANCE_CA_FILE`; only the calls to the core and the api trust it (the people IdP and `web.gatewayURL` keep the system roots),
+  `CLEARANCE_CA_FILE`; only the calls to the core and the api trust it (`web.gatewayURL` keeps the system roots; for a people IdP behind a private CA set `oidc.caConfigMap`, which is trusted for the IdP only),
   and the web pod's NetworkPolicy egress to them moves to `tls.port`. See [tls.md](tls.md). Not set: the system roots only.
 - **NetworkPolicy** (`networkPolicy.enabled`): ingress only from `networkPolicy.web.from` (your Gateway); egress only DNS, the
   api and the core pods, the IdP (`networkPolicy.web.idp.to` and `.ports`, an `ipBlock` or the in-cluster IdP's pods;
