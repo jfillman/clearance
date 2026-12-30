@@ -81,11 +81,12 @@ func fetchList(ctx context.Context, c *Client, path string, q url.Values, l list
 		}
 		all, next = append(all, p.Items...), p.Next
 		if !l.all || p.Next == nil || len(p.Items) == 0 || len(all) >= 2000 {
+			// The API sets next after every full page, so there may be nothing behind it.
 			if l.all && len(all) >= 2000 && p.Next != nil && len(p.Items) > 0 && errw != nil {
 				if hint == "" {
-					fmt.Fprintln(errw, "--all stopped at 2000 items; there is more.")
+					fmt.Fprintf(errw, "--all stopped after %d items; there may be more.\n", len(all))
 				} else {
-					fmt.Fprintf(errw, "--all stopped at 2000 items; there is more. Narrow the range (for example with %s) to continue.\n", hint)
+					fmt.Fprintf(errw, "--all stopped after %d items; there may be more. Narrow the range (for example with %s) to see them.\n", len(all), hint)
 				}
 			}
 			break

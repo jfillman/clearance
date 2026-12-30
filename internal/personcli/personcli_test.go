@@ -677,10 +677,10 @@ func TestChangesListAllStopsAtLimit(t *testing.T) {
 		if !strings.Contains(out, `"c-0"`) || !strings.Contains(out, `"c-2000"`) {
 			t.Fatalf("stdout missing items: len=%d", len(out))
 		}
-		if strings.Contains(out, "stopped at 2000") {
+		if strings.Contains(out, "stopped after") {
 			t.Errorf("warning leaked to stdout: %s", out)
 		}
-		if !strings.Contains(errw, "stopped at 2000 items") || !strings.Contains(errw, "there is more") {
+		if !strings.Contains(errw, "stopped after 2001 items") || !strings.Contains(errw, "there may be more") {
 			t.Errorf("missing warning: %q", errw)
 		}
 		if !strings.Contains(errw, "--since") {
