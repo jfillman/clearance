@@ -1,0 +1,31 @@
+# The adoption test (tools/chart-install-test/adopt.sh): the agent of a new install with the opt-in on, for every namespace, and one
+# gate rule, which selects the project `ruled`. No admission policy: in the main cases only the form itself can hold the objects.
+# adopt.sh turns the policy on, denying, for its last leg. waitJob is what the plugin puts in its wait Job: the policy compares.
+domainMigration:
+  step: 3
+cluster: adopt-kind
+environment: prod
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+scope: cluster
+argocd:
+  namespace: argocd
+  projects: [adopt, ruled]
+  applicationControllerServiceAccount: argocd/argocd-application-controller
+optIn:
+  enabled: true
+  interval: 10s
+gateRule:
+  version: 1
+  select:
+    - name: ruled
+      projects: [ruled]
+waitJob:
+  image: registry.example.test/clearance-wait:ci
+  url: http://clearance-core.clearance.svc:8080
+grantInterval: 10s
+metricsListen: ":9103"
+image:
+  repository: clearance-argocd-agent
+  tag: ci
+  pullPolicy: Never

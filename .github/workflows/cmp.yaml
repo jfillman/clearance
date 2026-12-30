@@ -1,8 +1,8 @@
 name: cmp
 # The Argo CD plugin's (clearance-cmp, providers/argocd/cmp) release gates, W-34 F7, F9 and F3: the smoke test of the
 # built image, the upgrade test against the previous release, the fuzz targets on path and parameter handling, the soak,
-# the repo-server HA checks, and the conformance of the image under a real Argo CD of each tested version. Every pull
-# request runs them, and so does every push to main or a release line. release.yaml calls this workflow (workflow_call)
+# the repo-server HA checks, the conformance of the image under a real Argo CD of each tested version, and the adoption of a
+# new application with the real core and agent. Every pull request runs them, and so does every push to main or a release line. release.yaml calls this workflow (workflow_call)
 # before it builds or pushes any image, so a tag whose plugin fails one of them publishes nothing
 # (docs/gate.md, "The plugin's release gates").
 on:
@@ -12,6 +12,10 @@ on:
     branches: [main, "release/**"]
   pull_request:
   workflow_call:
+  # By hand, before a new Argo CD minor is named as supported (docs/gate/plugin.md): every job, and what adopt.sh only records.
+  workflow_dispatch:
+    inputs:
+      adopt_recorded: {description: "adopt.sh also records the first sync in a namespace labelled before it (11 minutes more)", type: boolean, default: true}
 permissions:
   contents: read
 env:
@@ -278,6 +282,72 @@ jobs:
         with:
           name: cmp-conformance-${{ matrix.argocd }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/cmp-conformance
+          if-no-files-found: warn
+      - if: always()
+        name: delete the kind cluster
+        run: kind delete cluster --name clearance || true
+
+  # A new application is held from its first version (tools/chart-install-test/adopt.sh): the built core, agent, plugin and wait
+  # images with a real Argo CD on kind. Applications are created on the plugin with the parameters `adopt` and `sources`, with automated
+  # sync and self-heal on, and no object of theirs is in the cluster until the first change is cleared: not while the agent is
+  # down, not while the core is down, and also through an ApplicationSet, an app-of-apps and the gate rule. The Argo CD versions are
+  # those of cmp-conformance: keep the two in step. amd64 only: nothing here depends on the architecture.
+  adopt:
+    name: adopt (Argo CD ${{ matrix.argocd }})
+    runs-on: ubuntu-latest
+    # adopt.sh stops by itself after 45 minutes (ADOPT_LIMIT) and collects the logs; the rest is the images and the cluster.
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {argocd: v3.6.7, chart: 10.20.14}
+          - {argocd: v3.5.13, chart: 10.11.7}
+          - {argocd: v3.4.19, chart: 10.2.2}
+    env:
+      DOCKER_BUILDKIT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: pip install pyyaml
+      - name: the script's own checks, without a cluster
+        run: python3 tools/chart-install-test/adopt_test.py
+      # Built here, loaded into kind by the script, never pushed.
+      - run: docker build --build-arg VERSION=ci -t clearance:ci .
+      - run: docker build -f providers/argocd/agent/Dockerfile --build-arg VERSION=ci -t clearance-argocd-agent:ci .
+      - run: docker build -f providers/argocd/cmp/Dockerfile --build-arg VERSION=ci -t clearance-cmp:ci .
+      - run: docker build -f providers/argocd/wait/Dockerfile --build-arg VERSION=ci -t registry.example.test/clearance-wait:ci .
+      # The argo-cd chart tarball, as in cmp-conformance.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/argocd-charts
+          key: argocd-chart-${{ matrix.chart }}
+      - name: install kind
+        run: tools/install-kind.sh "$KIND_VERSION"
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - run: tools/chart-install-test/adopt.sh
+        env:
+          ARGOCD_CHART_VERSION: ${{ matrix.chart }}
+          ARGOCD_VERSION: ${{ matrix.argocd }}
+          IMAGE_TAG: ci
+          KIND_CLUSTER: clearance
+          ARTIFACTS: ${{ runner.temp }}/adopt
+          ADOPT_RECORDED: ${{ inputs.adopt_recorded && '1' || '' }} # only a run started by hand has the input
+          CMP_CHART_CACHE: ${{ runner.temp }}/argocd-charts
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: adopt-${{ matrix.argocd }}
+          path: ${{ runner.temp }}/adopt
           if-no-files-found: warn
       - if: always()
         name: delete the kind cluster

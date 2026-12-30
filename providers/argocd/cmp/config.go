@@ -32,6 +32,8 @@ type Config struct {
 	APIVersions []string // KUBE_API_VERSIONS: its API versions, comma separated in the environment
 
 	// Plugin parameters.
+	Adopt        string   // the adoption form: the Application waits for the agent to write its source (adoptErr)
+	Switched     string   // the agent's own mark on a source it wrote; read only to refuse it beside Adopt
 	App          string   // the app (the change's `app`)
 	Env          string   // the environment
 	Cluster      string   // the cluster
@@ -111,6 +113,7 @@ func ParseConfig(get func(string) string) (Config, error) {
 		SourceRev: get("ARGOCD_APP_SOURCE_TARGET_REVISION"),
 		Project:   get("ARGOCD_APP_PROJECT_NAME"), KubeVersion: strings.TrimSpace(get("KUBE_VERSION")),
 		Sources: strings.TrimSpace(get("PARAM_SOURCES")), KustomizeBuildOptions: p("kustomizeBuildOptions"),
+		Adopt: p("adopt"), Switched: p("switched"),
 		App: p("app"), Env: p("env"), Cluster: p("cluster"), ChartRepo: p("chartRepo"), ChartRev: p("chartRevision"),
 		ChartPath: p("chartPath"), ValuesJSON: p("valuesJson"), KustomizeDir: p("kustomizeDir"),
 		CoreURL: get("CLEARANCE_URL"), TokenFile: orDefault(get("CLEARANCE_TOKEN_FILE"), "/var/run/secrets/tokens/clearance"),
@@ -121,6 +124,11 @@ func ParseConfig(get func(string) string) (Config, error) {
 		StatusURL: get("CLEARANCE_STATUS_URL"),
 		PodIDs:    orDefault(strings.TrimSpace(get(PodIDsEnv)), PodIDsFixed),
 		LinkBase:  strings.TrimRight(strings.TrimSpace(get("CLEARANCE_CMP_LINK_BASE")), "/"),
+	}
+	// Before any other setting is read: an Application that waits for the agent waits whatever state the sidecar is in, and its
+	// answer is never a fault, which could be answered with an earlier render.
+	if err := c.adoptErr(); err != nil {
+		return c, err
 	}
 	for _, f := range strings.Split(p("valueFiles"), ",") {
 		if f = strings.TrimSpace(f); f != "" {
@@ -217,6 +225,31 @@ func orDefault(v, d string) string {
 		return d
 	}
 	return v
+}
+
+// adoptErr is why an Application with the adopt parameter does not render (docs/gate/annotation-opt-in.md, "A new application
+// held from its first version"); nil without the parameter. The agent writes the app, the environment and the cluster once the
+// core holds their pair. Until then nothing may be registered, so adopt beside one of them is refused, not ignored. It is a
+// refusal or a render error, never a class that may fall back to an earlier render.
+func (c Config) adoptErr() error {
+	if c.Adopt == "" {
+		return nil
+	}
+	var beside []string
+	for _, p := range []struct{ name, v string }{{"PARAM_APP", c.App}, {"PARAM_ENV", c.Env}, {"PARAM_CLUSTER", c.Cluster}, {"PARAM_SWITCHED", c.Switched}} {
+		if p.v != "" {
+			beside = append(beside, p.name)
+		}
+	}
+	switch {
+	case len(beside) > 0:
+		return newErr(CodeRenderParams, "PARAM_ADOPT stands beside parameters that only the Clearance agent writes",
+			fmt.Errorf("PARAM_ADOPT is set with %s: an Application that waits for the agent has none of them, and one that does not wait has no adopt", strings.Join(beside, ", ")))
+	case c.Adopt != "true":
+		return newErr(CodeRenderParams, "PARAM_ADOPT is not true", fmt.Errorf("PARAM_ADOPT %q: only \"true\" asks the Clearance agent to adopt the Application", c.Adopt))
+	}
+	return newErr(CodeRefusedNotAdopted, "waiting for the Clearance agent to adopt this Application",
+		errors.New("nothing is rendered or applied until the agent has written this Application's source; if it stays like this, the agent's status for it says why (optin.json in the agent's state ConfigMap)"))
 }
 
 func (c Config) validate() error {

@@ -84,7 +84,7 @@ More: [Configuration](../../core/configuration.md#configuration).
 | `vocabulary.baselineDenyPaths` | list | `[]`, then `CODEOWNERS`, `**/CODEOWNERS`, `.github/**` | 4 | Files no agent may change. |
 | `vocabulary.baselineDenyFields` | list | `[]`, not used until you set it | 4 | Fields no agent may change. |
 | `gate.outsideGroups` | list | `[]`, nobody can give that second approval, so a tier 3 change cannot be cleared | 2, sign-in | Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`. |
-| `gate.ownerFallback` | text | `""`, the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner. It must have people in it. |
+| `gate.ownerFallback` | text | `""`, the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner, as `group:default/<name>`. It must have people in it. |
 | `gate.releaseStamps` | list | `[]`, then the `app.kubernetes.io/version` label, on the object and its pod template | 4 | Fields a release stamps on its objects, as JSON pointers. They do not count as a change. |
 | `vocabulary.monitoringProtectionOps` | list | `[]`, not used until you set it | 4 | Observed operations that touch monitoring itself. Each is tier 3. |
 | `gate.automationSubjects` | list | `[]`, then a built-in list, such as `*[bot]`, `svc-*` and `system:*` | 4 | Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off. |

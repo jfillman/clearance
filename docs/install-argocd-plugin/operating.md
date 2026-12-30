@@ -239,8 +239,14 @@ An Application opts in with `spec.source.plugin.name: clearance`. There is no `d
 name, and the plugin has no `version`, so the name is exactly `clearance`.
 
 With the agent's [annotation opt-in or gate rule](../gate/annotation-opt-in.md) you do not write the plugin source: the agent switches the
-Application. **Create such an Application with automated sync off**, or Argo CD can apply its first version before the switch, without a
-clearance:
+Application. Argo CD can apply the first version of a new Application before the switch, without a clearance. There are two ways to prevent that.
+
+**Create it in the adoption form** (Beta, new in 0.81.0): the plugin source with `adopt: "true"` and the real sources, and without the app, the
+environment and the cluster. It renders nothing until the agent has switched it, so automated sync can be on from the start. See
+[A new application held from its first version](../gate/annotation-opt-in.md#a-new-application-held-from-its-first-version), and
+[A new child](../gate/annotation-parent.md#a-new-child-in-the-adoption-form) for an app-of-apps or an ApplicationSet.
+
+**Or create it with automated sync off**, which also works with an agent before 0.81.0:
 
 1. Create it with no `automated` under `spec.syncPolicy`.
 2. Wait until the agent's status for it starts with `switched`.
@@ -428,6 +434,9 @@ The order is **settings before image**:
 **Rollback** is the reverse: re-pin the previous image digest, wait for the repo-server, hard-refresh the Applications.
 The plugin keeps no database and a schema is not involved; the core is not changed by a sidecar rollback. A setting the
 old image does not know is ignored. If you rolled the **settings** forward (a new required one), keeping them is harmless.
+
+**The adoption form** (new in 0.81.0) needs the agent first, then the plugin image, then the templates that use it. With an older agent an
+Application in that form applies nothing until the agent is upgraded. Adopted Applications are not affected by a rollback of the agent.
 
 ## What the plugin does not do
 

@@ -1,0 +1,39 @@
+# The adoption test (tools/chart-install-test/adopt.sh), on top of charts/clearance/ci/install-values.yaml: the core protects only
+# listed environments, and the list names none of this cluster's, so a pair is protected only once the agent reported it. A held
+# change has the owner team-apps, whose one member the test clears as. clearance-test/tester is the test itself: it reads the
+# changes and the protected pairs, and names the person who clears.
+providers:
+  - {name: argocd-cmp, version: "0.1.0", principals: ["argocd/argocd-repo-server"]}
+  # The wait Job runs as the default service account of the Application's namespace and only reads its change.
+  - {name: argocd-wait, version: "0.1.0", principals: ["adopt-*/default"]}
+  - {name: adopt-test, version: "0.1.0", principals: ["clearance-test/tester"]}
+  - name: argocd-agent
+    version: "0.1.0"
+    principals: ["clearance-system/clearance-argocd-agent"]
+    kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+    protection: ["clearance-system/clearance-argocd-agent=adopt-kind"]
+verifiers: ["argocd/argocd-repo-server"]
+delegates: ["clearance-test/tester"]
+admins: ["clearance-test/tester"]
+directory:
+  groups:
+    team-apps:
+      members: ["user:alice"]
+gate:
+  protectedEnvironments: ["other-cluster/*"]
+  ownerFallback: group:default/team-apps   # as the directory reports it
+api:
+  auditors: ["clearance-test/tester"]
+  feedReaders:
+    - {principal: clearance-system/clearance-argocd-agent, cluster: adopt-kind}
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}   # the wait Job
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}

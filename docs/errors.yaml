@@ -675,6 +675,13 @@ codes:
     cause: "The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link; clear it again."
     source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
+  - code: CMP-REFUSED-NOT-ADOPTED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-NOT-ADOPTED: waiting for the Clearance agent to adopt this Application"
+    meaning: "The Application was created in the adoption form (`adopt: \"true\"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has."
+    cause: "The agent has not run a pass since the Application was created, waits for the core to take the Application's app and environment as protected, does not run, is older than 0.81.0, or cannot adopt the Application as it stands. A refusal is never worked around, so the plugin never falls back."
+    fix: "Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap)."
+    source: providers/argocd/cmp/errors.go (CodeRefusedNotAdopted) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-OUTAGE-HOLD
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"

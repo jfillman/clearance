@@ -155,6 +155,10 @@ var codeDocs = map[string]codeDoc{
 		`The core answered about another app, environment, cluster, repository or tree than the plugin asked about.`,
 		"Check that `CLEARANCE_URL` is your core.",
 	},
+	CodeRefusedNotAdopted: {
+		"The Application was created in the adoption form (`adopt: \"true\"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has.",
+		"Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap).",
+	},
 }
 
 const (

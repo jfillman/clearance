@@ -108,7 +108,115 @@ adopt the new sources: it has no way to read the parent's rendered manifest. **I
 before step (2) replace it with entries scoped by `name:` to each child that stays opted in, keep those through the sync, and only the changed
 child's entry is out of the way; otherwise the sync writes the original source over every other switched child.
 
+## A new child in the adoption form
+
+A parent can create a child in the [adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version) (Beta, new in 0.81.0): the child
+renders nothing until the agent has switched it, so automated sync can be on from the start. The parent needs the same entries as for any other
+child that is switched ([What the parent must say](#what-the-parent-must-say)). Without them the agent does not adopt the child, and its status
+names what is missing.
+
+The parent writes the real sources twice: in the form's `sources` parameter, for the creation, and in the
+[parent-source annotation](#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19), so that later changes reach the child.
+
+**App-of-apps.** The child's manifest in the parent's git:
+
+<!-- adoption form example: app-of-apps -->
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web-prod
+  namespace: argocd
+  annotations:
+    <domain>/protect: "true"
+    <domain>/parent-source: >-
+      [{"repoURL":"https://git.example.test/org/gitops.git","path":"charts/web","targetRevision":"2.0.0"}]
+spec:
+  project: tenants
+  source:
+    repoURL: https://git.example.test/org/gitops.git
+    path: charts/web
+    targetRevision: 2.0.0
+    plugin:
+      name: clearance
+      parameters:
+        - name: adopt
+          string: "true"
+        - name: sources
+          string: >-
+            [{"repoURL":"https://git.example.test/org/gitops.git","path":"charts/web","targetRevision":"2.0.0"}]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app-web-prod
+  syncPolicy:
+    automated: {}
+```
+
+**ApplicationSet.** The source stands once, in a generator value, and `templatePatch` writes it to the three places:
+
+<!-- adoption form example: applicationset -->
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - name: web
+            source:
+              repoURL: https://git.example.test/org/gitops.git
+              path: charts/web
+              targetRevision: 2.0.0
+              helm:
+                parameters:
+                  - name: image.tag
+                    value: "9.9.9"
+  ignoreApplicationDifferences:
+    - jsonPointers: [/spec/source, /spec/sources]
+  preservedFields:
+    annotations: [<domain>/switched]   # not parent-source: a preserved annotation is never updated
+  template:
+    metadata:
+      name: '{{ .name }}-prod'
+      annotations:
+        <domain>/protect: "true"
+    spec:
+      project: tenants
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'app-{{ .name }}-prod'
+      syncPolicy:
+        automated: {}
+  templatePatch: |
+    metadata:
+      annotations:
+        <domain>/parent-source: {{ list .source | toJson | quote }}
+    spec:
+      source:
+        repoURL: {{ .source.repoURL | quote }}
+        path: {{ .source.path | quote }}
+        targetRevision: {{ .source.targetRevision | quote }}
+        plugin:
+          name: clearance
+          parameters:
+            - name: adopt
+              string: "true"
+            - name: sources
+              string: {{ list .source | toJson | quote }}
+```
+
+An element with more than one source needs `spec.sources` with the form as its only item. If the parent puts the form back over a child that was switched,
+the agent adopts it again. `tools/chart-install-test/adopt.sh` runs this form on a cluster through an ApplicationSet and an app-of-apps, with
+Argo CD 3.4.19, 3.5.13 and 3.6.7. The two exact examples above were only given to the agent (`TestAdoptionFormDocExamples`).
+
 ## A new child: keep automated sync off until it is switched
+
+This is the way without the adoption form, and for an agent before 0.81.0.
 
 A child that is created with automated sync on can apply its first version before the agent switches it, and nobody has cleared that
 version. [A new Application](annotation-opt-in.md#a-new-application-keep-automated-sync-off-until-it-is-switched) says when this can happen and

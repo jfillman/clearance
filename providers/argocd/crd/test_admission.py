@@ -917,6 +917,33 @@ def run(deny):
         print(("PASS " if r[0] else "FAIL ") + f"[{mode}] no active grant: the agent can still create a grant (excluded from the policy)")
         sh(["delete", "clearancegrant", "g3", "-n", "prot"], who=AGENT)
 
+        print(f"-- the wait Job in a namespace that is labelled before it ever had a grant (issue 799) ({mode})")
+        # The first sync of a new application in a namespace that already has the label: Argo CD creates the wait Job first, and no
+        # change was cleared yet, so there is no grant. The Job's exemption is a rule inside the policy, and with Deny a missing
+        # param refuses the write before any rule is read. This shows what the policy does today, not what it should do.
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "fresh", "labels": {"clearance.hangar.io/protected": "true"}}})
+        def first_wait():
+            return sh(["create", "--dry-run=server", "-f", "-"], wait_job("wait-first", ns="fresh"), ARGO)
+        def admitted(r):
+            return r[0] and "Warning: Validation failed" not in r[1]
+        r = first_wait()
+        good = (not r[0] and "clearance-protected-writes" in r[1] and "no params found" in r[1]) if deny else admitted(r)
+        results.append(good)
+        print(("PASS " if good else "FAIL ") + f"[{mode}] no grant yet: our wait Job is {'refused (parameterNotFoundAction Deny)' if deny else 'admitted'}"
+              + ("" if good else "\n     " + r[1][:300]))
+        # The control: the same Job passes once the namespace has an active grant, so only the missing grant refused it.
+        need(["create", "-f", "-"], grant("g-first", {"/ConfigMap/other": H1}, ns="fresh"), AGENT)
+        need(["patch", "clearancegrant", "g-first", "-n", "fresh", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":true}}'], who=AGENT)
+        for _ in range(30):  # the API server's copy of the grants needs a moment
+            r = first_wait()
+            if admitted(r):
+                break
+            time.sleep(1)
+        good = admitted(r)
+        results.append(good)
+        print(("PASS " if good else "FAIL ") + f"[{mode}] the same wait Job is admitted once the namespace has an active grant"
+              + ("" if good else "\n     " + r[1][:300]))
+
         print(f"-- the merged grant of a namespace two Applications share (G-ARGO-10c) ({mode})")
         # The agent builds ONE grant per namespace, named clearance-merged, from the cleared trees of every protected
         # Application that targets it, and labels the namespace only after the grant is active and valid.

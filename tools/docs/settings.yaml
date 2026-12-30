@@ -368,7 +368,7 @@ pages:
             text: "Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`."
             empty: {means: "nobody can give that second approval, so a tier 3 change cannot be cleared"}
           - set: gate.ownerFallback
-            text: "The group that owns a change when neither the request nor the directory names an owner. It must have people in it."
+            text: "The group that owns a change when neither the request nor the directory names an owner, as `group:default/<name>`. It must have people in it."
             empty: {means: "the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear"}
           - set: gate.releaseStamps
             text: "Fields a release stamps on its objects, as JSON pointers. They do not count as a change."

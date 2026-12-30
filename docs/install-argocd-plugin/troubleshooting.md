@@ -66,6 +66,7 @@ the decision).
 | `CMP-REFUSED-DENIED` | refusal | The change is denied. | Open the `hold:` link. |
 | `CMP-REFUSED-EXCEPTION` | refusal | The change is under a deploy exception, not cleared. | Open the `hold:` link. |
 | `CMP-REFUSED-EXPIRED` | refusal | The change's clearance expired. | Open the `hold:` link; clear it again. |
+| `CMP-REFUSED-NOT-ADOPTED` | refusal | The Application was created in the adoption form (`adopt: "true"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has. | Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap). |
 | `CMP-REFUSED-OUTAGE-HOLD` | refusal | The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered. | Restore the core; `doctor` `core`. |
 | `CMP-REFUSED-STATE` | refusal | The change is in another state that does not sync. | Open the `hold:` link. |
 | `CMP-REFUSED-SUPERSEDED` | refusal | A newer change replaced it. | Sync the newer commit. |

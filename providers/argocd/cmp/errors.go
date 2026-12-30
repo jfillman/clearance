@@ -29,7 +29,7 @@ import (
 //	         not allow, a symlink that leaves its repository, a tree that cannot be hashed, a bad parameter. Never
 //	         falls back: the same inputs would fail the same way.
 //	refusal  Clearance said no: a denied, expired or superseded change, an outage hold, the core refusing the
-//	         registration. Never falls back: a decision is never worked around.
+//	         registration, an Application that waits for the agent to adopt it. Never falls back: a decision is never worked around.
 //
 // The codes are part of the plugin's interface (docs/install-argocd-plugin.md, "Error codes"): a code is never renamed
 // or reused for another meaning; a new case gets a new code.
@@ -81,6 +81,7 @@ const (
 	CodeRefusedByCore     = "CMP-REFUSED-BY-CORE"     // the core refused the registration (4xx: the token, not a verifier, a bad request)
 	CodeRefusedToken      = "CMP-REFUSED-TOKEN"       // a cleared change without a clearance token from a trusted key, issued for this tree and target
 	CodeRefusedAnswer     = "CMP-REFUSED-ANSWER"      // the core answered about another app, environment, cluster, repository or tree
+	CodeRefusedNotAdopted = "CMP-REFUSED-NOT-ADOPTED" // the Application is in the adoption form and the agent has not adopted it yet
 )
 
 // Codes is every code with its class, for the docs test and the table in the install guide.
@@ -95,7 +96,7 @@ var Codes = map[string]ErrClass{
 	CodeRefusedDenied: ClassRefusal, CodeRefusedExpired: ClassRefusal, CodeRefusedSuperseded: ClassRefusal,
 	CodeRefusedException: ClassRefusal, CodeRefusedDegraded: ClassRefusal, CodeRefusedState: ClassRefusal,
 	CodeRefusedOutageHold: ClassRefusal, CodeRefusedByCore: ClassRefusal,
-	CodeRefusedToken: ClassRefusal, CodeRefusedAnswer: ClassRefusal,
+	CodeRefusedToken: ClassRefusal, CodeRefusedAnswer: ClassRefusal, CodeRefusedNotAdopted: ClassRefusal,
 }
 
 // CmpError is what `generate` fails with. Its message (hardening U1) is one short first line, "<code>: <summary>", then
@@ -317,6 +318,9 @@ func chartLookup(cfg Config) chartLookupResult {
 // classifyConfig is the code of a ParseConfig error: a sidecar setting (every such message starts with its CLEARANCE_
 // name) is the platform's fault; otherwise it is a parameter or variable of this Application.
 func classifyConfig(err error) *CmpError {
+	if ce, ok := asCmp(err); ok { // the adoption form (Config.adoptErr) says itself what it is
+		return ce
+	}
 	for _, e := range flatten(err) {
 		if strings.HasPrefix(e.Error(), "CLEARANCE_") {
 			return newErr(CodeFaultConfig, "a sidecar setting is missing or malformed", err)

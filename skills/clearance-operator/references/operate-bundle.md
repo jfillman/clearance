@@ -2647,6 +2647,16 @@ Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md
 
 ---
 
+# CMP-REFUSED-NOT-ADOPTED
+
+Source: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED.md (depth 3)
+
+The Application was created in the adoption form (`adopt: "true"`), and the Argo CD agent has not adopted it yet.
+
+Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED.md
+
+---
+
 # CMP-REFUSED-OUTAGE-HOLD
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md (depth 3)

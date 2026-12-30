@@ -105,6 +105,9 @@ type appClass struct {
 	foreign  bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
 	isPlugin bool   // spec.source (or sources[0]) is the plugin source
 	marker   string // the switched annotation: the original shape
+	// adopt: the Application is in the adoption form (adopt.go). A well-formed one is neither switched nor foreign: it asks the
+	// agent to write its source. One the agent cannot adopt is foreign, and its reason is kept.
+	adopt adoption
 	// envErr: the destination namespace's labels could not be read, so the environment is unknown: the Application is
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
@@ -145,7 +148,9 @@ func (c appClass) wantsSwitch() bool { return c.gated() && !c.denied }
 
 // pendingRestore is an Application the agent switched (it carries the marker) that no longer asks to be, or may not be.
 func (c appClass) pendingRestore() bool {
-	return c.marker != "" && !c.foreign && (!c.gated() || c.denied)
+	// The switched annotation on the adoption form is a leftover (a parent put the form back over a switched Application): there
+	// is nothing of the agent's to put back.
+	return c.marker != "" && !c.foreign && !c.adopt.present && (!c.gated() || c.denied)
 }
 
 // configured says whether ns is one of the namespaces the agent is configured for.
@@ -229,10 +234,11 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 	rule := a.currentRule()
 	for _, app := range apps {
 		outside := !a.protectedProject(app.Project)
-		if outside && app.Annotations[AnnSwitched] == "" {
+		form := a.adoptionOf(app)
+		if outside && app.Annotations[AnnSwitched] == "" && !form.present {
 			continue
 		}
-		c := appClass{app: app, gateApp: a.gateApp(app), optedIn: app.Annotations[AnnProtect] == "true",
+		c := appClass{app: app, adopt: form, gateApp: a.gateApp(app), optedIn: app.Annotations[AnnProtect] == "true",
 			denied: a.denied(app), marker: app.Annotations[AnnSwitched]}
 		if outside { // one the agent switched has left the agent's projects: it is put back like an opt-out, and never switched
 			c.left, c.optedIn = true, false
@@ -244,7 +250,11 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
 			// own `switched` parameter, which only an edit of the spec can write. Only both, agreeing, are the agent's.
 			c.pluginSwitched = params["switched"]
-			if (c.marker == "source" || c.marker == "sources") && params["switched"] == c.marker {
+		}
+		if form.present {
+			c.foreign = form.why != ""
+		} else if c.isPlugin {
+			if (c.marker == "source" || c.marker == "sources") && c.pluginSwitched == c.marker {
 				c.switched = true
 			} else {
 				c.foreign = true
@@ -635,12 +645,14 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		return nil
 	}
 	if !a.optInSchemaOK(ctx, false) {
+		a.unadoptedStopped(ctx, "the installed ClearanceGrant CRD does not have what the opt-in writes, so nothing is switched")
 		return nil // the CRD lacks what the opt-in writes: nothing here runs, and the problem is reported once
 	}
 	// The gate rule first: with a rule configured and no good copy of it, nothing is switched and nothing is put back (a
 	// rule-gated Application would read as ungated).
 	rule, err := a.loadRule(ctx)
 	if err != nil {
+		a.unadoptedStopped(ctx, "nothing is switched: "+truncate(err.Error(), 300))
 		return fmt.Errorf("%w: nothing is switched or put back", err)
 	}
 	apps, _, err := a.kube.ListApplications(ctx)
@@ -660,6 +672,14 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 
 	// 2. Applications that no longer ask to be protected (or never may): the label first, then the Application.
 	for _, c := range classes {
+		if c.adopt.present { // never put back: it is adopted below, or left as it is
+			if !c.wantsSwitch() {
+				why := c.notAdopted()
+				a.opt().status[c.key()] = why
+				a.warnOnce(c.key(), "an Application in the adoption form is "+why)
+			}
+			continue
+		}
 		if c.restoreBad != "" {
 			a.opt().status[c.key()] = "blocked: cannot be put back, so it stays protected: " + c.restoreBad
 			a.warnOnce(c.key(), "an opt-out cannot be done: the original sources cannot be read back, so the Application stays on the plugin and protected: "+c.restoreBad)
@@ -721,6 +741,12 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 				continue
 			}
 		}
+		if c.adopt.present { // what stops the adoption is said at once, not after the wait for the core
+			if _, why := a.switchBlocked(c); why != "" {
+				a.blockSwitch(c.key(), why)
+				continue
+			}
+		}
 		regate := c.ruled && a.exemptReleased(c.key())
 		if c.switched && regate && a.pairAccepted(c) {
 			_ = a.setExemptReleased(ctx, c.key(), false) // gated again, and the core has its pair (a failed save is tried again)
@@ -734,9 +760,11 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		// The same wait for a switched Application that is to move to another pair (or has none the core could hold): its target
 		// pair is held by the core before the rewrite, so a change under it is protected from the first render (the old pair
 		// stays reported until the rewrite is seen).
-		regateNow := regate && !a.coreReachable()
+		// The adoption form has no exception: it renders nothing, so there is no unprotected render to stop, and its rewrite is
+		// what lets the plugin register.
+		regateNow := regate && !a.coreReachable() && !c.adopt.present
 		if (!c.switched || c.moving()) && c.blockedWhy == "" && !regateNow && !a.pairAccepted(c) {
-			a.opt().status[c.key()] = "waiting for the core to take its pair"
+			a.opt().status[c.key()] = waitingForCore
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue
 		}
@@ -748,6 +776,7 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("switching %s: %w", c.key(), err))
 		}
 	}
+	a.countUnadopted(classes)
 	if err := a.writeStatus(ctx, classes); err != nil {
 		errs = append(errs, err)
 	}
@@ -817,6 +846,8 @@ func (a *Agent) wrote(ctx context.Context, key string, err error) {
 // switchApp blocks.
 func (a *Agent) switchBlocked(c appClass) ([]json.RawMessage, string) {
 	switch {
+	case c.adopt.why != "":
+		return nil, c.adopt.why
 	case c.foreign:
 		return nil, "it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is"
 	case c.blockedWhy != "":
@@ -827,6 +858,9 @@ func (a *Agent) switchBlocked(c appClass) ([]json.RawMessage, string) {
 		return nil, "it has no destination namespace"
 	case !a.configured(c.app.DestNS):
 		return nil, "its destination namespace " + c.app.DestNS + " is not one the agent is configured for (protectedNamespaces): it could never be labelled"
+	}
+	if c.adopt.present {
+		return c.adopt.sources, "" // adoptionOf has checked them
 	}
 	originals, err := a.originals(c.app)
 	if err != nil {
@@ -845,12 +879,17 @@ func (a *Agent) switchBlocked(c appClass) ([]json.RawMessage, string) {
 	return originals, ""
 }
 
+// blockSwitch says in the status and the log why an Application that asks to be protected is not switched.
+func (a *Agent) blockSwitch(key, why string) {
+	a.opt().status[key] = "blocked: " + why
+	a.warnOnce(key, "the Application asks for protection and is not switched: "+why)
+}
+
 // switchApp makes an Application that asks to be protected a plugin Application, or leaves it as it is and says why.
 func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, scopes []string, scopeErr error) error {
 	key := c.key()
 	block := func(why string) error {
-		a.opt().status[key] = "blocked: " + why
-		a.warnOnce(key, "the Application asks for protection and is not switched: "+why)
+		a.blockSwitch(key, why)
 		return nil
 	}
 	originals, why := a.switchBlocked(c)
@@ -925,12 +964,19 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 func (a *Agent) pairAccepted(c appClass) bool {
 	a.repMu.Lock()
 	unknown := a.reportUnknown // the last report got no answer: what the core holds is unknown until one is acknowledged
+	taken := !a.lastSend.IsZero()
 	a.repMu.Unlock()
 	if unknown {
 		return false
 	}
+	if c.adopt.present && !taken {
+		return false // the pairs in the state are from an earlier run of the agent, and can be older than what the core took since
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if c.adopt.present && a.st.ReportSeq == 0 {
+		return false // the core has said that it holds another set than the last one it took: read it again first
+	}
 	return slices.Contains(a.st.Reported, Pair{c.gateApp, c.env})
 }
 
@@ -1005,6 +1051,8 @@ func (a *Agent) writeStatus(ctx context.Context, classes []appClass) error {
 	cur := map[string]string{}
 	for _, c := range classes {
 		switch {
+		case c.adopt.present && !c.wantsSwitch():
+			cur[c.key()] = s.status[c.key()]
 		case (c.optedIn || c.ruleName != "") && c.denied:
 			cur[c.key()] = StatusDenied + ": the deny list names it"
 		case c.restoreBad != "":

@@ -517,3 +517,43 @@ func TestGrantExpiryWebhookConfigIndependentOfAppVersion(t *testing.T) {
 		t.Errorf("the Deployment's labels did not change with the app version: the test proves nothing")
 	}
 }
+
+// The adoption alert reads the agent's own metrics, so it and the agent's PodMonitor render only with the alerts on, where the
+// agent serves /metrics and the opt-in is on.
+func TestTheAdoptionAlertRendersOnlyWhereTheAgentServesItsMetric(t *testing.T) {
+	alerts := append(append([]string{}, geOn...), "--set", "alerts.enabled=true", "--set", "statusHeartbeat=5m", "--set", "alerts.labels.release=prom")
+	group := func(docs map[string]obj) any {
+		for _, g := range get(docs["PrometheusRule/<nil>/clearance-argocd-agent"], "spec", "groups").([]any) {
+			if get(g, "name") == "clearance-agent-adoption" {
+				return g
+			}
+		}
+		return nil
+	}
+	const monitor = "PodMonitor/<nil>/clearance-argocd-agent"
+	for name, extra := range map[string][]string{
+		"no listener": {"--set", "optIn.enabled=true"},
+		"no opt-in":   {"--set", "metricsListen=:9103", "--set", "optIn.enabled=false"},
+	} {
+		docs := agentDocs(t, append(append([]string{}, alerts...), extra...)...)
+		if docs[monitor] != nil || group(docs) != nil {
+			t.Errorf("%s: the adoption alert or its PodMonitor rendered: %v", name, keysOfDocs(docs))
+		}
+	}
+	docs := agentDocs(t, append(append([]string{}, alerts...), "--set", "metricsListen=:9103", "--set", "optIn.enabled=true")...)
+	pm, g := docs[monitor], group(docs)
+	if pm == nil || g == nil {
+		t.Fatalf("no adoption alert: %v", keysOfDocs(docs))
+	}
+	if get(pm, "metadata", "labels", "release") != "prom" || get(pm, "spec", "podMetricsEndpoints", 0, "port") != "metrics" ||
+		get(pm, "spec", "podTargetLabels", 0) != "app.kubernetes.io/instance" ||
+		get(pm, "spec", "selector", "matchLabels", "app.kubernetes.io/name") != "clearance-argocd-agent" {
+		t.Errorf("the PodMonitor: %v", pm)
+	}
+	r := get(g, "rules", 0)
+	expr, _ := get(r, "expr").(string)
+	if get(r, "alert") != "ClearanceApplicationNotAdopted" || get(r, "for") != "10m" || get(r, "labels", "severity") != "warning" ||
+		!strings.HasPrefix(expr, `sum(max by (reason) (clearance_agent_unadopted_applications{namespace="`) || !strings.HasSuffix(expr, `})) > 0`) {
+		t.Errorf("the rule: %v", r)
+	}
+}
