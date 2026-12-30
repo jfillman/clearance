@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/pkg/issuerkeys"
 )
 
@@ -21,6 +22,8 @@ import (
 //	CLEARANCE_OIDC_ISSUER           people's OIDC issuer (trailing "/" dropped); with CLEARANCE_OIDC_AUDIENCE
 //	CLEARANCE_OIDC_AUDIENCE         their ID tokens' audience; set together with the issuer or not at all
 //	CLEARANCE_OIDC_JWKS_URL         default <issuer>/keys
+//	CLEARANCE_OIDC_CA_FILE          a PEM file with the CA of the people's issuer, trusted besides the system roots for that
+//	                                issuer's keys only; read at the start
 //	CLEARANCE_OIDC_KEY_REFRESH, CLEARANCE_OIDC_KEY_MAX_STALE   how the people's issuer's key set is kept: fetched again every
 //	                                refresh (1m to 1h, default 5m), refused for that issuer's tokens past the stale limit after
 //	                                its last good fetch (refresh to 24h, default 1h); only with an issuer
@@ -53,7 +56,7 @@ import (
 var EnvVars = []string{
 	"CLEARANCE_AUDIENCE",
 	"CLEARANCE_OIDC_ISSUER", "CLEARANCE_OIDC_AUDIENCE", "CLEARANCE_OIDC_JWKS_URL", "CLEARANCE_OIDC_USER_CLAIM",
-	"CLEARANCE_OIDC_ALLOWED_USERS",
+	"CLEARANCE_OIDC_ALLOWED_USERS", "CLEARANCE_OIDC_CA_FILE",
 	"CLEARANCE_FOREIGN_ISSUER", "CLEARANCE_FOREIGN_CLUSTER", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "CLEARANCE_FOREIGN_JWKS_URL",
 	"CLEARANCE_FOREIGN_CLUSTERS",
 	"CLEARANCE_WORKLOAD_AUTH", "CLEARANCE_WORKLOAD_ISSUER", "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE",
@@ -304,9 +307,17 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
+	oidcCA := getenv(tlsutil.OIDCCAFileEnv)
+	if oidcCA != "" && issuer == "" {
+		return nil, errors.New("CLEARANCE_OIDC_CA_FILE needs CLEARANCE_OIDC_ISSUER")
+	}
 	byIssuer := map[string]Authenticator{}
 	if issuer != "" {
-		o := NewOIDCAuthenticator(issuer, oidcAud, newKeySet(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys)), "people-oidc", oidcPolicy), allowed)
+		keys := newKeySet(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys)), "people-oidc", oidcPolicy)
+		if err := tlsutil.TrustCA(keys.Client, oidcCA); err != nil {
+			return nil, fmt.Errorf("CLEARANCE_OIDC_CA_FILE: %w", err)
+		}
+		o := NewOIDCAuthenticator(issuer, oidcAud, keys, allowed)
 		o.UserClaim = get("CLEARANCE_OIDC_USER_CLAIM", "email")
 		byIssuer[issuer] = o
 	}

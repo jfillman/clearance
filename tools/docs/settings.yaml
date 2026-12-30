@@ -525,6 +525,11 @@ pages:
           - set: oidc.userClaim
             text: "The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change."
             empty: {default: email, from: 'internal/authn/env.go: get("CLEARANCE_OIDC_USER_CLAIM", "email")'}
+          - set: oidc.caConfigMap
+            text: "Your ConfigMap with the CA that signed the provider's certificate, when that CA is a private one. It is trusted for the calls to the provider only."
+            empty: {means: "the public CAs"}
+          - set: oidc.caKey
+            text: "The key in that ConfigMap."
           - set: ["{oidc,githubActions}.keyRefresh", auth.workload.keyRefresh]
             type: duration
             text: "How often this issuer's public keys are read again, 1m to 1h."
