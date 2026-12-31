@@ -242,7 +242,6 @@ func (s *Service) OpenBreakglass(ctx context.Context, p authn.Principal, req Bre
 	if err != nil {
 		return nil, err
 	}
-	s.warnTokenTime(ctx, ToolBreakglassOpen, out.ID, source)
 	return out, nil
 }
 
@@ -309,7 +308,6 @@ func (s *Service) CloseBreakglass(ctx context.Context, p authn.Principal, id, on
 	if err != nil {
 		return nil, err
 	}
-	s.warnTokenTime(ctx, ToolBreakglassClose, id, source)
 	return out, nil
 }
 

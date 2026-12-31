@@ -571,7 +571,7 @@ func TestFreshLoginStepUpAgainstTheRealCore(t *testing.T) {
 	}
 }
 
-// An identity provider that sends no auth_time: with accept (or unset) one more sign-in is enough, with refuse the page
+// An identity provider that sends no auth_time: with accept one more sign-in is enough, with refuse (or unset) the page
 // gets the reason and is not sent to sign in.
 func TestFreshLoginWithoutAuthTime(t *testing.T) {
 	glass := `{"reason":"prod is down","ttl":"45m","cluster":"hangar-prod","env":"prod"}`
@@ -581,7 +581,7 @@ func TestFreshLoginWithoutAuthTime(t *testing.T) {
 			e.idp.noAuthTime, e.idp.iatAgo = true, 20*time.Minute
 			w := e.write(e.signIn(), "/api/write/v1/breakglass", glass)
 			loc := w.Header().Get(reauthHeader)
-			if setting == tokenTimeRefuse {
+			if setting != tokenTimeAccept {
 				if w.Code != 403 || loc != "" || !strings.Contains(w.Body.String(), `"sign_in_time":"not-sent"`) || !strings.Contains(w.Body.String(), "does not say when") {
 					t.Fatalf("%d %q %s", w.Code, loc, w.Body)
 				}
