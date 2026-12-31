@@ -104,11 +104,13 @@ change in its answer, in `asked` ([the rules](exceptions.md#the-state-machine)).
 3. sends the report again with `in_use`: `true` or `false` for each change,
 4. after a `false`, reads the feed again and removes the grant.
 
-Without a stamp the answer is `false`, except in two cases, where the agent gives no answer and tries again on the next pass:
+Without a stamp the answer is `false`, except in three cases, where the agent gives no answer and tries again on the next pass:
 
 - one kind in one of those namespaces, such a Namespace, or the Applications cannot be read. The agent logs the error;
 - a sync wrote objects of that change, and all of them are of kinds that the agent does not look at, such as a Secret, a ClusterRole or
-  a custom resource. That sync can be this version's, and it may have only begun.
+  a custom resource. That sync can be this version's, and it may have only begun;
+- a sync of that Application still runs and names no object of the change that the agent looks at, and the change has objects of the
+  other kinds. Argo CD says what a step wrote only after the step.
 
 The grant stays meanwhile, for at most 15 minutes of reports. An agent that answers sends `in_use` in every report, empty when nothing is asked. A
 core before 0.82.0 does not know the field and refuses the report; the agent then sends it without.

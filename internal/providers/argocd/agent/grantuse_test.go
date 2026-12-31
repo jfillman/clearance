@@ -238,16 +238,93 @@ func TestASyncThatWroteOnlyWhatTheAgentDoesNotLookAtGivesNoAnswer(t *testing.T) 
 				if err := w.sync(); err != nil {
 					t.Fatal(err)
 				}
-				if c.want == nil {
+				want := c.want
+				if phase == "Running" && !want[ch1] && !slices.Contains(c.wrote, web) {
+					want = nil // it can have written more than it says (the next test)
+				}
+				if want == nil {
 					w.wantAnswers()
 				} else {
-					w.wantAnswers(c.want)
+					w.wantAnswers(want)
 				}
-				if w.hasGrant("app-a", ch1) != (c.want == nil || c.want[ch1]) {
-					t.Errorf("answers %v, and the grants are %v", c.want, keysOf(w.kube.grants))
+				if w.hasGrant("app-a", ch1) != (want == nil || want[ch1]) {
+					t.Errorf("answers %v, and the grants are %v", want, keysOf(w.kube.grants))
 				}
 			})
 		}
+	}
+}
+
+// Argo CD saves what a step of a sync wrote after the step. While a sync of the change's Application runs, it can have written a
+// ClusterRole that nothing names yet.
+func TestARunningSyncThatNamesNothingYetGivesNoAnswer(t *testing.T) {
+	secret := token.Object{APIVersion: "v1", Kind: "Secret", Name: "key", Rendered: hex("b"), Op: "changed"}
+	policy := token.Object{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "np", Rendered: hex("b"), Op: "changed"}
+	ingress := token.Object{APIVersion: "networking.k8s.io/v1", Kind: "Ingress", Name: "in", Rendered: hex("b"), Op: "changed"}
+	role := token.Object{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: "web", Rendered: hex("c"), Op: "changed"}
+	web := agent.SyncResource{Group: "apps", Version: "v1", Kind: "Deployment", Namespace: "app-a", Name: "web", Status: "Synced"}
+	job := agent.SyncResource{Group: "batch", Version: "v1", Kind: "Job", Namespace: "app-a", Name: "wait", Status: "Synced"}
+	for name, c := range map[string]struct {
+		app, ns, phase string
+		wrote          []agent.SyncResource
+		beside         []token.Object // of the change, in app-a
+		cluster        []token.Object // of the change, cluster-scoped
+		answer         bool
+	}{
+		"it names nothing, beside a ClusterRole":        {app: "web", ns: "app-a", phase: "Running", cluster: []token.Object{role}},
+		"it names nothing, beside a Secret":             {app: "web", ns: "app-a", phase: "Running", beside: []token.Object{secret}},
+		"it names an object that is not the change's":   {app: "web", ns: "app-a", phase: "Running", wrote: []agent.SyncResource{job}, cluster: []token.Object{role}},
+		"it is being ended":                             {app: "web", ns: "app-a", phase: "Terminating", cluster: []token.Object{role}},
+		"an Application of another name, the namespace": {app: "other", ns: "app-a", phase: "Running", cluster: []token.Object{role}},
+		"the Application's name, another namespace":     {app: "web", ns: "app-b", phase: "Running", cluster: []token.Object{role}},
+		"another Application in another namespace":      {app: "other", ns: "app-b", phase: "Running", cluster: []token.Object{role}, answer: true},
+		"it names the Deployment, of another tree":      {app: "web", ns: "app-a", phase: "Running", wrote: []agent.SyncResource{web}, cluster: []token.Object{role}, answer: true},
+		"it has ended": {app: "web", ns: "app-a", phase: "Succeeded", cluster: []token.Object{role}, answer: true},
+		"the agent looks at all that the change has": {app: "web", ns: "app-a", phase: "Running", beside: []token.Object{policy, ingress}, answer: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", nil)
+			change := claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), append([]token.Object{deploy("web", hex("a"))}, c.beside...)...)
+			change.Objects = append(change.Objects, c.cluster...)
+			change.Subjects.TreeRoot = oldTree
+			w.passes(change)
+			w.ask(ch1)
+			w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", newTree)}
+			w.kube.apps = []agent.Application{{Namespace: "argocd", Name: c.app, DestNS: c.ns, Op: &agent.Operation{Phase: c.phase, Resources: c.wrote}}}
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			if c.answer {
+				w.wantAnswers(map[string]bool{ch1: false})
+			} else {
+				w.wantAnswers()
+			}
+			if w.hasGrant("app-a", ch1) == c.answer {
+				t.Errorf("the grants are %v", keysOf(w.kube.grants))
+			}
+		})
+	}
+}
+
+// A stamp that was found is an answer, whichever kind could not be listed: no answer would end the grant after the wait.
+func TestAStampThatWasFoundCountsBesideAKindThatCannotBeListed(t *testing.T) {
+	for _, r := range agent.DefaultResources {
+		if r.Plural == "configmaps" {
+			continue // the kind that has the stamp
+		}
+		t.Run(r.Plural, func(t *testing.T) {
+			w := supersededWorld(t)
+			w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("v1", "ConfigMap", "cfg", oldTree)}
+			w.kube.failKind = r.Plural
+			if err := w.sync(); err == nil || !strings.Contains(err.Error(), r.Plural+" in app-a") {
+				t.Errorf("the pass does not say what it could not list: %v", err)
+			}
+			w.wantAnswers(map[string]bool{ch1: true})
+			if !w.grant("app-a", ch1).Active() {
+				t.Error("the grant of a change that is in use is not active")
+			}
+		})
 	}
 }
 
