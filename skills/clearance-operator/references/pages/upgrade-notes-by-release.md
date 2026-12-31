@@ -442,6 +442,29 @@ This is for an install with the Argo CD plugin. A held change now has a second w
 **A finished Job and its ConfigMap stay** in the namespace of each Application that had a held change. A quota on Jobs or ConfigMaps must have room for them.
 Each later change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job until a sync with pruning.
 
+## The next release: the Go module path is `clearancehq.dev/clearance` {#go-module-path}
+
+This is for a Go program that imports Clearance's packages, and for whoever installs a command with `go install`. An install of
+the charts and images has nothing to do for it.
+
+The module was `github.com/jfillman/clearance`. The packages in it are the same. In your program, with the release you move to in place of
+`vX.Y.Z`:
+
+```shell
+grep -rl --include='*.go' 'github.com/jfillman/clearance' . |
+  xargs perl -pi -e 's#github\.com/jfillman/clearance(?![\w.-])#clearancehq.dev/clearance#g'
+go mod edit -droprequire github.com/jfillman/clearance
+go get clearancehq.dev/clearance@vX.Y.Z
+go mod tidy
+```
+
+- **Change the path and the version together.** Each release answers to one path only: the new one from this release on, the old one
+  before it. Go refuses the other with `module declares its path as`.
+- **`@latest` with the old path stops working** with this release. Use the new path, or name an older version.
+- **If your build reads modules through a proxy or an allowlist of hosts**, allow `clearancehq.dev`. Go asks that page where the source is,
+  and gets the source from GitHub as before.
+- **Rollback:** put the old path and the old version back.
+
 ## Older releases
 
 The notes for 0.78.0 are on [a page of their own](https://docs.clearancehq.dev/upgrade/notes-0-78.md):

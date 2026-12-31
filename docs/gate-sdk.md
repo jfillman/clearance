@@ -29,7 +29,7 @@ A change is described when a CI check or the Argo CD plugin registers it. Cleara
 </figure>
 
 A deployment gate stands between a change and where it lands: it says what the change is, asks Clearance, and lets
-the change through only when Clearance cleared it. `github.com/<owner>/clearance/sdk/gate` is everything such a gate
+the change through only when Clearance cleared it. `clearancehq.dev/clearance/sdk/gate` is everything such a gate
 shares with every other gate, so its author writes only what is particular to the gate:
 
 - **what the change is** (`Describe`) and **where it came from** (`Provenance`): the `Gate` interface;

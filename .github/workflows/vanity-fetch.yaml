@@ -1,0 +1,30 @@
+name: vanity-fetch
+# SEP-19: the Go module path is clearancehq.dev/clearance. The import page at https://clearancehq.dev/clearance?go-get=1 (the
+# repository clearance-io/go) says which repository serves it. This job gets the module through that path at the commit under
+# test, as a consumer's `go get` does, so a page that is missing or points elsewhere fails here and not at a release.
+# Not a required check: the page is served by GitHub Pages, and an outage there must not stop a merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  vanity-fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+          cache: false # there is no checkout, so no go.sum to key a cache on
+      - name: Get a package through the module path
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOPRIVATE: clearancehq.dev # past the proxy and the checksum database: the page and the repository themselves answer
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          go mod init example.test/consumer
+          go get "clearancehq.dev/clearance/client@${SHA}"
+          test "$(go list -f '{{.ImportPath}}' clearancehq.dev/clearance/client)" = clearancehq.dev/clearance/client
