@@ -247,6 +247,11 @@ trusted keys (pinned or not): the signature, the issuer, the cluster, the sequen
 epoch (`opts.MinSeq`, `opts.Epoch`), and freshness. `Feed.Match` then checks the tokens served beside it. The steps a
 reader follows are in [gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built).
 
+A token in the feed says that its objects may be live on the cluster. It does not say that the change is a clearance to deploy now. The
+feed also lists replaced changes: the version that runs until its successor is applied, and one that may be in use while the core
+asks the cluster's agent. So use the feed for what is already on the cluster, such as an admission check or a drift check. Before
+you deploy a change, read its clearance from the core: for a replaced one the core serves no token.
+
 ## Workload sign-in
 
 | Source | Token |

@@ -166,12 +166,15 @@ func (t *Tokens) Claims(c *Change, nonce string, now, exp time.Time) token.Claim
 }
 
 // mint signs c's token for nonce at now; ok is false when c is past its horizon (no token can be issued). running is whether
-// c is the version its target runs, which no horizon bounds.
-func (t *Tokens) mint(ctx context.Context, c *Change, nonce string, now time.Time, running bool) (store.Token, bool, error) {
+// c is the version its target runs, which no horizon bounds: the horizon is how long a change may wait to be applied. until,
+// when set, is the end in place of c's own horizon: superseding a change moved that one (askUse).
+func (t *Tokens) mint(ctx context.Context, c *Change, nonce string, now time.Time, running bool, until *time.Time) (store.Token, bool, error) {
 	exp := now.Add(t.ttl())
-	// An applied, superseded change's token is kept live while its objects are (see move), which no horizon bounds:
-	// the horizon is how long a change may wait to be applied.
-	if hz := horizon(c); hz.Before(exp) && c.State != StateSuperseded && !running {
+	hz := horizon(c)
+	if until != nil {
+		hz = *until
+	}
+	if !running && hz.Before(exp) {
 		exp = hz
 	}
 	// NumericDate is whole seconds: a token that would expire within its first second is not worth issuing.
@@ -206,7 +209,7 @@ func (w *writer) issue(c *Change, nonce string) (string, error) {
 		}
 		nonce = n
 	}
-	row, ok, err := w.svc.Tokens.mint(w.ctx, c, nonce, w.now, false)
+	row, ok, err := w.svc.Tokens.mint(w.ctx, c, nonce, w.now, false, nil)
 	if err != nil {
 		w.err = fmt.Errorf("gate: issuing the clearance token: %w", err) // rolls the clear back
 		return "", w.err
@@ -223,8 +226,8 @@ func (w *writer) issue(c *Change, nonce string) (string, error) {
 }
 
 // revoke revokes c's live token because it left cleared (why: "superseded by <head>", "exception: drift"),
-// recorded as deploy.revoke with extra beside the token's nonce. Only move calls it: a token is live only while
-// its change is cleared.
+// recorded as deploy.revoke with extra beside the token's nonce. A superseded change's token that was kept (move) is
+// revoked here too, once.
 func (w *writer) revoke(c *Change, why string, extra map[string]any) {
 	if w.err != nil {
 		return
@@ -243,6 +246,9 @@ func (w *writer) revoke(c *Change, why string, extra map[string]any) {
 	at := w.now
 	tk.RevokedAt = &at
 	if w.err = w.tx.PutToken(w.ctx, tk); w.err != nil {
+		return
+	}
+	if w.err = w.tx.DeleteGrantUse(w.ctx, c.ID); w.err != nil {
 		return
 	}
 	args := map[string]any{"token": tk.Nonce}
@@ -319,22 +325,14 @@ func (s *Service) refreshOne(tx store.Tx, w *writer, tk store.Token) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	keep, run := false, false
+	var st standing
 	if c != nil {
-		last, err := lastApplied(w.ctx, tx, c)
-		if err != nil {
+		if st, err = standingOf(w.ctx, tx, c, w.now); err != nil {
 			return false, err
 		}
-		run = running(last)
-		keep = c.State == StateCleared
-		if c.State == StateSuperseded {
-			if keep, err = runs(w.ctx, tx, c); err != nil {
-				return false, err
-			}
-		}
 	}
-	if keep {
-		row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, run)
+	if st.keep {
+		row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, st.running, st.until)
 		if err != nil {
 			return false, fmt.Errorf("gate: re-issuing the clearance token: %w", err)
 		}
@@ -344,6 +342,9 @@ func (s *Service) refreshOne(tx store.Tx, w *writer, tk store.Token) (bool, erro
 	}
 	at := w.now
 	tk.RevokedAt = &at
+	if err := tx.DeleteGrantUse(w.ctx, tk.ChangeID); err != nil {
+		return false, err
+	}
 	return false, tx.PutToken(w.ctx, tk)
 }
 
@@ -397,7 +398,7 @@ func (s *Service) Clearance(ctx context.Context, id string) (*Change, *store.Tok
 			return nil, nil, err
 		}
 	}
-	// A superseded change's token that stays in the grant feed (it was applied) is no clearance: not served.
+	// A superseded change's token that stays in the grant feed (it was applied, or may have been) is no clearance: not served.
 	if tk.RevokedAt != nil || !now.Before(tk.ExpiresAt) || c.State != StateCleared {
 		return c.View(), nil, nil
 	}
