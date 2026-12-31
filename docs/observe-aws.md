@@ -1,13 +1,13 @@
 ---
-summary: "The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Tested with fakes only."
+summary: "The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Run against one lab account."
 brief: >-
   The collector reads AWS and never writes it, apart from consuming its own SQS messages. Three feeds,
   CloudTrail events and AWS Config changes through EventBridge to SQS, and an S3 organization trail whose
   digests and log files are verified, go through one normalizer and the pipeline, then to POST /v1/records.
   Detector stages, absorbed from the Terraform gate, read the state bucket and a scheduled plan to raise
   untraced-apply and drift exceptions. The page covers the first-release scope, health per account, deployment,
-  onboarding an account through a reader role with an external id, and what is not done. It is built and tested with fixtures and fakes; it is unverified against a real trail,
-  queue, Config recorder and an AWS-signed digest.
+  onboarding an account through a reader role with an external id, and what is not done. It is built, tested with fixtures and fakes, and was run against one
+  lab account.
 audience: [operate]
 depth: 3
 component: observe
@@ -17,8 +17,9 @@ ids: [O-4]
 # The AWS collector
 
 Status: **Built**, tested with fixtures and fakes (the digest chain with a generated key, the queue, the reconciler in both
-arrival orders, the whole path through a real in-memory core). **Unverified** against a real trail, queue, Config recorder
-and an AWS-signed digest: the rollout's live checks do that. Code: `providers/observe-aws`. It reads AWS and never writes
+arrival orders, the whole path through a real in-memory core), and **run against one lab account** (2026-11-11): a security group changed in the
+console was recorded with the person and the diff, and its removal closed it. The signature check was also run on one digest that AWS signed, from a real organization trail (2026-11-10).
+Not tried live, as far as our records show: the collector on an organization with several accounts. Code: `providers/observe-aws`. It reads AWS and never writes
 it (SQS consumption is the one write, the collector's own messages).
 
 ```

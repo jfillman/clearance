@@ -36,8 +36,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 401, with max_age and age in the body
 - What it means: The person's sign-in is older than this action allows, or no sign-in time was sent.
-- The usual cause: A write by a person (clear, deny, break glass, resolution and the like) needs a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings.
-- The fix: Sign in again (clearance login), then repeat the action.
+- The usual cause: Clearing a tier 2 or tier 3 change and opening or closing break-glass can need a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings. With sign_in_time not-sent in the body, the identity provider does not say when the person signed in (no auth_time), and CLEARANCE_FRESH_AUTH_TOKEN_TIME is refuse.
+- The fix: Sign in again (clearance login --fresh, or clearance login where that is not set up), then repeat the action. If it is refused again, the identity provider may have reused your old sign-in: sign out there in your browser first. With sign_in_time not-sent a new sign-in does not help: the operator makes the provider send auth_time, or sets CLEARANCE_FRESH_AUTH_TOKEN_TIME to accept.
 - Page: https://docs.clearancehq.dev/e/DG-AUTH-NOT-FRESH/
 
 ### DG-AUTH-TIME
@@ -625,7 +625,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>
 - What it means: `helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
-- The fix: Check the image and the container's memory limit.
+- The fix: Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs.
 - Page: https://docs.clearancehq.dev/e/CMP-FAULT-TOOL/
 
 ### CMP-FAULT-WAIT-IMAGE
@@ -683,6 +683,14 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 - The usual cause: The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link; clear it again.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED/
+
+### CMP-REFUSED-NOT-ADOPTED
+
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-NOT-ADOPTED: waiting for the Clearance agent to adopt this Application
+- What it means: The Application was created in the adoption form (`adopt: "true"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has.
+- The usual cause: The agent has not run a pass since the Application was created, waits for the core to take the Application's app and environment as protected, does not run, is older than 0.81.0, or cannot adopt the Application as it stands. A refusal is never worked around, so the plugin never falls back.
+- The fix: Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap).
+- Page: https://docs.clearancehq.dev/e/CMP-REFUSED-NOT-ADOPTED/
 
 ### CMP-REFUSED-OUTAGE-HOLD
 

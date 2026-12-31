@@ -25,7 +25,7 @@ const (
 // the change is cleared. Without a wave the Job is in wave 0, together with theirs. The value fits an int of 32 bits, and so does its
 // difference to any usual wave: Argo CD parses it with strconv.Atoi and sorts by subtracting one wave from another, so the smallest
 // int would overflow there.
-const WaitWave = "-1000000000"
+const WaitWave = waitname.Wave
 
 // WaitJob is the PreSync hook injected while a change is held for people (providers/argocd/wait). Argo CD's UI and
 // history show it as clearance-awaiting-approval-<10 hex> (waitname.For): the hash is of the Application's app,
@@ -34,8 +34,9 @@ const WaitWave = "-1000000000"
 // "PreSync: clearance awaiting approval" until a person clears it. For a while after the clear a render still carries it
 // (heldclear.go). The pod sets no serviceAccountName (it runs as the
 // destination namespace's default account and only mounts the projected token, audience clearance): the admission
-// policy's exempt expression allowlists exactly these fields and refuses a serviceAccountName. It is not a control: `argocd app sync
-// --strategy apply` skips hooks, and admission (the ClearanceGrant policy) refuses the objects without a grant.
+// policy's exempt expression allowlists exactly these fields and refuses a serviceAccountName. It is not a control: a sync
+// of chosen objects can leave it out, and admission (the ClearanceGrant policy) refuses the objects without a grant. A sync that runs no
+// hooks meets the second Job (syncjob.go).
 func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 	if cfg.WaitImage == "" {
 		return nil, fmt.Errorf("a change is held for people but CLEARANCE_WAIT_IMAGE is not set: the PreSync wait Job cannot be injected")

@@ -388,7 +388,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		}
 	}
 	if cfg.Gate.Fresh, err = ParseFreshAuth(get("CLEARANCE_FRESH_AUTH_TIER2", ""), get("CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS", ""),
-		get("CLEARANCE_FRESH_AUTH_DELEGATES", "")); err != nil {
+		get("CLEARANCE_FRESH_AUTH_DELEGATES", ""), get("CLEARANCE_FRESH_AUTH_TOKEN_TIME", "")); err != nil {
 		return cfg, err
 	}
 	if routes := get("MODEL_ROUTES", ""); routes != "" {
@@ -543,10 +543,11 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
-// ParseFreshAuth reads CLEARANCE_FRESH_AUTH_TIER2, CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS and
-// CLEARANCE_FRESH_AUTH_DELEGATES: "" or "0" is no requirement; else a Go duration from gate.MinFreshAge to
-// gate.MaxFreshAge. The delegates mode is exempt (the default) or require.
-func ParseFreshAuth(tier2, tier3, delegates string) (gate.Freshness, error) {
+// ParseFreshAuth reads CLEARANCE_FRESH_AUTH_TIER2, CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS,
+// CLEARANCE_FRESH_AUTH_DELEGATES and CLEARANCE_FRESH_AUTH_TOKEN_TIME: "" or "0" is no requirement; else a Go duration from gate.MinFreshAge to
+// gate.MaxFreshAge. The delegates mode is exempt (the default) or require,
+// the token time accept, refuse or "" (accept, with a warning for each write).
+func ParseFreshAuth(tier2, tier3, delegates, tokenTime string) (gate.Freshness, error) {
 	var f gate.Freshness
 	for _, c := range []struct {
 		name, v string
@@ -570,7 +571,8 @@ func ParseFreshAuth(tier2, tier3, delegates string) (gate.Freshness, error) {
 	default:
 		return f, fmt.Errorf("CLEARANCE_FRESH_AUTH_DELEGATES is exempt or require, not %q", delegates)
 	}
-	return f, nil
+	f.TokenTime = tokenTime
+	return f, gate.CheckFreshTokenTime(tokenTime)
 }
 
 // MinTokenTTL is the shortest token life a deployment may set.

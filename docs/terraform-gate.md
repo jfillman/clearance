@@ -128,8 +128,8 @@ A holding exit (3) is not a failure of the `hold` step, and `release` then refus
 
 ## Provider identity and conformance (G-TF-7)
 
-Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). **Unverified** with a
-real `terraform` and a real CI principal: the test drives the CLI against a fake workspace.
+Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). The suite drives the CLI
+against a fake workspace, not a real `terraform`. Apart from the suite, one real plan was cleared, applied and matched in a lab (2026-11-09).
 
 The conformance suite ([provider-protocol.md](provider-protocol.md)) runs `hold`, `release` and `report` in process
 against an in-memory core and a fake target: the plan is held for a person (nothing applied), released once they clear

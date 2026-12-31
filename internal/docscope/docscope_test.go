@@ -50,7 +50,7 @@ const base = "deploy:\n  environments:\n    - {name: dev, tier: ground}\n    - {
 
 func rulesOf(t *testing.T, c *Config, before, content string) []string {
 	t.Helper()
-	ps, err := c.Problems(file(before, content))
+	ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(before, content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAProposeFieldOnANewEnvironmentIsRefusedHereWithItsOwnRule(t *testing.T)
 	if strings.Join(got, ";") != "GP-SCOPE-004 /deploy/environments/staging/cluster" {
 		t.Fatalf("%v", got)
 	}
-	ps, _ := c.Problems(file(base, head))
+	ps, _ := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(base, head))
 	if !strings.Contains(ps[0].Message, "a propose field, which needs a person to merge") || ps[0].Hint != proposeFinding.Hint {
 		t.Fatalf("%+v", ps[0])
 	}
@@ -175,7 +175,7 @@ func TestAFileWithoutBeforeIsRefusedWhole(t *testing.T) {
 			m.Set("before", nil)
 		}
 		m.Set("content", "build: {a: 1}\n")
-		ps, err := c.Problems([]any{m})
+		ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), []any{m})
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || !strings.Contains(ps[0].Message, "no `before` was sent") {
 			t.Errorf("%s: %+v %v", name, ps, err)
 		}
@@ -212,7 +212,7 @@ func TestAFileWithAnOperationIsRefusedWhole(t *testing.T) {
 	for _, op := range []any{"merge-patch", "create", nil} {
 		files := file("build: {a: 1}\n", "build: {a: 2}\n")
 		files[0].(*pycompat.Map).Set("op", op)
-		ps, err := c.Problems(files)
+		ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), files)
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || ps[0].Message != "cicd.yaml: `op` is not supported: send the file's whole new content" {
 			t.Errorf("op %v: %+v %v", op, ps, err)
 		}
@@ -230,19 +230,35 @@ func TestTheTextOfTheFindingsIsBounded(t *testing.T) {
 		}
 		return s
 	}
-	if ps, err := c.Problems(file(doc("1", 2), doc("2", 2))); err != nil || len(ps) != 110 {
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(doc("1", 2), doc("2", 2))); err != nil || len(ps) != 110 {
 		t.Errorf("a short list: %d findings, %v", len(ps), err)
 	}
 	var ve *pyyaml.ValueError
-	if ps, err := c.Problems(file(doc("1", 5), doc("2", 5))); !errors.As(err, &ve) {
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file(doc("1", 5), doc("2", 5))); !errors.As(err, &ve) {
 		t.Errorf("a list that is too long: %d findings, %v", len(ps), err)
 	}
 	var many []any
 	for range 400 {
 		many = append(many, file(doc("1", 3), doc("2", 3))...)
 	}
-	if ps, err := c.Problems(many); !errors.As(err, &ve) {
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), many); !errors.As(err, &ve) {
 		t.Errorf("many entries for one file: %d findings, %v", len(ps), err)
+	}
+}
+
+// Every file of a call counts, also one that is refused before it is read.
+func TestTheFilesOfACallShareABudget(t *testing.T) {
+	c := config(t, rules, proposeFinding)
+	m := pycompat.NewMap(2)
+	m.Set("path", "cicd.yaml")
+	m.Set("content", "build: {a: 1}\n")
+	files := []any{m, m, m}
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(3), files); err != nil || len(ps) != 3 {
+		t.Errorf("within the budget: %d findings, %v", len(ps), err)
+	}
+	var ve *pyyaml.ValueError
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(2), files); !errors.As(err, &ve) {
+		t.Errorf("past the budget: %d findings, %v", len(ps), err)
 	}
 }
 
@@ -252,11 +268,11 @@ func TestAValueThatIsShownIsBounded(t *testing.T) {
 	text := func(n int) string {
 		return "v: &v " + strings.Repeat("x", 1000) + "\norder: [" + strings.Repeat("*v,", n) + "*v]\n"
 	}
-	if ps, err := c.Problems(file("order: b\n", text(10))); err != nil || len(ps) == 0 {
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file("order: b\n", text(10))); err != nil || len(ps) == 0 {
 		t.Errorf("a short value: %v, %v", ps, err)
 	}
 	var ve *pyyaml.ValueError
-	if ps, err := c.Problems(file("order: b\n", text(50000))); !errors.As(err, &ve) {
+	if ps, err := c.Problems(t.Context(), pyyaml.NewBudget(1_000_000), file("order: b\n", text(50000))); !errors.As(err, &ve) {
 		t.Errorf("a long value: %d findings, %v", len(ps), err)
 	}
 }

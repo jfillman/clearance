@@ -242,6 +242,37 @@ func TestTheOutcomeWaitsForTheFeed(t *testing.T) {
 	}
 }
 
+// The Application can get another destination while the outcome waits: the outcome still names the one its operation wrote to.
+func TestAWaitingOutcomeKeepsItsDestination(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	w.kube.protect("app-b", map[string]string{agent.LabelEnvironment: "prod"})
+	objs, dHash, cHash := keptRender(t, hex("c"))
+	w.kube.objs["app-a"] = objs
+	w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-a", t0, deploy("web", dHash), cmap("cfg", cHash))}
+	w.feeds.publish()
+	w.feeds.down = true
+	w.clock.add(11 * time.Second)
+	app := webApp(opFrom("Succeeded", t0, "abc123"))
+	if err := w.a.HandleApplication(bg, app); err == nil {
+		t.Fatal("the outcome did not wait for the feed")
+	}
+	app.DestNS = "app-b"
+	w.feeds.down = false
+	w.feeds.publish()
+	if err := w.a.HandleApplication(bg, app); err != nil {
+		t.Fatal(err)
+	}
+	got := w.core.of("deploy.outcome")
+	if len(got) != 1 {
+		t.Fatalf("%d outcomes, want one", len(got))
+	}
+	r := got[0].Record
+	if r.Destination["namespace"] != "app-a" || r.Target == nil || *r.Target != "app-a/web@abc123" || r.Change["id"] != ch1 {
+		t.Errorf("the outcome is of %v in %v, want %s in app-a", r.Change["id"], r.Destination["namespace"], ch1)
+	}
+}
+
 // The next operation takes the place of the one whose outcome waits for the feed. That outcome is posted first all the same, with what its own
 // operation applied: with the id when the feed can be read again, and without it once the next operation has ended.
 func TestTheWaitingOutcomeIsPostedWhenTheNextOperationBegins(t *testing.T) {

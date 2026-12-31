@@ -66,6 +66,8 @@ type doctorFixture struct {
 	core   *doctorStubCore
 	free   int64  // free bytes the fake volume reports (0: unknown)
 	memMax string // the container's cgroup memory.max ("": unreadable)
+	// canWrite is what the sidecar's user can write to (nil: nothing, as on a read-only mount)
+	canWrite func(string) bool
 }
 
 func newDoctorFixture(t *testing.T) *doctorFixture {
@@ -107,7 +109,8 @@ func TestDoctorNeedsAProductDomain(t *testing.T) {
 func (f *doctorFixture) run(t *testing.T) ([]Check, string, int) {
 	t.Helper()
 	env := DoctorEnv{
-		Get: func(k string) string { return f.env[k] },
+		CanWrite: func(p string) bool { return f.canWrite != nil && f.canWrite(p) },
+		Get:      func(k string) string { return f.env[k] },
 		LookPath: func(n string) (string, error) {
 			if f.tools[n] == "" {
 				return "", exec.ErrNotFound

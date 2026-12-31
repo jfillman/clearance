@@ -31,6 +31,7 @@ prints one line per check, `ok`, `warn` or `fail`, and a `fix:` for the last two
 |---|---|---|
 | `setting` | Every sidecar setting, with the same rules the plugin applies at start, **all problems at once**: `CLEARANCE_URL` present and an http(s) URL, the allow list's entries, the wait host alias and image, the durations, `CLEARANCE_CMP_NETNS`. The per-run `ARGOCD_APP_*` and `PARAM_*` variables are set by Argo CD for each render, so they are not required here (a set one is still checked). | any is missing or malformed |
 | `wait-image` | `CLEARANCE_WAIT_IMAGE` | (warns) unset: a held change gets no wait Job |
+| `wait-job` | `CLEARANCE_WAIT_SYNC_JOB`; when it is on, it names the agent chart version that a held change needs at least. The check cannot see which version runs. | (warns) `off`: a sync that runs no hooks does not wait for the approval |
 | `token` | the token file exists, is readable, non-empty, one token. Its content is never printed. | missing, unreadable, empty |
 | `token` (mode) | not world-readable | (warns) world-readable: a projected token is `0644` unless the volume's `defaultMode` says otherwise |
 | `core` | `GET /healthz` on `CLEARANCE_URL` | unreachable, or not a Clearance core |
@@ -40,7 +41,8 @@ prints one line per check, `ok`, `warn` or `fail`, and a `fix:` for the last two
 | `cache` | `CLEARANCE_CMP_CACHE_DIR` can be created and written: one probe file, removed | not writable (a read-only root with no `/tmp` volume) |
 | `chart-cache` | on or off, its bounds (bytes, entries), and the free space of the volume holding the cache dir | (warns) the volume has less free space than the byte bound |
 | `render-cache` | on or off, its TTL, and the cleared-tree cache TTL | never |
-| `git`, `helm`, `kustomize` | present on `PATH`, with their versions printed | missing |
+| `git`, `helm`, `kustomize` | present on `PATH`, with their paths and versions printed. With `CLEARANCE_CMP_TOOLS_DIR`, `helm` and `kustomize` are looked for in that directory only | missing; in the directory also: cannot be started, or a link that leads out of it |
+| `tools-dir` | only with [`CLEARANCE_CMP_TOOLS_DIR`](settings.md#helm-and-kustomize-from-argo-cd-optional): the Argo CD version in its `argocd-version` file is that of the running `argocd-cmp-server`, patch version included, and the sidecar's user cannot write to the directory or to either program | (warns) another version, or one of the two cannot be read; the directory or a program can be written: mount it read-only. A directory that holds the token file fails `setting` |
 | `netns` | the private network namespace: `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_NETNS=require`; otherwise `unavailable` warns |
 | `fs-sandbox` | the filesystem sandbox of the render steps (Landlock): `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_FS_SANDBOX=require`; otherwise `unavailable` warns |
 | `metrics` | off when `CLEARANCE_CMP_METRICS_DIR` is unset; otherwise the directory takes a probe file (removed) and a store already there reads. `CLEARANCE_CMP_METRICS_ADDR`, when set, is `host:port` | the directory is not writable; `CLEARANCE_CMP_METRICS_ADDR` is malformed or set without the directory. (warns) the store does not read (the next run starts it again) |
@@ -54,6 +56,7 @@ Sample, from a sidecar whose seccomp profile does not allow the namespace:
 
 ```text
 ok    settings       every sidecar setting is present and well formed (...)
+ok    wait-job       a held change has two wait Jobs (CLEARANCE_WAIT_SYNC_JOB is on): the clearance-argocd-agent chart must be version 0.81.0 or later, ...
 ok    token          /var/run/secrets/tokens/clearance is non-empty and readable (mode 0440); its content is never printed
 ok    core           https://clearance.example.test is reachable (GET /healthz)
 ok    core-auth      the core accepted the token (an authenticated read of a change that does not exist answered 404). ...

@@ -381,7 +381,7 @@ func (e *Env) ExceptionsResolve(ctx context.Context, args []string) int {
 			setIf(q, "app", app)
 			setIf(q, "since", st)
 			setIf(q, "until", until)
-			_, rows, err := fetchList(ctx, c, "/v1/exceptions", q, listFlags{limit: 200, all: true})
+			_, rows, err := fetchList(ctx, c, "/v1/exceptions", q, listFlags{limit: 200, all: true}, nil, "--until")
 			if err != nil {
 				return err
 			}

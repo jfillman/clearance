@@ -164,7 +164,8 @@ trustedKeys:
 
 # host:port of a separate plain http listener for the agent's own /metrics (docs/gate/argo-agent.md, "The agent's metrics"), for
 # example ":9103": how many keys are trusted, and what became of each read of the grant feed. Empty: off. The port must be a
-# number. Unauthenticated; it names no app and no person. Set, the container declares that port (metrics).
+# number. Unauthenticated; it names no app and no person. With optIn.enabled it also counts the Applications created in the
+# adoption form that are not adopted yet. Set, the container declares that port (metrics).
 metricsListen: ""
 
 grantInterval: 30s
@@ -242,9 +243,9 @@ gateRuleOptions:
 gate:
   enforce: false
 
-# The admission policy and its two bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
+# The admission policies and their bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
 # default): nothing renders, and an installer that renders the policy itself is unchanged. true: ValidatingAdmissionPolicy
-# and binding clearance-protected-writes, clearance-argocd-limits and clearance-grant-writer, named from productDomain (.<domain>
+# and binding clearance-protected-writes, clearance-argocd-limits, clearance-grant-writer and clearance-protected-namespace, named from productDomain (.<domain>
 # appended, with domainMigration.step 3 only; with the legacy domain the names as they are), for argocd.applicationControllerServiceAccount (required), argocd.additionalApplicationControllers and the agent's own service account; Warn
 # while gate.enforce is false, Deny when true. The wait Job's pins come from waitJob.* (empty waitJob.image: no exemption).
 # Apply the policy in a LATER Argo CD sync wave than grantExpiry's webhook (see grantExpiry.syncWaves): its Deny may only
@@ -252,7 +253,7 @@ gate:
 admission:
   enabled: false
   # The CREATE-only clock (I-44, option 2'): refuse a CREATE after the active grant's expiresAt. Verify it live on a
-  # dry-run create under a grant with a past expiresAt before turning it on.
+  # create under a grant with a past expiresAt before turning it on (not a dry run: that is let through).
   createClock: false
 
 grantExpiry:
@@ -321,7 +322,9 @@ ha:
 # duration of one unit (90s, 5m, 1h), below alerts.checkedAtStaleAfter.
 statusHeartbeat: ""
 # A PrometheusRule (and a PodMonitor for the grant-expiry pods, which export the grant times: a stalled agent cannot
-# report itself). Needs the Prometheus Operator's CRDs, grantExpiry.enabled and statusHeartbeat.
+# report itself). Needs the Prometheus Operator's CRDs, grantExpiry.enabled and statusHeartbeat. With metricsListen and
+# optIn.enabled also set, it adds a PodMonitor for the agent and ClearanceApplicationNotAdopted: an Application created in the
+# adoption form has not been adopted for 10 minutes. Remove your own monitor for the agent first, or each sample is taken twice.
 alerts:
   enabled: false
   # ClearanceGrantStatusStale: an active grant's status.checkedAt is older than this. One unit, above statusHeartbeat

@@ -1,8 +1,8 @@
 ---
-summary: "What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading."
+summary: "What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading."
 brief: >-
-  One section for each change in behaviour that an upgrader has to know about, from release 0.78.0 onward, in
-  release order. The notes for 0.69.1 to 0.77.0 are on two pages of their own, which the end of this page lists.
+  One section for each change in behaviour that an upgrader has to know about, from release 0.79.0 onward, in
+  release order. The notes for 0.69.1 to 0.78.0 are on three pages of their own, which the end of this page lists.
 audience: [operate]
 depth: 3
 component: install
@@ -10,8 +10,8 @@ component: install
 
 # Upgrading: notes for each release
 
-Upgrading from an older release? Read the notes in between first: [0.76.0 to 0.77.0](notes-0-76-to-0-77.md), and before that
-[0.69.1 to 0.75.0](notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
+Upgrading from an older release? Read the notes in between first: [0.78.0](notes-0-78.md), before that
+[0.76.0 to 0.77.0](notes-0-76-to-0-77.md), and before that [0.69.1 to 0.75.0](notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
 ## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
 
@@ -70,166 +70,66 @@ the policy did less than its name says. From 0.81.0 the chart does not render, a
 - A list that is too narrow cuts the pod off. After the upgrade, look at the pod's log for connections that time out.
 - An upgrade that is refused changes nothing: the release you have keeps running.
 
-## 0.78.0: the chart's database outlives the release
+## 0.81.0: a number given as text is used as written, or refused {#chart-number-forms}
 
-This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD
-prune and the deletion of the Argo CD Application leave the database in place
-([chart.md](../install/chart.md#removing-the-release-keeps-the-database)). Before, each of them deleted it with the evidence.
+This is for an install that gives one of the settings below as text, in quotes or with `--set-string`. A number without quotes works
+as before. Until now a text with a leading zero became another number, and nothing said so: `core.recordsInflight.max: "0100"` gave
+64, and `"08"` turned the bound off.
 
-- **Upgrade with `cnpg.enabled` unchanged.** An upgrade that also turns it off still deletes the database, because the new
-  chart then does not render it and cannot protect it. Turn it off, or uninstall, only after the upgrade, when this command
-  shows `helm.sh/resource-policy`:
+**Before you upgrade**, look at the values you set, and write the number you want without quotes and without a leading zero.
 
-    ```shell
-    kubectl -n clearance get cluster.postgresql.cnpg.io clearance-pg -o jsonpath='{.metadata.annotations}'
-    ```
+| Setting | Newly refused, as text | Write |
+| --- | --- | --- |
+| `core.recordsInflight.max` | a leading zero, more than 100000 | 0 to 100000; 0 turns the bound off |
+| `core.recordsRateLimit.burst` | more than 10000000 | 1 to 10000000 |
+| `extauthz.maxCallsInFlight` | a leading zero | 1 to 10000 |
 
-- **Under Argo CD the same holds for three volume claims**: the ledger's, the witness's and the Kubernetes observer's. Do not
-  turn one off in the sync that brings 0.78.0.
-- An uninstall now leaves the database behind. If you do not want it, delete it by name.
+In the `clearance-argocd-agent` chart, `alerts.checkedAtStaleAfter`, `statusHeartbeat` and `grantExpiry.maxCacheAge` are durations.
+There `010m` is now 10 minutes in the chart's checks and in its alert, as it always was in the agent; they used 8. A pair of values
+that passed the checks because of that can now be refused, such as a heartbeat of `010m` with a threshold of `9m`. A number of more
+than 9 digits is refused too.
 
-## 0.78.0: check your own policy bundle, kind packs and observer rules first {#check-your-own-rules-cel}
+An upgrade that is refused changes nothing: the message names the setting, and the release you have keeps running.
 
-This is for an install with CEL rules of its own. Without them there is nothing to do.
+## 0.81.0: a sign-in time that the provider does not send {#sign-in-time-setting}
 
-**If the new core refuses your policy bundle, the core stays down.** The chart stops the old pod before it starts the new one
-(`Recreate`), so nothing decides until you correct the bundle or roll the release back. An observer with a refused rule set
-does not start either, and records nothing meanwhile.
+This is for an install that sets `gate.freshAuthTier2` or `gate.freshAuthTier3Breakglass`. Without a limit there is nothing to do.
 
-The new CEL library estimates the worst-case cost of some expressions higher, and a rule whose estimate is over the limit is
-refused at the start. The limits are the same as before: 100,000 for a decision rule, and `cost_limit` (default 10,000) for an
-observer rule. In the rules that ship with Clearance the largest rise was from 451 to 515.
+This release changes no answer until you set `gate.freshAuthTokenTime`. **A later release before 1.0 refuses a person whose identity
+provider does not say when they signed in, unless you have set `accept`.** Find out now whether that is your install:
 
-Check with the new release before you upgrade:
+- the core's log has a warning that names `CLEARANCE_FRESH_AUTH_TOKEN_TIME` for each write that passed only on the token's own time;
+- the records of clears and break-glass say `"sign_in_source": "iat"` for the same writes.
 
-- **Policy bundle.** Start the new core on a workstation with your bundle files (readable by every user). It keeps everything in memory and needs no
-  database:
+If you see one of them, make the provider send `auth_time`, or set `accept`
+([which providers send it](../core/tokens.md#sign-in-time-not-sent)).
 
-  ```
-  docker run --rm -v "$PWD/bundle.json:/bundle.json:ro" \
-    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_BUNDLES=/bundle.json \
-    ghcr.io/jfillman/clearance:vX.Y.Z core --memory
-  ```
+**Do not set `refuse` only because you see neither.** With `refuse` and a provider that sends no `auth_time`, nobody can clear a change
+that a limit applies to with their own token, and with `gate.freshAuthTier3Breakglass` set nobody can open or close break-glass that way:
+the emergency way is closed too. First [check with a real sign-in](../core/tokens.md#sign-in-time-check) that the record says `"sign_in_source": "auth_time"`.
 
-  The bundle is accepted when the log says `clearance core serving` and lists its name under `bundles`; stop it with Ctrl-C.
-  `policy bundle loaded` comes earlier and is not enough: the rules are checked after it. A refusal ends the program with the
-  rule and its cost:
+**With `refuse`, upgrade the CLIs too.** An older one still says "sign in again" to a person whom a new sign-in does not help.
 
-  ```
-  core: core: loading the policy: decide: rule EX001: worst-case cost 120345 is over the limit 100000
-  ```
+**Rollback** is open: an older core ignores the setting and reads the records with the new field. An older chart refuses the value it
+does not know, so take it out first.
 
-  Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
-  `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
-  the rules are checked all the same.
-- **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
-  A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
-  is held for a person; it is never let through.
-- **Observer rules.** `clearance observe replay --rules <rules.yaml> <events.jsonl>` refuses a rule set the observer would refuse.
-  An empty events file is enough for that; recorded events also show what the rules decide.
+## 0.81.0: evidence packets count some changes differently {#packet-change-rows}
 
-To correct a rule that is over the limit, make it do less work: one pass over a list instead of one inside another.
+This is for anyone who compares packets over time or reads their files with a program. A packet now counts an apply as cleared only if the
+clearance stood when it was recorded. A change that was applied while it still waited, and then cleared and synced again, is now in
+`deploy-cleared-before-apply` as failed, with the seq of that first apply; before, it was counted as supported.
 
-## 0.78.0: the owner fallback comes before the outside group {#owner-fallback-wins}
-
-This is for an install that sets both `vocabulary.gateOwnerFallback` and `vocabulary.gateOutsideGroups`, and only for apps that
-have no owner in the change request or the directory. Until now such a change was owned by the first outside group, and the
-fallback was ignored. From 0.78.0 the fallback owns it.
-
-- **If the fallback group is empty, or your directory does not know it**, such a change cannot get its owner clear, and it stays
-  held.
-- **Before you upgrade**, check that the fallback group exists in your directory and has people in it: they give the owner clear
-  from now on. People who are only in the outside group can no longer give it; they still give the outside clear of a tier 3
-  change. To keep the old behaviour, remove `vocabulary.gateOwnerFallback`.
-- **A holding change** keeps its owner until it is registered again, and then takes the fallback group. A change that is already
-  decided keeps its owner and its decision.
-
-## 0.78.0: the charts refuse a name they do not know {#chart-refuses-unknown}
-
-This is for every install. Each chart now names every setting with its type and refuses the rest. Until now a name it did
-not know was ignored, so a misspelt setting did nothing. The upgrade stops before it changes anything.
-
-**Check before you upgrade.** Render the new chart with the values you have now:
-
-```shell
-helm template clearance oci://ghcr.io/jfillman/charts/clearance --version 0.78.0 -n clearance -f values.yaml > /dev/null
-```
-
-No output means the values are accepted. Do the same for each other Clearance chart you run, with its name and its
-values. Two settings of the clearance chart are gone in this release: `signing.kms` and
-`gate.requireVerifiedApplyPath`. Both were reserved for features that are not built. A values file that still holds them,
-even empty, prints:
-
-```text
-Error: values don't meet the specifications of the schema(s) in the following chart(s):
-clearance:
-- at '/signing': additional properties 'kms' not allowed
-- at '/gate': additional properties 'requireVerifiedApplyPath' not allowed
-```
-
-`at` is the map that holds the name, and `''` is the top level. Remove the name or correct its spelling. A value of the
-wrong type is refused the same way, for example a word where the chart wants true or false, or `"true"` in quotes.
-
-- **With Argo CD** the Application shows a `ComparisonError` that starts with `Failed to load target state:` and holds
-  Helm's message. An Application in that state is not synced automatically, and what runs now keeps running. To check first,
-  copy the Application's `valuesObject` into a file and render it with the command above, with `--set` for each entry of
-  `parameters`. An Application with `skipSchemaValidation: true` skips this check, and a misspelt name is ignored as before.
-- **`helm upgrade --reuse-values`** carries the old chart's defaults, which include `signing.kms` and
-  `gate.requireVerifiedApplyPath`, so it is refused. Use `--reset-then-reuse-values` (Helm 3.14 or later), or pass your values file.
-- **`global`** is shared between charts, so your own names under it are accepted.
-- **A chart that has this one as a dependency** passes its values under the dependency's key (`clearance:`, or its
-  alias). `enabled` is accepted there, for the `condition`. Any other name the chart does not have is refused.
-
-## 0.78.0: a core with the ledger on asks its witnesses at every start {#witnesses-at-start}
-
-Before its first write the core asks each witness whether the chain lacks records that it cosigned. If it does, the core
-refuses every write ([what it asks](../core/ledger.md#the-witnesses-are-asked-at-every-start)).
-
-- **If `ledger.state` in `/readyz` says `witness-rejected` or `stalled` now**, this can be you: for example, records
-  were lost in a restore, and the marker was cleared. Before you upgrade, run [`clearance restore
-  verify`](../cli/chain-and-support.md#clearance-restore-verify-beta) of the version you run now. If it reports a finding, it writes a
-  marker, so the next restart refuses writes on the old version too. Restore the records, or follow [When the records
-  are gone for good](../backup.md#when-the-records-are-gone-for-good) before the upgrade.
-- **For everybody else with the ledger on**, a start takes one more round trip to the witnesses, and up to 20 seconds if
-  one hangs. With the ledger off nothing changes.
-
-## 0.78.0: a running version keeps its clearance {#running-version-keeps-its-clearance}
-
-Up to 0.77.0 a change's token ended 7 days after it was cleared, although the application still ran that version. Its grant
-ended with it, so with the admission policy in `Deny` the namespace refused every matched write until the next release. From
-0.78.0 the version an application runs keeps its token until another one is applied
-([tokens.md](../core/tokens.md#nonce-replay-and-a-new-head)).
-
-- **There is nothing to do.** Shortly after the first start the core gives a token back to each running version that had
-  lost it this way. The Argo CD agent then writes the grant again.
-- **Before you set a cluster to `Deny`**, check the active grant of each protected namespace. `Deny` reads no other grant.
-  `<domain>` is your `productDomain`:
-
-    ```shell
-    kubectl get clearancegrants.<domain> -A -l '<domain>/active=true'
-    ```
-
-  Each protected namespace needs a line with `true` under `VALID`. A namespace that is not in the list has no active grant, and
-  an empty list means that no grant was found, not that all is well.
-
-  The line does not say which running versions the grant covers: `CLEARANCE` names one change, or `merged`. So check, in each
-  protected namespace, every application that deploys to it. Read the active grant with `-o yaml`. For each running object, the
-  hash in its `<domain>/rendered` annotation must be the one the grant lists for that object, in `spec.objects` or in one entry
-  of `spec.carried`. This is the same for a merged grant. `Deny` refuses Argo CD's writes to an object that is not listed with
-  its hash.
-
-  The core's log names the changes that got their token back, at most 100 in one line. There is no such line when none had lost it:
-
-    ```
-    "msg":"gate: running versions whose token had lapsed have it again","changes":["ch-…"]
-    ```
-
-- **Old exceptions.** While such a version had no grant, the Argo CD agent reported its objects as `deploy.exception` (`hash listed
-  by no grant`). Those records stay in the chain. They name no change, so they do not stop the core from giving the token back.
-- **A version first applied after its 7 days** gets no token. Release it again.
-- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new table
-  `clearance_last_applied`.
-- **Rollback** is open. On an older core the 7 days apply again.
+- **Lower numbers.** For the same window, a packet made after the upgrade can show fewer human-cleared rows (one per change, not one per
+  approval), fewer changes with a `clear_seq`, and fewer supported in `deploy-cleared-before-apply`. The records are the same: the packet now
+  reads a change as cleared only from the record that ended its wait, not before it, and only until its clearance ends. That assertion can go
+  from `met` to `met-with-exceptions`, `claimed-only` or `not-met`; its seqs name the records to look at. In an insurer statement, the count of
+  critical changes can go down for the same reason.
+- **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
+  `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
+  `exception` finds fewer rows; every exception still has its own row under Exceptions.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading.
+- **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
+  `approvers_statement` in the CSV, must allow words after it.
 
 ## 0.79.0: chart settings have new names {#setting-names}
 
@@ -535,7 +435,39 @@ or the pull secret for its image. Without such a hook there is nothing to do.
 `-1000000000`, so the hooks start only after it has ended. A Job that lacks one of the three waits until its deadline (by default a
 little over 24 hours), and the sync then fails.
 
+## 0.81.0: the Argo CD agent chart before the plugin {#agent-chart-before-plugin}
+
+This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook, and a ConfigMap that it reads
+([why](../gate/second-wait-job.md)). It holds `argocd app sync --strategy apply`, and self-heal in
+[one case](../gate/second-wait-job.md#held-at-a-synced-revision).
+
+1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
+2. **An AppProject that lists the kinds it allows** (`namespaceResourceWhitelist`) must allow `ConfigMap` and `Job`.
+3. **Then the plugin image, best while no change is held.** `clearance-cmp doctor` names the agent chart version that it needs. This holds for every
+   later change of the plugin or of its wait settings: a self-heal sync that waits meanwhile, and then retries, can apply without a wait. The
+   policy in Deny refuses that.
+4. **To roll back**, take the plugin back first, then the agent chart.
+
+**With the new plugin and an older agent chart:**
+
+- *The policy only warns, or is off:* the sync waits as it should, but the older agent reports the second Job and its ConfigMap as exceptions in the evidence.
+- *The policy is in Deny, or the grant-expiry webhook enforces:* an approved change does not sync. The sync fails with
+  `no .../rendered annotation on /ConfigMap/clearance-awaiting-approval-sync-...: it did not come from the Clearance plugin`. Upgrade the
+  agent chart, or set `CLEARANCE_WAIT_SYNC_JOB=off` on the plugin. Then hard-refresh the Application and sync it by hand.
+
+**A finished Job and its ConfigMap stay** in the namespace of each Application that had a held change. A quota on Jobs or ConfigMaps must have room for them.
+Each later change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job until a sync with pruning.
+
 ## Older releases
+
+The notes for 0.78.0 are on [a page of their own](notes-0-78.md):
+
+- [0.78.0: the chart's database outlives the release](notes-0-78.md#0780-the-charts-database-outlives-the-release){#0780-the-charts-database-outlives-the-release}
+- [0.78.0: check your own policy bundle, kind packs and observer rules first](notes-0-78.md#check-your-own-rules-cel){#check-your-own-rules-cel}
+- [0.78.0: the owner fallback comes before the outside group](notes-0-78.md#owner-fallback-wins){#owner-fallback-wins}
+- [0.78.0: the charts refuse a name they do not know](notes-0-78.md#chart-refuses-unknown){#chart-refuses-unknown}
+- [0.78.0: a core with the ledger on asks its witnesses at every start](notes-0-78.md#witnesses-at-start){#witnesses-at-start}
+- [0.78.0: a running version keeps its clearance](notes-0-78.md#running-version-keeps-its-clearance){#running-version-keeps-its-clearance}
 
 The notes for 0.76.0 to 0.77.0 are on [a page of their own](notes-0-76-to-0-77.md):
 

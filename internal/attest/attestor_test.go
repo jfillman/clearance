@@ -130,6 +130,10 @@ func TestANotAppliedOutcomeDoesNotHideALaterAppliedOne(t *testing.T) {
 	if err != nil || !res.Statement.Predicate.Outcome.Applied || res.Statement.Predicate.Outcome.Seq != got.OutcomeSeq {
 		t.Fatalf("%+v %v", res, err)
 	}
+	// The record is one that the core sealed, so its provider is {name, version}: the attestation has the name (#821).
+	if p := res.Statement.Predicate.Outcome.Provider; p != "argocd-agent" {
+		t.Errorf("the provider of the outcome is %q", p)
+	}
 }
 
 // notifyingStore calls hook once, on the first outcome record read: a Notify that lands while Drain is processing.

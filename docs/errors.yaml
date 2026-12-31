@@ -32,8 +32,8 @@ codes:
     component: gate
     where: HTTP 401, with max_age and age in the body
     meaning: "The person's sign-in is older than this action allows, or no sign-in time was sent."
-    cause: "A write by a person (clear, deny, break glass, resolution and the like) needs a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings."
-    fix: "Sign in again (clearance login), then repeat the action."
+    cause: "Clearing a tier 2 or tier 3 change and opening or closing break-glass can need a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings. With sign_in_time not-sent in the body, the identity provider does not say when the person signed in (no auth_time), and CLEARANCE_FRESH_AUTH_TOKEN_TIME is refuse."
+    fix: "Sign in again (clearance login --fresh, or clearance login where that is not set up), then repeat the action. If it is refused again, the identity provider may have reused your old sign-in: sign out there in your browser first. With sign_in_time not-sent a new sign-in does not help: the operator makes the provider send auth_time, or sets CLEARANCE_FRESH_AUTH_TOKEN_TIME to accept."
     source: internal/gate/fresh.go RuleAuthNotFresh; internal/gate/http.go
   - code: DG-AUTH-TIME
     component: gate
@@ -526,7 +526,7 @@ codes:
     where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>"
     meaning: "`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory)."
     cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
-    fix: "Check the image and the container's memory limit."
+    fix: "Check the image and the container's memory limit. With `CLEARANCE_CMP_TOOLS_DIR`, check that directory: the message names the file, and `doctor` checks both programs."
     source: providers/argocd/cmp/errors.go (CodeFaultTool) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-FAULT-WAIT-IMAGE
     component: install
@@ -675,6 +675,13 @@ codes:
     cause: "The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link; clear it again."
     source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
+  - code: CMP-REFUSED-NOT-ADOPTED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-NOT-ADOPTED: waiting for the Clearance agent to adopt this Application"
+    meaning: "The Application was created in the adoption form (`adopt: \"true\"`), and the Argo CD agent has not adopted it yet. Nothing is rendered until it has."
+    cause: "The agent has not run a pass since the Application was created, waits for the core to take the Application's app and environment as protected, does not run, is older than 0.81.0, or cannot adopt the Application as it stands. A refusal is never worked around, so the plugin never falls back."
+    fix: "Wait for the agent's next pass. If it stays, read the agent's status for the Application (`optin.json` in its state ConfigMap)."
+    source: providers/argocd/cmp/errors.go (CodeRefusedNotAdopted) and the error-code table in docs/install-argocd-plugin/troubleshooting.md
   - code: CMP-REFUSED-OUTAGE-HOLD
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"

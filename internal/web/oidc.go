@@ -142,7 +142,8 @@ type idClaims struct {
 
 // checkIDToken verifies the token and the checks only the relying party makes: the nonce, that it is for this
 // client when it names several audiences (azp), and, for a fresh login, that auth_time is within maxAge.
-func (p *idp) checkIDToken(ctx context.Context, token, clientID, upstreamAud, nonce string, maxAge time.Duration, now time.Time) (idClaims, error) {
+// A token without auth_time is judged by its iat, as the core does, unless tokenTime is refuse.
+func (p *idp) checkIDToken(ctx context.Context, token, clientID, upstreamAud, nonce string, maxAge time.Duration, tokenTime string, now time.Time) (idClaims, error) {
 	cl, err := authn.VerifyIDToken(ctx, token, p.d.Issuer, clientID, p.keys, authn.DefaultLeeway, func() time.Time { return now })
 	if err != nil {
 		return idClaims{}, err
@@ -179,15 +180,22 @@ func (p *idp) checkIDToken(ctx context.Context, token, clientID, upstreamAud, no
 	out.Iat = unixClaim(cl["iat"])
 	out.AuthTime = unixClaim(cl["auth_time"])
 	if maxAge > 0 {
-		if out.AuthTime.IsZero() {
-			return idClaims{}, errors.New("a fresh login was asked for but the token has no auth_time")
+		at := out.AuthTime
+		if at.IsZero() {
+			if tokenTime == tokenTimeRefuse {
+				return idClaims{}, errNoSignInTime
+			}
+			at = out.Iat
 		}
-		if now.Sub(out.AuthTime) > maxAge+authn.DefaultLeeway {
-			return idClaims{}, errors.New("the IdP did not reauthenticate the person (auth_time too old)")
+		if now.Sub(at) > maxAge+authn.DefaultLeeway {
+			return idClaims{}, errors.New("the IdP did not reauthenticate the person (the sign-in time is too old)")
 		}
 	}
 	return out, nil
 }
+
+// errNoSignInTime is a fresh login that cannot succeed at this IdP, however often the person signs in.
+var errNoSignInTime = errors.New("a fresh login was asked for but the token has no auth_time")
 
 func unixClaim(v any) time.Time {
 	n, ok := v.(json.Number)

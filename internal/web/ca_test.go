@@ -3,10 +3,12 @@ package web
 import (
 	"encoding/pem"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +75,60 @@ func TestCAFileIsReadFromTheEnvironment(t *testing.T) {
 	})
 	if err != nil || c.CAFile != "/etc/clearance-ca/ca.crt" {
 		t.Fatalf("%q %v", c.CAFile, err)
+	}
+}
+
+// CLEARANCE_OIDC_CA_FILE is for the calls to the IdP: with it the discovery document and the keys come from a server of a
+// private CA. The core's and the api's CA does not vouch for the IdP, nor the IdP's for them.
+func TestIssuerCAFileIsUsedForTheIdPOnly(t *testing.T) {
+	var idp *httptest.Server
+	idp = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"issuer":"`+idp.URL+`","authorization_endpoint":"`+idp.URL+`/a","token_endpoint":"`+idp.URL+`/t","jwks_uri":"`+idp.URL+`/k"}`)
+	}))
+	t.Cleanup(idp.Close)
+	ca := caFileOf(t, idp)
+	server := func(set func(*Config)) *Server {
+		cfg := Config{PublicURL: testPublic, Issuer: idp.URL, ClientID: "c", ClientSecretFile: "unused", APIURL: idp.URL, CoreURL: idp.URL}
+		set(&cfg)
+		s, err := New(cfg, slog.New(slog.DiscardHandler), Options{Secret: "s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := server(func(c *Config) { c.CAFile = ca }).idpFor(t.Context()); err == nil {
+		t.Error("the CA of the core and the api was trusted for the IdP")
+	}
+	s := server(func(c *Config) { c.IssuerCAFile = ca })
+	p, err := s.idpFor(t.Context())
+	if err != nil {
+		t.Fatalf("with the IdP's CA: %v", err)
+	}
+	if _, err := p.keys.Client.Get(p.d.JWKSURI); err != nil {
+		t.Errorf("the keys: %v", err)
+	}
+	if _, err := exchange(t.Context(), s.hc, p.d, "c", "s", "r", "code", "v"); err == nil || !strings.Contains(err.Error(), "returned no id_token") {
+		t.Errorf("the token endpoint: %v", err) // it answers, with no token
+	}
+	req, _ := http.NewRequest("GET", idp.URL, nil)
+	for _, to := range []string{"/api/read/", "/api/write/"} {
+		if _, err := s.proxies[to].rp.Transport.RoundTrip(req); err == nil {
+			t.Errorf("the IdP's CA was trusted for %s", to)
+		}
+	}
+}
+
+func TestAnIssuerCAFileThatIsNotACertificateRefusesToStart(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(p, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := FromEnv(func(k string) string { return map[string]string{"CLEARANCE_OIDC_CA_FILE": p}[k] })
+	if err != nil || c.IssuerCAFile != p {
+		t.Fatalf("%q %v", c.IssuerCAFile, err)
+	}
+	c.PublicURL, c.Issuer, c.ClientID, c.ClientSecretFile, c.APIURL, c.CoreURL = testPublic, "https://idp", "c", "unused", "https://a", "https://c"
+	if _, err := New(c, nil, Options{Secret: "s"}); err == nil || !strings.HasPrefix(err.Error(), "CLEARANCE_OIDC_CA_FILE") {
+		t.Errorf("%v", err)
 	}
 }

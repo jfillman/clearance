@@ -71,6 +71,9 @@ func New(cfg Config, log *slog.Logger, o Options) (*Server, error) {
 	if s.hc == nil {
 		s.hc = &http.Client{Timeout: 10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		if err := tlsutil.TrustCA(s.hc, cfg.IssuerCAFile); err != nil {
+			return nil, fmt.Errorf("CLEARANCE_OIDC_CA_FILE: %w", err)
+		}
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -95,7 +98,8 @@ func New(cfg Config, log *slog.Logger, o Options) (*Server, error) {
 	if cfg.GatewayURL != "" {
 		s.gateway, _ = url.Parse(cfg.GatewayURL)
 	}
-	// CLEARANCE_CA_FILE is for the calls to the api and the core only; the gateway and the IdP keep the system roots.
+	// CLEARANCE_CA_FILE is for the calls to the api and the core only. The IdP has CLEARANCE_OIDC_CA_FILE (above), and the gateway keeps
+	// the system roots.
 	caConf, err := tlsutil.ClientConfig(cfg.CAFile)
 	if err != nil {
 		return nil, fmt.Errorf("CLEARANCE_CA_FILE: %w", err)
@@ -384,7 +388,14 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	cl, err := p.checkIDToken(ctx, tok, s.cfg.ClientID, s.cfg.UpstreamAudience, fl.Nonce, fl.MaxAge, now)
+	cl, err := p.checkIDToken(ctx, tok, s.cfg.ClientID, s.cfg.UpstreamAudience, fl.Nonce, fl.MaxAge, s.cfg.FreshTokenTime, now)
+	if errors.Is(err, errNoSignInTime) {
+		s.log.Warn("sign-in refused", "why", "ID token: "+err.Error())
+		s.clearCookie(w, loginCookie, http.SameSiteLaxMode)
+		errorPageWithout(w, http.StatusUnauthorized, "This action needs a recent sign-in, and your identity provider does not say when you signed in. "+
+			"Signing in again does not help. Ask the operator of this Clearance.", fl.Return)
+		return
+	}
 	if err != nil {
 		fail(http.StatusUnauthorized, "ID token: "+err.Error())
 		return
@@ -433,6 +444,13 @@ func errorPage(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Clearance</title><p>%s</p><p><a href="/auth/login">Sign in again</a></p>`, html.EscapeString(msg))
+}
+
+// errorPageWithout is an error page for a refusal that a new sign-in does not change: it links back, not to the sign-in.
+func errorPageWithout(w http.ResponseWriter, status int, msg, back string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Clearance</title><p>%s</p><p><a href="%s">Back</a></p>`, html.EscapeString(msg), html.EscapeString(back))
 }
 
 // sessionInfo tells the page who is signed in and hands it the CSRF token. It never returns the ID token.

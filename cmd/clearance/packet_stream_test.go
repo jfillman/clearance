@@ -99,6 +99,15 @@ const pgStreamBatch = 1000
 
 func newPGStream(t *testing.T, n, filler int) *pgStream {
 	t.Helper()
+	return newPGStreamOf(t, n, func(i int) map[string]any {
+		return map[string]any{"ts": "2026-11-02T10:00:00Z", "tool": "session.open", "boundary": "runtime",
+			"session": fmt.Sprintf("s-%d", i), "result": strings.Repeat("x", filler)}
+	})
+}
+
+// newPGStreamOf is newPGStream with the records ev gives.
+func newPGStreamOf(t *testing.T, n int, ev func(i int) map[string]any) *pgStream {
+	t.Helper()
 	skey, vkey, err := note.GenerateKey(nil, "lab-log")
 	if err != nil {
 		t.Fatal(err)
@@ -114,8 +123,7 @@ func newPGStream(t *testing.T, n, filler int) *pgStream {
 	}
 	head := evidence.Start
 	for i := 0; i < n; i++ {
-		rec, _, err := evidence.Seal(head, map[string]any{"ts": "2026-11-02T10:00:00Z", "tool": "session.open", "boundary": "runtime",
-			"session": fmt.Sprintf("s-%d", i), "result": strings.Repeat("x", filler)}, evidence.Core("test"))
+		rec, _, err := evidence.Seal(head, ev(i), evidence.Core("test"))
 		if err != nil {
 			t.Fatal(err)
 		}

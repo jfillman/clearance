@@ -16,7 +16,7 @@ ids: [OS-13]
 
 # The group directory file
 
-Status: Built. The live check on a test cluster is pending.
+Status: Built. Run on a test cluster (OpenShift Local, 2026-12-23): a member of the owner group in the file cleared a tier 2 change.
 
 The file schema (`clearance.directory/v1`), the settings (`CLEARANCE_DIRECTORY_*`) and the chart values (`directory.*`) are public
 contract.

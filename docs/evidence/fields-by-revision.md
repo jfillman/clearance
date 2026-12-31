@@ -5,7 +5,7 @@ brief: >-
   operational class, the surface of a person's write, the caller of a decision, the audit.event, sync.stream.register,
   sync.accepted and sync.refused records, the kind of a change, serving models, foreign-profile fields, trace and
   business correlation, the CLI gate's outcome members, the apply path, the readback of a
-  change and the own change check of an approval.
+  change, the own change check of an approval and the source of a sign-in time.
 audience: [audit, author]
 depth: 3
 component: evidence
@@ -332,3 +332,18 @@ The packet's lines: [packet.md](../packet.md#what-the-readback-checked).
 One optional member of an entry in `approvals`, additive: `own_change_check` is `compared`, `not-comparable` or `no-person`. It
 says whether the approver's name could be compared with the people behind the change
 ([what each value says](../gate/people.md#own-change-check)). A record written before v0.79.0 does not have it.
+
+## Where a sign-in time came from (revision 19)
+
+One optional field, additive: `sign_in_source` on `deploy.clear`, `breakglass.open` and `breakglass.close`, when
+[a limit on the sign-in's age](../core/tokens.md#sign-in-time-not-sent) was checked for that write. The core writes it, so it is
+in `verified`.
+
+| Value | The time was |
+| --- | --- |
+| `auth_time` | the token's `auth_time`: the provider says when the person signed in |
+| `iat` | the time the token was made; the provider does not say when the person signed in |
+| `delegate` | forwarded by the delegate that named the person: its word, not proven |
+| `dev` | a token of `core --insecure-dev-auth` |
+
+A write without a limit, or by a delegate that is exempt from it, does not have the field.

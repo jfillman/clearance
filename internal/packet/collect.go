@@ -3,11 +3,13 @@ package packet
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	f_note "github.com/transparency-dev/formats/note"
@@ -89,6 +91,8 @@ type chain struct {
 	verdicts                     map[string][]int64 // by scope: the seqs of such records after hi, or before lo
 	waiting                      map[string][]int64 // by change: exceptions and revocations of the window with no later clearance yet
 	recleared                    map[int64]int64    // the exception or revocation -> the first clearance after it
+	state                        map[[16]byte]byte  // by change: its state so far, an index in rowStates
+	start                        map[string]string  // by change of the window: its state before the window's first record of it
 	opens                        map[string]bool    // the break-glass windows opened in the window, by id
 	closes                       map[string]breakglassClose
 	receipts                     []Receipt
@@ -141,7 +145,7 @@ func newChain(p Params) (*chain, error) {
 		kept: map[int64]span{}, asRead: map[int64]span{},
 		health: observe.NewAccumulator(observe.Window{From: p.From, To: p.To}, p.Now), feeds: map[string]*feed{}, scopes: map[string]bool{},
 		assessed: map[int64]int64{}, resolved: map[int64]int64{}, verified: map[int64]int64{}, verdicts: map[string][]int64{},
-		waiting: map[string][]int64{}, recleared: map[int64]int64{}, opens: map[string]bool{}, closes: map[string]breakglassClose{},
+		waiting: map[string][]int64{}, recleared: map[int64]int64{}, state: map[[16]byte]byte{}, start: map[string]string{}, opens: map[string]bool{}, closes: map[string]breakglassClose{},
 		receiptSeen: map[string]bool{}, extra: map[int64]bool{}}
 	for _, t := range []**tempFile{&c.lines, &c.aside, &c.early} {
 		f, err := newTempFile()
@@ -211,12 +215,12 @@ func (c *chain) spoken(scope string) bool {
 // take verifies the chain's next record and keeps what the packet may need of it.
 func (c *chain) take(r Record) error {
 	if err := c.v.Add(r); err != nil {
-		return fmt.Errorf("packet: the chain does not verify: %w", err)
+		return recordError{fmt.Errorf("packet: the chain does not verify: %w", err)}
 	}
 	seq := c.v.Checkpoint().Count - 1
 	h, err := hex.DecodeString(str(r, "hash"))
 	if err != nil || len(h) != 32 {
-		return fmt.Errorf("packet: record %d has no 32-byte hash", seq)
+		return recordError{fmt.Errorf("packet: record %d has no 32-byte hash", seq)}
 	}
 	c.hashes = append(c.hashes, h...)
 	tool, ts := str(r, "tool"), str(r, "ts")
@@ -225,7 +229,7 @@ func (c *chain) take(r Record) error {
 
 	raw, err := canon.Canonical(r)
 	if err != nil {
-		return fmt.Errorf("packet: record %d: %w", seq, err)
+		return recordError{fmt.Errorf("packet: record %d: %w", seq, err)}
 	}
 	var flags byte
 	if c.inWindow(ts) {
@@ -248,7 +252,7 @@ func (c *chain) take(r Record) error {
 		}
 		if c.spoken(sc) {
 			if err := c.health.Add(r); err != nil {
-				return fmt.Errorf("packet: %w", err)
+				return recordError{fmt.Errorf("packet: %w", err)}
 			}
 			if tool == evidence.KindHealth && ts < c.to {
 				c.healthRecord(r, seq, ts, raw)
@@ -256,6 +260,7 @@ func (c *chain) take(r Record) error {
 		}
 	}
 
+	c.states(r)
 	look := false
 	switch tool {
 	case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
@@ -265,7 +270,7 @@ func (c *chain) take(r Record) error {
 			c.verdict(r, seq, about)
 		}
 	case "deploy.clear":
-		if str(obj(r, "change"), "id") != "" {
+		if evidence.ClearEndedWait(r) && str(obj(r, "change"), "id") != "" {
 			key := changeKey(r)
 			for _, s := range c.waiting[key] {
 				c.recleared[s] = seq
@@ -336,6 +341,61 @@ func (c *chain) await(r Record, seq int64) {
 	c.waiting[key] = append(c.waiting[key], seq)
 }
 
+// states follows what the gate made of each change, from the chain's start, and keeps it for a change that the window names, as it was before
+// the first record that does: its row starts there.
+func (c *chain) states(r Record) {
+	id := str(obj(r, "change"), "id")
+	if id == "" || str(r, "boundary") != "deployment" || evidence.StandingOf(r) != evidence.ReportCounts {
+		return
+	}
+	h := sha256.Sum256([]byte(id))
+	k := [16]byte(h[:16]) // a chain can have very many changes, so an entry is small
+	was := c.state[k]
+	if _, seen := c.start[id]; !seen && c.inWindow(str(r, "ts")) {
+		c.start[id] = rowStates[was]
+	}
+	c.state[k] = byte(slices.Index(rowStates, stateAfter(orDefault(rowStates[was], gate.StateHolding), r)))
+}
+
+// rowStates are the words that stateAfter gives, "" for a change with no record yet.
+var rowStates = []string{"", gate.StateHolding, gate.StateCleared, gate.StateDenied, gate.StateExpired, "revoked", gate.StateException, gate.StateDegraded}
+
+// stateAfter is the state of a change's row after a record that is no outcome, as the gate has it: only a change that waits or is cleared
+// moves, and one that is applied, by an exception.
+func stateAfter(state string, r Record) string {
+	open := state == gate.StateHolding || state == gate.StateCleared
+	switch str(r, "tool") {
+	case "deploy.request":
+		if str(r, "decision") == "deny" {
+			return gate.StateDenied
+		}
+	case "deploy.clear":
+		if evidence.ClearEndedWait(r) {
+			return gate.StateCleared
+		}
+	case "deploy.deny":
+		return gate.StateDenied
+	case "deploy.expire":
+		if open { // a token that lapsed after the change was applied does not undo what the outcome says
+			return gate.StateExpired
+		}
+	case "deploy.revoke":
+		if open {
+			return "revoked"
+		}
+	case gate.KindException: // nothing landed after a refused attempt
+		landed := state == "applied" || state == "failed" || state == "rolled-back"
+		if (open || landed) && str(obj(r, "exception"), "kind") != gate.KindAttemptedRefused {
+			return gate.StateException
+		}
+	case gate.KindDegraded:
+		if state == gate.StateHolding && str(r, "decision") == "allow" {
+			return gate.StateDegraded
+		}
+	}
+	return state
+}
+
 // verdict notes an assessment, resolution or verification of a record of the window.
 func (c *chain) verdict(r Record, seq, about int64) {
 	switch str(r, "tool") {
@@ -390,7 +450,7 @@ func (c *chain) healthRecord(r Record, seq int64, ts string, raw []byte) {
 
 // settle decides what was left open until the whole chain was read.
 func (c *chain) settle() error {
-	c.waiting = nil
+	c.waiting, c.state = nil, nil
 	used := map[string]bool{} // the keys the receipts were signed with
 	for _, r := range c.receipts {
 		used[r.Recipient+"\x00"+r.KeyID] = true

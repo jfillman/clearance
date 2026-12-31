@@ -131,7 +131,8 @@ const (
 // compiled is one rule ready to run.
 type compiled struct {
 	Rule
-	prg cel.Program
+	prg  cel.Program
+	cost uint64 // the estimated worst case, at most MaxRuleCost
 }
 
 // bundle is the compiled policy: the core rules plus the loaded policy bundles, rules in order.
@@ -431,7 +432,7 @@ func compileBundle(core BundleData, opt Options) (*bundle, error) {
 		if err != nil {
 			return nil, fmt.Errorf("decide: rule %s: %w", r.ID, err)
 		}
-		b.rules = append(b.rules, compiled{Rule: r, prg: prg})
+		b.rules = append(b.rules, compiled{Rule: r, prg: prg, cost: est.Max})
 	}
 	b.name = strings.Join(names, "+")
 	sum := sha256.New()

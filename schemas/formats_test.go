@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/jfillman/clearance/internal/decide"
+	"github.com/jfillman/clearance/internal/decide/decidetest"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/schemas"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -348,141 +349,15 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 	}
 	// Rows ParsePolicyBundle itself must refuse (not a later stage): the source-shape checks.
 	parseRefuses := map[string]bool{"source without versions": true, "source pointer without a slash": true}
-	scope := `{"name":"d","file":"f.yaml","rules":%s,"whole_file":{"rule":"R","hint":"h"},"human":{"rule":"R","hint":"h"},"loosened":{"rule":"R","hint":"h"}%s}`
-	for _, c := range []struct {
-		name  string
-		edit  func(m map[string]any)
-		valid bool
-	}{
-		{"the example", func(m map[string]any) {}, true},
-		{"wrong apiVersion", func(m map[string]any) { m["apiVersion"] = "clearance.policy/v2" }, false},
-		{"name reserved", func(m map[string]any) { m["name"] = "clearance-core" }, false},
-		{"name upper case", func(m map[string]any) { m["name"] = "Example" }, false},
-		{"version empty", func(m map[string]any) { m["version"] = "" }, false},
-		{"unknown key", func(m map[string]any) { m["owner"] = "x" }, false},
-		{"unknown tool key", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["cost"] = 1 }, false},
-		{"tool tier 4", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["tier"] = 4 }, false},
-		{"tool target missing", func(m map[string]any) { delete(m["tools"].([]any)[0].(map[string]any), "target") }, false},
-		{"tool target unknown", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["target"] = "middle" }, false},
-		{"var type", func(m map[string]any) { m["vars"].([]any)[0].(map[string]any)["type"] = "string" }, false},
-		{"var name with a dot", func(m map[string]any) { m["vars"].([]any)[0].(map[string]any)["name"] = "a.b" }, false},
-		{"rule without a hint", func(m map[string]any) { delete(m["rules"].([]any)[0].(map[string]any), "hint") }, false},
-		{"source without versions", func(m map[string]any) {
-			m["sources"] = []any{map[string]any{"name": "s", "version_pointer": "/v", "compatible": []any{}}}
-		}, false},
-		{"source pointer without a slash", func(m map[string]any) {
-			m["sources"] = []any{map[string]any{"name": "s", "version_pointer": "v", "compatible": []any{1}}}
-		}, false},
-		{"document with inline rules", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"open"}]}`, ""))}
-		}, true},
-		{"document rules neither inline nor source", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{}`, ""))}
-		}, false},
-		{"document rules both", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"source":"s","inline":[]}`, ""))}
-		}, false},
-		{"document rule scope unknown", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"agent"}]}`, ""))}
-		}, false},
-		{"propose rule without the propose finding", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, ""))}
-		}, false},
-		{"propose rule with the propose finding", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, `,"propose":{"rule":"R","hint":"h"}`))}
-		}, true},
-		{"proposeOn on an open rule", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"open","proposeOn":["added"]}]}`, ""))}
-		}, false},
-		{"keyed with protected values and no protected_change", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":["flight"]}]`))}
-		}, false},
-		{"null description", func(m map[string]any) { m["description"] = nil }, true},
-		{"null tools", func(m map[string]any) { m["tools"] = nil }, true},
-		{"null pr_tools", func(m map[string]any) { m["pr_tools"] = nil }, true},
-		{"null profile_sections", func(m map[string]any) { m["profile_sections"] = nil }, true},
-		{"null sources", func(m map[string]any) { m["sources"] = nil }, true},
-		{"null vars", func(m map[string]any) { m["vars"] = nil; m["rules"] = nil }, true},
-		{"null arg_checks", func(m map[string]any) { m["arg_checks"] = nil }, true},
-		{"null documents", func(m map[string]any) { m["documents"] = nil }, true},
-		{"null app", func(m map[string]any) { m["app"] = nil }, true},
-		{"null rules", func(m map[string]any) { m["rules"] = nil }, true},
-		{"null apiVersion", func(m map[string]any) { m["apiVersion"] = nil }, false},
-		{"null name", func(m map[string]any) { m["name"] = nil }, false},
-		{"null version", func(m map[string]any) { m["version"] = nil }, false},
-		{"empty tool name", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["name"] = "" }, true},
-		{"null tool name", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["name"] = nil }, true},
-		{"null tool tier", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["tier"] = nil }, true},
-		{"null tool description", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["description"] = nil }, true},
-		{"null tool required_args", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["required_args"] = nil }, true},
-		{"null tool github_cost", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["github_cost"] = nil }, true},
-		{"null tool propose_only", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["propose_only"] = nil }, true},
-		{"null tool writes_files", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["writes_files"] = nil }, true},
-		{"null tool reads_repo", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["reads_repo"] = nil }, true},
-		{"null tool receipt", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["receipt"] = nil }, true},
-		{"null tool target", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["target"] = nil }, false},
-		{"null rule order", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["order"] = nil }, true},
-		{"null rule problems", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["problems"] = nil }, true},
-		{"null rule hint", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["hint"] = nil }, false},
-		{"null arg check checks", func(m map[string]any) {
-			m["arg_checks"] = []any{map[string]any{"when": "true", "checks": nil}}
-		}, true},
-		{"document with null inline", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":null}`, ""))}
-		}, true},
-		{"document with null propose and null invariants", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"propose":null,"keyed":null,"counted":null`))}
-		}, true},
-		{"document null propose with a propose rule", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, `,"propose":null`))}
-		}, false},
-		{"pointer rule with null why, proposeOn, order and default", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"open","why":null,"proposeOn":null,"order":null,"default":null}]}`, ""))}
-		}, true},
-		{"keyed with null protected and protected_change", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":null,"protected_change":null}]`))}
-		}, true},
-		{"keyed with null changed", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":null}]`))}
-		}, false},
-		{"keyed with protected and null protected_change", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":["x"],"protected_change":null}]`))}
-		}, false},
-		{"counted with null items, name and when", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","items":null,"counters":[{"name":null,"when":null,"fewer":{"message":"m"}}]}]`))}
-		}, true},
-		{"counted with null counters", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":null}]`))}
-		}, false},
-		{"propose finding empty with no propose rule", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"propose":{}`))}
-		}, true},
-		{"propose finding with an empty hint and a propose rule", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, `,"propose":{"rule":"R","hint":""}`))}
-		}, false},
-		{"counted condition with equals and a null is_not", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":1,"is_not":null}]}]}]`))}
-		}, true},
-		{"counted condition with is_not and a null equals", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":null,"is_not":2}]}]}]`))}
-		}, true},
-		{"counted condition with both operands null", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":null,"is_not":null}]}]}]`))}
-		}, false},
-		{"counted condition with neither operand", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"]}]}]}]`))}
-		}, false},
-		{"counted condition with both equals and is_not", func(m map[string]any) {
-			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":1,"is_not":2}]}]}]`))}
-		}, false},
-	} {
-		raw := doc(c.edit)
+	for _, c := range decidetest.ExampleEdits() {
+
+		raw := doc(c.Edit)
 		schemaErr := s.Validate(jsonValue(t, raw))
-		if (schemaErr == nil) != c.valid {
-			t.Errorf("%s: the schema says valid=%v (%v), want %v", c.name, schemaErr == nil, schemaErr, c.valid)
+		if (schemaErr == nil) != c.Valid {
+			t.Errorf("%s: the schema says valid=%v (%v), want %v", c.Name, schemaErr == nil, schemaErr, c.Valid)
 		}
-		if _, err := decide.ParsePolicyBundle(raw); parseRefuses[c.name] && err == nil {
-			t.Errorf("%s: ParsePolicyBundle accepted it", c.name)
+		if _, err := decide.ParsePolicyBundle(raw); parseRefuses[c.Name] && err == nil {
+			t.Errorf("%s: ParsePolicyBundle accepted it", c.Name)
 		}
 		// The loader's verdict: the strict decode and shape checks, then the engine's (tool tier and target, rule
 		// fields), with the CEL of the example compiled.
@@ -493,8 +368,8 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 				_, loadErr = decide.New(decide.Options{Bundles: []*decide.Bundle{b}})
 			}
 		}
-		if (loadErr == nil) != c.valid {
-			t.Errorf("%s: the loader says valid=%v (%v), want %v", c.name, loadErr == nil, loadErr, c.valid)
+		if (loadErr == nil) != c.Valid {
+			t.Errorf("%s: the loader says valid=%v (%v), want %v", c.Name, loadErr == nil, loadErr, c.Valid)
 		}
 	}
 }

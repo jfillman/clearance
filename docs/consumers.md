@@ -98,7 +98,7 @@ Three words. They say what a release will not change under you.
   `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
 - The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
 - The CLI commands and flags documented in [cli.md](cli.md), and `clearance packet` with the flags in
-  [packet.md](packet.md), except `--stream`, which is Beta (below).
+  [packet.md](packet.md), except `--stream` and `--reason-file`, which are Beta (below).
 - The group directory settings of the core and the api ([directory.md](directory.md#kinds-and-settings)):
   `CLEARANCE_DIRECTORY_KIND` (`backstage`, `file` or unset), `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`,
   `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE`, `CLEARANCE_DIRECTORY_FILE` and `CLEARANCE_DIRECTORY_POLL_SECONDS`, and the
@@ -128,6 +128,8 @@ Three words. They say what a release will not change under you.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
+- The command `clearance policy check` ([cli/commands.md](cli/commands.md#clearance-policy-check-beta), new in 0.81.0): its
+  flags, its exit codes (0 accepted, 1 refused or a source is missing, 2 usage) and its output.
 - A gate's trust in the clearance token (SDK-19, new in this release, off by default;
   [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
   `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
@@ -140,6 +142,11 @@ Three words. They say what a release will not change under you.
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
   this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
+- The adoption form of an Argo CD Application (new in 0.81.0;
+  [annotation-opt-in.md](gate/annotation-opt-in.md#a-new-application-held-from-its-first-version)): the plugin parameter `adopt`, the
+  plugin's error code `CMP-REFUSED-NOT-ADOPTED`, the agent's metric `clearance_agent_unadopted_applications{reason}`
+  (`waiting_for_core`, `blocked`) and the agent chart's alert `ClearanceApplicationNotAdopted`. The code keeps its meaning, like every
+  code of the plugin; the rest may change in a minor release with a CHANGELOG entry until it is promoted to Stable. The text of the agent's status is for people.
 - The `record-reader` role (new in this release; [clearance-api/record-reader.md](clearance-api/record-reader.md)):
   `CLEARANCE_API_RECORD_READERS`, the chart value `api.recordReaders` (Beta, unlike the chart values above) and the
   `id: <seq>` line a record stream begins with.
@@ -187,6 +194,8 @@ Three words. They say what a release will not change under you.
   from a start, with a reason that begins with `core start:`.
 - Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
   `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
+- `clearance packet --reason-file` and its codes (new in 0.81.0; [packet.md](packet.md#why-no-packet-was-made-in-one-word)). A
+  release can add a code: take one you do not know as `failed`.
 
 **Experimental**
 

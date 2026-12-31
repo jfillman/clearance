@@ -55,7 +55,7 @@ func init() {
 			return run(e, ctx, args)
 		}})
 	}
-	reg("login", "sign in to the people IdP (OIDC device code); the ID token goes to the OS keychain", (*personcli.Env).Login)
+	reg("login", "sign in to the people IdP (OIDC device code; --fresh: a new sign-in in the browser); the ID token goes to the OS keychain", (*personcli.Env).Login)
 	reg("logout", "remove the stored ID token from the keychain", (*personcli.Env).Logout)
 	reg("whoami", "who clearance-api takes you for: principal, roles, groups, apps, admin", (*personcli.Env).Whoami)
 	reg("inbox", "the holding changes you may clear now", (*personcli.Env).Awaiting)

@@ -13,6 +13,9 @@ import (
 	"fmt"
 	"slices"
 
+	f_log "github.com/transparency-dev/formats/log"
+	"golang.org/x/mod/sumdb/note"
+
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
@@ -252,6 +255,8 @@ type Report struct {
 	// theirs: the chain half of Verify, before any checkpoint is looked at.
 	ChainOK  bool
 	Problems []string
+	// Kinds has the kind of each of Problems, in the same order.
+	Kinds []ProblemKind
 	// Row is the stream's row as read at the start: the head the checks are bounded to. Newest is the sender's newest
 	// checkpoint held in full that verified, nil when there is none. Both mean nothing unless OK.
 	Row    store.SyncStream
@@ -261,8 +266,52 @@ type Report struct {
 // OK says whether every check passed.
 func (r Report) OK() bool { return len(r.Problems) == 0 }
 
-func (r *Report) problem(format string, a ...any) {
+// ProblemKind is what a problem comes from, for a caller that must not read the sentence.
+type ProblemKind int
+
+const (
+	// ProblemOther is every problem that is not one of the kinds below.
+	ProblemOther ProblemKind = iota
+	// ProblemKeyUnlisted is a checkpoint or attestation signed by no key that is registered now, so it was not checked, or a
+	// cached attested count that is right when those notes count.
+	ProblemKeyUnlisted
+)
+
+// OnlyKeysUnlisted says whether there are problems and each is a ProblemKeyUnlisted.
+func (r Report) OnlyKeysUnlisted() bool {
+	return len(r.Problems) > 0 && len(r.Kinds) == len(r.Problems) &&
+		!slices.ContainsFunc(r.Kinds, func(k ProblemKind) bool { return k != ProblemKeyUnlisted })
+}
+
+func (r *Report) problem(format string, a ...any) { r.problemOf(ProblemOther, format, a...) }
+
+func (r *Report) problemOf(k ProblemKind, format string, a ...any) {
 	r.Problems = append(r.Problems, fmt.Sprintf(format, a...))
+	r.Kinds = append(r.Kinds, k)
+}
+
+// unlistedNote reads a note of the stream's that syncverify.VerifyCheckpointNote refused. ok says that the one thing wrong
+// with it is its key: it is a checkpoint of the stream's origin, and no signature on it is by a registered key. What it
+// says is then as claimed, checked by nothing. syncverify has one code for every such failure, so this looks again.
+func unlistedNote(raw string, s store.SyncStream) (cp f_log.Checkpoint, ok bool) {
+	if len(raw) > syncverify.CeilingMaxNoteBytes {
+		return cp, false
+	}
+	var vs []note.Verifier
+	for _, k := range s.VKeys {
+		v, err := note.NewVerifier(k)
+		if err != nil || v.Name() != s.Origin {
+			return cp, false // the registration is wrong, not the note's key
+		}
+		vs = append(vs, v)
+	}
+	_, err := note.Open([]byte(raw), note.VerifierList(vs...))
+	var unverified *note.UnverifiedNoteError // a registered key's signature that is wrong is another error
+	if !errors.As(err, &unverified) {
+		return cp, false
+	}
+	_, err = cp.Unmarshal([]byte(unverified.Note.Text))
+	return cp, err == nil && cp.Origin == s.Origin
 }
 
 // Verify replays a stored stream from its anchor and checks everything the receiver stored, from the rows and the
@@ -423,11 +472,17 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 	vk := func(note string) (syncverify.Checkpoint, *syncverify.Failure) {
 		return syncverify.VerifyCheckpointNote([]byte(note), s.Origin, s.VKeys, syncverify.Limits{MaxNoteBytes: syncverify.CeilingMaxNoteBytes})
 	}
+	// claimed is the largest size of the notes whose key is not registered now: what they would add to rep.Attested.
+	var claimed int64
 	for _, c := range cps {
 		cp, f := vk(c.Note)
 		switch {
 		case f != nil:
-			rep.problem("checkpoint %d: %s", c.Size, f.Message)
+			kind := ProblemOther
+			if n, ok := unlistedNote(c.Note, s); ok && n.Size == uint64(c.Size) && hex.EncodeToString(n.Hash) == c.Root {
+				kind, claimed = ProblemKeyUnlisted, max(claimed, c.Size)
+			}
+			rep.problemOf(kind, "checkpoint %d: %s", c.Size, f.Message)
 		case cp.Size != c.Size || hex.EncodeToString(cp.Root) != c.Root:
 			rep.problem("checkpoint %d: the stored size or root is not the note's", c.Size)
 		case c.Size < s.AnchorCount || c.Size > at.Count:
@@ -444,7 +499,11 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 		proof, perr := syncverify.DecodeHashes(a.Proof)
 		switch {
 		case f != nil:
-			rep.problem("attestation %d: %s", a.N, f.Message)
+			kind := ProblemOther
+			if _, ok := unlistedNote(a.Note, s); ok {
+				kind, claimed = ProblemKeyUnlisted, max(claimed, a.N)
+			}
+			rep.problemOf(kind, "attestation %d: %s", a.N, f.Message)
 		case perr != nil:
 			rep.problem("attestation %d: %v", a.N, perr)
 		case a.N <= s.AnchorCount || a.N > at.Count:
@@ -456,7 +515,13 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 		}
 	}
 	if rep.Attested != s.AttestedCount {
-		rep.problem("the cached attested count is %d, the stored rows give %d", s.AttestedCount, rep.Attested)
+		// The count is as it should be when the unlisted notes make up the whole difference. Any other count is wrong whatever
+		// their keys are, and must not pass for a key problem.
+		kind := ProblemOther
+		if s.AttestedCount == max(rep.Attested, claimed) {
+			kind = ProblemKeyUnlisted
+		}
+		rep.problemOf(kind, "the cached attested count is %d, the stored rows give %d", s.AttestedCount, rep.Attested)
 	}
 	return rep, nil
 }

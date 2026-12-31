@@ -7,6 +7,31 @@
 # Argo CD version the guide lists as tested (the cmp-conformance job, .github/workflows/cmp.yaml,
 # tools/cmp-conformance.sh).
 repoServer:
+  # Copies helm and kustomize out of Argo CD's own image, so that the plugin renders with the versions of your Argo CD
+  # (docs/install-argocd-plugin/settings.md, "Helm and kustomize from Argo CD"). If the copy fails, the pod does not start.
+  initContainers:
+    - name: copy-argocd-tools
+      # The image that the repo-server runs. This is how the chart itself writes it, and the chart fills it in.
+      image: '{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}'
+      imagePullPolicy: '{{ default .Values.global.image.imagePullPolicy .Values.repoServer.image.imagePullPolicy }}'
+      command: [sh, -ec]
+      args:
+        - |
+          cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+          argocd version --client --short > /opt/argocd-tools/argocd-version
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        # The two programs are 70 to 80 MB. Set no ephemeral-storage limit: it would hold for the whole pod, caches included.
+        requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {name: argocd-tools, mountPath: /opt/argocd-tools}
   extraContainers:
     - name: clearance-cmp
       image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
@@ -31,6 +56,8 @@ repoServer:
         # The PreSync wait Job's image: needed the first time a change is held for people.
         - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
         - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        # Render with the helm and kustomize of your Argo CD, which copy-argocd-tools copies.
+        - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
         # Metrics (optional): each run records into the store the metrics container serves.
         - {name: CLEARANCE_CMP_METRICS_DIR, value: /var/run/clearance-cmp-metrics}
       resources:
@@ -44,6 +71,7 @@ repoServer:
         - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
         - {name: cmp-tmp, mountPath: /tmp}
         - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+        - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
         - {name: cmp-metrics, mountPath: /var/run/clearance-cmp-metrics}
     # Optional: serves the metrics store as Prometheus text on :9464 (/metrics). Leave it and the two metrics lines
     # above out to run without metrics.
@@ -71,6 +99,7 @@ repoServer:
         - {name: cmp-metrics, mountPath: /var/run/clearance-cmp-metrics, readOnly: true}
   volumes:
     - {name: cmp-tmp, emptyDir: {}}
+    - {name: argocd-tools, emptyDir: {}}
     - name: clearance-token
       projected:
         sources:

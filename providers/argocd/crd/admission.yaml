@@ -11,7 +11,7 @@
 # With no active grant a Deny binding refuses everything the controller writes there; a missing param is a binding
 # error, which Warn cannot soften, hence Allow while in Warn.
 #
-# Three policies:
+# Four policies:
 #   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
 #                               namespace labelled <legacy group>/protected=true only if the object carries
 #                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
@@ -20,6 +20,8 @@
 #   clearance-argocd-limits     no param: Argo CD's application-controller may not write a subresource, Endpoints or
 #                               EndpointSlices in a protected namespace, nor take the protected label off a namespace,
 #                               nor delete a namespace that carries it.
+#   clearance-protected-namespace  Argo CD's application-controller may change the protected Namespace itself only if the grant
+#                               lists it, as the first policy says for the objects in it.
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status; it and
 #                               the cluster's namespace and garbage-collector controllers alone delete one.
 #
@@ -65,6 +67,10 @@ spec:
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
         (!has(request.subResource) || request.subResource == '')
+    # A dry run stores nothing. Argo CD compares with one when it uses server-side diff, and a refusal there would leave the
+    # application Unknown while its change is held: no sync, and so no wait Job.
+    - name: not-a-dry-run
+      expression: "!has(request.dryRun) || request.dryRun != true"
   variables:
     - name: ann
       expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
@@ -81,6 +87,13 @@ spec:
     # it never sets one); hostAliases exactly the pinned one (none when the pin is empty); the one mount and the one projected
     # service-account token (audience 'clearance'), BOTH required: a Job with neither is not the CMP's and is not exempt. The waiter mounts a clearance token, so anything that could
     # redirect it is refused. Only the change id and the timeout vary.
+    # The same Job is admitted in a second form, for the syncs that run no hooks: no hook annotation of Argo CD or Helm, the sync wave
+    # -1000000000 and the name clearance-awaiting-approval-sync-<10 hex>. Everything it runs is held to the same list, but it does not name its
+    # change and tree itself: exactly those two arguments are $(CLEARANCE_WAIT_CHANGE) and $(CLEARANCE_WAIT_TREE), two more variables after the
+    # first two, each a configMapKeyRef (never optional) to one ConfigMap. The hook has literal values only; no mixture is exempt.
+    # That ConfigMap is exempt too (waitdata): no hook, the wave before the Job's, a name of the same form, and exactly the keys change and
+    # tree with what the hook's two arguments may be. Do not allow immutable: true. The kubelet stops watching an immutable ConfigMap and
+    # keeps its copy while a pod refers to it, so the next change's Job could start with the change before, which is cleared, and not wait.
     # The CMP's optional CA for an https core (I-43, docs/tls.md; cmp/job.go WaitCAVolume, CLEARANCE_WAIT_CA_CONFIGMAP) is
     # admitted too, and nothing else: a SECOND volume named clearance-ca that is exactly a ConfigMap volume of the pinned
     # ConfigMap (waitJob.caConfigMap: the name the plugin is given, e.g. a trust-manager Bundle's target) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
@@ -97,16 +110,38 @@ spec:
     # the single == of the pinned one.
     - name: waitjob
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    # The wait's label, on an install that pins a wait image. Both exempt objects need it.
+    - name: waitmarked
+      expression: >-
+        has(object.metadata.labels) && 'clearance.hangar.io/injected' in object.metadata.labels && object.metadata.labels['clearance.hangar.io/injected'] == 'wait' &&
+        'registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000' != ''
     - name: waitpod
       expression: >-
         has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
-        has(object.metadata.labels) && 'clearance.hangar.io/injected' in object.metadata.labels && object.metadata.labels['clearance.hangar.io/injected'] == 'wait' &&
-        'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
+        variables.waitmarked &&
+        ('argocd.argoproj.io/hook' in variables.ann ? variables.ann['argocd.argoproj.io/hook'] == 'PreSync' :
+          (!('helm.sh/hook' in variables.ann) &&
+           'argocd.argoproj.io/sync-wave' in variables.ann && variables.ann['argocd.argoproj.io/sync-wave'] == '-1000000000' &&
+           has(object.metadata.name) && object.metadata.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$'))) &&
         has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
         has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
         ? dyn(object.spec.template.spec) : dyn({})
     - name: waitctr
       expression: "has(variables.waitpod.containers) ? dyn(variables.waitpod.containers[0]) : dyn({})"
+    # Whether the Job is the form that is no hook, which reads its change and tree from the ConfigMap.
+    - name: waitreads
+      expression: "!('argocd.argoproj.io/hook' in variables.ann)"
+    - name: waitdata
+      expression: >-
+        has(object.apiVersion) && object.apiVersion == 'v1' && has(object.kind) && object.kind == 'ConfigMap' &&
+        variables.waitmarked &&
+        !('argocd.argoproj.io/hook' in variables.ann) && !('helm.sh/hook' in variables.ann) &&
+        'argocd.argoproj.io/sync-wave' in variables.ann && variables.ann['argocd.argoproj.io/sync-wave'] == '-1000000001' &&
+        has(object.metadata.name) && object.metadata.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+        has(object.data) && object.data.size() == 2 &&
+        'change' in object.data && object.data['change'].matches('^[A-Za-z0-9_.-]{1,80}$') &&
+        'tree' in object.data && object.data['tree'].matches('^[0-9a-f]{64}$') &&
+        !has(object.binaryData) && (!has(object.immutable) || object.immutable == false)
     - name: exempt
       expression: >-
         'registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000' != '' &&
@@ -140,21 +175,35 @@ spec:
         variables.waitctr.image in ['registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000', 'registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111'] &&
         has(variables.waitctr.args) && variables.waitctr.args.size() in [4, 18] &&
         variables.waitctr.args[0] == '--change' && variables.waitctr.args[2] == '--timeout' &&
-        variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$') && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
+        (variables.waitreads ? variables.waitctr.args[1] == '$(CLEARANCE_WAIT_CHANGE)' : variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$')) && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
         (variables.waitctr.args.size() == 4 ||
-         (variables.waitctr.args[4] == '--tree' && variables.waitctr.args[5].matches('^[0-9a-f]{64}$') &&
+         (variables.waitctr.args[4] == '--tree' && (variables.waitreads ? variables.waitctr.args[5] == '$(CLEARANCE_WAIT_TREE)' : variables.waitctr.args[5].matches('^[0-9a-f]{64}$')) &&
           variables.waitctr.args[6] == '--app' && variables.waitctr.args[7].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
           variables.waitctr.args[8] == '--env' && variables.waitctr.args[9].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
           variables.waitctr.args[10] == '--cluster' && variables.waitctr.args[11].matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') &&
           variables.waitctr.args[12] == '--repo' && variables.waitctr.args[13].matches('^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$') &&
           variables.waitctr.args[14] == '--issuer' && variables.waitctr.args[15].matches('^[A-Za-z0-9][A-Za-z0-9._~:/-]{0,199}$') &&
           variables.waitctr.args[16] == '--trusted-key-thumbprints' && variables.waitctr.args[17].matches('^[A-Za-z0-9_-]{43}(,[A-Za-z0-9_-]{43}){0,15}$'))) &&
-        has(variables.waitctr.env) && variables.waitctr.env.size() == 2 &&
-        variables.waitctr.env.all(e, e.all(k, k in ['name', 'value'])) &&
+        has(variables.waitctr.env) && variables.waitctr.env.size() == (variables.waitreads ? 4 : 2) &&
+        variables.waitctr.env.all(e, e.all(k, k in ['name', 'value']) || (variables.waitreads && e.all(k, k in ['name', 'valueFrom']))) &&
         variables.waitctr.env[0].name == 'CLEARANCE_URL' && has(variables.waitctr.env[0].value) &&
         variables.waitctr.env[0].value in ['http://clearance-core.invalid:8080', 'http://clearance-core-previous.invalid:8080'] &&
         variables.waitctr.env[1].name == 'CLEARANCE_TOKEN_FILE' && has(variables.waitctr.env[1].value) &&
         variables.waitctr.env[1].value == '/var/run/secrets/tokens/clearance' &&
+        (!variables.waitreads ||
+         (variables.waitctr.env[2].name == 'CLEARANCE_WAIT_CHANGE' && has(variables.waitctr.env[2].valueFrom) &&
+          variables.waitctr.env[2].valueFrom.all(k, k == 'configMapKeyRef') && has(variables.waitctr.env[2].valueFrom.configMapKeyRef) &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.all(k, k in ['name', 'key']) &&
+          has(variables.waitctr.env[2].valueFrom.configMapKeyRef.key) && variables.waitctr.env[2].valueFrom.configMapKeyRef.key == 'change' &&
+          has(variables.waitctr.env[2].valueFrom.configMapKeyRef.name) &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+          variables.waitctr.env[3].name == 'CLEARANCE_WAIT_TREE' && has(variables.waitctr.env[3].valueFrom) &&
+          variables.waitctr.env[3].valueFrom.all(k, k == 'configMapKeyRef') && has(variables.waitctr.env[3].valueFrom.configMapKeyRef) &&
+          variables.waitctr.env[3].valueFrom.configMapKeyRef.all(k, k in ['name', 'key']) &&
+          has(variables.waitctr.env[3].valueFrom.configMapKeyRef.key) && variables.waitctr.env[3].valueFrom.configMapKeyRef.key == 'tree' &&
+          has(variables.waitctr.env[3].valueFrom.configMapKeyRef.name) &&
+          variables.waitctr.env[3].valueFrom.configMapKeyRef.name.matches('^clearance-awaiting-approval-sync-[0-9a-f]{10}$') &&
+          variables.waitctr.env[2].valueFrom.configMapKeyRef.name == variables.waitctr.env[3].valueFrom.configMapKeyRef.name)) &&
         has(variables.waitctr.securityContext) &&
         variables.waitctr.securityContext.all(k, k in ['allowPrivilegeEscalation', 'readOnlyRootFilesystem', 'capabilities']) &&
         has(variables.waitctr.securityContext.allowPrivilegeEscalation) &&
@@ -207,6 +256,7 @@ spec:
             variables.waitpod.volumes[1].configMap.items[0].all(k, k in ['key', 'path']) &&
             has(variables.waitpod.volumes[1].configMap.items[0].key) && variables.waitpod.volumes[1].configMap.items[0].key == 'ca.crt' &&
             has(variables.waitpod.volumes[1].configMap.items[0].path) && variables.waitpod.volumes[1].configMap.items[0].path == 'ca.crt'))))
+        || variables.waitdata
     - name: key
       expression: >-
         (has(object.apiVersion) && object.apiVersion.contains('/') ? object.apiVersion.split('/')[0] : '') + '/' +
@@ -216,8 +266,8 @@ spec:
     # CREATE after the active grant's spec.expiresAt. On an UPDATE it is the original creation time and says nothing, so
     # an UPDATE is never checked here: the grant-expiry webhook is the clock for every operation (docs/gate.md). Stricter
     # than the webhook on purpose: it reads only the grant's own expiresAt, so it also refuses a CREATE a live carried
-    # entry would admit once the grant itself has expired. Verify it live (a dry-run create under a grant with a past
-    # expiresAt) before turning it on.
+    # entry would admit once the grant itself has expired. Verify it live (a create under a grant with a past
+    # expiresAt; not a dry run, which is let through) before turning it on.
     - name: createclock
       expression: "false"
   validations:
@@ -298,6 +348,8 @@ spec:
       expression: >-
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller'
+    - name: not-a-dry-run # as in clearance-protected-writes
+      expression: "!has(request.dryRun) || request.dryRun != true"
   # The namespace is read in variables, not in matchConditions: the API server gives match conditions no namespaceObject.
   variables:
     - name: label
@@ -378,3 +430,114 @@ metadata:
 spec:
   policyName: clearance-grant-writer
   validationActions: [Warn, Audit]   # [Deny, Audit] with the first binding
+---
+# An UPDATE of a protected Namespace itself. Argo CD applies an app's Namespace before anything else in it, the wait Job
+# included, so without this a Namespace change is live while its change is still held. clearance-protected-writes sees only
+# namespaced objects. This policy matches Argo CD's application controller only, and refuses the UPDATE when all of these hold:
+#   - the gate renders this Namespace: the old or the new object carries the rendered stamp. A Namespace that an app outside the
+#     gate owns, managedNamespaceMetadata and CreateNamespace=true carry none, and stay as they are;
+#   - something changes: a label, an annotation, a finalizer or an owner reference. The gate's stamps, Argo CD's tracking id and
+#     the last-applied configuration change with nearly every sync and do not count. The removal of the rendered stamp does:
+#     otherwise one update without content could take it off, and the next one would be outside this policy. The spec is not
+#     compared: the API server keeps the old one on this kind of write;
+#   - the namespace's active grant is not valid, or does not list the Namespace at its hash.
+# The grant is found by the binding's selector: for an UPDATE of a Namespace the API server looks for a namespaced param in that
+# Namespace. parameterNotFoundAction is Allow in Deny too: the API server looks for the param before it asks who writes, so Deny
+# would refuse everybody's change to a Namespace without an active grant, an administrator's too.
+# The binding's selector sees the new labels. An update that takes the protected label off is refused by clearance-argocd-limits.
+# While a product domain D is being introduced (steps 1 and 2), the plugin writes its stamps under D too, and D/tree changes with
+# nearly every sync. This file does not know D. An installer that keeps this policy through those steps adds D/rendered, D/tree,
+# D/grant and D/release to the variable `ignored` (docs/product-domain.md), or an unchanged Namespace needs the grant.
+# The sync wave is for an Argo CD that installs this file with the agent: the new agent, which lists the Namespace in a grant,
+# runs first.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clearance-protected-namespace
+  labels:
+    app.kubernetes.io/part-of: clearance
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: clearance.hangar.io/v1, kind: ClearanceGrant}
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {clearance.hangar.io/protected: "true"}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces]}
+  matchConditions:
+    - name: argocd-application-controller-main-resource
+      expression: >-
+        has(request.userInfo) && has(request.userInfo.username) &&
+        request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
+        (!has(request.subResource) || request.subResource == '')
+    # A dry run stores nothing. Argo CD compares with one when it uses server-side diff, and a refusal there would leave the
+    # application Unknown: no sync, and so no wait Job.
+    - name: not-a-dry-run
+      expression: "!has(request.dryRun) || request.dryRun != true"
+  variables:
+    - name: stamp
+      expression: "'clearance.hangar.io/rendered'"
+    # Never compared, beside the stamp itself.
+    - name: ignored
+      expression: "['clearance.hangar.io/tree', 'clearance.hangar.io/grant', 'clearance.hangar.io/release', 'argocd.argoproj.io/tracking-id', 'kubectl.kubernetes.io/last-applied-configuration']"
+    - name: ann
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: oldann
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: rendered
+      expression: "variables.stamp in variables.ann ? variables.ann[variables.stamp] : ''"
+    # Each comparison is a variable of its own, because the API server limits the cost of one expression. A key that is the same on
+    # both sides is the common case, so it is tested first.
+    - name: annset
+      expression: >-
+        !variables.ann.all(k, (k in variables.oldann && variables.oldann[k] == variables.ann[k]) ||
+          k == variables.stamp || k in variables.ignored)
+    - name: anngone
+      expression: "!variables.oldann.all(k, k in variables.ann || k in variables.ignored)"
+    - name: labels
+      expression: "(has(object.metadata.labels) ? object.metadata.labels : {}) != (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {})"
+    - name: owned
+      expression: >-
+        (has(object.metadata.finalizers) ? object.metadata.finalizers : []) !=
+          (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) ||
+        (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) !=
+          (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : [])
+    - name: checked
+      expression: >-
+        (variables.stamp in variables.ann || variables.stamp in variables.oldann) &&
+        (variables.labels || variables.owned || variables.annset || variables.anngone)
+    - name: key
+      expression: "'/Namespace/' + object.metadata.name"
+  validations:
+    - expression: "!variables.checked || variables.rendered != ''"
+      messageExpression: "'this change of namespace ' + object.metadata.name + ' takes the annotation ' + variables.stamp + ' off: it did not come from the Clearance plugin'"
+    - expression: "!variables.checked || (has(params.status) && has(params.status.valid) && params.status.valid)"
+      messageExpression: "'grant ' + params.metadata.name + ' is not valid (expired or unverified)'"
+    - expression: >-
+        !variables.checked ||
+        (has(params.spec.objects) && variables.key in params.spec.objects &&
+         has(params.spec.objects[variables.key].rendered) &&
+         params.spec.objects[variables.key].rendered == variables.rendered) ||
+        (has(params.spec.carried) &&
+         params.spec.carried.exists(c, has(c.objects) && variables.key in c.objects &&
+                                    has(c.objects[variables.key].rendered) &&
+                                    c.objects[variables.key].rendered == variables.rendered))
+      messageExpression: "'grant ' + params.metadata.name + ' does not list ' + variables.key + ' at ' + variables.rendered + ': this change of the namespace is not cleared'"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clearance-protected-namespace
+  labels:
+    app.kubernetes.io/part-of: clearance
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  policyName: clearance-protected-namespace
+  validationActions: [Warn, Audit]
+  paramRef:
+    selector:
+      matchLabels: {clearance.hangar.io/active: "true"}
+    parameterNotFoundAction: Allow

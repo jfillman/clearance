@@ -3,7 +3,7 @@ summary: "The person CLI: install, configure and sign in, the read and write com
 brief: >-
   The person commands in the clearance binary call the read API with your own ID token; writes (clear, deny, resolve,
   break-glass) go to the core with the same token. This page covers installing the command and its clr alias,
-  configuration, signing in, the command list, upgrade check, packet, kinds lint and gate test, trust-root build, the
+  configuration, signing in, the command list, upgrade check, packet, kinds lint and gate test, policy check, trust-root build, the
   CI steps register and gate hold, release, report and run, the exit codes, examples, the writes in detail and the
   server side.
 audience: [operate]
@@ -61,7 +61,21 @@ oidc_client_id: clearance
 ```
 
 Any other key (a `token`, a `client_secret`) is refused, so a secret pasted there fails loudly instead of being kept.
-URLs are `https`; plain `http` is accepted for `localhost` only, because a token must not cross a network in the clear.
+The CLI requires `https` for the clearance-api URL (`api_url`), core URL (`url`) and OIDC issuer. Plain `http` is
+accepted only when the host is `localhost`, `127.0.0.1` or `::1`, because a token must not cross a network in the
+clear. For an in-cluster service that serves plain HTTP, forward its service port to your machine and use the local
+URL (the chart's default service port is `8080`):
+
+```sh
+kubectl -n clearance port-forward svc/clearance-api 8081:8080
+```
+
+Then set `CLEARANCE_API_URL=http://localhost:8081` (or `api_url` in the config file). Replace `clearance` with the
+namespace where you installed the chart. CLI writes also call the core, so forward it in another terminal with
+`kubectl -n clearance port-forward svc/clearance-core 8082:8080` and set `CLEARANCE_URL=http://localhost:8082` (or
+`url` in the config file). Keep each port-forward running while using the CLI. If you expose either service outside
+the cluster, use an HTTPS Route or Ingress and configure the corresponding `https` URL instead.
+
 Redirects are never followed.
 
 ## Signing in
@@ -78,6 +92,30 @@ signed in as user:erin; the token is kept in the OS keychain and used until 2026
 ```
 
 The client is **public**: the CLI has no client secret and sends none.
+
+### A new sign-in: `login --fresh` (beta) {#login-fresh}
+
+The provider may still have your session, and then a plain `clearance login` gives you a new token with your old sign-in time.
+`clearance login --fresh` asks the provider to have you sign in again. Use it when an action needs
+[a recent sign-in](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4).
+
+```
+$ clearance login --fresh
+Sign in again in your browser. If none opens, open this address on this computer:
+https://login.example.com/authorize?client_id=clearance&...
+If the identity provider refuses the address: its operator must register http://127.0.0.1/callback for the client "clearance".
+Waiting for you to sign in...
+signed in as user:erin; the token is kept in the OS keychain and used until 2026-11-13T13:00:00Z (at most 1 hour)
+```
+
+- **It needs a browser on the same computer**, so it does not work over SSH. The CLI listens on `127.0.0.1`, on a free port, for the
+  one answer and for at most 5 minutes. It uses the authorization code flow with PKCE, not the device flow.
+- **The operator registers `http://127.0.0.1/callback`** as a redirect address of the CLI's client at the provider. The port is
+  another one each time, which [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) asks a provider to allow for this
+  address. Without it `--fresh` fails, and plain `clearance login` works as before.
+- **The provider must send `auth_time`** in the ID token. The CLI checks it before it keeps the token: when it is missing, or older than
+  this login, the command fails and the token you had stays.
+- Only Keycloak 26.8.4 has been tried. Dex sends no `auth_time` in the setup below, so `--fresh` does not work with it.
 
 ### Where the token lives and how it is used
 
@@ -108,7 +146,8 @@ With Dex, the IdP needs the `urn:ietf:params:oauth:grant-type:device_code` grant
 `clearance` (`public: true`, `redirectURIs: ["/dex/device/callback"]`), and 1 hour ID tokens with no refresh grant. Point
 the CLI at it: `CLEARANCE_OIDC_ISSUER=https://dex.example.com/dex`, `CLEARANCE_OIDC_CLIENT_ID=clearance`. The ID token's audience
 is the client id, which is what clearance-api's OIDC settings accept. For another IdP: enable the device authorization
-grant for a public client, allow the `openid` scope, and issue ID tokens of an hour or less. The CLI trusts your system's
+grant for a public client, allow the `openid` scope, and issue ID tokens of an hour or less. For `login --fresh`, also allow the
+authorization code flow for that client and register `http://127.0.0.1/callback` ([above](#login-fresh)). The CLI trusts your system's
 CA store for the IdP and the api; a private CA must be in it.
 
 ## Commands
@@ -119,7 +158,7 @@ arguments may be mixed (`changes show c-1 -o json`).
 
 | Command | What it reads |
 |---|---|
-| `login`, `logout`, `whoami` | sign-in (above); `whoami` is `GET /v1/whoami` |
+| `login [--fresh]`, `logout`, `whoami` | sign-in (above); `whoami` is `GET /v1/whoami` |
 | `inbox` | the holding changes you may clear now: `GET /v1/clearances?awaiting=me` |
 | `changes list [--app --env --state --tier --since --limit --all]` | `GET /v1/clearances` |
 | `changes show <id>` | one change: why this tier, what it needs and the approvals so far, what it binds to, the outcome, the attestation summary |
@@ -171,7 +210,8 @@ Makes an evidence packet from the chain, or with `--stream <id>` from a mirrored
 (`clearance packet (--dsn <dsn> [--stream <id>] | --file <jsonl>) --out <dir>`). The flags, the files and the notice
 about streams that are not included are on [the evidence packet](../packet.md). Exit 0: written; 1: no packet was written
 (a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
-error, including `--stream` with `--file`.
+error, including `--stream` with `--file`. With `--reason-file <path>` (Beta, new in 0.81.0), exit 1 also writes
+[one word that says why](../packet.md#why-no-packet-was-made-in-one-word) to that file.
 
 [`clearance verify`](../verify.md) of a `--stream` packet exits 2, not 0, when a carried record comes after the sender's
 last checkpoint.
@@ -193,6 +233,33 @@ pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage err
 to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For
 `manifest-tree` it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
+
+## `clearance policy check` (beta)
+
+**Beta**: checks your [policy bundles](../core/decisions-and-auth.md#policy-bundles) before an upgrade, on files, with no core,
+network or database. Use the command of the release you are going to: a core that refuses a bundle does not start.
+
+```
+clearance policy check [--source NAME=FILE]... [--without-sources] <bundle.json>...
+```
+
+Give all the bundles of the install together, in the order of `CLEARANCE_BUNDLES`: the core compiles them together. The command
+loads and compiles them with the core's own code and its limits. It reads no `CLEARANCE_*` variable, and no setting of the core
+changes whether a bundle is accepted.
+
+- `--source NAME=FILE` gives a local copy of a source that a bundle names in `sources`. Without it such a bundle is
+  refused.
+- `--without-sources` checks the rest, and prints `NOT CHECKED` for each source that was not given.
+
+```
+ok   example version 1 digest a50e958b... (policy-bundle.json)
+  rules         1, highest worst-case cost 3 of 100000 (rule EX001)
+```
+
+A rule whose worst-case cost is over the limit is refused, so the second line shows how near a bundle is to it. The variables and
+argument checks of a bundle have no such estimate: the core stops them while they run. A refusal prints `FAIL` and the core's own
+message. Exit codes: 0 the core would accept the bundles; 1 it would refuse them, or a source is missing; 2 wrong usage. With
+`--without-sources`, 0 means only that what was checked is accepted: in CI, give the sources.
 
 ## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
 
@@ -376,8 +443,13 @@ the count, state, cause, note and seqs. Then it asks `[y/N]`. Rules:
 
 **A stale sign-in.** A deployment can require a recent sign-in for tier 2 and tier 3 clears and for break-glass
 ([core.md](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)). The core answers `401` `DG-AUTH-NOT-FRESH`; the CLI exits 4
-with `sign in again (clearance login): your sign-in is 22m0s old; this action needs one at most 15m0s old`. The CLI
-holds the token for up to an hour, so run `clearance login` and repeat the command.
+with `sign in again (clearance login --fresh): your sign-in is 22m0s old; this action needs one at most 15m0s old`. The CLI
+holds the token for up to an hour, so sign in again ([`login --fresh`](#login-fresh)) and repeat the command. With a provider that sends no
+sign-in time (`auth_time`) it names plain `clearance login`.
+
+If you still have a session at the identity provider, it may reuse your old sign-in, and the core refuses the new token
+too. `clearance login` then says so in a note, and the refusal says it as well. Run `clearance login --fresh`. Where that is not set
+up, sign out at the provider in your browser and run `clearance login`. Then repeat the command.
 
 ```
 $ clearance changes clear c-7f3a --reason "diff reviewed, replicas only"

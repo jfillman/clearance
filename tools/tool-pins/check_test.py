@@ -64,6 +64,8 @@ class Advisories(unittest.TestCase):
     def test_fixed_only_in_a_later_major(self):
         self.assertIs(check.lacks_fix((3, 21, 3), "4.1.4", ">=4.0.0,<=4.1.3"), False)
         self.assertIs(check.lacks_fix((3, 21, 3), "4.1.4", "<=4.1.3"), True)
+        for affected in (">=4.0.0 or older with plugins", "<=3.21.3, >=4.0.0 <=4.1.3"):
+            self.assertIs(check.lacks_fix((3, 21, 3), "4.1.4", affected), None, affected)
         self.assertIs(check.lacks_fix((4, 1, 3), "4.1.4", ">=4.0.0,<=4.1.3"), True)
 
     def test_a_pin_older_than_the_fault(self):

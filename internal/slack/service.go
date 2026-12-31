@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	clearclient "github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
 // FileSecret reads a mounted secret file on each call; on a read error it returns "" (the call then fails as
@@ -43,7 +45,7 @@ func Build(cfg Config, st Store, log *slog.Logger) (*Service, error) {
 	streamHTTP := &http.Client{CheckRedirect: client.HTTP.CheckRedirect}
 	if cfg.CAFile != "" {
 		// Only these two clients, which call the core and the api, trust the extra CA. Slack's API, Sign in with Slack and the
-		// IdP are reached by other clients that keep the system roots.
+		// IdP are reached by other clients.
 		var err error
 		if client.HTTP, err = clearanceHTTP(cfg.CAFile, 20*time.Second); err != nil {
 			return nil, err
@@ -57,6 +59,9 @@ func Build(cfg Config, st Store, log *slog.Logger) (*Service, error) {
 	streamClient.HTTP = streamHTTP
 	notifier.StreamClear = &streamClient
 	link := NewLinkFlow(&cfg, st, log)
+	if err := tlsutil.TrustCA(link.IdPHTTP, cfg.IdPCAFile); err != nil {
+		return nil, fmt.Errorf("CLEARANCE_OIDC_CA_FILE: %w", err)
+	}
 	svc := &Service{Cfg: &cfg, Store: st, Slack: api, Clear: client, Link: link, Notifier: notifier, Log: log,
 		Dedupe: NewDedupe(cfg.ReplayWindow+time.Minute, 10000)}
 	link.OnLinked = func(ctx context.Context, l Link) {

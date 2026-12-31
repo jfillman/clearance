@@ -219,12 +219,12 @@ public issuer `https://idp.example.com/oidc/prod` (`CLEARANCE_FOREIGN_*`, princi
 ### G-ARGO-2: the grant and the admission policy (Built)
 
 Status: **Built** (manifests in [`providers/argocd/crd/`](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/), tested against a real
-kube-apiserver); **not yet applied** anywhere. The agent chart renders them behind `admission.enabled` (below); an
+kube-apiserver), and applied on test clusters, in Deny on OpenShift Local (2026-12-23). The agent chart renders them behind `admission.enabled` (below); an
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
 
 **The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
-`clearance-protected-writes`, `clearance-argocd-limits` and `clearance-grant-writer` and their three bindings when `admission.enabled` is true (default
+`clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` and `clearance-protected-namespace` and their bindings when `admission.enabled` is true (default
 false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
 (`<namespace>/<name>`, the controller whose writes to a protected namespace are held to the grant; required, the render fails naming it when
 missing; OpenShift GitOps' is typically `openshift-gitops/openshift-gitops-argocd-application-controller`), the cluster's other
@@ -257,6 +257,15 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   the grant to list the object's key at exactly that stamp. `auditAnnotations` carries `grant: <name>`. **One**
   binding, `paramRef` by selector `clearance.hangar.io/active=true` with no namespace: the grant is read from the
   object's own namespace, and the agent keeps exactly one active per namespace.
+- **A dry run is let through** by `clearance-protected-writes`, by `clearance-argocd-limits` and by the grant-expiry webhook
+  (the match condition `not-a-dry-run`). The API server stores nothing for a dry run. Argo CD compares with one when it uses
+  server-side diff, so a refusal there would leave an application `Unknown` while its change is held. Two things follow:
+    - A dry run as Argo CD's controller does not say whether the gate would admit the write: the answer is always yes. Ask with a real
+      write.
+    - With no active grant, a Deny binding refuses a dry run too, because the API server looks for the grant before it reads the
+      match conditions (below).
+
+  `clearance-grant-writer` judges a dry run like a write.
 - **`clearance-argocd-limits`** (no param, so it matches nobody but Argo CD's application controller and never touches
   the control plane) closes what the protected-writes policy cannot see. In a namespace labelled
   `clearance.hangar.io/protected=true` it refuses the controller's write to **any subresource** (`/scale` would change
@@ -298,6 +307,32 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   runs with `--use-service-account-credentials` (kubeadm's default), so each controller calls the API server as its own
   service account. A control plane that runs its controllers as `system:kube-controller-manager` instead is refused
   the delete in Deny, and a protected namespace with a grant in it then stays Terminating.
+- **`clearance-protected-namespace`** (`paramKind: ClearanceGrant`) covers the protected Namespace itself. Argo CD applies an
+  application's Namespace before anything else, the wait Job included, so the other policies and the wait come too late for it. The
+  policy refuses the gated controller's UPDATE of a protected Namespace when all of these hold:
+    - the gate renders the Namespace: the old or the new object carries the `rendered` stamp;
+    - a label, an annotation, a finalizer or an owner reference changes, or the `rendered` stamp is removed. The gate's own stamps, Argo CD's tracking
+      id and the last-applied configuration change with nearly every sync and do not count, so a held sync without a real change to
+      the Namespace still waits and then succeeds in one go;
+    - the namespace's active grant is not valid, or lists `/Namespace/<name>` at that hash neither in its objects nor in a carried tree.
+
+  A dry run is left alone, since it stores nothing: Argo CD compares with one when it uses server-side diff.
+
+  The agent puts the Namespace of every live change into the active grant of that namespace. A change that renders only the
+  Namespace is carried by the active grant of the others, at most 8 of them and the newest first; with no other change it has a grant of its own.
+
+  Its limits:
+    - **In Warn it only warns.** The change to the Namespace is live before the approval.
+    - **With no active grant it allows**, in Deny too (`parameterNotFoundAction: Allow`). The API server looks for the grant before it
+      asks who writes, so Deny would refuse everybody's change to such a Namespace, an administrator's too.
+    - **A new namespace is created with its labels before the approval**, because the wait Job runs in it. Nothing else of the
+      application does before then.
+    - **A Namespace without the stamp is not covered**: one that an application outside the gate owns, one from a second source without
+      the plugin, `managedNamespaceMetadata`, and `CreateNamespace=true` without a Namespace in Git. A Namespace that was taken out of
+      Git keeps its stamp. A later `managedNamespaceMetadata` is then refused, because Argo CD's write would take the stamp off. That sync
+      does not succeed by itself: Argo CD tries it again, as often as the Application's `retry` says, until an administrator removes the stamp.
+    - **The stamp is compared, not the content**, as for every other object.
+    - **Other cluster-scoped objects are in no grant**, and nothing here covers them.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`
   and `parameterNotFoundAction` `Allow` to `Deny`; the grant-writer binding follows `validationActions`.
 - **Found while testing: a Deny binding with no active grant refuses every matched write in the namespace, from any
@@ -314,7 +349,7 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   (Argo's `scale` and `status` writes, Endpoints and EndpointSlices, removal of the protected label and deletion of a Namespace that carries it refused; the
   controller-manager's Endpoints and EndpointSlice writes, an HPA's `scale`, a person's removal of the label or deletion of the
   Namespace, and Argo's deletion of a Namespace without the label admitted);
-  grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
+  a dry run of each refused write (let through, and nothing stored); grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
 - **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled
   `clearance.hangar.io/injected: wait`. The policy exempts only a Job that is **exactly what the CMP builds**

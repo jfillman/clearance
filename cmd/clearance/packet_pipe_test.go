@@ -36,7 +36,7 @@ func goldDumpBytes(t *testing.T, c *goldChain) []byte {
 }
 
 // goldPipeJob starts the command on a dump that comes through a pipe, with a TMPDIR of its own.
-func goldPipeJob(t *testing.T, out string) (cmd *exec.Cmd, w *os.File, tmp string, errs *bytes.Buffer) {
+func goldPipeJob(t *testing.T, out string, flags ...string) (cmd *exec.Cmd, w *os.File, tmp string, errs *bytes.Buffer) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/fd")
@@ -49,7 +49,7 @@ func goldPipeJob(t *testing.T, out string) (cmd *exec.Cmd, w *os.File, tmp strin
 	tmp = t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	cmd = exec.CommandContext(ctx, binPath, "packet", "--file", "/dev/fd/3", "--from", goldFrom, "--to", goldTo, "--out", out)
+	cmd = exec.CommandContext(ctx, binPath, append([]string{"packet", "--file", "/dev/fd/3", "--from", goldFrom, "--to", goldTo, "--out", out}, flags...)...)
 	cmd.ExtraFiles = []*os.File{r} // it is 3 in the child
 	cmd.Env = []string{"TMPDIR=" + tmp, "PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io"}
 	errs = &bytes.Buffer{}
@@ -94,14 +94,14 @@ func TestPacketReadsAPipe(t *testing.T) {
 	}
 }
 
-// A signal ends the job with exit 1 and nothing left, a hangup included.
+// A signal ends the job with exit 1, the reason "failed" and nothing left, a hangup included.
 func TestPacketCommandEndedByASignalLeavesNothing(t *testing.T) {
 	dump := goldDumpBytes(t, goldLong(1200))
 	half := bytes.LastIndexByte(dump[:len(dump)/2], '\n') + 1
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
-			parent := t.TempDir()
-			cmd, w, tmp, errs := goldPipeJob(t, filepath.Join(parent, "p"))
+			parent, reason := t.TempDir(), reasonFile(t)
+			cmd, w, tmp, errs := goldPipeJob(t, filepath.Join(parent, "p"), "--reason-file", reason)
 			// More than a pipe holds: once it is written the job is reading, so it takes signals.
 			if _, err := w.Write(dump[:half]); err != nil {
 				t.Fatal(err)
@@ -116,6 +116,7 @@ func TestPacketCommandEndedByASignalLeavesNothing(t *testing.T) {
 			if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(errs.String(), "context canceled") {
 				t.Errorf("exit %d: %s", code, errs)
 			}
+			wantReason(t, reason, "failed\n")
 			goldNothingLeft(t, tmp)
 			goldNothingLeft(t, parent)
 		})

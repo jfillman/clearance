@@ -25,14 +25,16 @@ parameter would not do, because parameters come from values a tenant writes.
 | `CLEARANCE_WAIT_IMAGE` | when a change can be held | none | The image of the injected PreSync wait Job (`clearance-wait`). Unset, a held change is refused with a message naming it. |
 | `CLEARANCE_WAIT_HOST_ALIAS` | no | none | `ip=host[,host]`: a `hostAlias` for the wait Job's pod, when the core's name does not resolve in the destination cluster. |
 | `CLEARANCE_POD_IDS` | no | `fixed` | The wait Job's user and group IDs, the same two values as the charts' `podSecurity.ids`. `fixed`: uid and gid 65532. `platform`: `runAsUser`, `runAsGroup` and `fsGroup` are omitted so the platform assigns them (OpenShift `restricted-v2`); every other hardening setting stays. Set it with the agent chart's `podSecurity.ids`: the admission policy and the agent's scan expect the same form. Any other value stops the plugin at start. |
+| `CLEARANCE_WAIT_SYNC_JOB` | no | `on` | `on` gives a held change [a second wait Job](../gate/second-wait-job.md) that is no hook, for the syncs that run no hooks, such as self-heal. It needs the `clearance-argocd-agent` chart 0.81.0 or later. `off` leaves only the PreSync Job, for an older agent chart: then only the admission policy in Deny stops such a sync. Hard-refresh the Applications after a change of the setting. Any other value stops the plugin at start. |
 | `CLEARANCE_WAIT_TIMEOUT` | no | `24h` | How long the wait Job waits for a person (a Go duration). |
 | `CLEARANCE_CMP_CACHE_DIR` | no | `/tmp/clearance-cmp-cache` | The root of all three caches: the cleared-tree files (`*.json`), `charts/` and `renders/`. Must be writable. See the sizing note below. |
-| `CLEARANCE_CMP_CACHE_TTL` | no | `2m` | How long a cleared, unchanged render is answered from the cache before the core is asked again. Never served past the clearance's own expiry. |
+| `CLEARANCE_CMP_CACHE_TTL` | no | `2m` | How long a cleared, unchanged render is answered from the cache before the core is asked again. Never served past the clearance's own expiry, or for the version that runs longer than that, past its token. |
 | `CLEARANCE_CMP_RENDER_CACHE_TTL` | no | `15m` | How long a rendered, stamped stream is reused without cloning or running helm and kustomize (the pre-render cache, under `renders/`). Never past the clearance's own expiry, and a hold or denial is never stored. `0` (or `0s`) turns it off. Chart mode only: the generic `sources` mode is not cached. |
 | `CLEARANCE_CMP_CHART_CACHE_MAX_BYTES` | no | `512Mi` (536870912) | Total size bound of the chart fetch cache (`charts/` under the cache dir). The entry used longest ago is evicted first. `0` turns the chart cache off. A single chart larger than the bound is used for that render and not kept. |
 | `CLEARANCE_CMP_CHART_CACHE_MAX_ENTRIES` | no | `32` | Number of charts kept. `0` turns the chart cache off. |
 | `CLEARANCE_CMP_CALL_TIMEOUT` | no | `20s` | How long one call to the core may take. A failure that is safe to repeat is retried once, after a jittered wait (125 to 250 ms). Both attempts must fit inside the plugin's time with the render (see `CLEARANCE_CMP_RENDER_TIMEOUT`), so an unreachable core is reported as an outage, and the outage policy's cache applies, not as a deadline. The whole `generate` has 80 s: Argo CD kills a plugin at 90 s (`ARGOCD_EXEC_TIMEOUT`). |
 | `CLEARANCE_CMP_FS_SANDBOX` | no | `try` | The filesystem sandbox of the render steps (Landlock). `try`: use it when the kernel has it, else render without it and warn once. `require`: refuse to render without it. `off`: never. Anything else stops the plugin at start. The summary line ends `fs-sandbox=on\|unavailable\|off`. With it on, a `CLEARANCE_TOKEN_FILE` under `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/proc`, `/sys`, `/dev` or `HOME` stops the plugin at start (those are readable by every step). |
+| `CLEARANCE_CMP_TOOLS_DIR` | no | none | An absolute path: the directory `helm` and `kustomize` come from, instead of the image's own, so that the plugin renders with the versions of your Argo CD. Beta. Unset, both are the image's. Set, both come from there **only**: when one is missing or cannot be started, the render fails with `CMP-FAULT-TOOL`. A path that is not absolute, or a directory that holds the token file, stops the plugin at start. See [Helm and kustomize from Argo CD](#helm-and-kustomize-from-argo-cd-optional). |
 | `CLEARANCE_CMP_RENDER_TIMEOUT` | no | `30s` | Wall time of the whole render phase: waiting for a slot, fetching the chart, helm, kustomize. The chart tag lookup before it has 5 s of its own (an optimisation: no answer in time means the render fetches). The lookup, this, 2 s for the plugin's own work after the render (hashing, the caches, the request), and two attempts of `CLEARANCE_CMP_CALL_TIMEOUT` with the wait between them must stay under 80 s, or the plugin stops at start: with the default 20 s call timeout, at most `32s`. The render's deadline keeps that time free; a render that would start with less left (after a slow pre-render confirmation) is not started and fails as `CMP-FAULT-TIMEOUT`. The 2 s is a margin, not a bound: whatever the work before it took, a call to the core still unanswered 250 ms before the run ends is treated as an outage, so the outage policy decides, never the run's deadline. |
 | `CLEARANCE_CMP_RENDER_MAX_CPU` | no | `30s` | CPU time of one step (`RLIMIT_CPU`). At least `1s`. |
 | `CLEARANCE_CMP_RENDER_MAX_MEMORY` | no | `512Mi` | Memory of one step: its data segment (`RLIMIT_DATA`), and `GOMEMLIMIT` at three quarters of it for helm and kustomize. At least `128Mi` (helm's Go runtime needs about 96 MiB to start). Bytes, or with `Ki`, `Mi`, `Gi`. |
@@ -67,7 +69,7 @@ read-only cache never fails a render (it clones for itself, as without the cache
 emptyDir that goes over its `sizeLimit` evicts the pod. `doctor` warns when the volume's free space is below the byte
 bound. The cache is lost when the pod is replaced (an emptyDir outlives a container restart, not the pod); nothing
 depends on it. With more than one repo-server replica each pod has its own cache and its own bounds
-([more than one repo-server](sidecar.md#more-than-one-repo-server-ha-optional)).
+([more than one repo-server](ha.md)).
 
 **The rule for settings (F8).** No setting is required without a safe default, or a preflight refusal that names it:
 0.52.0 added `CLEARANCE_CHART_REPOS` with neither, and every chart behind a sidecar upgraded without it was refused.
@@ -119,6 +121,55 @@ upgrade, put `CLEARANCE_CMP_CACHE_DIR` on a volume that outlives the pod, writab
 **Why off by default.** It changes what a failure looks like: an Application stays Synced on bytes the running plugin did
 not produce, so a broken plugin is visible only in the log line, the counter and `doctor`. Turn it on where Unknown apps
 cost more than that, and alert on `LAST-KNOWN-GOOD served`.
+
+### Helm and kustomize from Argo CD (optional)
+
+The plugin's image has one Helm and one kustomize. Argo CD ships its own, and two versions can render the same chart a
+little differently, so an Application can change in a small way on the day it becomes gated. What a person clears is what is
+applied either way. With `CLEARANCE_CMP_TOOLS_DIR` the plugin takes both programs from a directory that is filled from your
+Argo CD's image. The setting is **beta**: it can still change before 1.0.
+
+**The documented installs do this**, except the one for OpenShift GitOps: an init container copies the two programs into a
+volume of its own when the pod starts, and the sidecar mounts it read-only ([the sidecar](sidecar.md#the-sidecar)). Use it in
+every new install. Without the setting everything works as before, with the image's programs.
+
+**Not proven on OpenShift GitOps yet.** The programs of the upstream Argo CD 3.4.19, 3.5.13 and 3.6.7 run in the plugin's
+image. Those that OpenShift GitOps ships have not been tried: they can need libraries that the plugin's image does not have, and
+then every render fails with `CMP-FAULT-TOOL`.
+
+The directory holds:
+
+| File | What it is |
+|---|---|
+| `helm`, `kustomize` | The two programs, copied out of the image of the Argo CD that runs (`/usr/local/bin` in the upstream image), for the node's architecture, executable by the sidecar's user. A link is followed only when it stays inside the directory. |
+| `argocd-version` | One line of text, at most 256 bytes: the version of that Argo CD, as Argo CD prints it (`v3.5.13`, or `argocd: v3.5.13+1a2b3c4`). The first `x.y.z` in it counts, with `-rcN` when it has one. |
+
+Mount it **read-only** in the sidecar, and keep nothing else in it: every render step may read it, and a step that could write
+there could replace the program that the next one runs. It must not be `/var/run/argocd` (`var-files`), which the sidecar can
+write. The three files must be those of the Argo CD that runs. The init container copies them again whenever the pod is
+replaced, so with the Helm chart and the plain manifests an upgrade of Argo CD needs no extra step; with the Argo CD Operator
+you change the init container's image yourself. An upgrade can change renders:
+[Before you upgrade Argo CD](operating.md#before-you-upgrade-argo-cd).
+
+The setting covers every step that uses the two programs, `clearance-cmp parity` and `doctor`. `git` stays the image's. An
+Application cannot set it: what Argo CD passes on from an Application has the prefix `ARGOCD_ENV_` or `PARAM_`.
+
+| The directory | What happens |
+|---|---|
+| holds both programs | They are used, and never the image's own. |
+| does not exist, is a file, or lacks the program a step needs | That render fails: `CMP-FAULT-TOOL`, and the message names the file. |
+| has a program that may not be executed, is for another architecture, or is a link that leads out of the directory | The same. |
+| is not an absolute path, or holds the token file | The plugin stops at start: `CMP-FAULT-CONFIG`. |
+| has no `argocd-version`, or one of another Argo CD | Renders work; `doctor` warns. |
+| can be written by the sidecar's user, or one of the programs can | The same: mount it read-only. |
+| has an `argocd-version` that cannot be read or is over 256 bytes | Renders work, but none is answered from the pre-render cache; `doctor` warns. |
+
+With [last-known-good](#last-known-good-optional-off-by-default) on, `CMP-FAULT-TOOL` can be answered by the render last
+cleared for the same inputs, as every fault: those are bytes that were cleared, never a render by the image's own tool.
+
+The pre-render cache's key holds the text of `argocd-version` and the size and modification time of both programs, so a cached
+render is not used after one of them changed. Argo CD's own manifest cache knows nothing of them: after you turn the setting
+on, or change the programs, do a hard refresh of the Applications to see the effect at once.
 
 ### Render limits and the filesystem sandbox
 

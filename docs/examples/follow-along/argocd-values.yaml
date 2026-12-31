@@ -3,6 +3,28 @@
 dex: {enabled: false}
 notifications: {enabled: false}
 repoServer:
+  initContainers:
+    - name: copy-argocd-tools
+      # Argo CD's own image: the chart fills it in.
+      image: '{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}'
+      imagePullPolicy: '{{ default .Values.global.image.imagePullPolicy .Values.repoServer.image.imagePullPolicy }}'
+      command: [sh, -ec]
+      args:
+        - |
+          cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+          argocd version --client --short > /opt/argocd-tools/argocd-version
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {name: argocd-tools, mountPath: /opt/argocd-tools}
   extraContainers:
     - name: clearance-cmp
       image: ghcr.io/jfillman/clearance-cmp:vCLEARANCE_VERSION
@@ -23,6 +45,7 @@ repoServer:
         # The same image and address as waitJob in values/clearance-agent-values.yaml.
         - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait:vCLEARANCE_VERSION"}
         - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
       resources:
         requests: {cpu: 50m, memory: 128Mi}
         limits: {memory: 2560Mi}
@@ -31,8 +54,10 @@ repoServer:
         - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
         - {name: cmp-tmp, mountPath: /tmp}
         - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+        - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
   volumes:
     - {name: cmp-tmp, emptyDir: {}}
+    - {name: argocd-tools, emptyDir: {}}
     - name: clearance-token
       projected:
         sources:

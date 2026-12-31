@@ -33,7 +33,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is unexpired: the grant's own `objects[key]` (`spec.expiresAt`, and `objects[key].expiresAt` when the entry has one, as a merged grant's
   do), or a `carried[]` entry that lists the key at the hash (its `expiresAt`, and the object's own when set). An expired matching entry is
   never rescued by an unexpired entry that does not match. A missing or unreadable expiry counts as expired. As in the policy, every active
-  grant of the namespace must pass, and with none the write is refused. The gate's own PreSync wait Job is exempt exactly as in the policy
+  grant of the namespace must pass, and with none the write is refused. The gate's own wait Jobs are exempt exactly as in the policy
   (the same field allowlist, the pinned URL or the previous one, with or without the CA volume). It reads no `status`: `status.valid` stays
   the policy's check.
 - **Audit first.** `grantExpiry.enforce: false` (the default once enabled) always allows. A write enforce would refuse gets a warning, and when
@@ -54,8 +54,8 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   `providers/argocd/crd/admission.yaml` (the installer renders `true`). On a CREATE the API server stamps `metadata.creationTimestamp` with its
   own clock before admission runs, overwriting what the client sent, so the policy can refuse a CREATE after the grant's `spec.expiresAt`. It
   says nothing on an UPDATE, and every Argo CD re-sync is an UPDATE, so it is defence in depth, not the fix. It is stricter than the webhook:
-  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); verify it live with a dry-run create
-  under a grant whose `expiresAt` has passed before it is turned on.
+  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); verify it live with a create
+  under a grant whose `expiresAt` has passed before it is turned on (not a dry run, which is let through).
 
 **Guardrails.**
 
@@ -65,7 +65,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
-  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, and not the resources
+  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, no dry run, and not the resources
   the policy excludes (`clearancegrants`, core `events` and `endpoints`, `events.k8s.io` events, `endpointslices`, `leases`), so the agent can
   bootstrap and the control plane keeps writing. A ValidatingWebhookConfiguration has no `excludeResourceRules`, hence the conditions. Every
   expression is `has()`-guarded (a CEL error in a match condition refuses under `Fail`); each guard and each exclusion has a test, in CEL and
@@ -90,7 +90,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
 change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
 write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
-After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
 audit would let an expired grant through after the policy went to Deny. The order:
@@ -128,7 +128,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `waitJob.statusURL` | empty | The base URL `clearance-wait` reads `/readyz` from: the core's `<core name>-status` Service, `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster. When set, the wait Job may carry `CLEARANCE_STATUS_URL` with exactly this value, in the policy's exemption, the agent's exception scan and the webhook (`--wait-status-url`); a Job with any other status URL is refused. Set the plugin's `CLEARANCE_STATUS_URL` to the same value. Empty: no pin; the policy and the Job are as before |
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
-| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
+| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat`. With `metricsListen` and `optIn.enabled` also `ClearanceApplicationNotAdopted` and a PodMonitor for the agent ([the adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version)); remove your own monitor for the agent first |
 | `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
 **Further Argo CD controllers (CF-46).** An unlisted Argo CD controller is neither gated nor limited. What listing one does:

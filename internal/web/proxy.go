@@ -30,6 +30,9 @@ const reauthHeader = "X-Clearance-Reauth"
 // freshRule is the rule the core answers with when a write needs a fresher login than the token shows.
 const freshRule = "DG-AUTH-NOT-FRESH"
 
+// signInNotSent is sign_in_time in that refusal when the token has no sign-in time that counts: a fresh login does not help.
+const signInNotSent = "not-sent"
+
 type ctxKey struct{}
 
 type proxy struct {
@@ -228,7 +231,10 @@ func (s *Server) modifyResponse(resp *http.Response) error {
 			io.Closer
 		}{io.MultiReader(bytes.NewReader(b), resp.Body), resp.Body}
 		if len(b) <= peek && c != nil {
-			if ma, ok := freshRefusal(b); ok {
+			if ma, notSent, ok := freshRefusal(b); ok && notSent {
+				// The page takes every 401 for "sign in", which does not help here: as a 403 it shows the reason.
+				resp.StatusCode, resp.Status = http.StatusForbidden, "403 Forbidden"
+			} else if ok {
 				if ma <= 0 || ma > maxFreshAge {
 					ma = c.freshMA
 				}
@@ -244,20 +250,23 @@ const maxFreshAge = 24 * time.Hour
 
 // freshRefusal reports whether body is the core's freshness refusal: HTTP 401 (the caller checks) with
 // {"error", "rule": "DG-AUTH-NOT-FRESH", "hint", "max_age": "<Go duration>", "age": "<Go duration>"} at the top level
-// (internal/gate ErrorBody). It returns max_age, or 0 when absent or unreadable.
-func freshRefusal(body []byte) (time.Duration, bool) {
+// (internal/gate ErrorBody). It returns max_age, or 0 when absent or unreadable, and whether the core says with
+// "sign_in_time": "not-sent" that the token has no sign-in time, so that a fresh login does not help.
+func freshRefusal(body []byte) (maxAge time.Duration, notSent, ok bool) {
 	var b struct {
-		Rule   string `json:"rule"`
-		MaxAge string `json:"max_age"`
+		Rule       string `json:"rule"`
+		MaxAge     string `json:"max_age"`
+		SignInTime string `json:"sign_in_time"`
 	}
 	if json.Unmarshal(body, &b) != nil || b.Rule != freshRule {
-		return 0, false
+		return 0, false, false
 	}
+	notSent = b.SignInTime == signInNotSent
 	d, err := time.ParseDuration(b.MaxAge)
 	if err != nil || d < time.Second || d > maxFreshAge {
-		return 0, true
+		return 0, notSent, true
 	}
-	return d, true
+	return d, notSent, true
 }
 
 // limitedBody errors once the answer is longer than the limit, so the connection is cut rather than truncated quietly.

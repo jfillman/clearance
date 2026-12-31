@@ -20,11 +20,27 @@
 # one shows its stable error code in its ComparisonError (a refusal, a plugin fault and a render error, each its own
 # class); `doctor` in the sidecar has no fail and no warn outside a named allow list; the metrics container serves /metrics with those runs counted.
 #
+# With the documented values the sidecar renders with the helm and kustomize of the Argo CD beside it. Three more checks belong to
+# that (tools/cmp-conformance-tools.sh says how, and which Applications are left out):
+#   - the two programs are the files of the repo-server's image, doctor names them, and a chart cannot write to them;
+#   - for each kind of source, what the plugin gives Argo CD is what Argo CD renders for the same source as an ordinary Application;
+#   - with NEXT_ARGOCD, the recipe of the docs shows before an upgrade which Application will render differently.
+#
 # Then the sidecar is given the double's signing key to trust (CLEARANCE_TRUSTED_KEY_THUMBPRINTS; docs/gate/trust-model.md), and
 # six more Applications show, with no admission policy installed, that a cleared answer syncs only with a token that key signed for
 # the rendered tree: one that has it; three that do not (no token, another key's, another tree's), which apply nothing; and
 # two held changes, whose real wait Job (providers/argocd/wait, built here) lets the sync go on after the change is cleared with the
 # trusted key's token, and fails it on another key's.
+#
+# The last parts hold changes at an unchanged gitops revision, still without a policy: the chart's branch moves, and a sync that runs no
+# hooks (self-heal, --strategy apply) must wait for the ordinary wait Job, also when the held change gets another tree or is superseded
+# meanwhile, and when the wait's own settings change. `heal-ssa` has server-side apply, and `heal-ssd` client-side apply
+# with the annotation ServerSideDiff=true: a server-side dry run then compares them, which refuses a Job with another pod template. Then the syncs that
+# docs/gate/second-wait-job.md says still do not wait, and the control: with CLEARANCE_WAIT_SYNC_JOB=off self-heal does not wait.
+#
+# Near the end the agent chart's admission policy is installed in Deny (AGENT_CHART: another copy of the chart, default this checkout's),
+# with this test in the agent's place, for one Application that Argo CD applies and compares on the server's side: while its change is held,
+# and after a denial, Argo CD must still compare it.
 #
 # Last, the real core and the real agent of this checkout take the double's place (built here, installed with their charts, the
 # admission policy in Deny), and two Applications show that a new change does not take the grant of the version that runs: one
@@ -32,7 +48,10 @@
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
-# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs).
+# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), TOOLS (argocd, the
+# default: the documented values as they are; image: without CLEARANCE_CMP_TOOLS_DIR and what belongs to it, so the plugin renders
+# with its image's own programs), NEXT_ARGOCD (an image tag of a newer Argo CD, for the recipe above; it needs sudo),
+# UNWAITED=no (leave out the syncs that still do not wait: the workflow tests them on one Argo CD version).
 set -uo pipefail
 
 image="${1:?usage: tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]}"
@@ -44,6 +63,12 @@ timeout="${TIMEOUT:-300}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tools/node-images.sh
 . "$root/tools/node-images.sh"
+# shellcheck source=tools/retry.sh
+. "$root/tools/retry.sh"
+# shellcheck source=tools/cmp-conformance-tools.sh
+. "$root/tools/cmp-conformance-tools.sh"
+tools="${TOOLS:-argocd}"
+next_argocd="${NEXT_ARGOCD:-}"
 git_id=(-c user.name=conformance -c user.email=conformance@example.test -c commit.gpgsign=false -c tag.gpgsign=false)
 double_image=clearance-cmp-double:conformance
 wait_image=registry.example.test/clearance-wait:conformance # built here and kind-loaded, never pulled
@@ -57,6 +82,10 @@ base_url="http://cmp-double.$ns_double.svc.cluster.local"
 gitops_url="$base_url/git/acme/gitops.git"
 charts_url="$base_url/git/platform/charts.git"
 unlisted_url="$base_url/git/other/charts.git"
+linked_url="$base_url/git/acme/linked.git"
+helm_url="$base_url/charts"
+domain=clearancehq.dev # CLEARANCE_PRODUCT_DOMAIN in the example
+case "$tools" in argocd | image) ;; *) echo "TOOLS is argocd or image, not $tools"; exit 2 ;; esac
 
 work="$(mktemp -d)"
 started=$SECONDS
@@ -89,11 +118,11 @@ collect() { # the cluster's state and every log, for the workflow's artifact
     kubectl -n "$ns_agent" logs deploy/clearance-argocd-agent > "$artifacts/agent.log" 2>&1
     kubectl get clearancegrants.clearancehq.dev -A -o yaml > "$artifacts/grants.yaml" 2>&1
   fi
-  kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
-  cp "$work/argocd-values.yaml" "$artifacts/" 2>/dev/null
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
+  cp "$work/argocd-values.yaml" "$work"/*.argo.yaml "$work"/*.plugin.yaml "$work"/recipe*.out "$artifacts/" 2>/dev/null
 }
 finish() {
-  echo "cmp-conformance: Argo CD chart $chart_version${want_argocd:+ ($want_argocd)}, $((SECONDS - started))s"
+  echo "cmp-conformance: Argo CD chart $chart_version${want_argocd:+ ($want_argocd)}, tools: $tools, $((SECONDS - started))s"
   if [ "$fail" = 0 ]; then
     echo "cmp-conformance: PASS"
   else
@@ -140,6 +169,17 @@ chart_files "$src/gitops/helm/app"
 write "$src/gitops/helm/app/values-ci.yaml" <<'Y'
 greeting: from-a-helm-source
 Y
+# Two objects, of which only the first differs from version to version.
+chart_files "$src/gitops/helm/pair"
+write "$src/gitops/helm/pair/templates/other.yaml" <<'Y'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-other
+data:
+  same: in-every-version
+Y
+for v in one two three; do echo "greeting: $v" | write "$src/gitops/helm/pair/values-$v.yaml"; done
 write "$src/gitops/kustomize/app/kustomization.yaml" <<'Y'
 namePrefix: kz-
 resources: [configmap.yaml]
@@ -214,8 +254,28 @@ greeting: one
 Y
 double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
+tools_fixtures "$src" "$double/repos" || die "cannot build the sources of the tools' cases"
 mkrepo "$src/charts" "$double/repos/platform/charts.git" v0.0.1 || die "cannot build the chart repository"
+# Another three versions of the chart, on branches: a branch that an Application follows can move to them.
+for v in two three four; do
+  { git -C "$src/charts" checkout -q -b "$v" main && echo "  version: $v" >> "$src/charts/charts/app/templates/configmap.yaml" &&
+    git -C "$src/charts" "${git_id[@]}" commit -q -a -m "$v" && git -C "$src/charts" push -q "$double/repos/platform/charts.git" "$v"; } || die "cannot build version $v of the chart"
+done
+# And one that is cleared and cannot be applied: the API server refuses the port. Its ConfigMap comes first and is applied.
+{ git -C "$src/charts" checkout -q -b broken main && echo "  version: broken" >> "$src/charts/charts/app/templates/configmap.yaml" &&
+  write "$src/charts/charts/app/templates/service.yaml" <<'Y' && git -C "$src/charts" add . &&
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-refused
+spec:
+  ports: [{port: 99999}]
+Y
+  git -C "$src/charts" "${git_id[@]}" commit -q -m broken && git -C "$src/charts" push -q "$double/repos/platform/charts.git" broken; } || die "cannot build the broken version of the chart"
+moving_apps="heal heal-ssa heal-ssd apply tree-moves superseded by-hand comes-back heal-flush heal-off" # late-hold starts later, without a hold
+for a in $moving_apps late-hold; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
+mkrepo "$src/linked" "$double/repos/acme/linked.git" || die "cannot build the linked chart's repository"
 head_one="$(git -C "$src/gitops" rev-parse HEAD)"
 git -C "$src/gitops" checkout -q -b next || die "cannot make the branch next"
 write "$src/gitops/cluster-a/waves.yaml" <<'Y'
@@ -244,17 +304,24 @@ spec:
   template:
     metadata: {labels: {app: cmp-double}}
     spec:
+      initContainers: # a copy that can be written: the chart's branches move during the test
+        - name: repos
+          image: $double_image
+          imagePullPolicy: Never
+          command: [cp, -R, /srv/git/., /git]
+          securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: git, mountPath: /git}]
       containers:
         - name: double
           image: $double_image
           imagePullPolicy: Never
-          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git,
-                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush"]
+          args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /git, -chart-root, /git/helm,
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush,compare,compare-first,late-hold,${moving_apps// /,}"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
-          volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes: [{name: tmp, emptyDir: {}}]
+          volumeMounts: [{name: tmp, mountPath: /tmp}, {name: git, mountPath: /git}]
+      volumes: [{name: tmp, emptyDir: {}}, {name: git, emptyDir: {}}]
 ---
 apiVersion: v1
 kind: Service
@@ -269,10 +336,10 @@ ok "the double is ready"
 # ---- Argo CD, with the documented values ----------------------------------------------------------------------------
 step "Argo CD (argo-cd chart $chart_version) with docs/examples/argo-cd-repo-server-values.yaml"
 # The example as it is, with its placeholders replaced: the images by the one under test, the core and the allow list
-# by the double's. Nothing else in it changes.
-python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url" "$wait_image" <<'PY' || die "cannot fill in the example values"
+# by the double's. Nothing else in it changes, but for TOOLS=image, which takes the tools directory out again.
+python3 - "$root/docs/examples/argo-cd-repo-server-values.yaml" "$work/argocd-values.yaml" "$image" "$base_url" "$charts_url,$helm_url,$linked_url" "$wait_image" "$tools" <<'PY' || die "cannot fill in the example values"
 import sys, yaml
-src, dst, image, core, charts, wait = sys.argv[1:]
+src, dst, image, core, charts, wait, tools = sys.argv[1:]
 v = yaml.safe_load(open(src))
 set_env = {"CLEARANCE_URL": core, "CLEARANCE_CHART_REPOS": charts,
            "CLEARANCE_WAIT_IMAGE": wait}
@@ -285,6 +352,13 @@ for c in v["repoServer"]["extraContainers"]:
         if e["name"] in set_env:
             e["value"] = set_env[e["name"]]
 assert names == ["clearance-cmp", "clearance-cmp-metrics"], names
+assert [c["name"] for c in v["repoServer"]["initContainers"]] == ["copy-argocd-tools"], "the example's init containers"
+if tools == "image":
+    del v["repoServer"]["initContainers"]
+    sidecar = v["repoServer"]["extraContainers"][0]
+    for entries, name in ((sidecar["env"], "CLEARANCE_CMP_TOOLS_DIR"), (sidecar["volumeMounts"], "argocd-tools"),
+                          (v["repoServer"]["volumes"], "argocd-tools")):
+        entries.remove(next(e for e in entries if e["name"] == name))
 out = yaml.safe_dump(v, sort_keys=False)
 assert "<" not in out and "example.test/platform" not in out, "a placeholder is left in the values"
 open(dst, "w").write(out)
@@ -302,7 +376,11 @@ chart_args=(argocd "$chart_tgz" -n "$ns_argo" -f "$work/argocd-values.yaml"
 # on the redis image) would otherwise leave a pod in ImagePullBackOff until helm's wait gives up. The pods then start
 # from the node's copy (the chart's pullPolicy is IfNotPresent). The image under test is not pulled: it is kind-loaded.
 node="$(kind get nodes --name "$cluster" | head -1)"
-images="$(helm template "${chart_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u | grep -vxF "$image")"
+helm template "${chart_args[@]}" > "$work/argocd.yaml" || die "the argo-cd chart does not render with the example values"
+if [ "$tools" = argocd ]; then
+  python3 "$root/tools/cmp-tools-check.py" "$work/argocd.yaml" || die "the example values do not give the sidecar Argo CD's tools"
+fi
+images="$(tr -d "\"'" < "$work/argocd.yaml" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$image")"
 [ -n "$images" ] || die "no image found in the argo-cd chart's render"
 # Bounded: every pull 180 s at most, and no new try after 6 minutes, so this, helm's 8 minutes and the Applications' TIMEOUT
 # fit in the job's 45 and leave time to collect the logs.
@@ -352,6 +430,13 @@ run_doctor "netns core-tls trusted-key"
 echo "$doctor" | grep -Eq '^warn +trusted-key' && ok "doctor warns that no trusted key is set" || bad "doctor does not warn that no trusted key is set"
 echo "$doctor" | grep -Eq '^ok +core-auth' && ok "doctor: the core accepted the projected token" || bad "doctor: core-auth is not ok"
 
+step "the helm and kustomize the sidecar renders with (TOOLS=$tools)"
+tools_come_from
+if [ "$tools" = argocd ]; then
+  step "a chart that writes into the tools directory"
+  tools_read_only
+fi
+
 # ---- the Applications -----------------------------------------------------------------------------------------------
 step "the Applications"
 app() { # NAME PARAMS_YAML [RETRIES]: an Application whose only source is the plugin, over the gitops repository
@@ -381,10 +466,10 @@ spec:
 $2
 Y
 }
-chart_params() { # CHART_REPO
+chart_params() { # CHART_REPO [REVISION]
   cat <<Y
         - {name: chartRepo, string: "$1"}
-        - {name: chartRevision, string: v0.0.1}
+        - {name: chartRevision, string: ${2:-v0.0.1}}
         - {name: chartPath, string: charts/app}
         - {name: valueFiles, string: "cluster-a/base.yaml,cluster-a/ci/values.yaml"}
 Y
@@ -392,17 +477,17 @@ Y
 sources() { # JSON
   printf "        - name: sources\n          string: '%s'\n" "$1"
 }
+linked=linked # its link leads to the tools directory
+[ "$tools" = argocd ] || linked=""
 {
-  app helm "$(sources '[{"repoURL":"'"$gitops_url"'","path":"helm/app","targetRevision":"main","helm":{"valueFiles":["values-ci.yaml"]}}]')"
-  app kustomize "$(sources '[{"repoURL":"'"$gitops_url"'","path":"kustomize/app","targetRevision":"main"}]')"
-  app directory "$(sources '[{"repoURL":"'"$gitops_url"'","path":"directory","targetRevision":"main"}]')"
+  for a in helm kustomize directory pull package build edit versions $linked; do app "$a" "$(sources "$(case_sources "$a")")"; done
   app chart "$(chart_params "$charts_url")"
   app denied "$(chart_params "$charts_url")"
   app fault "$(chart_params "$charts_url")"
   app unlisted "$(chart_params "$unlisted_url")"
 } > "$work/applications.yaml"
 kubectl apply -f "$work/applications.yaml" > /dev/null || die "cannot create the Applications"
-ok "7 Applications created"
+ok "$(grep -c '^kind: Application$' "$work/applications.yaml") Applications created"
 
 field() { kubectl -n "$ns_argo" get application "$1" -o jsonpath="$2" 2>/dev/null; }
 conditions() { field "$1" '{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'; }
@@ -465,27 +550,37 @@ refused() { # APP CODE OTHER_CLASSES_REGEX
   kubectl get namespace "conf-$a" > /dev/null 2>&1 && bad "$a: its destination namespace was created" || ok "$a: nothing was applied"
 }
 
-# One deadline for every Application below, not one each: seven times TIMEOUT would outlast the job and lose the logs.
+# One deadline for every Application below, not one each: a dozen times TIMEOUT would outlast the job and lose the logs.
 apps_deadline=$((SECONDS + timeout))
 step "cleared renders"
 cleared helm helm-config from-a-helm-source
 cleared kustomize kz-config from-a-kustomize-source
 cleared directory directory-config from-a-directory-source
 cleared chart chart-config from-the-chart-parameters
+cleared pull pull-config from-a-pulled-chart
+cleared package package-config from-the-package-chart
+cleared build build-config from-the-build-chart
+cleared edit config-edited from-the-edited-kustomization
+cleared versions versions-config from-the-versions-chart
 
 step "a refusal, a plugin fault and a render error, each its own code"
 refused denied CMP-REFUSED-DENIED 'CMP-(FAULT|DEP|RENDER)-'
 condition_has denied 'hold: .*chg-denied' && ok "denied: the refusal links the change (hold:)" || bad "denied: no hold: line naming the change"
 refused fault CMP-FAULT-CORE-RESPONSE 'CMP-(REFUSED|DEP|RENDER)-'
 refused unlisted CMP-RENDER-REFUSED 'CMP-(REFUSED|DEP|FAULT)-'
+if [ -n "$linked" ]; then
+  refused linked CMP-RENDER-SOURCES 'CMP-(REFUSED|DEP|FAULT)-'
+  condition_has linked 'out-of-bounds symlink: chart/charts' && ok "linked: the refusal names the link" || bad "linked: the refusal does not name the link"
+fi
 condition_has unlisted 'CLEARANCE_CHART_REPOS' && ok "unlisted: the refusal names CLEARANCE_CHART_REPOS" || bad "unlisted: the refusal does not name the allow list"
 
 step "what reached the core"
-reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>&1)"
-for a in helm kustomize directory chart denied fault; do
+reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log 2>&1)"
+for a in $compared denied fault; do
   echo "$reg" | grep -q "\"app\":\"$a\"" && ok "$a was registered" || bad "$a never reached the core"
 done
 echo "$reg" | grep -q '"app":"unlisted"' && bad "an Application refused before its render was registered" || ok "unlisted was refused before anything was registered"
+echo "$reg" | grep -q '"app":"linked"' && bad "the linked chart was registered" || ok "the linked chart was never registered"
 echo "$reg" | grep -q '"_authorization":false' && bad "a register call came without a bearer token" || ok "every register call carried a bearer token"
 
 step "metrics: the metrics container serves /metrics"
@@ -499,9 +594,18 @@ series 'clearance_cmp_render_errors_total\{[^}]*class="fault",code="CMP-FAULT-CO
 series 'clearance_cmp_render_errors_total\{[^}]*class="render",code="CMP-RENDER-REFUSED"' && ok "the render error is counted as class render" || bad "the render error is not counted"
 echo "$metrics" | grep -q '^clearance_cmp_metrics_store_up 1$' && ok "the store reads (store_up 1)" || bad "store_up is not 1"
 
+# ---- against Argo CD's own render -----------------------------------------------------------------------------------
+[ -z "$linked" ] || kubectl -n "$ns_argo" delete application linked > /dev/null || bad "cannot delete the Application linked"
+step "the plugin's render against Argo CD's own (TOOLS=$tools)"
+compare_renders
+if [ -n "$next_argocd" ]; then
+  step "before an upgrade to Argo CD $next_argocd: the recipe in docs/install-argocd-plugin/operating.md"
+  upgrade_recipe "$next_argocd"
+fi
+
 # ---- with a trusted key ---------------------------------------------------------------------------------------------
 step "the sidecar trusts the double's key"
-in_double() { kubectl -n "$ns_double" exec deploy/cmp-double -- wget -qO- "$@"; }
+in_double() { kubectl -n "$ns_double" exec deploy/cmp-double -c double -- wget -qO- "$@"; }
 pin="$(in_double http://127.0.0.1:8080/pin)"
 [ "${#pin}" = 43 ] || die "the double gave no thumbprint: $pin"
 kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "CLEARANCE_TRUSTED_KEY_THUMBPRINTS=$pin" > /dev/null || die "cannot set the trusted key"
@@ -621,14 +725,16 @@ kubectl apply -f "$work/gap.yaml" > /dev/null || die "cannot create the Applicat
 for a in $gap_apps; do waiting "$a"; done
 
 renders() { in_register | grep -c "\"app\":\"$1\""; }
-in_register() { kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>/dev/null; }
-jobs_of() { # the wait Jobs left in the app's namespace, one line each
+in_register() { kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log 2>/dev/null; }
+jobs_of() { # APP [sync]: the wait Jobs left in the app's namespace, one line each: the hook, or the Job that is no hook (it stays by design)
   kubectl -n "conf-$1" get jobs -o json 2>/dev/null | python3 -c '
 import json, sys
 for j in json.load(sys.stdin)["items"]:
     m, s = j["metadata"], j.get("status", {})
+    if m["name"].startswith("clearance-awaiting-approval-sync-") != (sys.argv[1] == "sync"):
+        continue
     print("uid=%s succeeded=%s active=%s finalizers=%s deleting=%s" % (m["uid"][:8], s.get("succeeded", 0), s.get("active", 0),
-          ",".join(m.get("finalizers", [])) or "-", "yes" if m.get("deletionTimestamp") else "no"))'
+          ",".join(m.get("finalizers", [])) or "-", "yes" if m.get("deletionTimestamp") else "no"))' "${2:-hook}"
 }
 until_done() { # APP SECONDS: the running operation has ended
   local end=$((SECONDS + $2))
@@ -637,6 +743,15 @@ until_done() { # APP SECONDS: the running operation has ended
     sleep 1
   done
   return 1
+}
+empty_cache() { # restart Argo CD's redis, and wait for the old pod to go: until then it still answers from its cache
+  local end=$((SECONDS + 120))
+  kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null ||
+    { bad "cannot restart Argo CD's redis"; return; }
+  while [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-redis -o name | wc -l)" -ne 1 ]; do
+    [ "$SECONDS" -lt "$end" ] || { bad "Argo CD's old redis is still there after 120s"; return; }
+    sleep 1
+  done
 }
 refresh() { # APP normal|hard: ask Argo CD for a refresh, and wait until it has done it (it takes the annotation off)
   local end=$((SECONDS + 90))
@@ -681,14 +796,14 @@ seen "gap-none: after the clear, an ordinary refresh: renders $kept_renders -> $
 gap gap-normal normal
 for a in gap-hard gap-next gap-delete-app gap-delete-ns gap-again; do gap "$a" hard; done
 
-# Argo CD keeps the render with the Job: a later full sync runs the Job again, which ends at once.
-step "clearance#801: a later full sync of the same revision from the kept render"
+# Argo CD keeps the render with the Job. Self-heal syncs only what differs and runs no hooks; a full sync runs the Job again, which ends at once.
+step "clearance#801: later syncs of the same revision from the kept render"
 last_sync() { kubectl -n "$ns_argo" get application gap-again -o json | python3 -c '
 import json, sys
 s = json.load(sys.stdin)["status"].get("operationState", {})
-hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job"]
+hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job" and r.get("hookType") not in (None, "", "Sync")]
 print("%s started=%s hook=%s" % (s.get("phase"), s.get("startedAt"), ",".join(r.get("hookPhase", "?") for r in hooks) or "none"))'; }
-later_sync() { # NAME: the next sync has ended and so has its Job, no Job is left and the ConfigMap is there
+later_sync() { # NAME HOOK: the next sync has ended, its Job is as expected, no Job is left and the ConfigMap is there
   local now="" left
   for _ in $(seq 1 60); do
     now="$(last_sync)"
@@ -699,13 +814,17 @@ later_sync() { # NAME: the next sync has ended and so has its Job, no Job is lef
   left="$(jobs_of gap-again)"
   seen "gap-again, $1: $now; Jobs left: ${left:-none}"
   if [ "$now" = "$previous" ]; then bad "gap-again, $1: no sync in 120s"; else
-    case "$now" in "Succeeded "*"hook=Succeeded") ok "gap-again, $1: succeeded, and its Job too" ;; *) bad "gap-again, $1: $now, want both to succeed" ;; esac; fi
+    case "$now" in "Succeeded "*"hook=$2") ok "gap-again, $1: succeeded, its Job: $2" ;; *) bad "gap-again, $1: $now, want its Job: $2" ;; esac; fi
   [ -z "$left" ] && ok "gap-again, $1: no Job is left" || bad "gap-again, $1: a Job is left"
   kubectl -n conf-gap-again get configmap gap-again-config > /dev/null 2>&1 && ok "gap-again, $1: its ConfigMap is there" || bad "gap-again, $1: its ConfigMap is not there"
+  previous="$now"
 }
 previous="$(last_sync)"
+kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "gap-again: cannot turn self-heal on"
+kubectl -n conf-gap-again delete configmap gap-again-config > /dev/null || bad "gap-again: cannot delete its ConfigMap"
+later_sync self-heal none
 kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"hook":{}}}}}' > /dev/null || bad "gap-again: cannot start a sync"
-later_sync "a full sync"
+later_sync "a full sync" Succeeded
 
 step "clearance#801: the next held change"
 old="$(jobs_of gap-next)"
@@ -744,23 +863,380 @@ if [ -n "$job" ]; then
   kubectl wait --for=delete namespace/conf-gap-delete-ns --timeout=60s > /dev/null 2>&1 && seen "gap-delete-ns: gone after the Job's finalizer was taken off" || seen "gap-delete-ns: still there without the Job's finalizer"
 fi
 
+# ---- a comparison on the server's side, with the policy in Deny ---------------------------------------------------------
+# With server-side diff Argo CD compares by a dry run of a server-side apply, as its own controller. While a change is held no grant lists its
+# content, so a policy that refused the dry run would leave the Application Unknown: no sync, no wait Job, and no drift found either.
+step "server-side diff in a protected namespace, the policy in Deny"
+domain=clearancehq.dev # the example values' product domain, at step 3
+agent_chart="${AGENT_CHART:-$root/charts/clearance-argocd-agent}"
+as_agent=system:serviceaccount:clearance-system:clearance-argocd-agent
+as_argocd="system:serviceaccount:$ns_argo:argocd-application-controller"
+pair() { # VERSION: the plugin's sources, the chart with two objects at a version
+  sources '[{"repoURL":"'"$gitops_url"'","path":"helm/pair","targetRevision":"main","helm":{"valueFiles":["values-'"$1"'.yaml"]}}]'
+}
+server_side() { # NAME: an Application at version one that Argo CD applies and compares on the server's side
+  app "$1" "$(pair one)" 0 | sed -e 's/^metadata: {/&annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true}, /' -e 's/CreateNamespace=true/&, ServerSideApply=true/'
+}
+policy() { # TEMPLATE...: templates of the agent chart, for this Argo CD, in Deny (with no grant-expiry webhook, which needs cert-manager)
+  local t args=()
+  for t in "$@"; do args+=(--show-only "templates/$t.yaml"); done
+  helm template agent "$agent_chart" -n clearance-system -f "$root/internal/tools/charttest/testdata/admission-example-values.yaml" "${args[@]}" \
+    --set "productDomain=$domain,domainMigration.step=3,gate.enforce=true,grantExpiry.acceptResidualRisk=true" \
+    --set "argocd.namespace=$ns_argo,argocd.applicationControllerServiceAccount=$ns_argo/argocd-application-controller" \
+    --set "waitJob.image=$wait_image,waitJob.url=$base_url,waitJob.previousImage=,waitJob.previousURL=,waitJob.caConfigMap="
+}
+give_grant() { # APP: what the agent does after a clear: the one active, valid grant lists what the app's newest render registered
+  in_register | python3 -c '
+import json, sys
+app, domain = sys.argv[1:]
+r = [x for x in map(json.loads, sys.stdin) if x.get("app") == app][-1]
+objects = {"%s/%s/%s" % (o["apiVersion"].rpartition("/")[0], o["kind"], o["name"]): {"rendered": o["digest"], "changed": True} for o in r["objects"]}
+assert len(objects) == 2, objects
+print(json.dumps({"apiVersion": domain + "/v1", "kind": "ClearanceGrant",
+  "metadata": {"name": "conformance", "namespace": "conf-" + app, "labels": {domain + "/active": "true"}},
+  "spec": {"subject": {"commit": r["head"], "tree": r["treeDigest"]}, "expiresAt": "2099-01-01T00:00:00Z",
+           "clearance": {"id": "chg-held-" + app, "tier": 2}, "objects": objects}}))' "$1" "$domain" > "$work/grant.json" &&
+    kubectl apply --as="$as_agent" -f "$work/grant.json" > /dev/null &&
+    kubectl -n "conf-$1" patch "clearancegrants.$domain" conformance --as="$as_agent" --subresource=status --type=merge -p '{"status":{"valid":true,"reason":"verified"}}' > /dev/null
+}
+by_argocd() { # NAME [ARG...]: a ConfigMap that nobody cleared, written as Argo CD's controller
+  kubectl -n conf-compare create configmap "$@" --from-literal=a=b --as="$as_argocd" 2>&1
+}
+compared() { # APP: its state, and what its conditions say
+  echo "sync=$(field "$1" '{.status.sync.status}') health=$(field "$1" '{.status.health.status}') operation=$(field "$1" '{.status.operationState.phase}') conditions: $(conditions "$1" | tr '\n' ' ' | cut -c1-600)"
+}
+still_compares() { # WHEN: after an ordinary refresh the held version still differs, with no error
+  refresh compare normal || bad "compare, $1: Argo CD did not do the refresh in 90s"
+  sleep 5
+  if [ "$(field compare '{.status.sync.status}')" = OutOfSync ] && [[ "$(conditions compare)" != *ComparisonError* ]]; then ok "compare, $1: OutOfSync, with no error in the comparison"; else bad "compare, $1: not compared: $(compared compare)"; fi
+}
+ask() { # VERSION [manual]: Git asks for a version of compare; manual turns the automated syncs off
+  kubectl -n "$ns_argo" get application compare -o json | python3 -c '
+import json, sys
+a = json.load(sys.stdin)
+for p in a["spec"]["source"]["plugin"]["parameters"]:
+    if p["name"] == "sources":
+        p["string"] = sys.argv[1]
+if sys.argv[2:] == ["manual"]:
+    a["spec"]["syncPolicy"]["automated"] = None
+print(json.dumps({"spec": a["spec"]}))' "$(pair "$1" | sed -n "s/^ *string: '\(.*\)'$/\1/p")" ${2:+"$2"} > "$work/move.json" &&
+    kubectl -n "$ns_argo" patch application compare --type=merge --patch-file "$work/move.json" > /dev/null || bad "compare: cannot ask for version $1"
+}
+move() { # VERSION: Git asks for another version, whose change is held; it must be compared, and its wait Job must come
+  local end=$((SECONDS + 150)) job="" was
+  was="$(field compare '{.status.operationState.startedAt}')"
+  in_double --post-data= http://127.0.0.1:8080/hold/compare > /dev/null || bad "compare: the double does not hold again"
+  ask "$1"
+  while [ "$SECONDS" -lt "$end" ]; do
+    job="$(kubectl -n conf-compare get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.metadata.name}{end}' 2> /dev/null)"
+    [ -n "$job" ] && [ "$(field compare '{.status.operationState.phase}')" = Running ] && [ "$(field compare '{.status.operationState.startedAt}')" != "$was" ] && break
+    job=""
+    sleep 3
+  done
+  seen "compare, version $1 held: wait Job ${job:-none}, $(compared compare)"
+  [ -n "$job" ] && ok "compare, version $1: held, and its wait Job runs" || { bad "compare, version $1: no wait Job in 150s"; return 1; }
+}
+greeting() { kubectl -n conf-compare get configmap compare-config -o jsonpath='{.data.greeting}' 2> /dev/null; }
+server_side_diff() {
+  local i="" out="" end=""
+  # As in an install: the version that runs was synced before the namespace was protected, and the label comes after the grant.
+  server_side compare > "$work/compare.yaml"
+  apps_deadline=$((SECONDS + timeout))
+  kubectl apply -f "$work/compare.yaml" > /dev/null || { bad "compare: cannot create the Application"; return; }
+  waiting compare
+  in_double --post-data= http://127.0.0.1:8080/release/compare > /dev/null || bad "compare: the double did not clear version one"
+  cleared compare compare-config one held
+  policy crd-product | kubectl apply -f - > /dev/null && kubectl wait --for=condition=Established "crd/clearancegrants.$domain" --timeout=60s > /dev/null || { bad "cannot install the grants' CRD"; return; }
+  kubectl create clusterrolebinding conformance-agent --clusterrole=cluster-admin --user="$as_agent" > /dev/null || bad "cannot give the agent's name its rights"
+  policy admission > "$work/admission.yaml" && kubectl apply -f "$work/admission.yaml" > /dev/null || { bad "cannot install the admission policy"; return; }
+  give_grant compare || { bad "compare: cannot write the grant of version one"; return; }
+  kubectl label namespace conf-compare "$domain/protected=true" > /dev/null || bad "cannot protect the namespace"
+  for i in $(seq 1 60); do
+    out="$(by_argocd "by-argocd-$i")" || { echo "$out" | grep -q "clearance-protected-writes" && break; }
+    sleep 1
+  done
+  echo "$out" | grep -q "clearance-protected-writes.*denied request" && ok "the policy denies a write of Argo CD that no grant lists" || { bad "the policy never denied: $out"; return; }
+
+  if move two; then
+    still_compares "version two held"
+    by_argocd held-write > /dev/null && bad "compare: Argo CD wrote an object that no grant lists while the change is held" || ok "compare: a write that no grant lists is still denied"
+    out="$(by_argocd held-dry --dry-run=server)" && ok "compare: the same as a dry run is let through" || bad "compare: a dry run is refused: $out"
+    kubectl -n conf-compare get configmap held-dry > /dev/null 2>&1 && bad "compare: a dry run stored an object" || ok "compare: the dry run stored nothing"
+    [ "$(greeting)" = one ] && ok "compare: version one still runs" || bad "compare: greeting=$(greeting) while version two is held"
+    give_grant compare || bad "compare: cannot write the grant of version two"
+    in_double --post-data= http://127.0.0.1:8080/release/compare > /dev/null || bad "compare: the double did not clear version two"
+    until_done compare 120 || bad "compare: the sync had not ended 120s after the clear"
+    [ "$(greeting) $(field compare '{.status.operationState.phase}')" = "two Succeeded" ] && ok "compare: version two is applied after the clear" || bad "compare: greeting=$(greeting), $(field compare '{.status.operationState}')"
+    refresh compare normal && [ "$(field compare '{.status.sync.status} {.status.health.status}')" = "Synced Healthy" ] && ok "compare: then Synced and Healthy" || bad "compare: not in sync after version two: $(compared compare)"
+  fi
+
+  if move three; then
+    in_double --post-data= http://127.0.0.1:8080/deny/compare > /dev/null || bad "compare: the double did not deny version three"
+    until_done compare 120 || bad "compare: the sync had not ended 120s after the denial"
+    [ "$(field compare '{.status.operationState.phase}')" != Succeeded ] && [ "$(greeting)" = two ] && ok "compare: version three is denied and not applied" || bad "compare: greeting=$(greeting), sync $(field compare '{.status.operationState.phase}') after a denial"
+    still_compares "version three denied"
+    # The denied version differs in both objects, since each names its tree. So for drift Git goes back to version two, with automated
+    # syncs off, and one object is changed by hand.
+    ask two manual
+    end=$((SECONDS + 120)) # a refresh that Argo CD never does ends the loop, so that the job still collects what it saw
+    while [ "$SECONDS" -lt "$end" ]; do refresh compare normal || break; [ "$(field compare '{.status.sync.status}')" = Synced ] && break; sleep 3; done
+    [ "$(field compare '{.status.sync.status}')" = Synced ] && ok "compare: back at version two, in sync" || bad "compare: not in sync at version two: $(compared compare)"
+    kubectl -n conf-compare patch configmap compare-other --type=merge -p '{"data":{"same":"by-hand"}}' > /dev/null || bad "compare: cannot change compare-other"
+    sleep 3
+    refresh compare normal || bad "compare: Argo CD did not do the refresh in 90s"
+    sleep 3
+    out="$(field compare '{range .status.resources[?(@.status=="OutOfSync")]}{.kind}/{.name} {end}')"
+    [ "$out" = "ConfigMap/compare-other " ] && ok "compare: drift is found, in the changed object alone" || bad "compare: drift: want ConfigMap/compare-other alone, have: ${out:-none}; $(compared compare)"
+  fi
+
+  # What the API server does with no active grant: it looks for the grant before it reads the conditions, and a Deny binding then refuses.
+  # So these two are what was seen, and no check.
+  kubectl -n conf-compare label "clearancegrants.$domain" conformance "$domain/active-" --as="$as_agent" > /dev/null || bad "compare: cannot take the grant's label off"
+  sleep 5
+  refresh compare normal || true
+  sleep 5
+  seen "compare, no active grant any more: $(compared compare)"
+  kubectl create namespace conf-compare-first > /dev/null && kubectl label namespace conf-compare-first "$domain/protected=true" > /dev/null || bad "cannot make the second protected namespace"
+  server_side compare-first | kubectl apply -f - > /dev/null || bad "compare-first: cannot create the Application"
+  for i in $(seq 1 20); do [ -n "$(field compare-first '{.status.operationState.phase}{.status.conditions[0].type}')" ] && break; sleep 3; done
+  sleep 5
+  seen "compare-first, its first sync with no active grant: $(compared compare-first)"
+  seen "compare-first, the operation says: $(field compare-first '{.status.operationState.message}' | tr '\n' ' ' | cut -c1-400)"
+
+  kubectl -n "$ns_argo" delete application compare compare-first --timeout=60s > /dev/null 2>&1 || bad "cannot delete the Applications compare and compare-first"
+  kubectl delete -f "$work/admission.yaml" > /dev/null || bad "cannot remove the admission policy"
+}
+server_side_diff
+
 # Last: it empties the manifest cache of every Application. An ordinary refresh then renders again.
 step "clearance#801: an empty manifest cache and an ordinary refresh"
-kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
+empty_cache
 gap gap-flush normal
+
+# ---- a held change at an unchanged gitops revision ---------------------------------------------------------------------
+# Self-heal at a revision that Argo CD has synced is a sync of chosen objects, and runs no hooks. The ordinary wait Job must hold it.
+step "the chart's branch moves: syncs without hooks wait too"
+for a in $moving_apps; do app "$a" "$(chart_params "$charts_url" "b-$a")"; done > "$work/moving.yaml"
+sed -i.bak '/name: heal-ssa,/,/^---/s/CreateNamespace=true/CreateNamespace=true, ServerSideApply=true/' "$work/moving.yaml"
+sed -i.bak 's/{name: heal-ssd,/{name: heal-ssd, annotations: {argocd.argoproj.io\/compare-options: ServerSideDiff=true},/' "$work/moving.yaml"
+grep -c ServerSideApply "$work/moving.yaml" | grep -qx 1 && grep -c ServerSideDiff "$work/moving.yaml" | grep -qx 1 || die "heal-ssa is not set for server-side apply, or heal-ssd not for server-side diff"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/moving.yaml" > /dev/null || die "cannot create the Applications"
+for a in $moving_apps; do waiting "$a"; done
+for a in $moving_apps; do in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"; done
+for a in $moving_apps; do cleared "$a" "$a-config" from-the-chart-parameters held; done
+
+self_heal() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "$1: cannot turn self-heal on"; }
+version() { kubectl -n "conf-$1" get configmap "$1-config" -o jsonpath='{.data.version}' 2>/dev/null; }
+partial() { [ -n "$(field "$1" '{.status.operationState.operation.sync.resources}')" ]; } # the running or last sync is of chosen objects
+move() { # APP VERSION: its chart's branch moves, and the next change is held
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- git -c safe.directory='*' -C /git/platform/charts.git update-ref "refs/heads/b-$1" "refs/heads/$2" &&
+    in_double --post-data= "http://127.0.0.1:8080/hold/$1" > /dev/null || bad "$1: the chart's branch did not move to $2"
+}
+holds() { # APP VERSION: the sync waits for the ordinary Job, and VERSION is not live while its change is held
+  local a="$1" end=$((SECONDS + 120))
+  while :; do
+    case "$(jobs_of "$a" sync)" in *active=1*) [ "$(field "$a" '{.status.operationState.phase}')" = Running ] && break ;; esac
+    [ "$(version "$a")" = "$2" ] && { bad "$a: version $2 was applied while its change is held"; return 1; }
+    [ "$SECONDS" -ge "$end" ] && { bad "$a: no sync waits for the ordinary Job after 120s: $(field "$a" '{.status.operationState.phase}: {.status.operationState.message}')"; conditions "$a" | sed 's/^/     /'; return 1; }
+    sleep 1
+  done
+  end=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$end" ]; do
+    [ "$(version "$a")" = "$2" ] && { bad "$a: version $2 was applied while its change is held"; return 1; }
+    sleep 1
+  done
+  [ -z "$(jobs_of "$a")" ] && ok "$a: version $2 waits for the ordinary Job; no hook ran" || bad "$a: a hook ran, so this is not the sync that the part is about"
+}
+lets_go() { # APP VERSION [NEVER] [JOBS]: after the release VERSION is applied, Synced and Healthy, and NEVER is not live before; JOBS (1) finished Jobs stay
+  local a="$1" end=$((SECONDS + 180)) now="" left good
+  in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || bad "$a: the double did not clear its change"
+  while [ "$SECONDS" -lt "$end" ]; do
+    now="$(version "$a") $(field "$a" '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')"
+    [ "$now" = "$2 Synced/Healthy/Succeeded" ] && break
+    [ -n "${3:-}" ] && [ "${now%% *}" = "$3" ] && { bad "$a: version $3 was applied, and nobody approved it"; return 1; }
+    sleep 1
+  done
+  if [ "$now" = "$2 Synced/Healthy/Succeeded" ]; then ok "$a: version $2 is applied after the clear, Synced and Healthy"; else
+    bad "$a: 180s after the clear: $now, want version $2"; conditions "$a" | sed 's/^/     /'; fi
+  left="$(jobs_of "$a" sync)"; good="$(echo "$left" | grep -c 'succeeded=1.*finalizers=- ')"
+  [ "$good" = "${4:-1}" ] && [ "$(echo "$left" | wc -l)" -eq "$good" ] && ok "$a: $good finished, without a finalizer, stays of the ordinary Jobs" || bad "$a: the ordinary Jobs: ${left:-none}, want ${4:-1} finished"
+}
+healing="heal heal-ssa heal-ssd"
+held_heal() { # VERSION [JOBS]: each of them waits for VERSION in a sync without hooks, and has it after the clear
+  local a
+  for a in $healing; do move "$a" "$1"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+  for a in $healing; do
+    holds "$a" "$1" || continue
+    partial "$a" && ok "$a: it is a sync of chosen objects" || bad "$a: it is a full sync, so this is not the sync that the part is about"
+  done
+  for a in $healing; do lets_go "$a" "$1" "" "${2:-1}"; done
+}
+set_plugin() { # NAME=VALUE...: settings of the sidecar (NAME-: without it), until only the new pod is there
+  kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$@" > /dev/null || die "cannot set $*"
+  kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
+  for _ in $(seq 1 60); do
+    [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && return
+    sleep 2
+  done
+  die "the repo-server's old pod is still there"
+}
+for a in $healing; do self_heal "$a"; done
+held_heal two
+held_heal three # now the finished Job of version two is replaced
+
+move apply two; refresh apply hard || bad "apply: Argo CD did not do the hard refresh in 90s"
+kubectl -n "$ns_argo" patch application apply --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"apply":{}}}}}' > /dev/null || bad "apply: cannot start a sync"
+holds apply two && lets_go apply two
+
+# A sync of chosen objects keeps its list of names while it retries, but renders again: the new wait must have the old one's name.
+step "the held change gets another tree, or is superseded, while its ordinary Job runs"
+point() { # APP VERSION: its chart's branch moves; what the double answers stays
+  kubectl -n "$ns_double" exec deploy/cmp-double -c double -- git -c safe.directory='*' -C /git/platform/charts.git update-ref "refs/heads/b-$1" "refs/heads/$2" || bad "$1: the chart's branch did not move to $2"
+}
+tell() { in_double --post-data= "http://127.0.0.1:8080/$1" > /dev/null || bad "the double refused $1"; }
+registered() { # APP COUNT: the app was rendered again since COUNT
+  local end=$((SECONDS + 90))
+  until [ "$(renders "$1")" -gt "$2" ]; do [ "$SECONDS" -ge "$end" ] && { bad "$1: not rendered again in 90s"; return 1; }; sleep 2; done
+}
+retried() { [ "$(field "$1" '{.status.operationState.retryCount}')" -ge 1 ] 2>/dev/null; }
+for a in tree-moves superseded; do self_heal "$a"; move "$a" two; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+for a in tree-moves superseded; do holds "$a" two; done
+
+before="$(renders tree-moves)"; point tree-moves three; refresh tree-moves hard || bad "tree-moves: Argo CD did not do the hard refresh in 90s"
+# The release is for version three, so the Job that waits for version two's tree must fail.
+registered tree-moves "$before" && lets_go tree-moves three two && { retried tree-moves && ok "tree-moves: a retry of the same sync went on" || bad "tree-moves: no retry, so this is not what the part is about"; }
+
+point superseded three; tell supersede/superseded; refresh superseded hard || bad "superseded: Argo CD did not do the hard refresh in 90s"
+next_job() { # a running ordinary Job is the next change's, and so is what its pod reads
+  kubectl -n conf-superseded get jobs,configmaps -o json 2>/dev/null | python3 -c '
+import json, sys
+want, job, data = "chg-held-superseded-1", False, False
+for o in json.load(sys.stdin)["items"]:
+    if o["metadata"]["name"].startswith("clearance-awaiting-approval-sync-"):
+        job |= o["kind"] == "Job" and o.get("status", {}).get("active") == 1 and want in o["metadata"]["annotations"].values()
+        data |= o["kind"] == "ConfigMap" and o["data"].get("change") == want
+sys.exit(not (job and data))'
+}
+end=$((SECONDS + 180)); stays=0
+while [ "$SECONDS" -lt "$end" ] && [ "$stays" -lt 30 ]; do # until the next change's Job has run for about 30 s
+  [ -z "$(version superseded)" ] || { bad "superseded: version $(version superseded) was applied, and nobody approved it"; break; }
+  if next_job; then stays=$((stays + 1)); else stays=0; fi
+  sleep 1
+done
+if [ "$stays" = 30 ]; then
+  ok "superseded: the retry waits for the next change"
+  retried superseded && partial superseded && ok "superseded: it is a retry of the same sync of chosen objects" || bad "superseded: no retry of a sync of chosen objects, so this is not what the part is about"
+  lets_go superseded three two
+else bad "superseded: no Job waited for the next change in 180s"; fi
+
+unapproved() { # APP: what is live was rendered while its change was held. A cleared render would stamp the change
+  local cm
+  cm="$(kubectl -n "conf-$1" get configmap "$1-config" -o json 2>/dev/null)"
+  echo "$cm" | grep -q '/rendered": ' && ! echo "$cm" | grep -q '/grant": ' && ok "$1: and its change was still held" || bad "$1: the live version is a cleared one, so this shows nothing"
+}
+
+if [ "${UNWAITED:-yes}" != no ]; then
+# docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
+# Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
+step "what still does not wait, as the page says"
+unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
+  local end=$((SECONDS + 200))
+  while [ "$(version "$1")" != "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version "$1")" = "$2" ] && ok "$1: $3 does not wait, as the page says" || { bad "$1: $3: version $2 was not applied in 200s; does it wait now?"; return 1; }
+  unapproved "$1"
+}
+# The long way round, first half: the wait for version two fails; another commit's change clears it, and then version three.
+self_heal comes-back; move comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+if holds comes-back two; then
+  tell fail/comes-back; tell elsewhere/comes-back/on; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = two ] || bad "comes-back: version two was not applied on another commit's change"
+  until_done comes-back 60 || bad "comes-back: the sync of version two did not end"
+  point comes-back three; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+  end=$((SECONDS + 200)); while [ "$(version comes-back)" != three ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+  [ "$(version comes-back)" = three ] || bad "comes-back: version three was not applied on another commit's change"
+fi
+forgotten=$((SECONDS + 130)) # the plugin answers a cleared tree from its own cache for 2 minutes
+
+move by-hand two; refresh by-hand hard || bad "by-hand: Argo CD did not do the hard refresh in 90s"
+kubectl -n "$ns_argo" patch application by-hand --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":[{"kind":"ConfigMap","name":"by-hand-config"}]}}}' > /dev/null || bad "by-hand: cannot start a sync"
+unwaited by-hand two "a sync of chosen objects by hand"
+
+# late-hold has never been held: the finished Job of an earlier hold would be on the list of the sync, and its retry would wait.
+tell elsewhere/late-hold/on
+app late-hold "$(chart_params "$charts_url" b-late-hold)" > "$work/late-hold.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/late-hold.yaml" > /dev/null || die "cannot create late-hold"
+while [ "$(field late-hold '{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')" != Synced/Healthy/Succeeded ] && [ "$SECONDS" -lt "$apps_deadline" ]; do sleep 1; done
+self_heal late-hold; point late-hold broken; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+retrying() { field "$1" '{.status.operationState.phase} {.status.operationState.message}' | grep -q '^Running .*Retrying'; }
+end=$((SECONDS + 120)); until retrying late-hold || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
+retrying late-hold && partial late-hold && [ -z "$(jobs_of late-hold)$(jobs_of late-hold sync)" ] && ok "late-hold: the cleared version that cannot be applied is retried, and there is no wait Job" ||
+  bad "late-hold: want a retried sync of chosen objects and no wait Job: $(field late-hold '{.status.operationState.phase}: {.status.operationState.message}')"
+tell elsewhere/late-hold/off; move late-hold two; refresh late-hold hard || bad "late-hold: Argo CD did not do the hard refresh in 90s"
+unwaited late-hold two "the retry of a self-heal sync that began before the hold"
+retried late-hold && ok "late-hold: it was a retry" || bad "late-hold: no retry, so this is not what the part is about"
+
+# The second half: version two comes back, and its change is still held. Its old Job is there, failed.
+while [ "$SECONDS" -lt "$forgotten" ]; do sleep 2; done
+until_done comes-back 60 || bad "comes-back: the sync of version three did not end"
+tell elsewhere/comes-back/off; point comes-back two; refresh comes-back hard || bad "comes-back: Argo CD did not do the hard refresh in 90s"
+unwaited comes-back two "a held version that comes back after two approved ones"
+in_register | grep '"app":"comes-back"' | tail -1 | sed 's/^/     its last registration: /' | cut -c1-300
+fi
+
+step "the same without a hard refresh: Argo CD's manifest cache is empty"
+self_heal heal-flush; move heal-flush two
+empty_cache
+refresh heal-flush normal || bad "heal-flush: Argo CD did not do the refresh in 90s"
+holds heal-flush two && lets_go heal-flush two
+
+# With another timeout the Job is another one, under another name. The finished Job of the old name stays beside it, and the Application is
+# Synced all the same. Late in the script: every other Application has a Job of the old name too, from its first sync.
+step "the wait's own settings change while the finished Job is there"
+set_plugin CLEARANCE_WAIT_TIMEOUT=23h
+held_heal four 2
+
+step "deleting an Application whose ordinary Job has ended"
+if [ -n "$artifacts" ]; then # what the Application said is gone with it
+  mkdir -p "$artifacts"
+  kubectl -n "$ns_argo" get applications -o yaml > "$artifacts/applications-before-deletion.yaml" 2>&1
+fi
+wait_data() { kubectl -n "conf-$1" get configmaps -o name 2>/dev/null | grep '/clearance-awaiting-approval-sync-'; }
+[ -n "$(wait_data heal-ssa)" ] || bad "heal-ssa: the wait's ConfigMap is not there before the deletion"
+kubectl -n "$ns_argo" patch application heal-ssa --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "heal-ssa: cannot set the finalizer"
+kubectl -n "$ns_argo" delete application heal-ssa --timeout=90s > /dev/null 2>&1 && [ -z "$(jobs_of heal-ssa sync)$(wait_data heal-ssa)" ] && ok "heal-ssa: deleted, and its Jobs and their ConfigMap with it" || bad "heal-ssa: not deleted in 90s, or something is left: $(jobs_of heal-ssa sync) $(wait_data heal-ssa)"
+kubectl -n "$ns_argo" delete application heal-flush --timeout=60s > /dev/null 2>&1 || bad "heal-flush: cannot delete the Application alone"
+kubectl delete namespace conf-heal-flush --timeout=90s > /dev/null 2>&1 && ok "heal-flush: its namespace is deleted, with the finished Job in it" || bad "heal-flush: its namespace is not deleted in 90s"
+
+# The control: with the setting off the same sync does not wait. If this ever fails, Argo CD has changed and the parts above prove nothing.
+step "the control: the same with CLEARANCE_WAIT_SYNC_JOB=off"
+set_plugin CLEARANCE_WAIT_SYNC_JOB=off
+# Self-heal goes on last: Argo CD can have a render in its cache from before the setting, with another wait Job, and would sync that one.
+move heal-off two; refresh heal-off hard || bad "heal-off: Argo CD did not do the hard refresh in 90s"
+self_heal heal-off
+end=$((SECONDS + 120))
+while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+[ "$(version heal-off)" = two ] && unapproved heal-off && ok "heal-off: without the ordinary Job, self-heal applies a held version" || bad "heal-off: version two was not applied in 120s: the control shows nothing"
 
 echo "== clearance#801: what was seen, Argo CD ${want_argocd:-$chart_version}"
 cat "$found"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo "### clearance#801, Argo CD ${want_argocd:-$chart_version}"; sed 's/^/- /' "$found"; } >> "$GITHUB_STEP_SUMMARY"
+
 # ---- a new change does not take the grant of the version that runs, with the real core and agent -----------------------
 # Every check below is one of `want_proved`: at the end each must have passed, so a step that did not run fails the test.
 step "the real core and agent, with the admission policy in Deny"
 [ -z "$artifacts" ] || { artifacts="$artifacts/double"; collect; artifacts="${artifacts%/double}"; } # the parts above
 # Without their finalizer the Applications go alone. They would otherwise ask the real core about changes of the double.
 kubectl -n "$ns_argo" delete applications --all --timeout=120s > /dev/null || die "cannot delete the Applications of the parts above"
+# What the server-side part put in the agent's place goes too: the CRD, which the agent's chart brings itself, the rights of the
+# agent's name, which would hide one that the chart does not give, and the label of the namespaces that the agent is not told about.
+kubectl delete crd "clearancegrants.$domain" --ignore-not-found --timeout=60s > /dev/null || die "cannot remove the grants' CRD of the parts above"
+kubectl delete clusterrolebinding conformance-agent --ignore-not-found > /dev/null || die "cannot take the rights off the agent's name"
+kubectl label namespace -l "$domain/protected=true" "$domain/protected-" > /dev/null || die "cannot take the label off the namespaces of the parts above"
 
 core_url="http://clearance-core.$ns_core.svc:8080"
-domain=clearancehq.dev # as in the example values: the plugin's
 docker build -q -f "$root/Dockerfile" --build-arg VERSION=conformance -t "$core_image" "$root" > /dev/null || die "cannot build the core's image"
 docker build -q -f "$root/providers/argocd/agent/Dockerfile" --build-arg VERSION=conformance -t "$agent_image" "$root" > /dev/null || die "cannot build the agent's image"
 kind load docker-image "$core_image" "$agent_image" --name "$cluster" > /dev/null || die "kind load failed"
@@ -831,8 +1307,7 @@ grantInterval: 10s
 Y
 helm install clearance "$root/charts/clearance" -n "$ns_core" -f "$work/core-values.yaml" --wait --timeout 5m > /dev/null || die "helm install of the core failed"
 helm install clearance-argocd-agent "$root/charts/clearance-argocd-agent" -n "$ns_agent" -f "$work/agent-values.yaml" --wait --timeout 3m > /dev/null || die "helm install of the agent failed"
-kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "CLEARANCE_URL=$core_url" CLEARANCE_TRUSTED_KEY_THUMBPRINTS- > /dev/null || die "cannot point the plugin at the core"
-kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready with the real core"
+set_plugin "CLEARANCE_URL=$core_url" CLEARANCE_TRUSTED_KEY_THUMBPRINTS- CLEARANCE_WAIT_SYNC_JOB- # at the core, and as an install has it
 kubectl -n "$ns_core" port-forward svc/clearance-core 18080:8080 > /dev/null 2>&1 &
 forward=$!
 

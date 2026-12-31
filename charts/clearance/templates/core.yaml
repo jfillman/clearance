@@ -162,6 +162,9 @@ spec:
             {{- if include "clearance.dbIAM" . }}
             {{- include "clearance.dbCAMount" . | nindent 12 }}
             {{- end }}
+            {{- if .Values.oidc.caConfigMap }}
+            {{- include "clearance.oidcCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with .Values.core.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -260,6 +263,9 @@ spec:
         {{- end }}
         {{- if include "clearance.dbIAM" . }}
         {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.oidc.caConfigMap }}
+        {{- include "clearance.oidcCAVolume" . | nindent 8 }}
         {{- end }}
         {{- with .Values.core.extraVolumes }}
         {{- toYaml . | nindent 8 }}
@@ -362,15 +368,15 @@ spec:
             - name: CLEARANCE_RECORDS_RATE
               value: {{ .perSecond | toString | quote }}
             {{- end }}
-            {{- if not (eq (toString .burst) "" "<nil>") }}
+            {{- if not (or (kindIs "invalid" .burst) (eq (toString .burst) "")) }}
             - name: CLEARANCE_RECORDS_BURST
-              value: {{ .burst | int64 | toString | quote }}
+              value: {{ include "clearance.count" (dict "v" .burst "name" "core.recordsRateLimit.burst" "min" 1 "max" 10000000) | quote }}
             {{- end }}
             {{- end }}
             {{- with .Values.core.recordsInflight }}
-            {{- if not (eq (toString .max) "" "<nil>") }}
+            {{- if not (or (kindIs "invalid" .max) (eq (toString .max) "")) }}
             - name: CLEARANCE_RECORDS_INFLIGHT
-              value: {{ .max | int64 | toString | quote }}
+              value: {{ include "clearance.count" (dict "v" .max "name" "core.recordsInflight.max" "min" 0 "max" 100000) | quote }}
             {{- end }}
             {{- with .wait }}
             - name: CLEARANCE_RECORDS_INFLIGHT_WAIT

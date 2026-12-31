@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,7 +61,7 @@ func OSRun(ctx context.Context, dir string, env []string, name string, args ...s
 	fullEnv := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit",
 		"TMPDIR=" + scratch, "GOMEMLIMIT=" + strconv.FormatInt(lim.Memory/4*3, 10)}, env...)
-	tool, err := exec.LookPath(name)
+	tool, shown, fromDir, err := stepTool(name) // from PATH, or from CLEARANCE_CMP_TOOLS_DIR only (toolsdir.go)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", name, firstArg(args), err)
 	}
@@ -127,6 +128,12 @@ func OSRun(ctx context.Context, dir string, env []string, name string, args ...s
 		if err != nil && isolated && startFailedForNetns(err) {
 			return noteStartRefused(name, err)
 		}
+		if err != nil && fromDir && selfErr != nil { // no shim (an operator's laptop): the program itself did not start
+			var pe *fs.PathError
+			if !errors.As(err, &pe) || pe.Op != "chdir" {
+				return toolStartErr(shown, name, err)
+			}
+		}
 		if err == nil {
 			err = cmd.Wait()
 			killGroup(cmd) // a descendant the step left behind (a backgrounded git, a stalled helper) goes with it
@@ -143,6 +150,9 @@ func OSRun(ctx context.Context, dir string, env []string, name string, args ...s
 			msg, _ := io.ReadAll(io.LimitReader(setup, 4096))
 			if s := string(msg); landlock && strings.HasPrefix(s, shimLandlockPrefix) {
 				return fsShimRefused(name, errors.New(strings.TrimPrefix(s, "clearance-cmp sandbox: ")))
+			} else if fromDir && strings.HasPrefix(s, shimExecPrefix) {
+				// The shim was ready and the kernel refused to start the program (another architecture, a missing loader).
+				return toolStartErr(shown, name, errors.New(strings.TrimPrefix(strings.TrimPrefix(s, shimExecPrefix), tool+": ")))
 			} else if s != "" {
 				return fmt.Errorf("the sandbox shim could not start %s: %s", name, s)
 			}
@@ -168,6 +178,9 @@ func OSRun(ctx context.Context, dir string, env []string, name string, args ...s
 		var ne *netnsError
 		if errors.As(err, &ne) {
 			return nil, err
+		}
+		if argosrc.IsToolStart(err) { // the tool never ran: no limit stopped it, and it printed nothing
+			return nil, fmt.Errorf("%s: %w", step, err)
 		}
 		if le := stepLimit(lim, step, out, errb.String(), ps, ctx.Err() == nil, selfErr == nil); le != nil {
 			return nil, le

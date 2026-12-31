@@ -1409,6 +1409,7 @@ class GateErrorBody(Model):
         Field("hint", "hint", ("str",), True),
         Field("max_age", "max_age", ("str",), False),
         Field("rule", "rule", ("str",), True),
+        Field("sign_in_time", "sign_in_time", ("str",), False),
     )
 
     age: str | None = None
@@ -1417,6 +1418,7 @@ class GateErrorBody(Model):
     hint: str
     max_age: str | None = None
     rule: str
+    sign_in_time: str | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)

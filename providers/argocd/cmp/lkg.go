@@ -26,8 +26,8 @@ import (
 //   - only a fault: a render error (the inputs do not render) or a refusal (Clearance said no) never falls back;
 //   - only the exact inputs: the key is every input of the output, as the pre-render cache's (the gitops revision, a
 //     full commit; the commit the chart's tag resolves to now, looked up this run; every parameter; the Application;
-//     the cluster's versions; the core), less the plugin's own version and sandbox mode, which do not change what was
-//     cleared. A new revision, a moved tag, a changed parameter, a tag the remote says it does not have, generic mode:
+//     the cluster's versions; the core), less the plugin's own version, its tools' and the sandbox mode, which do not change what
+//     was cleared. A new revision, a moved tag, a changed parameter, a tag the remote says it does not have, generic mode:
 //     no key, fail closed. When the remote cannot be reached at all, the commit is the one this tag last resolved to
 //     when these inputs were cleared (lkgByTag): the render that is running now, so a tag moved during the outage is
 //     seen when the host is back, not before;
@@ -90,6 +90,9 @@ func lkgTagKey(cfg Config) string {
 
 func lkgHash(cfg Config, commit string) string { return lkgHashAtVersion(cfg, commit, lkgKeyVersion) }
 
+// The key leaves the tools of CLEARANCE_CMP_TOOLS_DIR out, as it leaves the plugin's version out: they do not change what was
+// cleared. A tools directory that broke is a fault this store is there for, and with the tools in the key that very fault
+// would have no entry. What it serves are the bytes the core cleared, never a render by another tool.
 func lkgHashAtVersion(cfg Config, commit string, version int) string {
 	api := append([]string{}, cfg.APIVersions...)
 	sort.Strings(api)

@@ -756,7 +756,8 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		return Decided{}, err
 	}
 	var out Decided
-	var names string // whether the approver's name could be compared (compareNames)
+	var names string  // whether the approver's name could be compared (compareNames)
+	var source string // where the sign-in time came from (checkFresh)
 	err := s.op(ctx, func(tx store.Tx, w *writer) error {
 		c, err := load(ctx, tx, changeID)
 		if err != nil {
@@ -772,7 +773,7 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		if err != nil {
 			return err
 		}
-		if err := s.checkFresh(ctx, p, onBehalfOf, clearAction(c.Tier)); err != nil {
+		if source, err = s.checkFresh(ctx, p, onBehalfOf, clearAction(c.Tier)); err != nil {
 			return err
 		}
 		if c.State == StateHolding && !w.now.Before(c.ExpiresAt.Time) {
@@ -845,12 +846,16 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 			extra["evidence"] = map[string]any{"assurance": AssuranceWaiting, "detail": waiting}
 		}
 		extra["change"] = c.recordChange() // the set this clear was checked against (change.people.digest)
-		rec := w.record(person, via, "deploy.clear", c, "allow", nil, result, map[string]any{"role": role}, extra)
+		signedIn(extra, source)
+		rec := w.recordVerified([]string{signInSource}, func() store.Record {
+			return w.record(person, via, "deploy.clear", c, "allow", nil, result, map[string]any{"role": role}, extra)
+		})
 		out = Decided{c.View(), recordSeq(rec)}
 		return nil
 	})
 	if err == nil {
 		s.cleared(ctx, changeID, names)
+		s.warnTokenTime(ctx, "deploy.clear", changeID, source)
 	}
 	return out, err
 }

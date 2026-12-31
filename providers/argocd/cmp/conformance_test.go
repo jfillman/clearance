@@ -31,6 +31,7 @@ import (
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -202,18 +203,25 @@ func streamObjects(stream []byte) ([]map[string]any, error) {
 }
 
 // withoutHooks is the plugin's output as Argo CD applies it to the target: a hook runs beside the application's objects and is not one of
-// them. A render shortly after a clear still carries the wait Job (heldclear.go).
+// them, and the wait Job that is no hook has ended. A render shortly after a clear still carries them (heldclear.go).
 func withoutHooks(stream string) string {
 	docs := strings.SplitAfter(stream, "\n---\n")
 	kept := docs[:0]
 	for _, doc := range docs {
 		objs, err := streamObjects([]byte(doc))
-		if err == nil && len(objs) == 1 && annotations(objs[0])["argocd.argoproj.io/hook"] != nil {
+		if err == nil && len(objs) == 1 && (annotations(objs[0])["argocd.argoproj.io/hook"] != nil || isWaitObject(objs[0])) {
 			continue
 		}
 		kept = append(kept, doc)
 	}
 	return strings.Join(kept, "")
+}
+
+// isWaitObject is the wait Job that is no hook, or its ConfigMap, by its name.
+func isWaitObject(o map[string]any) bool {
+	md, _ := o["metadata"].(map[string]any)
+	name, _ := md["name"].(string)
+	return waitname.IsSync(name)
 }
 
 func annotations(o map[string]any) map[string]any {
@@ -317,7 +325,9 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 						p.Failed(err.Error())
 						return
 					}
-					objs = slices.DeleteFunc(objs, func(o map[string]any) bool { return annotations(o)["argocd.argoproj.io/hook"] != nil })
+					objs = slices.DeleteFunc(objs, func(o map[string]any) bool {
+						return annotations(o)["argocd.argoproj.io/hook"] != nil || isWaitObject(o)
+					})
 					if feeds, err = newClearedFeed(heldID, ch.App, ch.Env, ch.Cluster, ch.Head, objs); err != nil {
 						p.Failed("the grant feed: " + err.Error())
 						return

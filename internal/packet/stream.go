@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -24,6 +25,23 @@ type StreamRef struct {
 	Origin        string `json:"origin"`
 	Binding       string `json:"binding"`
 	AttestedCount int64  `json:"attested_count"`
+	// LastRecordTS is the time of the last record held, as the sender wrote it, which need not be a time. Nil: no record is
+	// held. Empty: the record has no text there, or one of more than maxLastRecordTS characters.
+	LastRecordTS *string `json:"last_record_ts,omitempty"`
+}
+
+const maxLastRecordTS = 64
+
+// lastRecordTS is StreamRef.LastRecordTS of the chain read.
+func (c *chain) lastRecordTS() *string {
+	if c.head.Count == 0 {
+		return nil
+	}
+	ts := c.lastTS
+	if utf8.RuneCountInString(ts) > maxLastRecordTS {
+		ts = ""
+	}
+	return &ts
 }
 
 // MirroredStream is one stream the chain names as accepted, whose records the packet therefore does not hold.
@@ -104,7 +122,7 @@ func (s streamRecords) Records(ctx context.Context, from int64, limit int) ([]st
 		v, err := canon.Parse(row.Raw)
 		m, ok := v.(map[string]any)
 		if err != nil || !ok {
-			return nil, fmt.Errorf("record %d is not a JSON object", row.Seq)
+			return nil, recordError{fmt.Errorf("record %d is not a JSON object", row.Seq)}
 		}
 		out = append(out, m)
 	}
@@ -125,12 +143,12 @@ func (s streamCheckpoint) LedgerCheckpoint(context.Context) (store.LedgerCheckpo
 }
 
 func diverged(id string) error {
-	return fmt.Errorf("packet: the stream %q is diverged: a checkpoint of the sender's contradicted the records held, so no packet is made of it", id)
+	return refusal{fmt.Errorf("packet: the stream %q is diverged: a checkpoint of the sender's contradicted the records held, so no packet is made of it", id), ReasonDiverged}
 }
 
 // BuildStream makes the packet p asks for from the mirrored stream id. The stream is verified first
 // (syncstream.Verify), and nothing but what that verified, up to the head read at its start, is in the packet. A stream
-// that is unknown, anchored, diverged or has any problem makes no packet.
+// that is unknown, anchored, diverged or has any problem makes no packet, and ReasonOf the error says which it was.
 func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (*Result, error) {
 	if err := p.normalize(); err != nil {
 		return nil, err
@@ -141,7 +159,7 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 	}
 	unknown := func(err error) error {
 		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("packet: the stream %q is not registered in this database", id)
+			return refusal{fmt.Errorf("packet: the stream %q is not registered in this database", id), ReasonNotRegistered}
 		}
 		return fmt.Errorf("packet: reading the stream %q: %w", id, err)
 	}
@@ -150,8 +168,8 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 		return nil, unknown(err)
 	}
 	if s.AnchorCount > 0 {
-		return nil, fmt.Errorf("packet: the stream %q starts at an anchor (%d records, head %s): the records before it are not held here, and a packet's proofs are built from every record hash from the first",
-			id, s.AnchorCount, s.AnchorHash)
+		return nil, refusal{fmt.Errorf("packet: the stream %q starts at an anchor (%d records, head %s): the records before it are not held here, and a packet's proofs are built from every record hash from the first",
+			id, s.AnchorCount, s.AnchorHash), ReasonAnchored}
 	}
 	if s.Diverged {
 		return nil, diverged(id)
@@ -161,20 +179,27 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 		return nil, unknown(err)
 	}
 	if !rep.OK() {
-		return nil, fmt.Errorf("packet: the stream %q does not verify: %s", id, strings.Join(rep.Problems, "; "))
+		why := ReasonNotVerified
+		if rep.OnlyKeysUnlisted() {
+			why = ReasonKeyUnlisted
+		}
+		return nil, refusal{fmt.Errorf("packet: the stream %q does not verify: %s", id, strings.Join(rep.Problems, "; ")), why}
 	}
 	if rep.Diverged {
 		return nil, diverged(id)
 	}
 	s = rep.Row
 	c, err := readChain(ctx, streamRecords{r: r, id: id, head: s.HeadCount}, p)
+	if bad := (recordError{}); errors.As(err, &bad) {
+		return nil, refusal{err, ReasonNotVerified}
+	}
 	if err != nil {
 		return nil, err
 	}
 	refuse := func(err error) (*Result, error) { return nil, errors.Join(err, c.close()) }
 	// The chain ends at the head that was verified, so these are the verified records and no others.
 	if c.head.Count != s.HeadCount || c.head.Head != s.HeadHash {
-		return refuse(fmt.Errorf("packet: the records of the stream %q changed after they were verified", id))
+		return refuse(refusal{fmt.Errorf("packet: the records of the stream %q changed after they were verified", id), ReasonNotVerified})
 	}
 	if len(p.LogKeys) == 0 {
 		p.LogKeys = s.VKeys
@@ -183,7 +208,8 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 	if err != nil {
 		return refuse(err)
 	}
-	b := &builder{p: p, c: c, ls: ls, stream: &StreamRef{ID: s.ID, Origin: s.Origin, Binding: s.Binding, AttestedCount: s.AttestedCount}}
+	b := &builder{p: p, c: c, ls: ls, stream: &StreamRef{ID: s.ID, Origin: s.Origin, Binding: s.Binding, AttestedCount: s.AttestedCount,
+		LastRecordTS: c.lastRecordTS()}}
 	res, err := b.build(ctx, maps)
 	if err != nil {
 		return nil, err

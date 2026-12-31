@@ -76,7 +76,7 @@ type Config struct {
 	// IgnoreManagers are field managers whose writes the scan does not report: an object whose newest write is by one of
 	// them is not an exception (a platform controller's own writes). Default empty. The scan logs how many it skipped.
 	IgnoreManagers []string
-	Wait           WaitPin // the gate's own PreSync wait Job, which the scan does not report
+	Wait           WaitPin // the gate's own wait Jobs, which the scan does not report
 	// PolicyMarkers are the texts that mark an Argo CD sync message as the admission policy's refusal.
 	PolicyMarkers []string
 	// OptIn is the annotation opt-in (G-ARGO-10c); the zero value is off, and an agent with it off behaves as it did.
@@ -182,7 +182,8 @@ type Agent struct {
 
 	waiting map[string]waitingOutcome // the outcomes that wait for the feed, by application (approved.go)
 
-	feedStats feedStats // metrics.go
+	feedStats feedStats      // metrics.go
+	unadopted unadoptedStats // adopt.go
 
 	schemaMu sync.Mutex
 	schema   schemaState

@@ -265,7 +265,7 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	}
 	c.Record = bytes.Clone(c.Record)
 	t.measured.Changes = append(t.measured.Changes, len(c.Record))
-	// pg.py's upsert: an existing change keeps its app, env, repo, pr and head; state, expiry and record move.
+	// The Postgres upsert: an existing change keeps its app, env, repo, pr and head; state, expiry and record move.
 	if old, ok := t.change(c.ID); ok {
 		if old.State == store.StateCleared {
 			t.cleared[c.ID] = true // CF-45: as the Postgres upsert does, from the stored row

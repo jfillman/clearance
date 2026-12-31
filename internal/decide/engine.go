@@ -101,6 +101,21 @@ func (e *Engine) Degraded() []*Bundle {
 
 func (e *Engine) get() *engine { return e.cur.Load() }
 
+// RuleCost is what the load estimated for one rule: Cost is held against MaxRuleCost. Bundle is "" for a core rule.
+type RuleCost struct {
+	Rule, Bundle string
+	Cost         uint64
+}
+
+// RuleCosts are the compiled rules' estimated worst-case costs, in evaluation order.
+func (e *engine) RuleCosts() []RuleCost {
+	out := make([]RuleCost, len(e.b.rules))
+	for i, r := range e.b.rules {
+		out[i] = RuleCost{Rule: r.ID, Bundle: e.b.ruleBundle[r.ID], Cost: r.cost}
+	}
+	return out
+}
+
 // Snapshot is one compiled policy. A Reload does not change it, so what its methods say agrees with what its Decide
 // does.
 type Snapshot struct{ *engine }
@@ -132,6 +147,9 @@ func (e *Engine) Tools() []ToolSpec { return e.get().Tools() }
 
 // Rules are the compiled rules in evaluation order.
 func (e *Engine) Rules() []Rule { return e.get().Rules() }
+
+// RuleCosts are the compiled rules' estimated worst-case costs, in evaluation order.
+func (e *Engine) RuleCosts() []RuleCost { return e.get().RuleCosts() }
 
 // Tool is a registered tool's spec, or nil.
 func (e *Engine) Tool(name string) *ToolSpec { return e.get().Tool(name) }
@@ -384,7 +402,7 @@ func (e *engine) evaluateCall(ctx context.Context, req *EvaluationRequest, args 
 		}
 		return d, e.b.tools[req.Resource.ID]
 	}
-	act, in, states, err := e.buildContext(req, args)
+	act, in, states, err := e.buildContext(ctx, req, args)
 	if err != nil {
 		return failClosed(err), in.Spec
 	}

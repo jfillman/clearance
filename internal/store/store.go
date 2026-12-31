@@ -1,11 +1,13 @@
 // Package store is the core's durable state: the evidence chain and the deployment gate's rows, on one
-// Postgres pool (store/pg) or in memory (store/memory, for `clearance core --memory` and tests).
+// Postgres pool (store/pg) or in memory (store/memory, for `clearance core --memory` and tests). Both pass the
+// conformance suite in store/storetest.
 //
-// The tables and their columns are the ones the Python core created (clearance pg.py SCHEMA): the Go core takes
-// over the live database at cutover, so a column, an index or a jsonb shape here is a migration there.
+// A change to a table, a column, an index or a jsonb shape is a migration (store/pg/migrate.go), and a released
+// migration is never edited.
 //
-// One writer. Opening a writable Store takes the advisory lock the Python core takes (LockKey) and fails if another
-// writer holds it, because two writers would fork the chain. On open the chain is verified from genesis.
+// One writer. Opening a writable Store takes the advisory lock LockKey and fails if another writer holds it, because
+// two writers would fork the chain. On open the chain is verified, from the newest signed verified checkpoint or from
+// genesis.
 package store
 
 import (
@@ -18,7 +20,7 @@ import (
 	"github.com/jfillman/clearance/internal/evidence"
 )
 
-// LockKey is pg.py's LOCK_KEY ("clr0"): one Clearance writer per database, Python or Go.
+// LockKey is the session-level advisory lock of the one writer ("clr0" in ASCII): one Clearance writer per database.
 const LockKey int64 = 0x636C7230
 
 // StatementIssueTool is the tool of the record that issues a verification statement: HasCoreStatement looks for it.
@@ -399,7 +401,7 @@ type Reader interface {
 	// TreePeopleForTarget are the target's records that hold an author, merger or promoter (HasSource), written or grown at or after since, newest first, at most limit
 	// (the caller asks for one more than it will use, to know it was cut): one indexed read.
 	TreePeopleForTarget(ctx context.Context, target string, since time.Time, limit int) ([]TreePeople, error)
-	// ChangesUndelivered are the changes with a deployment whose delivered is false (github_app.py retries them).
+	// ChangesUndelivered are the changes with a deployment whose delivered is false (the GitHub App retries them).
 	ChangesUndelivered(ctx context.Context) ([]Change, error)
 	Definitions(ctx context.Context) ([]Definition, error)
 	// Targets are the declared target sets, one per source, by source.

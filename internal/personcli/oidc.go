@@ -12,11 +12,12 @@ import (
 	"time"
 )
 
-// Discovery is the part of the OIDC discovery document the device flow needs.
+// Discovery is the part of the OIDC discovery document the two sign-in flows need.
 type Discovery struct {
 	Issuer                      string `json:"issuer"`
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
 	TokenEndpoint               string `json:"token_endpoint"`
+	AuthorizationEndpoint       string `json:"authorization_endpoint"`
 }
 
 // DeviceCode is the IdP's answer to the device authorization request (RFC 8628 section 3.2).
@@ -48,8 +49,8 @@ func getJSON(ctx context.Context, hc *http.Client, u string, out any) error {
 	return json.Unmarshal(b, out)
 }
 
-// Discover reads issuer/.well-known/openid-configuration and checks the document names the issuer asked for.
-func Discover(ctx context.Context, hc *http.Client, issuer string) (Discovery, error) {
+// discover reads issuer/.well-known/openid-configuration and checks the document names the issuer asked for.
+func discover(ctx context.Context, hc *http.Client, issuer string) (Discovery, error) {
 	var d Discovery
 	if err := getJSON(ctx, hc, strings.TrimRight(issuer, "/")+"/.well-known/openid-configuration", &d); err != nil {
 		return d, fmt.Errorf("OIDC discovery: %v", err)
@@ -57,15 +58,44 @@ func Discover(ctx context.Context, hc *http.Client, issuer string) (Discovery, e
 	if strings.TrimRight(d.Issuer, "/") != strings.TrimRight(issuer, "/") {
 		return d, fmt.Errorf("OIDC discovery: the document is for issuer %q, not %q", d.Issuer, issuer)
 	}
+	return d, nil
+}
+
+func checkEndpoints(endpoints ...string) error {
+	for _, e := range endpoints {
+		if err := checkURL(e); err != nil {
+			return fmt.Errorf("OIDC discovery: %v", err)
+		}
+	}
+	return nil
+}
+
+// DiscoverBrowser finds what a sign-in in the browser needs (login --fresh). The IdP need not offer the device flow.
+func DiscoverBrowser(ctx context.Context, hc *http.Client, issuer string) (Discovery, error) {
+	d, err := discover(ctx, hc, issuer)
+	if err != nil {
+		return d, err
+	}
+	if d.AuthorizationEndpoint == "" {
+		return d, errors.New("the issuer does not offer a sign-in in the browser (no authorization_endpoint)")
+	}
+	base, _, _ := strings.Cut(d.AuthorizationEndpoint, "?") // this endpoint may have a query (RFC 6749 section 3.1)
+	if strings.Contains(d.AuthorizationEndpoint, "#") {
+		return d, errors.New("OIDC discovery: the authorization_endpoint has a fragment")
+	}
+	return d, checkEndpoints(base, d.TokenEndpoint)
+}
+
+// Discover finds what the device flow needs.
+func Discover(ctx context.Context, hc *http.Client, issuer string) (Discovery, error) {
+	d, err := discover(ctx, hc, issuer)
+	if err != nil {
+		return d, err
+	}
 	if d.DeviceAuthorizationEndpoint == "" {
 		return d, errors.New("the issuer does not offer the device authorization flow (no device_authorization_endpoint); the IdP must enable it for the public client (docs/cli.md)")
 	}
-	for _, e := range []string{d.DeviceAuthorizationEndpoint, d.TokenEndpoint} {
-		if err := checkURL(e); err != nil {
-			return d, fmt.Errorf("OIDC discovery: %v", err)
-		}
-	}
-	return d, nil
+	return d, checkEndpoints(d.DeviceAuthorizationEndpoint, d.TokenEndpoint)
 }
 
 func postForm(ctx context.Context, hc *http.Client, u string, form url.Values, out any) (int, error) {

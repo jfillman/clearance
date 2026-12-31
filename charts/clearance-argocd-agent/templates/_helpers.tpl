@@ -181,14 +181,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 
-{{- /* A duration of one unit (90s, 15m, 1h) in seconds, for a PromQL comparison. */ -}}
+{{- /* A duration of one unit (90s, 15m, 1h) in seconds, for a PromQL comparison. atoi reads the number as a decimal, as Go's
+duration does; int would read 010 as octal. At most 9 digits, so the product cannot wrap. */ -}}
 {{- define "agent.seconds" -}}
 {{- $d := toString . -}}
 {{- $n := 0 -}}
-{{- if regexMatch "^[0-9]+h$" $d }}{{ $n = mul (trimSuffix "h" $d | int) 3600 }}
-{{- else if regexMatch "^[0-9]+m$" $d }}{{ $n = mul (trimSuffix "m" $d | int) 60 }}
-{{- else if regexMatch "^[0-9]+s$" $d }}{{ $n = trimSuffix "s" $d | int }}
-{{- else }}{{ fail (printf "%q is not a duration of one unit (90s, 15m, 1h)" $d) }}{{ end -}}
+{{- if regexMatch "^[0-9]{1,9}h$" $d }}{{ $n = mul (trimSuffix "h" $d | atoi) 3600 }}
+{{- else if regexMatch "^[0-9]{1,9}m$" $d }}{{ $n = mul (trimSuffix "m" $d | atoi) 60 }}
+{{- else if regexMatch "^[0-9]{1,9}s$" $d }}{{ $n = trimSuffix "s" $d | atoi }}
+{{- else }}{{ fail (printf "%q is not a duration of one unit, a number of at most 9 digits and h, m or s: write it as 90s, 15m or 1h" $d) }}{{ end -}}
 {{- if le (int $n) 0 }}{{ fail (printf "%q must be above zero" $d) }}{{ end -}}
 {{- $n -}}
 {{- end -}}

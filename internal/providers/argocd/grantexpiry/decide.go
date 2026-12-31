@@ -3,7 +3,8 @@
 // the namespace's active ClearanceGrant is status.valid and lists the object at its stamped hash. CEL has no clock, so
 // expiry reaches admission only through the agent flipping status.valid; an agent that stops leaves an expired grant
 // admitting writes. This package is a ValidatingWebhook beside the policy that compares every matching grant entry's
-// expiry with its own clock. It mirrors the policy's matching, it can only refuse, and the policy must pass as well.
+// expiry with its own clock. It mirrors the policy's matching, it can only refuse, and the policy must pass as well. It does the
+// same beside clearance-protected-namespace, for an UPDATE of the protected Namespace itself (namespace.go).
 package grantexpiry
 
 import (
@@ -23,6 +24,7 @@ type Object struct {
 	Labels      map[string]string
 	Annotations map[string]string
 	Spec        json.RawMessage // read only for the wait Job's exemption
+	Content     agent.Content   // read only for the exemption of the wait Job's ConfigMap
 }
 
 // Key is the policy's key for the object: <group>/<kind>/<name>, an empty group for the core group (the policy's
@@ -35,14 +37,14 @@ func (o Object) Key() string {
 	return agent.GrantKey(group, o.Kind, o.Name)
 }
 
-// Pins are the gate's own PreSync wait Job, as the policy's exemption pins it: the wait image, the core URL (and for one
+// Pins are the gate's own wait Jobs, as the policy's exemption pins it: the wait image, the core URL (and for one
 // release the previous one), the host alias and the CA ConfigMap. An empty Image exempts nothing.
 type Pins struct {
 	agent.WaitPin
 	PreviousURL string
 }
 
-// exempt is the policy's `exempt` variable: the injected wait Job exactly as the CMP builds it (the same field allowlist
+// exempt is the policy's `exempt` variable: the injected wait Job, or the ConfigMap the second one reads, exactly as the CMP builds it (the same field allowlist
 // the agent's exception scan uses), on the pinned URL or, for one release, the previous one, and with or without the
 // optional CA volume (the policy admits a Job without it, the CMP before its CA is configured).
 func (p Pins) exempt(o Object) bool {
@@ -61,7 +63,8 @@ func (p Pins) exempt(o Object) bool {
 		for _, ca := range cas {
 			pin := p.WaitPin
 			pin.URL, pin.CAConfigMap = u, ca
-			if agent.IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, pin) {
+			if agent.IsWaitObject(agent.ObjectDetail{Object: agent.Object{APIVersion: o.APIVersion, Kind: o.Kind, Name: o.Name, Labels: o.Labels,
+				Annotations: o.Annotations}, Spec: o.Spec, Content: o.Content}, pin) {
 				return true
 			}
 		}
@@ -94,7 +97,7 @@ type Verdict struct {
 // is an expired one. Decide reads no status: status.valid stays the policy's check.
 func Decide(o Object, active []agent.Grant, now time.Time, skew time.Duration, pins Pins) Verdict {
 	if pins.exempt(o) {
-		return Verdict{Allowed: true, Reason: "the gate's own PreSync wait Job (exempt, as in the admission policy)"}
+		return Verdict{Allowed: true, Reason: "the gate's own wait Job (exempt, as in the admission policy)"}
 	}
 	rendered := o.Annotations[agent.AnnRendered]
 	key := o.Key()

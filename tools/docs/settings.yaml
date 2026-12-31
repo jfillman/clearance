@@ -368,7 +368,7 @@ pages:
             text: "Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`."
             empty: {means: "nobody can give that second approval, so a tier 3 change cannot be cleared"}
           - set: gate.ownerFallback
-            text: "The group that owns a change when neither the request nor the directory names an owner. It must have people in it."
+            text: "The group that owns a change when neither the request nor the directory names an owner, as `group:default/<name>`. It must have people in it."
             empty: {means: "the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear"}
           - set: gate.releaseStamps
             text: "Fields a release stamps on its objects, as JSON pointers. They do not count as a change."
@@ -438,6 +438,9 @@ pages:
           - set: gate.freshAuthDelegates
             text: "`require` also checks the sign-in time of a person a delegate names."
             empty: {default: exempt, from: 'internal/gate/fresh.go: FreshDelegatesExempt = "exempt"'}
+          - set: gate.freshAuthTokenTime
+            text: "`accept` or `refuse` a person whose identity provider does not say when they signed in."
+            empty: {means: "accepted, with a warning in the log each time"}
           - set: gate.delegatePersonAllowed
             text: "The people a delegate may name: `user:<login>`, with `*` allowed."
             empty: {means: "a delegate may name anyone"}
@@ -522,6 +525,11 @@ pages:
           - set: oidc.userClaim
             text: "The claim that names the person. It must give the name that CI sends for the author of a change, or an author can approve their own change."
             empty: {default: email, from: 'internal/authn/env.go: get("CLEARANCE_OIDC_USER_CLAIM", "email")'}
+          - set: oidc.caConfigMap
+            text: "Your ConfigMap with the CA that signed the provider's certificate, when that CA is a private one. It is trusted for the calls to the provider only."
+            empty: {means: "the public CAs"}
+          - set: oidc.caKey
+            text: "The key in that ConfigMap."
           - set: ["{oidc,githubActions}.keyRefresh", auth.workload.keyRefresh]
             type: duration
             text: "How often this issuer's public keys are read again, 1m to 1h."

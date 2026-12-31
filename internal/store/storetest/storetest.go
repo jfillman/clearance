@@ -1352,7 +1352,7 @@ func testChanges(t *testing.T, open Opener) {
 			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
 		}
 	}
-	// The upsert moves state, expiry and record, and keeps app, env, repo, pr and head (pg.py).
+	// The upsert moves state, expiry and record, and keeps app, env, repo, pr and head.
 	moved := change("c1", "other", "cleared", "o/other", 99, "h9", "2026-01-01", `"v":2`)
 	moved.ExpiresAt = time.Date(2031, 2, 3, 4, 5, 6, 0, time.UTC)
 	put(t, s, moved)

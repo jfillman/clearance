@@ -35,6 +35,7 @@ nav:
       - Installing the Argo CD plugin:
           - The Argo CD plugin guide, overview: install-argocd-plugin.md
           - Argo CD plugin prerequisites and sidecar: install-argocd-plugin/sidecar.md
+          - Argo CD plugin with more than one repo-server: install-argocd-plugin/ha.md
           - Checking the Argo CD plugin with doctor: install-argocd-plugin/doctor.md
           - Argo CD plugin settings and render limits: install-argocd-plugin/settings.md
           - Argo CD plugin metrics, gating and upgrades: install-argocd-plugin/operating.md
@@ -45,6 +46,7 @@ nav:
           - Renamed values and vocabulary settings: upgrade/settings-and-names.md
           - Restore and chain-suspect recovery: upgrade/restore-and-recover.md
           - Upgrade notes for each release: upgrade/notes-by-release.md
+          - Upgrade notes for 0.78.0: upgrade/notes-0-78.md
           - Upgrade notes for 0.76.0 to 0.77.0: upgrade/notes-0-76-to-0-77.md
           - Upgrade notes for 0.69.1 to 0.75.0: upgrade/notes-0-69-to-0-75.md
       - TLS to the core and the API: tls.md
@@ -75,7 +77,9 @@ nav:
           - The grant-expiry webhook: gate/grant-expiry-webhook.md
           - Platform kinds, the change id and Terraform plans: gate/subjects.md
           - The Argo CD plugin and the PreSync wait: gate/plugin.md
+          - The second wait Job: gate/second-wait-job.md
           - Plugin settings, benchmarks and parity: gate/plugin-settings.md
+          - The plugin's release gates: gate/plugin-release-gates.md
           - Rendering any source: gate/render-any-source.md
           - The annotation opt-in and its gate rule: gate/annotation-opt-in.md
           - Parents and the merged grant: gate/annotation-parent.md
@@ -103,6 +107,7 @@ nav:
           - The sender and the verifier: sync/sender-and-verifier.md
           - Search and coverage over a mirrored stream: sync/search.md
       - The evidence packet: packet.md
+      - How the packet reads a change: packet/changes.md
       - Verifying a packet offline: verify.md
       - The self-gate, Clearance on its own pull requests: self-gate.md
       - Verifying images, offline and from a mirror: verify-images.md

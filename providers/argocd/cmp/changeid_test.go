@@ -27,9 +27,9 @@ func (twoPeople) Groups(_ context.Context, p string) []string {
 // waitChange is the change id the PreSync wait Job of a held render waits on.
 func waitChange(t *testing.T, objs []map[string]any) string {
 	t.Helper()
-	job := objs[len(objs)-1]
+	job := objs[len(objs)-3] // the hook: its ConfigMap and the ordinary Job follow (syncjob_test.go)
 	if job["kind"] != "Job" {
-		t.Fatalf("the render's last object is %v, not the wait Job", job["kind"])
+		t.Fatalf("the render's last object but two is %v, not the PreSync wait Job", job["kind"])
 	}
 	c := job["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	args := c["args"].([]any)

@@ -29,6 +29,8 @@ type Env struct {
 	ConfigPath     string // "" reads no file
 	Version        string
 	Prog           string // clearance or clr, for messages
+	// OpenURL opens an address in the person's browser (login --fresh); nil only prints it.
+	OpenURL func(string) error
 	// OfflineVerify verifies a downloaded attestation bundle offline (clearance attest verify's code), with the
 	// verify flags the person gave (--trust-root, --identity, ...).
 	OfflineVerify func(ctx context.Context, bundle []byte, args []string, stdout, stderr io.Writer) int
@@ -39,7 +41,7 @@ func DefaultEnv(version, prog string) *Env {
 	st, _ := os.Stdout.Stat()
 	in, _ := os.Stdin.Stat()
 	return &Env{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Store: Keychain{},
-		HTTP: NewHTTP(30 * time.Second), StreamHTTP: NewHTTP(0), Now: time.Now, Sleep: sleep,
+		HTTP: NewHTTP(30 * time.Second), StreamHTTP: NewHTTP(0), Now: time.Now, Sleep: sleep, OpenURL: openURL,
 		IsTTY: st != nil && st.Mode()&os.ModeCharDevice != 0, StdinTTY: in != nil && in.Mode()&os.ModeCharDevice != 0, Version: version, Prog: prog}
 }
 

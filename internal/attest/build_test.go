@@ -49,6 +49,12 @@ func TestAManifestOutcomeBecomesAStatement(t *testing.T) {
 	if !found {
 		t.Fatalf("%v", p.Limitations)
 	}
+	// A sealed record names its provider as {name, version}, and the attestation has the name (#821).
+	sealed := outcomeRec(true, treeRoot)
+	sealed["provider"] = map[string]any{"name": "argocd-agent", "version": "1"}
+	if st, err := attestor.BuildStatement(manifestChange(), sealed, "clearance"); err != nil || st.Predicate.Outcome.Provider != "argocd-agent" {
+		t.Fatalf("the provider of a sealed record: %+v %v", st, err)
+	}
 	withRelease := outcomeRec(true, treeRoot)
 	withRelease["release"] = map[string]any{"id": "rel-42"}
 	if st, err := attestor.BuildStatement(manifestChange(), withRelease, "clearance"); err != nil || st.Predicate.Release == nil || st.Predicate.Release.ID != "rel-42" {

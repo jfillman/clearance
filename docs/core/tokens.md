@@ -22,7 +22,7 @@ A person's write may be refused when the sign-in behind it is too old. The core 
 verified, so it holds from every surface (the CLI, a portal, a Slack action) and cannot be skipped by a client.
 
 - **The sign-in time** is the token's `auth_time` when the IdP sends it (the moment the person authenticated), else its
-  `iat` (people-dex sends no `auth_time`; its `iat` is the sign-in, and a CLI token is never refreshed). Both are
+  `iat`, the moment the token was made, unless you [refuse that](#sign-in-time-not-sent). Both are
   verified by the authenticator. A token with neither integer, or one dated in the future beyond the 30 s leeway, is not
   fresh.
 - **The limits**, per action class, each a Go duration from `1m` to `24h`, **unset by default: no requirement** (a
@@ -38,7 +38,10 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
   nothing.
 - **The refusal** is `401`, `{"error": "your sign-in is 22m0s old; this action needs one at most 15m0s old", "rule":
   "DG-AUTH-NOT-FRESH", "max_age": "15m0s", "age": "22m0s", "hint": ...}`. The CLI turns it into "sign in again
-  (`clearance login`)" and exit 4; the person signs in again and repeats the action.
+  (`clearance login --fresh`)" and exit 4; the person signs in again and repeats the action. A provider that still has a session may
+  put the old `auth_time` in the new token of a plain `clearance login`; [`--fresh`](../cli/commands.md#login-fresh) asks it for a new
+  sign-in, and needs one redirect address registered at the provider. Only Keycloak was tried. With a provider that sends no
+  `auth_time`, such as Dex, `--fresh` fails: run plain `clearance login` and repeat the action.
 - **Delegates.** A delegate (a portal's backend) names the person; it holds the person's session, not their ID token, so it
   cannot prove their `auth_time`. By default (`CLEARANCE_FRESH_AUTH_DELEGATES=exempt`) a delegate-named write is **not**
   checked: the limits apply to direct person tokens only, and nothing about the delegate path is weakened. With
@@ -47,6 +50,47 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
   delegate's word, trusted exactly as far as the delegate already is for naming the person. a portal's backend may not send
   it yet; turning `require` on before it does would refuse every delegated tier 2/3 clear.
 - `core --memory --insecure-dev-auth` tokens have no age: a dev person token just signed in, so the limits never refuse it.
+
+### When the provider does not say when a person signed in {#sign-in-time-not-sent}
+
+Beta. A provider that keeps a session can make a new token without asking the person anything. If that token has no `auth_time`,
+the core sees only `iat`, and an old sign-in looks new. `CLEARANCE_FRESH_AUTH_TOKEN_TIME` (chart: `gate.freshAuthTokenTime`) says
+what such a token is worth where a limit applies. Without a limit it does nothing.
+
+| Value | A person's token without `auth_time` |
+|---|---|
+| `accept` | its `iat` is checked against the limit |
+| `refuse` | the action is refused, `DG-AUTH-NOT-FRESH`, with `"sign_in_time": "not-sent"` and no `age` in the body. Signing in again does not help, and the CLI and the web UI do not ask for it |
+| unset | as `accept`, and the core logs a warning for each write that passed this way. A later release refuses it |
+
+> **`refuse` can close break-glass too.** With a provider that sends no `auth_time`, nobody can then clear a change with their own token
+> when a limit applies to it, and with `gate.freshAuthTier3Breakglass` set **nobody can open or close break-glass** that way. A window
+> that is open still ends at its time limit. A write through a delegate is not affected: it follows `CLEARANCE_FRESH_AUTH_DELEGATES`.
+> Set `refuse` only after [a real sign-in has shown `auth_time`](#sign-in-time-check). The way back is the setting: an operator sets
+> `accept`, and the core restarts.
+
+**Which providers send it.** Keycloak was tried. The others are from their own documents or source, not tried:
+
+| Provider | `auth_time` in the ID token |
+|---|---|
+| Keycloak | yes |
+| Okta | yes, in every ID token |
+| Dex | from 2.46, and only with its experimental sessions on (`DEX_SESSIONS_ENABLED`). Without sessions Dex asks at its own provider each time, and an install sets `accept` |
+| Microsoft Entra ID | only after you add it to the app as an optional claim |
+| Auth0 | when the sign-in asks for a new one, as `clearance login --fresh` and the web UI do. For a plain `clearance login` its page does not say |
+| Google | only when the request asks for the claim, which Clearance does not do |
+
+### Check your provider before you set `refuse` {#sign-in-time-check}
+
+The record of each write that a limit was checked for (`deploy.clear`, `breakglass.open`,
+`breakglass.close`) says in `sign_in_source` where the time came from: `auth_time`, `iat`, `delegate` (a delegate forwarded it) or
+`dev`.
+
+1. Sign in, and make one write that has a limit: clear a change, or open break-glass and close it again.
+2. Read `sign_in_source` in its record. It must say `auth_time`.
+3. Do it once for each way your people sign in: `clearance login` and the web UI can get different tokens.
+
+No warning in the log proves nothing: break-glass has its own limit, and perhaps nobody has used it since the upgrade.
 
 ### Who a delegate may name (G8)
 
@@ -252,11 +296,10 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
 
 ## Change attestations
 
-**Status: Built** (C-2), **tested against fakes**. The static backend and the whole path (outcome, statement, DSSE,
+**Status: Built** (C-2), tested against fakes and run in one lab. The static backend and the whole path (outcome, statement, DSSE,
 Rekor, the record, the bundle, offline verify) run in tests against a fake Rekor and a fake Fulcio. The keyless backend
-has **not** run against a real Fulcio or Rekor: it waits for a signing PKI (a Fulcio and a Rekor) and the core's OIDC identity
-(C-2a, [below](#what-keyless-needs-from-c-2a)). Unverified live: the Fulcio v2 request shape and Rekor v1's `dsse` entry,
-which are written from their published APIs.
+has also run against a lab's own Fulcio and Rekor (2026-11-09, for an applied Terraform plan); it needs a signing PKI and an OIDC identity for
+the core (C-2a, [below](#what-keyless-needs-from-c-2a)). It has not run against the public Sigstore services.
 
 After a deploy provider reports a change's outcome, the core signs an **in-toto Statement v1** about the change and
 keeps it with the change. Anyone with the bundle, the trust root and the change's digests can check, offline, that

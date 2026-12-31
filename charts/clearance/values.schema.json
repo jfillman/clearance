@@ -382,6 +382,14 @@
         "freshAuthDelegates": {
           "type": "string"
         },
+        "freshAuthTokenTime": {
+          "type": "string",
+          "enum": [
+            "",
+            "accept",
+            "refuse"
+          ]
+        },
         "delegatePersonAllowed": {
           "type": "array"
         },
@@ -855,6 +863,12 @@
           "type": "string"
         },
         "userClaim": {
+          "type": "string"
+        },
+        "caConfigMap": {
+          "type": "string"
+        },
+        "caKey": {
           "type": "string"
         },
         "keyRefresh": {
@@ -1468,8 +1482,7 @@
                   "maximum": 10000000
                 },
                 {
-                  "type": "string",
-                  "pattern": "^([1-9][0-9]*)?$"
+                  "type": "string"
                 }
               ]
             }
@@ -1488,8 +1501,7 @@
                   "maximum": 100000
                 },
                 {
-                  "type": "string",
-                  "pattern": "^([0-9]+)?$"
+                  "type": "string"
                 }
               ]
             },

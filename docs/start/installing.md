@@ -96,7 +96,7 @@ helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clea
 helm test clearance -n clearance --logs
 ```
 
-**OpenShift** uses the same chart. [Its guide](../install-openshift.md) is a **draft**: nothing has been run on an OpenShift cluster.
+**OpenShift** uses the same chart. [Its guide](../install-openshift.md) is a **draft**: its main parts have run on OpenShift Local, and nobody has followed it end to end.
 
 ## Three things that go wrong
 

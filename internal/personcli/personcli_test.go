@@ -312,6 +312,52 @@ func TestLoginDeviceFlowStoresOnlyTheIDToken(t *testing.T) {
 	}
 }
 
+// #823: with a session kept at the IdP, a new token carries the old sign-in time, and login says so.
+func TestLoginSaysWhenTheIdPReusedAnOldSignIn(t *testing.T) {
+	const note = "it reused your sign-in of "
+	for _, c := range []struct {
+		name string
+		auth any           // the token's auth_time; nil: none
+		took time.Duration // how long the person took, by this machine's clock
+		skew time.Duration // the IdP's clock against this machine's
+		want string        // "" is no note
+	}{
+		{"an old session", t0.Add(-8 * time.Hour).Unix(), 0, 0, note + "8h0m0s ago"},
+		{"a new sign-in", t0.Unix(), 0, 0, ""},
+		{"30 s is not old", t0.Add(-30 * time.Second).Unix(), 0, 0, ""},
+		{"31 s is", t0.Add(-31 * time.Second).Unix(), 0, 0, note + "31s ago"},
+		{"a slow person", t0.Add(-4 * time.Minute).Unix(), 5 * time.Minute, 0, ""},
+		{"an old session and a slow person", t0.Add(-8 * time.Hour).Unix(), 5 * time.Minute, 0, note + "8h0m0s ago"},
+		{"this machine is ahead", t0.Add(-10 * time.Minute).Unix(), 0, -10 * time.Minute, ""},
+		{"this machine is behind", t0.Add(10*time.Minute - time.Hour).Unix(), 0, 10 * time.Minute, note + "1h0m0s ago"},
+		{"no auth_time", nil, 0, 0, ""},
+		{"an auth_time that is not a number", "yesterday", 0, 0, ""},
+		{"an auth_time after iat", t0.Add(time.Minute).Unix(), 0, 0, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			idp := newIDP(t)
+			idp.pending = 0 // one wait, so one step of the clock
+			h := loginHarness(t, idp)
+			h.env.Sleep = func(ctx context.Context, _ time.Duration) error { h.now = h.now.Add(c.took); return ctx.Err() }
+			idp.claims = map[string]any{"iss": idp.srv.URL, "aud": "clearance", "preferred_username": "erin",
+				"exp": t0.Add(time.Hour).Unix(), "iat": t0.Add(c.skew).Unix()}
+			if c.auth != nil {
+				idp.claims["auth_time"] = c.auth
+			}
+			code, out, errw := h.run((*Env).Login)
+			if code != 0 || !strings.Contains(out, "signed in as user:erin") {
+				t.Fatalf("login: %d %q %q", code, out, errw)
+			}
+			if c.want == "" && strings.Contains(errw, "note:") || !strings.Contains(errw, c.want) {
+				t.Errorf("want %q: %q", c.want, errw)
+			}
+			if c.want != "" && !strings.Contains(errw, "sign out at the provider") {
+				t.Errorf("the note does not name the way out: %q", errw)
+			}
+		})
+	}
+}
+
 func TestLoginFailures(t *testing.T) {
 	cases := []struct {
 		name string
@@ -605,6 +651,62 @@ func TestChangesListFiltersPagingAndFormats(t *testing.T) {
 	if code, _, _ := h.run((*Env).ChangesList, "stray"); code != ExitUsage {
 		t.Errorf("stray positional: %d", code)
 	}
+}
+
+func TestChangesListAllStopsAtLimit(t *testing.T) {
+	makeItems := func(n int) []any {
+		items := make([]any, 0, n)
+		for i := 0; i < n; i++ {
+			items = append(items, map[string]any{
+				"id": fmt.Sprintf("c-%d", i), "app": "gate-api", "env": "prod", "tier": 0,
+				"state": "holding", "proposer": "user:alice", "updated_at": "2026-11-01T10:00:00+00:00",
+			})
+		}
+		return items
+	}
+
+	t.Run("more than limit warns to stderr", func(t *testing.T) {
+		_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances": func(w http.ResponseWriter, r *http.Request) {
+			jsonAnswer(w, 200, map[string]any{"items": makeItems(2001), "next": "cursor-more"})
+		}})
+		h := newHarness(t, api)
+		code, out, errw := h.run((*Env).ChangesList, "--all", "-o", "json")
+		if code != 0 {
+			t.Fatalf("%d %s", code, errw)
+		}
+		if !strings.Contains(out, `"c-0"`) || !strings.Contains(out, `"c-2000"`) {
+			t.Fatalf("stdout missing items: len=%d", len(out))
+		}
+		if strings.Contains(out, "stopped after") {
+			t.Errorf("warning leaked to stdout: %s", out)
+		}
+		if !strings.Contains(errw, "stopped after 2001 items") || !strings.Contains(errw, "there may be more") {
+			t.Errorf("missing warning: %q", errw)
+		}
+		if !strings.Contains(errw, "--since") {
+			t.Errorf("warning does not name a flag this command has: %q", errw)
+		}
+		if strings.Contains(errw, "--until") {
+			t.Errorf("warning names a flag changes list does not have: %q", errw)
+		}
+	})
+
+	t.Run("exactly at limit with nothing after says nothing", func(t *testing.T) {
+		_, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/clearances": func(w http.ResponseWriter, r *http.Request) {
+			jsonAnswer(w, 200, map[string]any{"items": makeItems(2000), "next": nil})
+		}})
+		h := newHarness(t, api)
+		code, out, errw := h.run((*Env).ChangesList, "--all", "-o", "json")
+		if code != 0 {
+			t.Fatalf("%d %s", code, errw)
+		}
+		if !strings.Contains(out, `"c-1999"`) {
+			t.Fatalf("stdout missing last item")
+		}
+		if errw != "" {
+			t.Errorf("unexpected stderr: %q", errw)
+		}
+	})
 }
 
 func TestChangesShow(t *testing.T) {

@@ -68,9 +68,75 @@ stream](#a-packet-of-a-mirrored-stream). Flags:
 | `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written, and `packet.json` always for a `--stream` packet |
 | `--ledger-log-keys`, `--ledger-witness-policy` | The ledger's **public** material: the log's vkeys (one per line, key in use first) and the witness policy file. With them the job checks the checkpoint's signatures and copies them into the packet. Without them the packet says the signatures were not checked here |
 | `--signing-key` | An ECDSA P-256 PEM key: signs the OSCAL component definition |
+| `--reason-file` | A file that gets [one word when no packet is made](#why-no-packet-was-made-in-one-word). Beta, new in 0.81.0 |
 
 `clearance packet oscal --out <dir> [--signing-key <pem>]` writes the control mappings alone, as the published
 component definition.
+
+### Why no packet was made, in one word
+
+The command says on stderr why it made no packet, in a sentence that can change with a release, can be long and can quote what
+the sender of a stream wrote. A job reads a code instead (Beta, new in 0.81.0): with `--reason-file <path>`, a run that ends with
+exit 1 writes one of these and a newline to the file, and nothing else.
+
+| Code | When |
+| --- | --- |
+| `stream_not_registered` | The database has no stream of this name |
+| `stream_anchored` | The stream does not start at its first record |
+| `stream_diverged` | The stream is marked diverged: a checkpoint of the sender contradicted the records held |
+| `stream_key_unlisted` | Checkpoints or attestations are signed by keys that are not registered now, so they were not checked, and nothing that was checked failed |
+| `stream_not_verified` | Any other problem of the stream, a broken chain and records that changed after they were verified included |
+| `failed` | Everything else: a malformed time, a flag's file, the database, the disk, a problem of the install's own chain, and a run that was interrupted |
+
+- The code is that of the error the command stopped at, so it always says the same as the sentence.
+- **Take a code you do not know as `failed`**: a later release can add one. Take an empty file as `failed` too: a process that was
+  killed outright (`SIGKILL`, out of memory) writes nothing, and neither does wrong usage (exit 2). An ordinary stop signal gives
+  `failed`.
+- When an old key is dropped from a stream, the notes it signed no longer count, and the stored count of attested records is then
+  higher than what the other notes give. That alone is `stream_key_unlisted`. The stored count must be what the verified notes
+  alone give, or the largest size among the verified notes and the unlisted ones; any other count is `stream_not_verified`.
+- A note that is signed by an unlisted key is not compared with the records, because nobody vouches for it. So it is
+  `stream_key_unlisted` also when its root does not match them.
+- The file is written in place: what was in it is gone, and it is made when it is not there. When it cannot be written, stderr says
+  so and the exit code stays 1. On success (exit 0) and for wrong usage (exit 2) it is not touched.
+
+In Kubernetes, name the container's termination message, and the pod's status holds the code. The file is writable for a user that
+is not root:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: packet-site-a
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532}
+      containers:
+        - name: packet
+          image: ghcr.io/jfillman/clearance:v0.81.0 # the first release with --reason-file; an older one ends with exit 2
+          args: [packet, --stream=site-a, --from=2026-10-10, --to=2026-11-09, --out=/packets/site-a-2026-10, --reason-file=/dev/termination-log]
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          env:
+            - name: CLEARANCE_DSN
+              valueFrom: {secretKeyRef: {name: clearance-db, key: uri}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: packets, mountPath: /packets}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: packets, persistentVolumeClaim: {claimName: packets}}
+```
+
+```sh
+kubectl get pod -l job-name=packet-site-a \
+  -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.message}'
+```
 
 ### Memory and disk
 
@@ -92,7 +158,7 @@ be writing there.
 
 What memory still grows with:
 
-- **The chain**: 32 bytes a record, and about 64 more for each record a checkpoint covers.
+- **The chain**: 32 bytes a record, about 64 more for each record a checkpoint covers, and about 40 for each change.
 - **The window**: about 9 bytes for each record from its first on, a few small entries for each observation and each
   exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
   CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
@@ -134,14 +200,17 @@ clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 -
 
 - **It verifies the stream first**, as [`verify --stream`](sync/receivers.md#verifying-a-mirrored-stream) does, up to the head
   read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
-  problem, exits 1 with the reason and writes no directory.
+  problem, exits 1 with the reason and writes no directory. [`--reason-file`](#why-no-packet-was-made-in-one-word) gives the
+  reason in one word.
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
   inclusion proofs are built from every record hash from the first.
-- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count}`, and the PDF and
+- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count, last_record_ts}`, and the PDF and
   `clearance verify` say the packet is of a mirrored stream whose records are registered here as `origin`'s. The
   label is not signed. `packet.json` is always written for a stream, whatever `--format` says.
 - **It says where it stops.** The coverage statement gives the seq and time of the last record held, and says that
-  anything the sender recorded after it is unknown here.
+  anything the sender recorded after it is unknown here. `last_record_ts` (new in 0.81.0) is that time as a field, as the sender
+  wrote it, so it need not be a valid time. It is an empty string when the record's `ts` is missing, is no text or has more than
+  64 characters, and it is absent only when the stream holds no record.
 - **The checkpoint** is the sender's newest one held in full. Its keys are the stream's registered keys unless
   `--ledger-log-keys` is given. Records below its size are `checkpointed`, with proofs; the rest are
   `recorded-not-checkpointed`. The words are "signed by the sender's log". "Witnessed" appears only when you give
@@ -193,7 +262,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 
 | Evaluator | Population and rule |
 | --- | --- |
-| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome |
+| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome and [not ended before it](#an-apply-outside-its-clearance) |
 | `approvals-distinct-people` | Human-cleared changes: [`token.ApproversStatement`](gate.md) holds (all approvals kind `person`, distinct subjects) |
 | `outcome-matches-cleared` | Applied outcomes: only a comparison the core made itself (a plan's verified `matched`) counts; a provider's own claim is `claimed_only` |
 | `failures-rolled-back` | Failed changes: a rollback is the deploying provider's claim, so it is `claimed_only`, never support |
@@ -205,21 +274,29 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 **Changes.** One row per change from its `deploy.*` records: app, environment, cluster or Terraform workspace, the
 subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's variable-set hash), tier, the I-1
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
-`revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
+`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
 
-**Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
-**kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
-`token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
-from the records". `own_change_check` is on an approver when the record has it
-([what it says](gate/people.md#own-change-check)). The PDF prints a line for an approval whose name could not be compared,
-or that had no person's name to compare with: "not established whether they cleared their own change". It prints nothing
-for `compared`, which does not say that two people were involved, and nothing for an approval of an older release. The CSV
-does not have the field.
+#### The state of a change
+
+A row starts at what the gate had made of the change before the window, and follows the change's records in it:
+[the rules](packet/changes.md#the-state-of-a-change).
+
+#### An apply outside its clearance
+
+An apply after the clearance ended, or before it was given, is not cleared before apply, whatever the row's outcome says:
+[the cases](packet/changes.md#an-apply-outside-its-clearance).
+
+#### Who cleared a change
+
+**Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person,
+subject, issuer, role, delegate, time, the **kind** the approval route recorded (C-14), and the `seq` of the person's own approval
+(`approval_seq`). What each field proves, and what is printed when a record cannot show it:
+[who cleared a change](packet/changes.md#who-cleared-a-change).
 
 **AI identities.** Each agent that appears on a record in the window: principals, records, allowed and denied, the
 changes it proposed, the provenance levels, and the model versions (claimed by the runtime provider).

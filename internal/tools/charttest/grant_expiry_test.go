@@ -113,8 +113,12 @@ func TestAuditIsIgnoreAndEnforceIsFailFromOneSwitch(t *testing.T) {
 		}
 		rule := get(w, "rules", 0).(obj)
 		if !reflect.DeepEqual(toStrings(rule["operations"]), []string{"CREATE", "UPDATE"}) || rule["scope"] != "Namespaced" ||
-			!reflect.DeepEqual(toStrings(rule["resources"]), []string{"*"}) || len(get(w, "rules").([]any)) != 1 {
+			!reflect.DeepEqual(toStrings(rule["resources"]), []string{"*"}) || len(get(w, "rules").([]any)) != 2 {
 			t.Errorf("%s: rules %v", c.mode, get(w, "rules"))
+		}
+		if nr := get(w, "rules", 1).(obj); !reflect.DeepEqual(toStrings(nr["operations"]), []string{"UPDATE"}) || nr["scope"] != "Cluster" ||
+			!reflect.DeepEqual(toStrings(nr["resources"]), []string{"namespaces"}) || !reflect.DeepEqual(toStrings(nr["apiGroups"]), []string{""}) {
+			t.Errorf("%s: the Namespace's rule %v", c.mode, nr)
 		}
 		if svc := get(w, "clientConfig", "service").(obj); svc["name"] != "clearance-grant-expiry" || svc["path"] != "/validate" ||
 			svc["namespace"] != "clearance-system" || svc["port"] != 443 {
@@ -228,6 +232,9 @@ func TestTheGateModeRule(t *testing.T) {
 		{"alerts with a heartbeat above the default threshold", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=20m"), false, "greater than statusHeartbeat"},
 		{"alerts with a 20m heartbeat and a 30m threshold", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=20m", "--set", "alerts.checkedAtStaleAfter=30m"), true, ""},
 		{"a cache age a quiet watch can outlast", append(geOn, "--set", "grantExpiry.maxCacheAge=5m"), false, "maxCacheAge must be above 330s"},
+		{"a cache age with a leading zero is read as a decimal (#782)", append(geOn, "--set", "grantExpiry.maxCacheAge=010m"), true, ""},
+		{"a cache age that is too long to read", append(geOn, "--set", "grantExpiry.maxCacheAge=12345678901234567890m"), false, "one unit"},
+		{"a heartbeat with a leading zero is read as a decimal (#782)", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=010m", "--set", "alerts.checkedAtStaleAfter=9m"), false, "greater than statusHeartbeat"},
 		{"HA with one replica", []string{"--set", "ha.enabled=true", "--set", "ha.replicas=1"}, false, "ha.replicas of 2 or more"},
 	}
 	for _, c := range cases {
@@ -334,8 +341,8 @@ func TestMatchConditionsAreGuardedAndExcludeWhatThePolicyExcludes(t *testing.T) 
 		}
 		conds = append(conds, cond{m["name"].(string), prg})
 	}
-	if len(conds) != 6 {
-		t.Fatalf("%d matchConditions, want the user's and five exclusions", len(conds))
+	if len(conds) != 7 {
+		t.Fatalf("%d matchConditions, want the user's, no dry run and five exclusions", len(conds))
 	}
 	argo := "system:serviceaccount:argocd:argocd-application-controller" // argocd.namespace in testdata
 	if !slices.Contains(argsOf(geContainer(t, docs)), "--argocd-user="+argo) {
@@ -402,6 +409,8 @@ func TestMatchConditionsAreGuardedAndExcludeWhatThePolicyExcludes(t *testing.T) 
 			"userInfo, no username": {func(r map[string]any) { r["userInfo"] = map[string]any{} }, false},
 			"another user":          {func(r map[string]any) { r["userInfo"] = map[string]any{"username": "x"} }, false},
 			"a subresource":         {func(r map[string]any) { r["subResource"] = "status" }, false},
+			"a dry run":             {func(r map[string]any) { r["dryRun"] = true }, false},
+			"dryRun false":          {func(r map[string]any) { r["dryRun"] = false }, true},
 			"no resource":           {func(r map[string]any) { delete(r, "resource") }, true},
 			"resource, no group":    {func(r map[string]any) { r["resource"] = map[string]any{"resource": "configmaps"} }, true},
 			"resource, no resource": {func(r map[string]any) { r["resource"] = map[string]any{"group": "clearance.hangar.io"} }, true},
@@ -510,5 +519,45 @@ func TestGrantExpiryWebhookConfigIndependentOfAppVersion(t *testing.T) {
 	const dep = "Deployment/<nil>/clearance-grant-expiry"
 	if reflect.DeepEqual(get(a[dep], "metadata", "labels"), get(b[dep], "metadata", "labels")) {
 		t.Errorf("the Deployment's labels did not change with the app version: the test proves nothing")
+	}
+}
+
+// The adoption alert reads the agent's own metrics, so it and the agent's PodMonitor render only with the alerts on, where the
+// agent serves /metrics and the opt-in is on.
+func TestTheAdoptionAlertRendersOnlyWhereTheAgentServesItsMetric(t *testing.T) {
+	alerts := append(append([]string{}, geOn...), "--set", "alerts.enabled=true", "--set", "statusHeartbeat=5m", "--set", "alerts.labels.release=prom")
+	group := func(docs map[string]obj) any {
+		for _, g := range get(docs["PrometheusRule/<nil>/clearance-argocd-agent"], "spec", "groups").([]any) {
+			if get(g, "name") == "clearance-agent-adoption" {
+				return g
+			}
+		}
+		return nil
+	}
+	const monitor = "PodMonitor/<nil>/clearance-argocd-agent"
+	for name, extra := range map[string][]string{
+		"no listener": {"--set", "optIn.enabled=true"},
+		"no opt-in":   {"--set", "metricsListen=:9103", "--set", "optIn.enabled=false"},
+	} {
+		docs := agentDocs(t, append(append([]string{}, alerts...), extra...)...)
+		if docs[monitor] != nil || group(docs) != nil {
+			t.Errorf("%s: the adoption alert or its PodMonitor rendered: %v", name, keysOfDocs(docs))
+		}
+	}
+	docs := agentDocs(t, append(append([]string{}, alerts...), "--set", "metricsListen=:9103", "--set", "optIn.enabled=true")...)
+	pm, g := docs[monitor], group(docs)
+	if pm == nil || g == nil {
+		t.Fatalf("no adoption alert: %v", keysOfDocs(docs))
+	}
+	if get(pm, "metadata", "labels", "release") != "prom" || get(pm, "spec", "podMetricsEndpoints", 0, "port") != "metrics" ||
+		get(pm, "spec", "podTargetLabels", 0) != "app.kubernetes.io/instance" ||
+		get(pm, "spec", "selector", "matchLabels", "app.kubernetes.io/name") != "clearance-argocd-agent" {
+		t.Errorf("the PodMonitor: %v", pm)
+	}
+	r := get(g, "rules", 0)
+	expr, _ := get(r, "expr").(string)
+	if get(r, "alert") != "ClearanceApplicationNotAdopted" || get(r, "for") != "10m" || get(r, "labels", "severity") != "warning" ||
+		!strings.HasPrefix(expr, `sum(max by (reason) (clearance_agent_unadopted_applications{namespace="`) || !strings.HasSuffix(expr, `})) > 0`) {
+		t.Errorf("the rule: %v", r)
 	}
 }

@@ -1,13 +1,12 @@
 ---
-summary: "Draft guide to installing Clearance on OpenShift. Nothing has run on a real cluster, and the install does not yet work end to end."
+summary: "Draft guide to installing Clearance on OpenShift. Its main parts have run on OpenShift Local, but nobody has followed it end to end."
 brief: >-
   This guide installs Clearance on OpenShift in seven steps: namespace and Postgres, people sign-in with OIDC,
   the core and API with platform-assigned user IDs and a Route, the agent and admission policy, the plugin on
   OpenShift GitOps, protecting Applications, and optionally audit through the cluster log forwarder. It starts
   in an advisory phase and then moves to enforce; break-glass, the support bundle, sizing and uninstall are on a
   page of their own. With podSecurity.ids: platform on the agent chart and CLEARANCE_POD_IDS=platform on the plugin, the PreSync
-  wait Job sets no runAsUser, runAsGroup or fsGroup and should run under restricted-v2; that admission is
-  untested live. Status is Draft: every step is marked Rendered (run through helm
+  wait Job sets no runAsUser, runAsGroup or fsGroup and runs under restricted-v2, as seen on OpenShift Local. Status is Draft: every step is marked Rendered (run through helm
   template) or Read (taken from the code), and the claims that still need a live cluster are listed under Owed
   live checks.
 audience: [operate]
@@ -18,14 +17,25 @@ ids: [OS-6]
 
 # Installing Clearance on OpenShift
 
-**Status: Draft. Nothing in this guide has been run on an OpenShift cluster, and the install does not yet work end to end.**
-The chart renders, the policy tests and the image tests that stand in for OpenShift run in CI, and every value file in
-[`docs/examples/openshift/`](https://github.com/jfillman/clearance/tree/main/docs/examples/openshift/) renders cleanly (`helm template`, exit 0). No pod has been admitted by a
-real `restricted-v2` SCC, no Route has been served, and no Argo CD sync has been gated on OpenShift GitOps. Each step below is
-marked:
+**Status: Draft. The main parts have run on OpenShift Local (one small cluster on one machine). Nobody has followed this guide as written, end to
+end, and nothing has run on a cluster with several nodes.** In CI the chart renders, the policy tests and the image tests that stand in for
+OpenShift run, and every value file in
+[`docs/examples/openshift/`](https://github.com/jfillman/clearance/tree/main/docs/examples/openshift/) renders cleanly (`helm template`, exit 0).
+
+**What has run.** On 2026-12-23, Clearance 0.75.0 on OpenShift Local 4.22.1 with OpenShift GitOps 1.23.1, with values of our own and not with the
+example files:
+
+- The core, the api, the agent, the grant-expiry webhook, the wait Job and the repo-server with the plugin ran under `restricted-v2`.
+- In record-only mode a changed `InferenceService` was recorded and not held (`record-only: would hold at tier 2 by rule kind:InferenceService`).
+  Only KServe's resource definitions were installed, not KServe.
+- In enforce mode, with the admission policy in Deny, a tier 2 change was held. A member of the owner group, named in the
+  [group directory file](directory.md), signed in to the web UI through a Route and cleared it, and Argo CD applied it. The namespace needed one more
+  NetworkPolicy so that the wait Job could reach the core.
+
+Each step below is marked:
 
 - **Rendered**: the command or file was run through `helm template` for this guide, and the output was checked (for example, no
-  `runAsUser` or `fsGroup` in any pod). It was not applied to a cluster.
+  `runAsUser` or `fsGroup` in any pod). This exact file was not applied to a cluster.
 - **Read**: the step is taken from the code or the other docs of this repository, which are named. It was not run.
 
 [Owed live checks](#owed-live-checks) lists every claim that waits for a cluster. Nothing here counts as passed until it is
@@ -37,8 +47,8 @@ Break-glass, the support bundle, sizing and uninstall are on [their own page](in
 `podSecurity.ids: platform` on the agent chart and `CLEARANCE_POD_IDS=platform` on the plugin sidecar, that Job sets no
 `runAsUser`, `runAsGroup` or `fsGroup`, so it runs under the default `restricted-v2` SCC with no SCC widening, and the admission
 policy's exemption for it identifies it by its injected label, the PreSync hook and the pinned image and URL rather than by a
-user ID ([The wait Job](#the-wait-job)). **The live check is not done yet:** there is no OpenShift cluster to run it on, so
-this is rendered and tested against a Kubernetes API server, not run under `restricted-v2`. It is on the
+user ID ([The wait Job](#the-wait-job)). On OpenShift Local the Job
+was admitted and ran under `restricted-v2` with no SCC change. The move to enforce in this guide's order is still on the
 [owed live checks](#owed-live-checks) list. Record-only mode never creates the Job, which is why the guide starts in the
 advisory phase.
 
@@ -207,8 +217,9 @@ openshiftRoutes:
 ```
 
 Also admit the router in `networkPolicy.core.from`, as the example does for the web UI. This Route works with plain http on or off.
-Turning plain http off is [the last step of moving to TLS](tls.md#rollout-order-no-gate-is-interrupted). **Keep `tls.plainHttp: true` while the web UI
-has a Route:** the chart refuses `false` together with `openshiftRoutes.web`, because the web UI's Route is always `edge`.
+Turning plain http off is [the last step of moving to TLS](tls.md#rollout-order-no-gate-is-interrupted). The web UI's Route is always `edge` and
+works with `tls.plainHttp: false` too (since 0.81.0): the web UI itself serves plain http, so the hop from the router to it stays plain
+inside the cluster. Admit only the router there (`networkPolicy.web.from`).
 
 ### DNS egress
 
@@ -470,7 +481,7 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
 change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
 write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
-After the upgrade, wait until the core has [given the lost grants back](upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+After the upgrade, wait until the core has [given the lost grants back](upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next
@@ -533,7 +544,7 @@ Break-glass (admins only) remains the path when the directory cannot be fixed in
 
 ## Owed live checks
 
-None of these has been run. Each is to be struck through, with the command and its output quoted, on a project-owned OpenShift
+None of these has been run as this guide writes it; [what has run](#installing-clearance-on-openshift) covers parts of 1, 2, 5, 6, 8, 9 and 10. Each is to be struck through, with the command and its output quoted, on a project-owned OpenShift
 4.19 or later cluster with OpenShift GitOps 1.21 or later.
 
 1. The core, api, web UI and agent pods are admitted under `restricted-v2` with `podSecurity.ids: platform`, and `helm test`

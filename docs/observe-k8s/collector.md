@@ -4,7 +4,7 @@ brief: >-
   The collector watches what is written to a cluster, whoever wrote it, and tells the evidence chain who did it
   and the diff. This page covers what it does, its guardrails, the health check, gaps and the watch cache, metrics
   and alerts, managed clusters (fixture-tested only), the audit policy, what a deployment has to give it, and
-  limits. Built, not yet rolled out.
+  limits. Built, and run on one lab cluster.
 audience: [operate]
 depth: 3
 component: observe
@@ -14,8 +14,9 @@ ids: [O-3]
 # The Kubernetes audit collector: what it does and how to run it
 
 
-Status: **Built, not yet rolled out.** Code, image, chart and the audit-policy template are in this repository
-(`providers/observe-k8s`, `charts/clearance-observe-k8s`); nothing runs on a cluster yet, and no API server has an audit flag set for it. [observe-k8s-runbook.md](../observe-k8s-runbook.md) is what the operator does to the API server.
+Status: **Built, and run on one lab cluster** with its own API server (2026-11-11): a change by hand was recorded with its diff, a write to a Secret
+without its value, and a collector that was stopped was reported as blind. The readers for managed clusters are tested with fixtures only. Code, image,
+chart and the audit-policy template are in this repository (`providers/observe-k8s`, `charts/clearance-observe-k8s`). [observe-k8s-runbook.md](../observe-k8s-runbook.md) is what the operator does to the API server.
 
 The collector watches what is written to a Kubernetes cluster, whoever wrote it, and tells the evidence chain. The
 Argo CD agent ([gate.md](../gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built)) sees what is *there*; the collector sees *who did it, and the diff*.

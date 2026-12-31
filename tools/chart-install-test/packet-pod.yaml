@@ -1,0 +1,40 @@
+# An evidence packet of a stream that the database does not have, run as docs/packet.md shows it: not root, with the reason file as
+# the container's termination message. run.sh reads the code from the pod's status. The label lets it reach Postgres (postgres.yaml).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: packet-reason
+  labels: {app.kubernetes.io/component: test}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: packet
+      image: ${PACKET_IMAGE}
+      imagePullPolicy: Never
+      args: ["packet", "--stream=no-such-stream", "--from=2026-10-10", "--to=2026-11-09", "--out=/packets/no-such-stream", "--reason-file=/dev/termination-log"]
+      terminationMessagePath: /dev/termination-log
+      terminationMessagePolicy: File
+      env:
+        - name: CLEARANCE_DSN
+          valueFrom:
+            secretKeyRef: {name: clearance-db, key: uri}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        - {name: packets, mountPath: /packets}
+  volumes:
+    - name: tmp
+      emptyDir: {}
+    - name: packets
+      emptyDir: {}

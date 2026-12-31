@@ -84,6 +84,9 @@ spec:
             {{- if include "clearance.dbIAM" . }}
             {{- include "clearance.dbCAMount" . | nindent 12 }}
             {{- end }}
+            {{- if .Values.oidc.caConfigMap }}
+            {{- include "clearance.oidcCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with $s.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -112,6 +115,9 @@ spec:
         {{- end }}
         {{- if include "clearance.dbIAM" . }}
         {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.oidc.caConfigMap }}
+        {{- include "clearance.oidcCAVolume" . | nindent 8 }}
         {{- end }}
         {{- with $s.extraVolumes }}
         {{- toYaml . | nindent 8 }}
@@ -185,6 +191,9 @@ spec:
             - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ ($s.tls | default dict).caKey | default "ca.crt" }}}
             {{- end }}
             - {name: CLEARANCE_OIDC_ISSUER, value: {{ .Values.oidc.issuer | quote }}}
+            {{- if .Values.oidc.caConfigMap }}
+            - {name: CLEARANCE_OIDC_CA_FILE, value: {{ include "clearance.oidcCAFile" . | quote }}}
+            {{- end }}
             - {name: CLEARANCE_OIDC_ALLOWED_USERS, value: {{ include "clearance.csv" .Values.oidc.allowedUsers | quote }}}
             {{- with .Values.oidc.userClaim }}
             - {name: CLEARANCE_OIDC_USER_CLAIM, value: {{ . | quote }}}

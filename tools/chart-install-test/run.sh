@@ -103,6 +103,24 @@ else
 fi
 { echo; echo '```'; cat helmtest.log; echo '```'; } >> "$summary"
 
+# `clearance packet --reason-file` on the container's termination message, as a user that is not root: the pod's status holds the
+# code and nothing else (docs/packet.md).
+PACKET_IMAGE="${IMAGE_REPO}:${IMAGE_TAG}" envsubst '${PACKET_IMAGE}' < "$here/packet-pod.yaml" | kubectl -n "$ns" apply -f -
+got=""
+for _ in $(seq 1 60); do
+  got=$(kubectl -n "$ns" get pod packet-reason \
+    -o jsonpath='{range .status.containerStatuses[*]}{.state.terminated.exitCode} {.state.terminated.message}{end}')
+  case "$got" in [0-9]*) break ;; esac
+  sleep 2
+done
+if [ "$got" = "1 stream_not_registered" ]; then
+  echo "PASS the pod's status holds the reason of clearance packet"
+else
+  failed "the pod of clearance packet ended with '${got}' (exit code and termination message), want '1 stream_not_registered'"
+  kubectl -n "$ns" logs packet-reason || true
+fi
+echo "- clearance packet, exit code and termination message: ${got:-none}" >> "$summary"
+
 # The change the fake provider reported applied is attested, with the product domain's predicate type (SEP-5).
 want="https://${domain}/change-attestation/v1"
 got=""

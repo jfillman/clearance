@@ -20,7 +20,7 @@ import (
 // G3 and G4 through the whole core, on the memory store and on Postgres (when CLEARANCE_TEST_DSN is set).
 
 // ageAuth is an authenticator whose token is "user:name" (just signed in, no age claim at all when it has "#none") or
-// "user:name#<duration>" (signed in that long ago, as the token's auth_time).
+// "user:name#<duration>" (signed in that long ago, as the token's auth_time; "user:name#iat:<duration>" as its iat).
 func ageAuth() authn.Authenticator {
 	dev := core.DevAuthenticator()
 	return authn.AuthenticatorFunc(func(ctx context.Context, tok string) (authn.Principal, error) {
@@ -33,11 +33,15 @@ func ageAuth() authn.Authenticator {
 		if age == "none" {
 			return p, nil
 		}
+		source := gate.SignInAuthTime
+		if v, ok := strings.CutPrefix(age, "iat:"); ok {
+			age, source = v, gate.SignInIat
+		}
 		d, err := time.ParseDuration(age)
 		if err != nil {
 			return p, err
 		}
-		p.Claims[authn.ClaimAuthTime] = time.Now().Add(-d).Unix()
+		p.Claims[authn.ClaimAuthTime], p.Claims[authn.ClaimAuthTimeSource] = time.Now().Add(-d).Unix(), source
 		return p, nil
 	})
 }

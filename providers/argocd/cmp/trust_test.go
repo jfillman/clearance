@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -475,12 +476,18 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 		if err != nil || o != Held {
 			t.Fatalf("%v, %v", o, err)
 		}
+		var first []string
+		read := strings.NewReplacer() // what the kubelet puts in for the ordinary Job's two variables
 		for _, x := range objs {
+			if md, _ := x["metadata"].(map[string]any); x["kind"] == "ConfigMap" && isWaitName(md["name"]) {
+				d := x["data"].(map[string]any)
+				read = strings.NewReplacer("$(CLEARANCE_WAIT_CHANGE)", d["change"].(string), "$(CLEARANCE_WAIT_TREE)", d["tree"].(string))
+			}
 			if x["kind"] == "Job" {
 				ctr := x["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 				var out []string
 				for _, a := range ctr["args"].([]any) {
-					out = append(out, a.(string))
+					out = append(out, read.Replace(a.(string)))
 				}
 				spec, _ := json.Marshal(x["spec"])
 				md := x["metadata"].(map[string]any)
@@ -492,13 +499,20 @@ func TestTheWaitJobIsGivenWhatItsTokenMustBeFor(t *testing.T) {
 					return out
 				}
 				pin := agent.WaitPin{Image: e.cfg.WaitImage, URL: e.cfg.CoreURL}
-				if !agent.IsWaitJob("batch/v1", "Job", md["name"].(string), str(md["labels"]), str(md["annotations"]), spec, pin) {
+				if !agent.IsWaitObject(agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Name: md["name"].(string),
+					Labels: str(md["labels"]), Annotations: str(md["annotations"])}, Spec: spec}, pin) {
 					t.Fatalf("the agent does not take it for the wait Job: %s", spec)
 				}
-				return out
+				if first != nil {
+					if !slices.Equal(first, out) {
+						t.Fatalf("the two Jobs differ: %q and %q", first, out)
+					}
+					return out
+				}
+				first = out
 			}
 		}
-		t.Fatal("no wait Job")
+		t.Fatal("not two wait Jobs")
 		return nil
 	}
 	e, c := pinnedEnv(t, true)
@@ -600,4 +614,67 @@ func TestAPinnedPluginTakesNeitherDocumentInThePlaceOfTheOther(t *testing.T) {
 		_, err := e.run(t)
 		wantCode(t, err, CodeRefusedToken)
 	}
+}
+
+// The version that runs stays cleared after its own expiry (#809). It used to be remembered with that expiry, which is past, so
+// nothing remembered was ever served: a full render each time, and a hold at the first outage.
+func TestTheVersionThatRunsIsRememberedAfterItsOwnExpiry(t *testing.T) {
+	type step struct {
+		after  time.Duration
+		served bool
+	}
+	for _, tc := range []struct {
+		name  string
+		pin   bool
+		tier  int
+		steps []step // during the outage, each after the one before
+	}{
+		{"with a token, until the token ends", true, 1, []step{{13 * time.Minute, true}, {time.Minute, false}}},
+		{"with a token, tier 2", true, 2, []step{{time.Minute, false}}},
+		{"without a token, one cache time", false, 1, []step{{30 * time.Second, true}, {time.Minute, false}}},
+		{"without a token, tier 2", false, 2, []step{{2 * time.Minute, false}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, c := pinnedEnv(t, true)
+			c.tier = tc.tier
+			c.change = func(ch *client.Change) {
+				ch.ExpiresAt, ch.Tier = e.now.Add(-24*time.Hour).Format(time.RFC3339Nano), tc.tier
+			}
+			if !tc.pin {
+				e.cfg.Trust = trust.Trust{}
+			}
+			first := e.gen(t)
+			e.now = e.now.Add(time.Minute)
+			if again, err := e.run(t); err != nil || again != first || c.calls != 1 {
+				t.Fatalf("within the cache time: %v, %d calls, the same output: %v", err, c.calls, again == first)
+			}
+			c.down = true
+			for i, s := range tc.steps {
+				e.now = e.now.Add(s.after)
+				out, err := e.run(t)
+				if !s.served {
+					wantCode(t, err, CodeRefusedOutageHold)
+				} else if err != nil || out != first {
+					t.Fatalf("step %d of the outage: not served: %v", i, err)
+				}
+			}
+		})
+	}
+}
+
+// Nothing of it is served once the core has said no.
+func TestTheVersionThatRunsIsForgottenAfterADenial(t *testing.T) {
+	e, c := pinnedEnv(t, true)
+	c.change = func(ch *client.Change) { ch.ExpiresAt = e.now.Add(-24 * time.Hour).Format(time.RFC3339Nano) }
+	e.gen(t)
+	e.now = e.now.Add(5 * time.Minute)
+	c.change = func(ch *client.Change) { ch.State = "denied" }
+	_, err := e.run(t)
+	wantCode(t, err, CodeRefusedDenied)
+	if left := remembered(t, e); len(left) != 0 {
+		t.Fatalf("still remembered: %v", left)
+	}
+	c.down = true
+	_, err = e.run(t)
+	wantCode(t, err, CodeRefusedOutageHold)
 }

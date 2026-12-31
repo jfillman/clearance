@@ -240,7 +240,7 @@
         },
         "additionalApplicationControllers": {
           "type": "array",
-          "description": "The cluster's other Argo CD application controllers (CF-46). Every entry is matched by clearance-argocd-limits; one with requireGrant: true also by clearance-protected-writes and the grant-expiry webhook. Needs admission.enabled.",
+          "description": "The cluster's other Argo CD application controllers (CF-46). Every entry is matched by clearance-argocd-limits; one with requireGrant: true also by clearance-protected-writes, clearance-protected-namespace and the grant-expiry webhook. Needs admission.enabled.",
           "default": [],
           "items": {
             "type": "object",

@@ -222,6 +222,10 @@ gate:
   # person's sign-in time (X-Clearance-Auth-Time) and checks it against the same limits.
   # @docs level=3 feature=portal
   freshAuthDelegates: ""
+  # CLEARANCE_FRESH_AUTH_TOKEN_TIME: accept | refuse, for a person whose identity provider does not say when they signed in (a
+  # token without auth_time). accept takes the time the token was made; refuse refuses the action. Empty accepts and logs a
+  # warning each time; a later release refuses. The core and the web UI get the same value.
+  freshAuthTokenTime: ""
   # CLEARANCE_DELEGATE_PERSON_ALLOWED: globs (user:<login>) a person named by a delegate must match. Empty: any.
   # @docs level=3 feature=portal
   delegatePersonAllowed: []
@@ -477,6 +481,13 @@ oidc:
   jwksURL: ""
   # @docs level=2 feature=signin
   userClaim: ""
+  # CLEARANCE_OIDC_CA_FILE: a ConfigMap in this namespace with the CA that signed the issuer's certificate, under caKey, when that CA
+  # is a private one. The core, the api, the web UI and clearance-slack trust it besides the public roots, for their calls to the
+  # issuer only. They read it at the start. Needs issuer (docs/tls.md, "An identity provider behind a private CA").
+  # @docs level=2 feature=signin
+  caConfigMap: ""
+  # @docs level=2 feature=signin
+  caKey: ca.crt
   # CLEARANCE_OIDC_KEY_REFRESH and _KEY_MAX_STALE: how the issuer's signing keys are kept. Fetched again every keyRefresh (1m to
   # 1h, default 5m) by a timer; if the issuer cannot be reached the last good keys stay in use, with a warning, for keyMaxStale
   # after their last successful fetch (keyRefresh to 24h, default 1h), then this issuer's tokens are refused until a fetch
@@ -1255,7 +1266,7 @@ tls:
   enabled: false
   port: 8443
   # true: serve plain http on 8080 too (rollout). false: no plain listener, the Service and the probes use https only.
-  # Refused while grc or an HTTPRoute is on (they call over plain http). slack and web are allowed once slack.tls.caConfigMap and
+  # Refused while grc or an HTTPRoute, an Ingress or an edge Route of the core or the api is on (they call over plain http). slack and web are allowed once slack.tls.caConfigMap and
   # web.tls.caConfigMap are set (they then call over https); without the CA the chart refuses.
   plainHttp: true
   certManager:
@@ -1456,7 +1467,7 @@ httpRoutes:
 # Beside the Gateway API routes above; any mix may be on. Off by default, and nothing renders for an off one. A Route is
 # route.openshift.io/v1 (edge or re-encrypt TLS); an Ingress is networking.k8s.io/v1. host is optional on a Route (the
 # platform assigns one) and on an Ingress (every host). Edge terminates at the router and sends plain http to the pod
-# (so tls.plainHttp stays true); reencrypt sends https to the pod's tls.port (core and api, with tls.enabled).
+# (so tls.plainHttp stays true for the core and the api; the web UI and slack serve plain http whatever it says); reencrypt sends https to the pod's tls.port (core and api, with tls.enabled).
 # With networkPolicy.enabled, allow the router in networkPolicy.<component>.from, e.g. a namespaceSelector on
 # network.openshift.io/policy-group: ingress.
 # @docs level=3 feature=routes

@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/describe"
@@ -249,12 +248,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &ge):
 		httpjson.Write(w, ge.Status, BodyOf(ge))
 	case errors.As(err, &fa):
-		body := ErrorBody{Error: fa.Error(), Rule: RuleAuthNotFresh, MaxAge: fa.MaxAge.String(),
-			Hint: "Sign in again (clearance login), then repeat the action.", Docs: DocsURL(RuleAuthNotFresh)}
-		if !fa.Missing {
-			body.Age = fa.Age.Round(time.Second).String()
-		}
-		httpjson.Write(w, http.StatusUnauthorized, body)
+		httpjson.Write(w, http.StatusUnauthorized, fa.body())
 	case errors.Is(err, store.ErrChainSuspect):
 		if h.Log != nil {
 			h.Log.Error("gate: the chain is suspect, so nothing is recorded", "error", err.Error())
@@ -299,6 +293,8 @@ type ErrorBody struct {
 	// MaxAge and Age (Go durations) are on a DG-AUTH-NOT-FRESH refusal: the limit and the sign-in's age ("" when none was sent).
 	MaxAge string `json:"max_age,omitempty"`
 	Age    string `json:"age,omitempty"`
+	// SignInTime is not-sent on a DG-AUTH-NOT-FRESH refusal of a token that says no sign-in time: signing in again does not help.
+	SignInTime string `json:"sign_in_time,omitempty"`
 	// Docs is the URL of the page that explains Rule (what it means, the usual cause and the fix); absent when the rule has none.
 	Docs string `json:"docs,omitempty"`
 }

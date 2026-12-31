@@ -224,7 +224,8 @@ func TestStreamPacketOfAWholeSyncMatchesTheSources(t *testing.T) {
 	got := buildStream(t, st, p) // the log keys are the stream's registered keys
 
 	ref := got.Packet.Header.Chain.Stream
-	if ref == nil || *ref != (packet.StreamRef{ID: "site-a", Origin: cp.Origin, Binding: "checkpoint", AttestedCount: n}) {
+	if last := s(allRecords(t, src)[n-1], "ts"); ref == nil || ref.LastRecordTS == nil || *ref.LastRecordTS != last || last == "" ||
+		*ref != (packet.StreamRef{ID: "site-a", Origin: cp.Origin, Binding: "checkpoint", AttestedCount: n, LastRecordTS: ref.LastRecordTS}) {
 		t.Fatalf("stream block %+v", ref)
 	}
 	if jsonOf(t, recordsOf(t, got)) != jsonOf(t, recordsOf(t, want)) || jsonOf(t, proofsOf(t, got)) != jsonOf(t, proofsOf(t, want)) || len(proofsOf(t, got)) == 0 {
@@ -387,6 +388,7 @@ type meddled struct {
 	row  func(*store.SyncStream)
 	recs func([]store.SyncRecord) []store.SyncRecord
 	cps  func([]store.SyncCheckpoint) []store.SyncCheckpoint
+	atts func([]store.SyncAttestation) []store.SyncAttestation
 	// after runs once, after the first call of the named read.
 	after map[string]func()
 }
@@ -426,6 +428,14 @@ func (m *meddled) SyncCheckpoints(ctx context.Context, id string, after int64, l
 	return cs, err
 }
 
+func (m *meddled) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	as, err := m.SyncReader.SyncAttestations(ctx, id, after, limit)
+	if err == nil && m.atts != nil {
+		as = m.atts(as)
+	}
+	return as, err
+}
+
 // SC-11 Done 3: every one of these makes no packet.
 func TestStreamPacketIsRefused(t *testing.T) {
 	src, _ := labChain(t)
@@ -439,6 +449,7 @@ func TestStreamPacketIsRefused(t *testing.T) {
 		r    store.SyncReader
 		id   string
 		want string
+		why  packet.Reason
 	}{
 		"an altered record": {edit(func(rs []store.SyncRecord) []store.SyncRecord {
 			for i := range rs {
@@ -447,35 +458,38 @@ func TestStreamPacketIsRefused(t *testing.T) {
 				}
 			}
 			return rs
-		}), "site-a", "record 4"},
+		}), "site-a", "record 4", packet.ReasonNotVerified},
 		"a removed record": {edit(func(rs []store.SyncRecord) []store.SyncRecord {
 			return slices.DeleteFunc(rs, func(r store.SyncRecord) bool { return r.Seq == 4 })
-		}), "site-a", "stored at position"},
+		}), "site-a", "stored at position", packet.ReasonNotVerified},
 		"the last record removed": {edit(func(rs []store.SyncRecord) []store.SyncRecord {
 			return slices.DeleteFunc(rs, func(r store.SyncRecord) bool { return r.Seq == n-1 })
-		}), "site-a", "the stream row says"},
+		}), "site-a", "the stream row says", packet.ReasonNotVerified},
 		"a record past the head": {&meddled{SyncReader: st, row: func(s *store.SyncStream) {
 			s.HeadCount, s.HeadHash, s.Frontier = n-1, snd.recs[n-2].Hash, syncstream.Hex(snd.front[n-1])
-		}}, "site-a", "past them"},
+		}}, "site-a", "past them", packet.ReasonNotVerified},
 		"a changed checkpoint root": {&meddled{SyncReader: st, cps: func(cs []store.SyncCheckpoint) []store.SyncCheckpoint {
 			for i := range cs {
 				cs[i].Root = strings.Repeat("0", 64)
 			}
 			return cs
-		}}, "site-a", "checkpoint"},
-		"diverged":   {&meddled{SyncReader: st, row: func(s *store.SyncStream) { s.Diverged = true }}, "site-a", "diverged"},
-		"anchored":   {&meddled{SyncReader: st, row: func(s *store.SyncStream) { s.AnchorCount, s.AnchorHash = 3, snd.recs[2].Hash }}, "site-a", "starts at an anchor (3 records, head " + snd.recs[2].Hash},
-		"unknown id": {st, "nope", "not registered"},
+		}}, "site-a", "checkpoint", packet.ReasonNotVerified},
+		"diverged":   {&meddled{SyncReader: st, row: func(s *store.SyncStream) { s.Diverged = true }}, "site-a", "diverged", packet.ReasonDiverged},
+		"anchored":   {&meddled{SyncReader: st, row: func(s *store.SyncStream) { s.AnchorCount, s.AnchorHash = 3, snd.recs[2].Hash }}, "site-a", "starts at an anchor (3 records, head " + snd.recs[2].Hash, packet.ReasonAnchored},
+		"unknown id": {st, "nope", "not registered", packet.ReasonNotRegistered},
 	} {
 		res, err := packet.BuildStream(bg, c.r, c.id, params(t))
 		if err == nil || res != nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+		if got := packet.ReasonOf(err); got != c.why {
+			t.Errorf("%s: %s, want %s", name, got, c.why)
+		}
 	}
 	// Marked diverged while the packet was being made.
 	m := &meddled{SyncReader: st}
 	m.after = map[string]func(){"peek": func() { m.row = func(s *store.SyncStream) { s.Diverged = true } }}
-	if _, err := packet.BuildStream(bg, m, "site-a", params(t)); err == nil || !strings.Contains(err.Error(), "diverged") {
+	if _, err := packet.BuildStream(bg, m, "site-a", params(t)); err == nil || !strings.Contains(err.Error(), "diverged") || packet.ReasonOf(err) != packet.ReasonDiverged {
 		t.Errorf("diverged meanwhile: %v", err)
 	}
 }
@@ -539,8 +553,8 @@ func TestStreamPacketIsRefusedWhenTheRecordsChangeBetweenTheReads(t *testing.T) 
 		m := &meddled{SyncReader: snd.receiver(n, n)}
 		m.after = map[string]func(){"peek": func() { m.recs = c.recs }}
 		res, err := packet.BuildStream(bg, m, "site-a", params(t))
-		if err == nil || res != nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", name, err, c.want)
+		if err == nil || res != nil || !strings.Contains(err.Error(), c.want) || packet.ReasonOf(err) != packet.ReasonNotVerified {
+			t.Errorf("%s: %s: %v, want %q", name, packet.ReasonOf(err), err, c.want)
 		}
 		if len(m.after) != 0 {
 			t.Errorf("%s: the change never came", name)

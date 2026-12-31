@@ -383,6 +383,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_FRESH_AUTH_DELEGATES
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.gate.freshAuthTokenTime }}
+- name: CLEARANCE_FRESH_AUTH_TOKEN_TIME
+  value: {{ . | quote }}
+{{- end }}
 {{- with .Values.gate.delegatePersonAllowed }}
 - name: CLEARANCE_DELEGATE_PERSON_ALLOWED
   value: {{ include "clearance.csv" . | quote }}
@@ -418,6 +422,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_OIDC_USER_CLAIM
   value: {{ . | quote }}
 {{- end }}
+{{- end }}
+{{- if .Values.oidc.caConfigMap }}
+- name: CLEARANCE_OIDC_CA_FILE
+  value: {{ include "clearance.oidcCAFile" . | quote }}
 {{- end }}
 {{- $_ := include "clearance.keySetPolicy" (dict "path" "oidc" "on" .Values.oidc.issuer "need" "oidc.issuer" "refresh" .Values.oidc.keyRefresh "stale" .Values.oidc.keyMaxStale) }}
 {{- with .Values.oidc.keyRefresh }}
@@ -886,6 +894,7 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- end -}}
 
 {{- define "clearance.tlsGuards" -}}
+{{- if and .Values.oidc.caConfigMap (not .Values.oidc.issuer) }}{{ fail "oidc.caConfigMap needs oidc.issuer: it is the CA of the people's identity provider, and nothing else is checked with it" }}{{ end }}
 {{- if and .Values.tls.clientCAConfigMap (not .Values.tls.enabled) }}{{ fail "tls.clientCAConfigMap needs tls.enabled: client certificates are read on the core's https listener only" }}{{ end }}
 {{- if .Values.tls.enabled }}
 {{- if and (not .Values.tls.certManager.enabled) (not (and .Values.tls.existingSecrets.core (or .Values.tls.existingSecrets.api (not .Values.api.enabled)))) }}{{ fail "tls.enabled needs tls.certManager.enabled (cert-manager makes the certificates) or tls.existingSecrets.core and .api (kubernetes.io/tls Secrets you manage)" }}{{ end }}
@@ -897,9 +906,25 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- if and .Values.extauthz.enabled (not (.Values.extauthz.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with extauthz.enabled needs extauthz.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's certificate (docs/tls.md); clearance-extauthz calls the core over https" }}{{ end }}
 {{- if .Values.otelExport.enabled }}{{ fail "tls.plainHttp false is not supported with otelExport.enabled: the exporter calls the api over plain http and has no CA setting for it (otelExport.caConfigMap is the OTLP receiver's)" }}{{ end }}
 {{- if and .Values.slack.enabled (not (.Values.slack.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with slack.enabled needs slack.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); clearance-slack calls both over https" }}{{ end }}
-{{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
+{{- /* Not the web UI and clearance-slack: they serve plain http whatever tls.plainHttp says. */}}
+{{- range $c := list "core" "api" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+The CA of the people's identity provider (oidc.caConfigMap), for the four components that call it: core, api, web and slack. It
+has a mount of its own, beside clearance-ca, which is the CA of the core and the api.
+*/}}
+{{- define "clearance.oidcCAFile" -}}/etc/clearance-oidc-ca/{{ .Values.oidc.caKey | default "ca.crt" }}{{- end -}}
+{{- define "clearance.oidcCAMount" -}}
+- {name: clearance-oidc-ca, mountPath: /etc/clearance-oidc-ca, readOnly: true}
+{{- end -}}
+{{- define "clearance.oidcCAVolume" -}}
+- name: clearance-oidc-ca
+  configMap:
+    name: {{ .Values.oidc.caConfigMap | quote }}
+    items: [{key: {{ .Values.oidc.caKey | default "ca.crt" | quote }}, path: {{ .Values.oidc.caKey | default "ca.crt" | quote }}}]
 {{- end -}}
 
 {{/*
@@ -1002,6 +1027,20 @@ team/prod-service cannot collide. At most 63 characters.
 {{- define "clearance.denyTokenPolicyName" -}}
 {{- $h := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
 {{- printf "%s-%s-%s" (printf "%s-%s" .Release.Namespace (include "clearance.fullname" .) | trunc 40 | trimSuffix "-") $h "deny-tokens" -}}
+{{- end -}}
+
+{{/* A whole number from min to max, given as a number or as text, rendered as written. Sprig's int and int64 read "0100" as octal
+and give 0 for "08" and for a text too long to hold, so text is checked before it is read. Called with a dict of v, name (its
+path, for messages), min and max. */}}
+{{- define "clearance.count" -}}
+{{- $v := .v -}}
+{{- if not (kindIs "string" $v) }}{{ $v = int64 $v | toString }}{{ end -}}
+{{- $range := printf "a whole number from %d to %d" (int64 .min) (int64 .max) -}}
+{{- if not (regexMatch "^-?[0-9]+$" $v) }}{{ fail (printf "%s %q is not a whole number: write %s" .name $v $range) }}{{ end -}}
+{{- if regexMatch "^0[0-9]" $v }}{{ fail (printf "%s %q starts with a zero: write %s (%s)" .name $v (regexReplaceAll "^0+" $v "" | default "0") $range) }}{{ end -}}
+{{- if or (hasPrefix "-" $v) (gt (len $v) (len (toString (int64 .max)))) }}{{ fail (printf "%s %q is out of range: write %s" .name $v $range) }}{{ end -}}
+{{- if or (lt (atoi $v) (int .min)) (gt (atoi $v) (int .max)) }}{{ fail (printf "%s %q is out of range: write %s" .name $v $range) }}{{ end -}}
+{{- $v -}}
 {{- end -}}
 
 {{/*

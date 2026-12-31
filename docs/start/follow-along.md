@@ -248,11 +248,11 @@ kubectl -n web-prod wait clearancegrants -l clearancehq.dev/active=true --for=js
 kubectl label namespace web-prod clearancehq.dev/protected=true
 ```
 
-**What you should see.** Argo CD can no longer write something that nobody cleared. This asks as Argo CD, and changes
-nothing. The rule needs a moment to start: ask again until it refuses, for up to 1 minute.
+**What you should see.** Argo CD can no longer write something that nobody cleared. This writes as Argo CD.
+The rule needs a moment to start: ask again until it refuses, for up to 1 minute.
 
 ```shell
-kubectl -n web-prod create configmap by-hand --from-literal=a=b --dry-run=server \
+kubectl -n web-prod create configmap by-hand --from-literal=a=b \
   --as=system:serviceaccount:argocd:argocd-application-controller
 ```
 
@@ -260,8 +260,14 @@ kubectl -n web-prod create configmap by-hand --from-literal=a=b --dry-run=server
 ... ValidatingAdmissionPolicy 'clearance-protected-writes.clearancehq.dev' ... denied request...
 ```
 
-**If you do not.** If it answers `configmap/by-hand created (server dry run)`, check the label with `kubectl get namespace
-web-prod --show-labels`. To go back to warn mode, remove the label: `kubectl label namespace web-prod clearancehq.dev/protected-`.
+**If you do not.** If it answers `configmap/by-hand created`, the rule had not started. Remove the object with `kubectl -n web-prod
+delete configmap by-hand` and ask again. If it is still created, check the label with `kubectl get namespace web-prod --show-labels`.
+To go back to warn mode, remove the label: `kubectl label namespace web-prod clearancehq.dev/protected-`.
+
+**Before you push the next change,** wait until the agent has reported the version that runs. It takes up to 3 minutes:
+the agent's log then says `outcome posted` with the application's name, and `GET /v1/clearances/<change id>` shows
+`outcome.applied: true`. In the same way, let a sync end before you push another change.
+Otherwise the clearance of the version that runs can end, and Argo CD's writes are refused until you approve the new change.
 
 **Read more:** [the agent, the rule and the order to turn them on](../gate/argo-agent.md)
 

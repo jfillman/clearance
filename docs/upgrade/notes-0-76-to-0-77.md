@@ -3,7 +3,7 @@ summary: "What the Clearance releases 0.76.0 to 0.77.0 change for an upgrader, a
 brief: >-
   One section for each change in behaviour that an upgrader has to know about, from release 0.76.0 to 0.77.0, in
   release order. Among them: 0.77.0 has no GitHub release, so upgrade to 0.78.0 instead. The notes from 0.78.0
-  onward are on their own page.
+  onward are on two other pages.
 audience: [operate]
 depth: 3
 component: install
@@ -11,7 +11,7 @@ component: install
 
 # Upgrading: notes for 0.76.0 to 0.77.0
 
-Newer releases: [notes for each release](notes-by-release.md). Older ones: [notes for 0.69.1 to 0.75.0](notes-0-69-to-0-75.md).
+Newer releases: [notes for 0.78.0](notes-0-78.md), then [notes for each release](notes-by-release.md). Older ones: [notes for 0.69.1 to 0.75.0](notes-0-69-to-0-75.md).
 
 ## 0.76.0: the gate's remaining keys follow the migration step
 

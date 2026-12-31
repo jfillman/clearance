@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: callers, policy and the gate
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 94 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 95 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -84,7 +84,7 @@ More: [Configuration](../../core/configuration.md#configuration).
 | `vocabulary.baselineDenyPaths` | list | `[]`, then `CODEOWNERS`, `**/CODEOWNERS`, `.github/**` | 4 | Files no agent may change. |
 | `vocabulary.baselineDenyFields` | list | `[]`, not used until you set it | 4 | Fields no agent may change. |
 | `gate.outsideGroups` | list | `[]`, nobody can give that second approval, so a tier 3 change cannot be cleared | 2, sign-in | Groups whose members may give a tier 3 change its second approval, each `group:default/<name>`. |
-| `gate.ownerFallback` | text | `""`, the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner. It must have people in it. |
+| `gate.ownerFallback` | text | `""`, the first of `gate.outsideGroups` owns such a change; with neither, nobody can give its owner clear | 4 | The group that owns a change when neither the request nor the directory names an owner, as `group:default/<name>`. It must have people in it. |
 | `gate.releaseStamps` | list | `[]`, then the `app.kubernetes.io/version` label, on the object and its pod template | 4 | Fields a release stamps on its objects, as JSON pointers. They do not count as a change. |
 | `vocabulary.monitoringProtectionOps` | list | `[]`, not used until you set it | 4 | Observed operations that touch monitoring itself. Each is tier 3. |
 | `gate.automationSubjects` | list | `[]`, then a built-in list, such as `*[bot]`, `svc-*` and `system:*` | 4 | Name patterns that mark an approver as a bot, which may not approve. `none` turns the list off. |
@@ -113,6 +113,7 @@ More: [The deployment gate](../../gate.md).
 | `gate.freshAuthTier2` | duration | `""`, any valid sign-in will do | 2, sign-in | How recent a person's sign-in must be to clear a tier 2 change. `8h` is a good value. |
 | `gate.freshAuthTier3Breakglass` | duration | `""`, tier 3 uses the tier 2 limit; break-glass has none | 2, sign-in | The same for a tier 3 change and for break-glass. `15m` is a good value [once you have tried it](../settings.md#how-old-a-sign-in-may-be). |
 | `gate.freshAuthDelegates` | text | `""`, then `exempt` | 3, Your own portal | `require` also checks the sign-in time of a person a delegate names. |
+| `gate.freshAuthTokenTime` | `accept` or `refuse` | `""`, accepted, with a warning in the log each time | 4 | `accept` or `refuse` a person whose identity provider does not say when they signed in. |
 | `gate.delegatePersonAllowed` | list | `[]`, a delegate may name anyone | 3, Your own portal | The people a delegate may name: `user:<login>`, with `*` allowed. |
 | `gate.viasExtra` | list | `[]`, not used until you set it | 3, Your own portal | More names for the place a person acted from, beside `cli`, `web`, `slack` and `api`. |
 | `gate.unboundTree` | text | `""`, then `flag` | 4 | What happens to a change whose manifest digest is a placeholder: `flag` or `refuse`. |

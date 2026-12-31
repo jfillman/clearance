@@ -193,6 +193,19 @@ type Provider struct {
 	Conformance string `json:"conformance,omitempty"`
 }
 
+// ProviderName is the name of the provider that wrote a record. A sealed record holds {name, version} there; a plain name
+// counts too. It is "" when there is none.
+func ProviderName(rec map[string]any) string {
+	switch p := rec["provider"].(type) {
+	case map[string]any:
+		name, _ := p["name"].(string)
+		return name
+	case string:
+		return p
+	}
+	return ""
+}
+
 func (p Provider) value() map[string]any {
 	v := map[string]any{"name": p.Name, "version": p.Version}
 	if p.Conformance != "" {
@@ -606,6 +619,21 @@ func FromAnotherCluster(r map[string]any) bool {
 	why, _ := r[Unattached].(string)
 	return strings.HasPrefix(why, NotTheSendersCluster)
 }
+
+// ClearEndedWait is whether r is a deploy.clear that ended its change's wait: a clearance. The gate writes a deploy.clear for
+// every approval, and the change it names is still holding when more people, or the evidence ledger, are waited for: that
+// record is an approval and no clearance. One that does not say its change still holds is a clearance.
+func ClearEndedWait(r map[string]any) bool {
+	if tool, _ := r["tool"].(string); tool != "deploy.clear" {
+		return false
+	}
+	ch, _ := r["change"].(map[string]any)
+	state, _ := ch["state"].(string)
+	return state != changeHolding
+}
+
+// changeHolding is gate.StateHolding, which this package cannot import.
+const changeHolding = "holding"
 
 // Stored is Project's inverse for a hash check: the record without the read-side annotations and projected
 // fields (audit.py stored).

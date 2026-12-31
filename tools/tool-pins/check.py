@@ -87,7 +87,7 @@ def tool_versions(script):
 
 
 def lacks_fix(pin, fixed, affected=""):
-    """Whether a pin lacks the fix, from the texts that name the fixed and the affected versions; None when no fix is named."""
+    """Whether a pin lacks the fix, from the texts that name the fixed and the affected versions; None when no fix is named or a person has to read the range."""
     vs = [tuple(map(int, m)) for m in VERSION.findall(fixed or "")]
     if not vs:
         return None
@@ -99,7 +99,8 @@ def lacks_fix(pin, fixed, affected=""):
         if min(vs)[0] < pin[0]:
             return False  # fixed in an earlier major, so before this one
         starts = [tuple(map(int, m)) for m in re.findall(r">=?\s*v?(\d+)\.(\d+)\.(\d+)", affected or "")]
-        return not starts or pin >= min(starts)  # fixed only in a later major: this one is affected unless the range starts after it
+        # Fixed only in a later major, so this one is affected; when the text seems to start after it but is not one plain range, a person reads it.
+        return None if starts and pin < min(starts) else True
     line = [v for v in same if v[1] == pin[1]]
     return pin < (min(line) if line else max(same))
 
@@ -130,7 +131,7 @@ def problems(pinned, argo, own, reviewed, details=False):
         for a in own[tool]:
             hit = advisory(pin, tool, a)
             if hit is not False:
-                note = "" if hit else " (it names no fixed version: read it)"
+                note = "" if hit else " (the check cannot tell whether it applies: read it)"
                 found[a["ghsa_id"]] = f"[{a['ghsa_id']}](https://github.com/{REPOS[tool]}/security/advisories/{a['ghsa_id']}), {a['severity']}{note}"
                 lacks, unread = lacks or hit is True, unread or hit is None
         for a in reviewed[tool, pin]:

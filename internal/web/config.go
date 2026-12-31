@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
 // Config is the server's settings (env CLEARANCE_WEB_*; the flags of `clearance web` override).
@@ -29,13 +31,21 @@ type Config struct {
 	IdleTimeout      time.Duration // CLEARANCE_WEB_IDLE_TIMEOUT
 	MaxSessions      int           // CLEARANCE_WEB_MAX_SESSIONS
 	FreshMaxAge      time.Duration // CLEARANCE_WEB_FRESH_MAX_AGE: max_age asked of the IdP when the core wants a fresh login
+	FreshTokenTime   string        // CLEARANCE_FRESH_AUTH_TOKEN_TIME, as the core has it: refuse, or a fresh login may pass on the token's own time
 	MaxBodyBytes     int64         // CLEARANCE_WEB_MAX_BODY_BYTES: request body limit
 	MaxResponseBytes int64         // CLEARANCE_WEB_MAX_RESPONSE_BYTES: non-stream answer limit
 	RequestTimeout   time.Duration // CLEARANCE_WEB_REQUEST_TIMEOUT: deadline of a non-stream forwarded call
 	CAFile           string        // CLEARANCE_CA_FILE: extra root certificates (PEM) for https calls to the core and the api only
+	IssuerCAFile     string        // CLEARANCE_OIDC_CA_FILE: extra root certificates (PEM) for the calls to Issuer only
 	TLSCertFile      string        // CLEARANCE_WEB_TLS_CERT: serve TLS here (else a gateway terminates it)
 	TLSKeyFile       string        // CLEARANCE_WEB_TLS_KEY
 }
+
+// The values of FreshTokenTime (CLEARANCE_FRESH_AUTH_TOKEN_TIME, docs/core/tokens.md); empty is accept.
+const (
+	tokenTimeAccept = "accept"
+	tokenTimeRefuse = "refuse"
+)
 
 // MaxSessionTTL is the longest a session may live, whatever the ID token's exp says (the CLI's rule).
 const MaxSessionTTL = time.Hour
@@ -47,8 +57,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		Issuer: getenv("CLEARANCE_WEB_ISSUER"), ClientID: getenv("CLEARANCE_WEB_CLIENT_ID"),
 		ClientSecretFile: getenv("CLEARANCE_WEB_CLIENT_SECRET_FILE"), UpstreamAudience: getenv("CLEARANCE_WEB_UPSTREAM_AUDIENCE"),
 		APIURL: getenv("CLEARANCE_WEB_API_URL"), CoreURL: getenv("CLEARANCE_WEB_CORE_URL"),
-		GatewayURL: getenv("CLEARANCE_WEB_GATEWAY_URL"), CAFile: getenv("CLEARANCE_CA_FILE"),
+		GatewayURL: getenv("CLEARANCE_WEB_GATEWAY_URL"), CAFile: getenv("CLEARANCE_CA_FILE"), IssuerCAFile: getenv(tlsutil.OIDCCAFileEnv),
 		TLSCertFile: getenv("CLEARANCE_WEB_TLS_CERT"), TLSKeyFile: getenv("CLEARANCE_WEB_TLS_KEY"),
+		FreshTokenTime: getenv("CLEARANCE_FRESH_AUTH_TOKEN_TIME"),
 	}
 	var errs []error
 	dur := func(dst *time.Duration, name string) {
@@ -151,6 +162,9 @@ func (c Config) Validate() error {
 	}
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		errs = append(errs, errors.New("set both CLEARANCE_WEB_TLS_CERT and CLEARANCE_WEB_TLS_KEY, or neither"))
+	}
+	if v := c.FreshTokenTime; v != "" && v != tokenTimeAccept && v != tokenTimeRefuse {
+		errs = append(errs, fmt.Errorf("CLEARANCE_FRESH_AUTH_TOKEN_TIME is accept or refuse, not %q", v))
 	}
 	return errors.Join(errs...)
 }

@@ -19,7 +19,8 @@ The rules, commands and release notes for upgrading Clearance are split into the
 - [Upgrading Clearance: how upgrades work](upgrade/how-upgrades-work.md): How Clearance upgrades work: the versioned schema, the version guard, expand then contract, compatibility and upgrade check.
 - [Upgrading: chart value renames and vocabulary settings](upgrade/settings-and-names.md): Upgrade steps for renamed chart values and for the Argo CD provider's three vocabulary settings.
 - [Upgrading: restoring a backup and recovering from chain-suspect](upgrade/restore-and-recover.md): Restoring Clearance from a backup, what a chain that disagrees with a checkpoint does, and recovering from chain-suspect.
-- [Upgrading: notes for each release](upgrade/notes-by-release.md): What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
+- [Upgrading: notes for each release](upgrade/notes-by-release.md): What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading.
+- [Upgrading: notes for 0.78.0](upgrade/notes-0-78.md): What the Clearance release 0.78.0 changes for an upgrader, and what to do before and after upgrading.
 - [Upgrading: notes for 0.76.0 to 0.77.0](upgrade/notes-0-76-to-0-77.md): What the Clearance releases 0.76.0 to 0.77.0 change for an upgrader, and what to do before and after upgrading.
 - [Upgrading: notes for 0.69.1 to 0.75.0](upgrade/notes-0-69-to-0-75.md): What the Clearance releases 0.69.1 to 0.75.0 change for an upgrader, and what to do before and after upgrading.
 

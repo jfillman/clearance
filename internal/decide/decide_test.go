@@ -213,52 +213,15 @@ func FuzzBundleSource(f *testing.F) {
 // A policy bundle is checked like the core rules: its context expressions compile and type-check at load, its
 // rules name documents it has, and its sources are the versions it was written for.
 func TestABadPolicyBundleFailsTheLoad(t *testing.T) {
-	fixture, err := os.ReadFile(decidetest.FixtureBundle())
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit := func(f func(m map[string]any)) []byte {
-		var m map[string]any
-		_ = json.Unmarshal(fixture, &m)
-		f(m)
-		b, _ := json.Marshal(m)
-		return b
-	}
 	src := decidetest.FileFetch(decidetest.FixtureSource())
-	for name, c := range map[string]struct {
-		data []byte
-		want string
-	}{
-		"var does not compile": {edit(func(m map[string]any) { m["vars"].([]any)[0].(map[string]any)["expr"] = "args['app'] &&" }), "does not compile"},
-		"var is not its type":  {edit(func(m map[string]any) { m["vars"].([]any)[0].(map[string]any)["expr"] = "1" }), "not bool"},
-		"arg check reads nothing declared": {edit(func(m map[string]any) {
-			m["arg_checks"].([]any)[0].(map[string]any)["checks"] = []any{"nope.x"}
-		}), "does not compile"},
-		"app is not a string": {edit(func(m map[string]any) { m["app"] = "1" }), "not string"},
-		"app reads a var":     {edit(func(m map[string]any) { m["app"] = "ctx.has_forge_app ? 'x' : ''" }), "does not compile"},
-		"problems from no document": {edit(func(m map[string]any) {
-			for _, r := range m["rules"].([]any) {
-				if r.(map[string]any)["id"] == "R021" {
-					r.(map[string]any)["problems"] = "nope"
-				}
-			}
-		}), "not one of its documents"},
-		"incompatible source": {edit(func(m map[string]any) {
-			m["sources"].([]any)[0].(map[string]any)["compatible"] = []any{7}
-		}), "this bundle is written for [7]"},
-		"unknown field": {edit(func(m map[string]any) { m["surprise"] = true }), "unknown field"},
-		"wrong format":  {edit(func(m map[string]any) { m["apiVersion"] = "v0" }), "apiVersion"},
-		"no such source": {edit(func(m map[string]any) {
-			m["documents"].([]any)[0].(map[string]any)["rules"] = map[string]any{"source": "x"}
-		}), "unknown source"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b, err := decide.LoadBundle(c.data, src)
+	for _, c := range decidetest.BadFixtures(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			b, err := decide.LoadBundle(c.Data, src)
 			if err == nil {
 				_, err = decide.New(decide.Options{Bundles: []*decide.Bundle{b}})
 			}
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("got %v, want an error containing %q", err, c.want)
+			if err == nil || !strings.Contains(err.Error(), c.Want) {
+				t.Fatalf("got %v, want an error containing %q", err, c.Want)
 			}
 		})
 	}

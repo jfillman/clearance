@@ -84,7 +84,7 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
 | Reserved first-party kind prefix (SDK) | `dev.clearance.` (the legacy prefix; the default domain gives `dev.clearancehq.`) | the reverse of `D` plus a dot (`example.clearance.`) |
 | The SDK-1 schemas' `$id` base (from the compiled-in default only) | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
-| Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` | the same names with `.D` appended |
+| Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer`, `clearance-protected-namespace` | the same names with `.D` appended |
 
 `D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
 product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one
@@ -127,7 +127,7 @@ each can be rolled back to the one before it by setting the step back.
 | An unstamped object | refused (legacy policy) | refused (legacy policy) | refused (`D`'s policy) |
 | Namespace labels `/protected`, `/protected-by` (the agent's) and `/environment` | the agent writes legacy | both | `D` only; the agent adds `D`'s to the namespaces it labelled |
 | Application annotations `/protect` (tenants) and `/switched` (the agent's marker) | the agent writes legacy | both | `D` only; a legacy marker moves to `D` on the agent's next switch or restore |
-| The wait Job's `/injected` label (and its `/change`, `/injected` annotations) | legacy | both | `D` only |
+| The wait Job's `/injected` label (and its `/change`, `/injected`, `/wait-tree` annotations) | legacy | both | `D` only |
 | The agent pod's `/gate-rule-checksum` | legacy | both | `D` only |
 | Namespaces the gate protects (admission, webhook) | labelled `protected=true` under either prefix | the same | the same |
 | The webhook's name (its audit annotations' prefix) | the legacy name | the legacy name | `grant-expiry.D` |
@@ -144,8 +144,8 @@ boundary). A failure writing the second group never holds the first.
 an object's stamp under the primary prefix first, then the other. The plugin strips both prefixes before it hashes, so
 an object's hash is the same at every step.
 
-**Why `D`'s policy checks only what carries its stamp (steps 1 and 2).** The legacy policy stays exactly the installer's
-file, and it checks every object's legacy stamp, which the plugin writes through step 2. `D`'s policy adds a second
+**Why `D`'s policy checks only what carries its stamp (steps 1 and 2).** The legacy policy stays the installer's
+file (with one list extended, see step 1 below), and it checks every object's legacy stamp, which the plugin writes through step 2. `D`'s policy adds a second
 check on objects stamped under `D`, and its binding's `parameterNotFoundAction` is `Allow`, so a namespace whose `D`
 grant the agent has not written yet is governed by the legacy policy alone, not frozen. The legacy policy was
 deliberately not given the matching "skip what carries only `D`'s stamp" condition. With that condition, a cluster that
@@ -225,7 +225,8 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
   binding that selects `D/protected=true` where the legacy label is not `true`. At step 3 `clearance-protected-writes.D` has no
   selector of its own: its binding selects `D/protected=true`, and a second, `clearance-protected-writes-legacy-label.D`,
   selects the legacy label where `D`'s is not `true`. `clearance-argocd-limits.D` reads the label under both, and the wait
-  Job's exemption takes its label under either. Each second binding or entry selects only what the first does not, so no
+  Job's exemption takes its label under either. `clearance-protected-namespace` has the same second names (`-domain-label.D`
+  through step 2, `-legacy-label.D` at step 3). Each second binding or entry selects only what the first does not, so no
   write is checked twice.
 - **The webhook's name.** The entry for the step's primary key keeps its name: the legacy name through step 2, so no audit
   annotation changes until an install chooses step 3, and `grant-expiry.D` at step 3 (a webhook's name needs three
@@ -250,6 +251,9 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
 4. **Step 1, per protected cluster.** Agent chart `productDomain: D`, `domainMigration.step: 1`. The installer renders
    `D`'s policies for step 1. Wait until the agent logs no mirror error and `D`'s grants match the legacy ones (`product-domain.json` shows no
    grant sets; it reports the step and the legacy-only count).
+   In your own legacy policies, add `D/rendered`, `D/tree`, `D/grant` and `D/release` to the variable `ignored` of
+   `clearance-protected-namespace`. The plugin writes them from step 2, and `D/tree` changes with nearly every sync: without the four
+   names, an unchanged Namespace then needs the grant too, and is refused when no valid active grant lists it at its hash.
 5. **Step 2.** The plugin sidecar `CLEARANCE_PRODUCT_DOMAIN=D`, `CLEARANCE_DOMAIN_STEP=2`. The agent chart's step is 2,
    and `D`'s policies are rendered for step 2. Move observe-k8s's values to `D`. Sync every protected app once (the hard
    refresh re-stamps), until `legacyOnlyObjects` is 0.

@@ -36,7 +36,7 @@ func (e *engine) Trace(ctx context.Context, req *EvaluationRequest) []RuleVerdic
 	if err != nil {
 		return out
 	}
-	act, _, _, err := e.buildContext(req, args)
+	act, _, _, err := e.buildContext(ctx, req, args)
 	if err != nil {
 		return out
 	}

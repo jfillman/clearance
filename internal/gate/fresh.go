@@ -3,6 +3,7 @@ package gate
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -34,7 +35,39 @@ type Freshness struct {
 	// forward the person's sign-in time in the X-Clearance-Auth-Time header, unix seconds, and it is checked against
 	// the same maximum; trusted exactly as far as the delegate is, which already names the person).
 	Delegates string `json:"delegates"`
+	// TokenTime is what a person's token without auth_time is worth (CLEARANCE_FRESH_AUTH_TOKEN_TIME): "accept" takes the
+	// time the token was made (iat) for the sign-in, "refuse" refuses the write. "" accepts too, and logs a warning each
+	// time: a later release refuses.
+	TokenTime string `json:"tokenTime"`
 }
+
+// The values of Freshness.TokenTime.
+const (
+	FreshTokenTimeAccept = "accept"
+	FreshTokenTimeRefuse = "refuse"
+)
+
+// CheckFreshTokenTime refuses a value of CLEARANCE_FRESH_AUTH_TOKEN_TIME that is neither. The core and the web server read it.
+func CheckFreshTokenTime(v string) error {
+	switch v {
+	case "", FreshTokenTimeAccept, FreshTokenTimeRefuse:
+		return nil
+	}
+	return fmt.Errorf("CLEARANCE_FRESH_AUTH_TOKEN_TIME is accept or refuse, not %q", v)
+}
+
+// Where the sign-in time of a write came from: the record's sign_in_source. The first two are the claims of the person's
+// token, SignInDelegate is the delegate's word, SignInDev a token of `core --insecure-dev-auth`.
+const (
+	SignInAuthTime = "auth_time"
+	SignInIat      = "iat"
+	SignInDelegate = "delegate"
+	SignInDev      = "dev"
+)
+
+// SignInTimeNotSent is sign_in_time in the refusal of a person's token that says no sign-in time: signing in again does
+// not help. The CLI and the web server read the field, not the text.
+const SignInTimeNotSent = "not-sent"
 
 // Delegate modes of Freshness.Delegates.
 const (
@@ -90,11 +123,36 @@ type FreshAuthError struct {
 	// Missing is a write that carried no sign-in time while the deployment requires one: a delegate-named write with no
 	// X-Clearance-Auth-Time (Delegate), or a person token with neither auth_time nor iat.
 	Missing, Delegate bool
+	// TokenTime is a person token without auth_time, refused because the deployment does not take its iat (TokenTime refuse).
+	TokenTime bool
+}
+
+// NotSent reports whether the person's token has no sign-in time that counts, so that a new sign-in does not help.
+func (e *FreshAuthError) NotSent() bool { return e.TokenTime || e.Missing && !e.Delegate }
+
+func (e *FreshAuthError) body() ErrorBody {
+	b := ErrorBody{Error: e.Error(), Rule: RuleAuthNotFresh, MaxAge: e.MaxAge.String(),
+		Hint: "Sign in again (clearance login), then repeat the action.", Docs: DocsURL(RuleAuthNotFresh)}
+	switch {
+	case e.NotSent():
+		b.SignInTime = SignInTimeNotSent
+		b.Hint = "Ask the operator of this Clearance: the identity provider must send auth_time."
+		if e.TokenTime {
+			b.Hint = "Ask the operator of this Clearance: the identity provider must send auth_time, or the setting must accept the token's own time."
+		}
+	case !e.Missing:
+		b.Age = e.Age.Round(time.Second).String()
+	}
+	return b
 }
 
 func (e *FreshAuthError) Error() string {
 	if e.Missing && e.Delegate {
 		return "this action needs the person's sign-in time (X-Clearance-Auth-Time) and none was sent"
+	}
+	if e.TokenTime {
+		return "this action needs a recent sign-in, and your identity provider does not say when you signed in (the token has no auth_time). " +
+			"Signing in again does not help: this Clearance does not accept the token's own time (CLEARANCE_FRESH_AUTH_TOKEN_TIME)"
 	}
 	if e.Missing {
 		return "this action needs a recent sign-in and the token carries no sign-in time (auth_time or iat)"
@@ -105,37 +163,62 @@ func (e *FreshAuthError) Error() string {
 // checkFresh refuses the write when its sign-in is older than the limit of the action (nil: allowed). A direct
 // person token is checked against its verified auth_time or iat; a delegate-named write against the forwarded
 // sign-in time when Delegates is "require", and not at all otherwise. A person token with no usable sign-in time
-// (an authenticator that does not say, `core --insecure-dev-auth`) fails closed when a limit is set.
-func (s *Service) checkFresh(ctx context.Context, p authn.Principal, onBehalfOf string, act int) error {
+// (an authenticator that does not say) fails closed when a limit is set. The answer is where the time came from, for the
+// record's sign_in_source: "" when no limit was checked.
+func (s *Service) checkFresh(ctx context.Context, p authn.Principal, onBehalfOf string, act int) (string, error) {
 	max := s.Config.Fresh.max(act)
 	if max <= 0 {
-		return nil
+		return "", nil
 	}
 	now := s.Clock()
 	var at time.Time
+	source := SignInDelegate
 	switch {
 	case onBehalfOf != "":
 		if s.Config.Fresh.Delegates != FreshDelegatesRequire {
-			return nil
+			return "", nil
 		}
 		m := metaFrom(ctx)
 		if m.AuthTime == nil {
-			return &FreshAuthError{MaxAge: max, Missing: true, Delegate: true}
+			return "", &FreshAuthError{MaxAge: max, Missing: true, Delegate: true}
 		}
 		at = *m.AuthTime
 	default:
 		sec, ok := p.Claims[authn.ClaimAuthTime].(int64)
 		if !ok {
-			return &FreshAuthError{MaxAge: max, Missing: true}
+			return "", &FreshAuthError{MaxAge: max, Missing: true}
 		}
 		at = time.Unix(sec, 0)
+		source, _ = p.Claims[authn.ClaimAuthTimeSource].(string)
+		if source == SignInIat && s.Config.Fresh.TokenTime == FreshTokenTimeRefuse {
+			return "", &FreshAuthError{MaxAge: max, TokenTime: true}
+		}
 	}
 	age := now.Sub(at)
 	// A sign-in time in the future (beyond the verifiers' leeway) is not a fresh one.
 	if age < -authn.DefaultLeeway || age > max {
-		return &FreshAuthError{MaxAge: max, Age: age}
+		return "", &FreshAuthError{MaxAge: max, Age: age}
 	}
-	return nil
+	return source, nil
+}
+
+// signedIn puts where the sign-in time came from into a write's record, when a limit was checked for it.
+func signedIn(ev map[string]any, source string) {
+	if source != "" {
+		ev[signInSource] = source
+	}
+}
+
+const signInSource = "sign_in_source"
+
+// warnTokenTime is called after a write was recorded: it passed the limit on the time the token was made, and nobody has
+// said that this is meant.
+func (s *Service) warnTokenTime(ctx context.Context, tool, about, source string) {
+	if source != SignInIat || s.Config.Fresh.TokenTime != "" {
+		return
+	}
+	slog.WarnContext(ctx, "gate: the identity provider does not say when the person signed in (no auth_time), so the time the token was made was "+
+		"taken for it; a later release refuses this; set CLEARANCE_FRESH_AUTH_TOKEN_TIME to accept or refuse", "tool", tool, "about", about)
 }
 
 // CallMeta is what a person's write says about itself beside the body: the surface it came from (claimed, never

@@ -1,0 +1,11 @@
+{
+  "realm": "clearance", "enabled": true, "sslRequired": "none",
+  "users": [{"username": "erin", "enabled": true, "emailVerified": true, "email": "erin@example.test", "firstName": "Erin", "lastName": "Example",
+    "credentials": [{"type": "password", "value": "for-this-test-only", "temporary": false}]}],
+  "clients": [
+    {"clientId": "clearance", "enabled": true, "publicClient": true, "protocol": "openid-connect", "standardFlowEnabled": true,
+      "redirectUris": ["http://127.0.0.1/callback"], "attributes": {"oauth2.device.authorization.grant.enabled": "true"}},
+    {"clientId": "clearance-no-address", "enabled": true, "publicClient": true, "protocol": "openid-connect", "standardFlowEnabled": true,
+      "redirectUris": ["https://clearance.example.test/callback"], "attributes": {"oauth2.device.authorization.grant.enabled": "true"}}
+  ]
+}

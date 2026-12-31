@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/jfillman/clearance/internal/canon"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/sampling"
 )
 
@@ -243,6 +244,7 @@ func (c *ctx) sampleSelection(d *sampling.Document) {
 	for _, r := range c.sampled {
 		bySeq[r.seq] = r
 	}
+	var notes []string
 	for _, it := range d.Selected {
 		row, ok := byseq[it.Seq]
 		switch {
@@ -256,14 +258,20 @@ func (c *ctx) sampleSelection(d *sampling.Document) {
 			ch, _ := r.m["change"].(map[string]any)
 			if r.m["tool"] != "deploy.clear" || ch["id"] != row.Change {
 				bad = append(bad, fmt.Sprintf("seq %d is not the deploy.clear record of change %s", it.Seq, row.Change))
+			} else if !evidence.ClearEndedWait(r.m) {
+				notes = append(notes, fmt.Sprintf("change %s: record %d was one approval of the change, which still waited after it, and not the change's clearance", row.Change, it.Seq))
 			}
 		}
 	}
 	if len(bad) > 0 {
 		chk.Status, chk.Detail, chk.Findings = Fail, fmt.Sprintf("%d problem(s)", len(bad)), bad
 	} else {
-		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d of %d eligible changes, %s, seed %q: redrawn from the population, the same records, each the clearing record of its change", pr.N, d.Population.Eligible, pr.Stratify, pr.Seed)
+		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d of %d eligible changes, %s, seed %q: redrawn from the population, the same records", pr.N, d.Population.Eligible, pr.Stratify, pr.Seed)
+		if len(notes) == 0 {
+			chk.Detail += ", each the clearing record of its change"
+		}
 	}
+	chk.Findings = append(chk.Findings, notes...) // to read, and no failure: the core drew what the packet names
 	c.rep.add(chk)
 }
 

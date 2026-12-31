@@ -506,13 +506,13 @@ func TestSSEPassthrough(t *testing.T) {
 
 // realCore is the actual core (internal/core, memory store) trusting the fake IdP's ID tokens, with a 15 minute
 // freshness limit on break-glass, so the refusal the step-up reacts to is the real handler's, not a hand-written one.
-func realCore(t *testing.T, e *env) string {
+func realCore(t *testing.T, e *env, tokenTime string) string {
 	t.Helper()
 	keys := authn.NewJWKS(e.idp.ts.URL + "/jwks")
 	oidc := authn.NewOIDCAuthenticator(e.idp.ts.URL, testClientID, keys, []string{"*"})
 	cfg := core.Config{Memory: true, Version: "test", Auth: oidc, MaxClockSkew: -1}
 	cfg.Gate.Admins = []string{"user:ada@example.com"}
-	cfg.Gate.Fresh = gate.Freshness{Tier3Breakglass: 15 * time.Minute}
+	cfg.Gate.Fresh = gate.Freshness{Tier3Breakglass: 15 * time.Minute, TokenTime: tokenTime}
 	c, err := core.Build(context.Background(), cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -524,7 +524,7 @@ func realCore(t *testing.T, e *env) string {
 }
 
 func TestFreshLoginStepUpAgainstTheRealCore(t *testing.T) {
-	e := newEnvHook(t, func(e *env) string { return realCore(t, e) }, nil)
+	e := newEnvHook(t, func(e *env) string { return realCore(t, e, "") }, nil)
 	e.idp.authTimeAgo = time.Hour // the sign-in is an hour old: fine to sign in, too old for break-glass
 	si := e.signIn()
 	old := e.jar[sessionCookie]
@@ -569,11 +569,51 @@ func TestFreshLoginStepUpAgainstTheRealCore(t *testing.T) {
 	if w := e.write(si, "/api/write/v1/breakglass", glass); w.Code != 200 {
 		t.Fatalf("the write after a fresh login: %d %s", w.Code, w.Body)
 	}
-	// No auth_time at all: a fresh login is refused.
-	e.idp.noAuthTime = true
-	cb, _ = e.startLogin("?reauth=1")
-	if w := e.callback(cb); w.Code == 200 {
-		t.Fatal("fresh login accepted without auth_time")
+}
+
+// An identity provider that sends no auth_time: with accept (or unset) one more sign-in is enough, with refuse the page
+// gets the reason and is not sent to sign in.
+func TestFreshLoginWithoutAuthTime(t *testing.T) {
+	glass := `{"reason":"prod is down","ttl":"45m","cluster":"hangar-prod","env":"prod"}`
+	for _, setting := range []string{"", tokenTimeAccept, tokenTimeRefuse} {
+		t.Run(setting, func(t *testing.T) {
+			e := newEnvHook(t, func(e *env) string { return realCore(t, e, setting) }, func(c *Config, _ *Options) { c.FreshTokenTime = setting })
+			e.idp.noAuthTime, e.idp.iatAgo = true, 20*time.Minute
+			w := e.write(e.signIn(), "/api/write/v1/breakglass", glass)
+			loc := w.Header().Get(reauthHeader)
+			if setting == tokenTimeRefuse {
+				if w.Code != 403 || loc != "" || !strings.Contains(w.Body.String(), `"sign_in_time":"not-sent"`) || !strings.Contains(w.Body.String(), "does not say when") {
+					t.Fatalf("%d %q %s", w.Code, loc, w.Body)
+				}
+				// by hand, the sign-in says why and does not ask for another
+				old := e.jar[sessionCookie]
+				cb, _ := e.startLogin("?reauth=1&return=/breakglass")
+				w = e.callback(cb)
+				if w.Code != 401 || !strings.Contains(w.Body.String(), "does not help") || strings.Contains(w.Body.String(), "/auth/login") || !strings.Contains(w.Body.String(), `href="/breakglass"`) {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+				if _, ok := e.srv.store.Get(old); !ok {
+					t.Error("the refused sign-in ended the session")
+				}
+				return
+			}
+			if w.Code != 401 || loc == "" {
+				t.Fatalf("%d %q %s", w.Code, loc, w.Body)
+			}
+			// a provider that answers with an old token does not satisfy it, as in the core
+			cb, _ := e.startLogin(strings.TrimPrefix(loc, "/auth/login"))
+			if w := e.callback(cb); w.Code == 200 {
+				t.Fatal("an old iat was accepted for a fresh login")
+			}
+			e.idp.iatAgo = 0
+			cb, _ = e.startLogin(strings.TrimPrefix(loc, "/auth/login"))
+			if w := e.callback(cb); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if w := e.write(e.info(), "/api/write/v1/breakglass", glass); w.Code != 200 {
+				t.Fatalf("the write after the fresh login: %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 
@@ -588,6 +628,7 @@ func TestStepUpOnlyOnTheFreshnessRefusal(t *testing.T) {
 		"other rule":           {401, `{"error":"x","rule":"DG-OTHER","max_age":"5m0s"}`},
 		"fresh rule but a 403": {403, `{"error":"x","rule":"DG-AUTH-NOT-FRESH","max_age":"5m0s"}`},
 		"nested rule":          {401, `{"detail":{"rule":"DG-AUTH-NOT-FRESH"}}`},
+		"not-sent, other rule": {401, `{"error":"x","rule":"DG-OTHER","sign_in_time":"not-sent"}`},
 	} {
 		e.core.h = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -601,22 +642,44 @@ func TestStepUpOnlyOnTheFreshnessRefusal(t *testing.T) {
 	}
 }
 
+// The one 401 that the page may not take for "sign in": it becomes a 403, and its body is not touched.
+func TestARefusalThatASignInDoesNotHelpIsA403(t *testing.T) {
+	e := newEnv(t, nil)
+	si := e.signIn()
+	for body, want := range map[string]int{
+		`{"error":"why","rule":"DG-AUTH-NOT-FRESH","hint":"ask","max_age":"5m0s","sign_in_time":"not-sent"}`: 403,
+		`{"error":"why","rule":"DG-AUTH-NOT-FRESH","hint":"ask","max_age":"5m0s","age":"9m0s"}`:              401,
+	} {
+		e.core.h = func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(401)
+			io.WriteString(w, body)
+		}
+		w := e.write(si, "/api/write/v1/x", `{}`)
+		if w.Code != want || w.Body.String() != body || (w.Header().Get(reauthHeader) != "") != (want == 401) {
+			t.Errorf("%s: %d %q %s", body, w.Code, w.Header().Get(reauthHeader), w.Body)
+		}
+	}
+}
+
 func TestFreshRefusalParsing(t *testing.T) {
 	for body, want := range map[string]struct {
-		d  time.Duration
-		ok bool
+		d           time.Duration
+		notSent, ok bool
 	}{
-		`{"error":"e","rule":"DG-AUTH-NOT-FRESH","hint":"h","max_age":"10m0s","age":"20m0s"}`: {10 * time.Minute, true},
-		`{"rule":"DG-AUTH-NOT-FRESH"}`:                    {0, true},
-		`{"rule":"DG-AUTH-NOT-FRESH","max_age":"banana"}`: {0, true},
-		`{"rule":"DG-AUTH-NOT-FRESH","max_age":"999h"}`:   {0, true},
-		`{"rule":"auth-not-fresh"}`:                       {0, false},
-		`{"detail":{"rule":"DG-AUTH-NOT-FRESH"}}`:         {0, false},
-		`not json`: {0, false},
-		`[]`:       {0, false},
+		`{"error":"e","rule":"DG-AUTH-NOT-FRESH","hint":"h","max_age":"10m0s","age":"20m0s"}`: {10 * time.Minute, false, true},
+		`{"rule":"DG-AUTH-NOT-FRESH"}`:                                             {0, false, true},
+		`{"rule":"DG-AUTH-NOT-FRESH","max_age":"banana"}`:                          {0, false, true},
+		`{"rule":"DG-AUTH-NOT-FRESH","max_age":"999h"}`:                            {0, false, true},
+		`{"rule":"auth-not-fresh"}`:                                                {0, false, false},
+		`{"detail":{"rule":"DG-AUTH-NOT-FRESH"}}`:                                  {0, false, false},
+		`{"rule":"DG-AUTH-NOT-FRESH","max_age":"10m0s","sign_in_time":"not-sent"}`: {10 * time.Minute, true, true},
+		`{"rule":"DG-OTHER","sign_in_time":"not-sent"}`:                            {0, false, false},
+		`not json`: {0, false, false},
+		`[]`:       {0, false, false},
 	} {
-		if d, ok := freshRefusal([]byte(body)); d != want.d || ok != want.ok {
-			t.Errorf("%s: %v %v", body, d, ok)
+		if d, notSent, ok := freshRefusal([]byte(body)); d != want.d || notSent != want.notSent || ok != want.ok {
+			t.Errorf("%s: %v %v %v", body, d, notSent, ok)
 		}
 	}
 }

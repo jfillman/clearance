@@ -85,6 +85,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.freshAuthTier2` | `CLEARANCE_FRESH_AUTH_TIER2` | The longest sign-in age that may clear a tier 2 change (Go duration, `1m` to `24h`; empty: no requirement). |
 | `gate.freshAuthTier3Breakglass` | `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | The same for clearing tier 3 and opening or closing break-glass (empty: tier 3 uses the tier 2 limit, break-glass none). [Freshness](https://docs.clearancehq.dev/core/tokens.md#fresh-sign-in-and-the-surface-g3-g4). |
 | `gate.freshAuthDelegates` | `CLEARANCE_FRESH_AUTH_DELEGATES` | `exempt` (default) or `require`: a delegate-named person's write must forward the sign-in time. |
+| `gate.freshAuthTokenTime` | `CLEARANCE_FRESH_AUTH_TOKEN_TIME` | `accept` or `refuse`: what a token without `auth_time` is worth when a limit is set. Empty accepts, with a warning. [Which providers send it](https://docs.clearancehq.dev/core/tokens.md#sign-in-time-not-sent). |
 | `gate.viasExtra` | `CLEARANCE_VIAS_EXTRA` | Surface names a write may claim beside `cli`, `web`, `slack`, `api` (the deployment's portal). |
 | `gate.delegatePersonAllowed` | `CLEARANCE_DELEGATE_PERSON_ALLOWED` | Globs (`user:<login>`) a person named by a delegate must match (empty: any). |
 | `gate.unknownClusterScopedTier` | `CLEARANCE_UNKNOWN_CLUSTER_TIER` | Tier (2 or 3) of a changed cluster-scoped object whose kind no table names. Default 2; set 3 on a platform that is mostly cluster-scoped configuration (OpenShift). |
@@ -96,9 +97,10 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Variable | Meaning |
 |---|---|---|
-| `oidc.issuer`, `oidc.audience` | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and audience, together or not at all. |
+| `oidc.issuer`, `oidc.audience` | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and audience, together or not at all. For `clearance login --fresh`, also register its redirect address at the issuer ([login --fresh](https://docs.clearancehq.dev/cli/commands.md#login-fresh)). |
 | `oidc.allowedUsers` | `CLEARANCE_OIDC_ALLOWED_USERS` | Required with an issuer: an issuer that federates GitHub signs in anyone. |
 | `oidc.jwksURL`, `oidc.userClaim` | `CLEARANCE_OIDC_JWKS_URL`, `CLEARANCE_OIDC_USER_CLAIM` | Defaults `<issuer>/keys`, `email`. |
+| `oidc.caConfigMap`, `oidc.caKey` | `CLEARANCE_OIDC_CA_FILE` | A ConfigMap with the issuer's private CA, under `caKey` (default `ca.crt`), for the core, the api, the web UI and clearance-slack. Trusted besides the public roots, for the calls to the issuer only ([tls.md](https://docs.clearancehq.dev/tls.md#an-identity-provider-behind-a-private-ca)). |
 | `foreignClusters[]` (`cluster`, `issuer`, `serviceAccounts`, `jwksURL`) | `CLEARANCE_FOREIGN_CLUSTERS` | Workloads of other clusters, such as a portal on another cluster, as a list (JSON in the variable). Each entry needs all but `jwksURL`, the issuer must be `https`, and no two share an issuer or a name. |
 | `githubActions.audience`, `githubActions.allowed` | `CLEARANCE_GITHUB_OIDC_AUDIENCE`, `CLEARANCE_GITHUB_OIDC_ALLOWED` | GitHub Actions callers (`clearance register` in CI); off while the audience is empty. |
 | `ciIssuers[]` (`name`, `issuer`, `audience`, `allowed`; optional `jwksURL`, `repositoryClaim`, `refClaim`, `pipelineClaim`, `keyRefresh`, `keyMaxStale`) | `CLEARANCE_CI_ISSUERS` | Other CI systems whose OIDC tokens are trusted as a repository identity (GitLab CI first), as a list (JSON in the variable). `allowed` is required. A verified token is the principal `<name>:repo:<host>/<path>`; list it in `verifiers` to let it register. See [core.md](https://docs.clearancehq.dev/core.md) and [Register from GitLab CI](https://docs.clearancehq.dev/gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run). |

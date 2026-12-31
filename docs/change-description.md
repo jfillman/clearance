@@ -24,7 +24,7 @@ evaluation for a registered change, kind-qualified protection, `tiers.N.items` o
 ([Kind packs](#kind-packs-sdk-2-beta)). **Built (SDK-8, beta):** the generic CLI gate, `clearance gate hold`, `release`,
 `report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built (SDK-13):** rule tables (`rows`, beta),
 `clearance kinds fmt` and `clearance kinds explain --table` (beta), mapping presets and `clearance gate init`
-(experimental) ([Rule tables](#rule-tables-sdk-13)). **Not built yet:** conformance per kind (SDK-4).
+(experimental) ([Rule tables](#rule-tables-sdk-13)), and conformance per kind (SDK-4, beta: [the test kit](gate-sdk.md)).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this

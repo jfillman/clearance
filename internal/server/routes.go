@@ -123,9 +123,12 @@ var errs = func(codes ...int) []Response {
 }
 
 // freshErr is the 401 of a person's write: the token, or (DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than
-// the deployment allows for the action.
+// the deployment allows for the action. Only a clear and break-glass have a limit; tokenErr is the 401 of the other writes.
 var freshErr = Response{401, "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) " +
-	"a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again", gate.ErrorBody{}}
+	"a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again; with sign_in_time not-sent the token says no " +
+	"sign-in time that counts, and signing in again does not help", gate.ErrorBody{}}
+
+var tokenErr = Response{401, "no bearer token, or one the authenticator refused", gate.ErrorBody{}}
 
 // personWrite is what every person write's description says about the headers it reads.
 const personWrite = " The call may carry X-Clearance-Via (cli, web, slack, api, or a name from CLEARANCE_VIAS_EXTRA) and X-Clearance-Surface-Ref (at most 512 " +
@@ -139,7 +142,7 @@ var suspectErr = Response{503, "the evidence chain failed a full verification (c
 
 var gateErrs = []Response{
 	{400, "a malformed change or reason", ErrorResponse{}},
-	freshErr,
+	tokenErr,
 	{403, "the caller is not a verifier, or may not decide this change", gate.ErrorBody{}},
 	{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 	{409, "the change is not holding, or the person already approved it", gate.ErrorBody{}},
@@ -147,6 +150,13 @@ var gateErrs = []Response{
 	{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
 	suspectErr,
 }
+
+// clearErrs are gateErrs for the one of those routes that has a limit on the sign-in's age.
+var clearErrs = func() []Response {
+	out := slices.Clone(gateErrs)
+	out[slices.IndexFunc(out, func(r Response) bool { return r.Status == 401 })] = freshErr
+	return out
+}()
 
 var routeTable = []Route{
 	{
@@ -343,7 +353,7 @@ var routeTable = []Route{
 		Summary: "A person (or a delegate naming one in the on-behalf-of header) approves a holding change. The body is " +
 			"empty or {\"reason\": string}: a note recorded on deploy.clear as claimed." + personWrite,
 		RequestNote: `{"reason"?: string}`,
-		Responses:   append([]Response{{200, "the change and the record's seq", gate.Decided{}}}, gateErrs...),
+		Responses:   append([]Response{{200, "the change and the record's seq", gate.Decided{}}}, clearErrs...),
 	},
 	{
 		Method: "POST", Path: "/v1/clearances/{change_id}/deny", OperationID: "denyChange", Decides: true, Auth: AuthBearer,
@@ -391,7 +401,7 @@ var routeTable = []Route{
 		Request: gate.ResolutionRequest{},
 		Responses: []Response{{200, "the record written, naming the person", gate.ResolutionRecorded{}},
 			{400, "a state or cause outside the vocabulary, or a body that is not {state, cause?, note?}", gate.ErrorBody{}},
-			freshErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
+			tokenErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
 			{404, "no such observation (the seq is neither an observation nor a resolvable gate exception), or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 			errs(413)[0], suspectErr},
 	},
@@ -410,7 +420,7 @@ var routeTable = []Route{
 		Request: gate.BulkResolutionRequest{},
 		Responses: []Response{{200, "the batch id and each item's outcome", gate.BulkResolutionResult{}},
 			{400, "no items, more than 200, a state or cause outside the vocabulary, or a body that is not {items, state, cause?, note?}", gate.ErrorBody{}},
-			freshErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
+			tokenErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
 			{404, "a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 			errs(413)[0], suspectErr},
 	},

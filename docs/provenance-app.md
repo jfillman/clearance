@@ -15,7 +15,7 @@ component: gate
 
 # The Clearance provenance App: design pass, 2026-11-01
 
-Status (v0.26.1): **built**, phases 1 (v0.21.0), 2a (v0.22.0) and 2b (v0.23.0), and running as a
+Status: **built**, phases 1 (v0.21.0), 2a (v0.22.0) and 2b (v0.23.0), and running as a
 self-hosted App beside a CI check that asks the same endpoint. The design below is as reviewed; the Built sections say what exists.
 
 Clearance decides whether a pull request is the one its agent opened and whether it stays inside that agent's scope

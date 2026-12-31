@@ -42,6 +42,9 @@ func TestPacketSaysWhichApprovalsNamesWereNotCompared(t *testing.T) {
 			t.Errorf("no line for %s:\n%s", who, text)
 		}
 	}
+	if strings.Contains(text, "approval record") { // the clear was written by policy: none of these people's own
+		t.Errorf("an approval record is named:\n%s", text)
+	}
 	if n := strings.Count(text, "not established whether"); n != 2 {
 		t.Errorf("%d lines, want 2:\n%s", n, text)
 	}

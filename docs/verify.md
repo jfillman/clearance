@@ -120,6 +120,8 @@ the same way: every record's hash, every inclusion proof under the checkpoint, t
 the population's digest, that the selection is the one the rule draws from the population and seed, and, with `--packet`, that the
 sample is of that packet. A missing proof, a missing or extra record, or a record outside the population **fails**; without the
 log keys, the packet or the core's own `packet.sample` record (`--sample-record`) the result is SELF-VOUCHED or NOT CHECKED (exit 2), never a pass.
+A sampled record that was one approval of a change that still waited after it, and so not the change's clearance, gets a note that
+names the change. The note does not change the check's status or the exit code.
 
 ## Statements
 

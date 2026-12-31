@@ -96,7 +96,19 @@ type Claims struct {
 	Subject  string
 	Username string
 	Email    string
+	Nonce    string
 	Exp, Iat time.Time
+	// AuthTime is when the person signed in at the IdP; zero when the token does not say, or says it in another form.
+	AuthTime time.Time
+}
+
+// signInAge is how old the person's sign-in was when the token was issued: iat minus auth_time, both by the IdP's clock,
+// so this machine's clock does not matter. 0 when the token does not say when the person signed in.
+func (c Claims) signInAge() time.Duration {
+	if c.AuthTime.IsZero() || c.Iat.IsZero() {
+		return 0
+	}
+	return max(c.Iat.Sub(c.AuthTime), 0)
 }
 
 // ParseClaims decodes a JWT's payload without verifying it.
@@ -117,6 +129,9 @@ func ParseClaims(tok string) (Claims, error) {
 		Email string          `json:"email"`
 		Exp   float64         `json:"exp"`
 		Iat   float64         `json:"iat"`
+		// raw: one in another form must not make the token unreadable
+		Auth  json.RawMessage `json:"auth_time"`
+		Nonce json.RawMessage `json:"nonce"`
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return Claims{}, errors.New("not a JWT")
@@ -134,6 +149,11 @@ func ParseClaims(tok string) (Claims, error) {
 	}
 	if p.Iat > 0 {
 		c.Iat = time.Unix(int64(p.Iat), 0).UTC()
+	}
+	_ = json.Unmarshal(p.Nonce, &c.Nonce)
+	var auth float64
+	if json.Unmarshal(p.Auth, &auth) == nil && auth > 0 {
+		c.AuthTime = time.Unix(int64(auth), 0).UTC()
 	}
 	return c, nil
 }

@@ -73,10 +73,14 @@ func TestALateFindingStopsTheSyncSender(t *testing.T) {
 	for _, binding := range []string{syncsend.BindingNone, syncsend.BindingCheckpoint} {
 		t.Run(binding, func(t *testing.T) {
 			r := newStartRig(t, "wa", "wb")
-			r.grow(r.dsn, 2, startOpt{})
+			held := r.grow(r.dsn, 2, startOpt{})
 			backup := r.snapshot()
 			r.grow(r.dsn, 3, startOpt{})
 			teller, other := r.ws[0], r.ws[1]
+			// other answers late, as on a busy machine. Until it has, the only answer the core knows is the teller's failure, and
+			// it appends a ledger.state record that nobody posted: the lengths below are lower bounds for that reason.
+			free := other.hold(uint64(held))
+			t.Cleanup(free)
 			teller.down.Store(true)
 			other.set(r.fresh(other)) // it lost its state, so it cosigns the second history: the quorum is one of the two
 
@@ -92,12 +96,13 @@ func TestALateFindingStopsTheSyncSender(t *testing.T) {
 				}
 				_, rd := c.readyz()
 				n := rd.Head + 1
-				c.until("the second history to be witnessed", witnessedTo(n))
+				time.AfterFunc(300*time.Millisecond, free)
+				c.until("the second history to be witnessed", func(_ int, s startReady) bool { return s.Ledger.Witnessed >= n })
 				return n
 			}
 			n := write()
 			for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-				if held, _, _ := rc.counts(); held == n { // the sender works, before the finding
+				if held, _, _ := rc.counts(); held >= n { // the sender works, before the finding
 					break
 				}
 				if time.Now().After(end) {

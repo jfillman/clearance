@@ -289,7 +289,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-BREAKGLASS-TTL` | `POST /v1/breakglass`, 400 | the TTL is not a Go duration from 1m to the deployment's maximum (at most 4h) |
 | `DG-BREAKGLASS-SCOPE` | `POST /v1/breakglass`, 400 | cluster, env or app are not names, or the environment is not protected |
 | `DG-BREAKGLASS-OPEN` | `POST /v1/breakglass`, 409 | a window is already open on that environment |
-| `DG-AUTH-NOT-FRESH` | clear (by the change's tier), `POST /v1/breakglass`, `/close`, 401, with `max_age` and `age` | the person's sign-in is older than `CLEARANCE_FRESH_AUTH_*` allows for the action ([core.md](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)); the CLI says "sign in again" (exit 4) |
+| `DG-AUTH-NOT-FRESH` | clear (by the change's tier), `POST /v1/breakglass`, `/close`, 401, with `max_age` and `age` | the person's sign-in is older than `CLEARANCE_FRESH_AUTH_*` allows for the action ([core.md](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)); the CLI says "sign in again" (exit 4). With `sign_in_time: "not-sent"` and no `age`: the provider [does not say when](../core/tokens.md#sign-in-time-not-sent), and a new sign-in does not help |
 | `DG-VIA`, `DG-SURFACE-REF`, `DG-AUTH-TIME` | any person write, 400 | a malformed `X-Clearance-Via`, `X-Clearance-Surface-Ref` or `X-Clearance-Auth-Time` header |
 | `DG-PERSON-ALLOWED` | any delegate-named write, 403 | the person a delegate names is outside `CLEARANCE_DELEGATE_PERSON_ALLOWED` |
 

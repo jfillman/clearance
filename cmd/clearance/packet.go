@@ -76,8 +76,9 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	key := fs.String("signing-key", "", "an ECDSA P-256 PEM key file: signs the published OSCAL component definition")
 	logKeys := fs.String("ledger-log-keys", "", "a file of the ledger log's public vkeys, one per line (the key in use first): the checkpoint's signatures are checked and the keys are copied into the packet")
 	policy := fs.String("ledger-witness-policy", "", "the witness policy file (Tessera's text form): the checkpoint's countersignatures are checked against it and it is copied into the packet")
+	reason := fs.String("reason-file", "", "a file that gets one word when the command ends with exit 1: why (docs/packet.md lists the words). It is overwritten in place, and left alone on any other exit")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: clearance packet (--dsn <dsn> [--stream <id>] | --file <chain.jsonl>) --out <dir> [--from .. --to .. | --days N] [--scope s]... [--view packet|freeze|incident]")
+		fmt.Fprintln(stderr, "usage: clearance packet (--dsn <dsn> [--stream <id>] | --file <chain.jsonl>) --out <dir> [--from .. --to .. | --days N] [--scope s]... [--view packet|freeze|incident] [--reason-file <path>]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -86,14 +87,23 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if *file == "" && *dsn == "" {
 		*dsn = os.Getenv("CLEARANCE_DSN")
 	}
-	streamed := false
-	fs.Visit(func(f *flag.Flag) { streamed = streamed || f.Name == "stream" })
+	streamed, reasoned := false, false
+	fs.Visit(func(f *flag.Flag) {
+		streamed = streamed || f.Name == "stream"
+		reasoned = reasoned || f.Name == "reason-file"
+	})
 	if (*file == "") == (*dsn == "") || *out == "" || fs.NArg() > 0 || streamed && (*stream == "" || *file != "") {
 		fs.Usage()
 		return 2
 	}
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, "packet:", err)
+		if reasoned {
+			// Written in place, never renamed into place: a container's termination message is a single file mounted there.
+			if err := os.WriteFile(*reason, []byte(packet.ReasonOf(err)+"\n"), 0o644); err != nil {
+				fmt.Fprintln(stderr, "packet: the reason file was not written:", err)
+			}
+		}
 		return 1
 	}
 	p := packet.Params{Scopes: scopes, View: *view, Title: *title, App: *app, Env: *env, Cluster: *cluster, Mappings: maps, Version: orDev(buildVersion())}

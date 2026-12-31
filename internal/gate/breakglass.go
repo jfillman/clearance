@@ -153,7 +153,7 @@ func (s *Service) admin(ctx context.Context, p authn.Principal, onBehalfOf strin
 func (w *writer) glassWriter(via *string) evidence.Writer {
 	wr := w.wr
 	v := maps.Clone(evidence.GatewayVerified)
-	for _, k := range []string{"breakglass", "window", "changes", "reported", "truncated", "limitations"} {
+	for _, k := range []string{"breakglass", "window", "changes", "reported", "truncated", "limitations", signInSource} {
 		v[k] = true
 	}
 	if via == nil {
@@ -174,7 +174,8 @@ func (s *Service) OpenBreakglass(ctx context.Context, p authn.Principal, req Bre
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkFresh(ctx, p, onBehalfOf, actBreakglass); err != nil {
+	source, err := s.checkFresh(ctx, p, onBehalfOf, actBreakglass)
+	if err != nil {
 		return nil, err
 	}
 	reason, err := CheckReason(req.Reason)
@@ -228,6 +229,7 @@ func (s *Service) OpenBreakglass(ctx context.Context, p authn.Principal, req Bre
 			"destination": map[string]any{"cluster": b.Cluster, "environment": b.Env},
 		}
 		withSurface(ctx, ev)
+		signedIn(ev, source)
 		rec := w.appendWith(ev, w.glassWriter(via))
 		if w.err != nil {
 			return w.err
@@ -240,6 +242,7 @@ func (s *Service) OpenBreakglass(ctx context.Context, p authn.Principal, req Bre
 	if err != nil {
 		return nil, err
 	}
+	s.warnTokenTime(ctx, ToolBreakglassOpen, out.ID, source)
 	return out, nil
 }
 
@@ -275,7 +278,8 @@ func (s *Service) CloseBreakglass(ctx context.Context, p authn.Principal, id, on
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkFresh(ctx, p, onBehalfOf, actBreakglass); err != nil {
+	source, err := s.checkFresh(ctx, p, onBehalfOf, actBreakglass)
+	if err != nil {
 		return nil, err
 	}
 	var out *Breakglass
@@ -298,13 +302,14 @@ func (s *Service) CloseBreakglass(ctx context.Context, p authn.Principal, id, on
 		if via != nil {
 			by += " via " + *via
 		}
-		s.reconcile(w, b, by, person, via)
+		s.reconcile(w, b, by, person, via, source)
 		out = b
 		return w.err
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.warnTokenTime(ctx, ToolBreakglassClose, id, source)
 	return out, nil
 }
 
@@ -328,7 +333,7 @@ func (s *Service) ReconcileBreakglass(ctx context.Context) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			s.reconcile(w, b, "ttl", "policy", nil)
+			s.reconcile(w, b, "ttl", "policy", nil, "")
 			if w.err != nil {
 				return w.err
 			}
@@ -389,7 +394,7 @@ func inWindow(r store.Record, b *Breakglass) bool {
 // reconcile closes b now: it reads the records written since the window opened and writes breakglass.close
 // listing the ones about its environment. by is "ttl" or the admin who closed it (and the delegate), principal
 // the record's principal ("policy" for the TTL).
-func (s *Service) reconcile(w *writer, b *Breakglass, by, principal string, via *string) {
+func (s *Service) reconcile(w *writer, b *Breakglass, by, principal string, via *string, source string) {
 	if w.err != nil {
 		return
 	}
@@ -450,6 +455,7 @@ func (s *Service) reconcile(w *writer, b *Breakglass, by, principal string, via 
 		"destination": map[string]any{"cluster": b.Cluster, "environment": b.Env},
 	}
 	withSurface(w.ctx, ev)
+	signedIn(ev, source)
 	rec := w.appendWith(ev, w.glassWriter(via))
 	if w.err != nil {
 		return

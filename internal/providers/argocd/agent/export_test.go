@@ -10,6 +10,20 @@ import (
 // LiveWaitSpec is the live wait Job's spec, for the scan test in package agent_test.
 var LiveWaitSpec = json.RawMessage(liveWaitSpec)
 
+// LiveSyncWaitSpec is the same for the Job that is no hook.
+var LiveSyncWaitSpec = func() json.RawMessage {
+	var s map[string]any
+	if err := json.Unmarshal([]byte(liveWaitSpec), &s); err != nil {
+		panic(err)
+	}
+	readsItsChange(s)
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
+
 // TestWaitPin is the pin LiveWaitSpec satisfies.
 var TestWaitPin = testPin
 

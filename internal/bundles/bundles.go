@@ -123,13 +123,20 @@ func FromEnv(get func(string) string) (Config, error) {
 	return cfg, nil
 }
 
+// NoSourceError is a source a bundle names and the configuration does not.
+type NoSourceError struct{ Name string }
+
+func (e *NoSourceError) Error() string {
+	return fmt.Sprintf("no CLEARANCE_BUNDLE_SOURCES entry for %q", e.Name)
+}
+
 // fetcher fetches a source; wait is how long it retries a source that does not answer (0: once).
 func fetcher(ctx context.Context, cfg Config, wait time.Duration, log *slog.Logger) decide.Fetch {
 	client := &http.Client{Timeout: FetchTimeout}
 	return func(bundle string, src decide.SourceSpec) ([]byte, string, error) {
 		s, ok := cfg.Sources[src.Name]
 		if !ok {
-			return nil, "", fmt.Errorf("no CLEARANCE_BUNDLE_SOURCES entry for %q", src.Name)
+			return nil, "", &NoSourceError{Name: src.Name}
 		}
 		if s.File != "" {
 			b, err := os.ReadFile(s.File)
@@ -176,9 +183,12 @@ func Load(ctx context.Context, cfg Config, log *slog.Logger) ([]*decide.Bundle, 
 	if log == nil {
 		log = slog.Default()
 	}
-	fetch := fetcher(ctx, cfg, cfg.Wait, log)
+	return load(ctx, cfg.Files, fetcher(ctx, cfg, cfg.Wait, log), log)
+}
+
+func load(ctx context.Context, files []string, fetch decide.Fetch, log *slog.Logger) ([]*decide.Bundle, error) {
 	var out []*decide.Bundle
-	for _, f := range cfg.Files {
+	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			return nil, fmt.Errorf("CLEARANCE_BUNDLES: %w", err)
@@ -275,6 +285,38 @@ func Engine(ctx context.Context, cfg Config, log *slog.Logger) (*decide.Engine, 
 	}
 	env := cfg.Environments
 	return decide.New(decide.Options{Bundles: bs, Environments: &env})
+}
+
+// ErrNotGiven is why a source is unavailable in a Check that goes on without it.
+var ErrNotGiven = errors.New("not given")
+
+// Check is Engine on local files alone, for `clearance policy check`: the bundles in files, compiled together as the
+// core compiles them, with each source read from the file sources names. It reads no environment and no network. A
+// source that is not in sources is refused as the core refuses one that is not configured; with withoutSources its
+// bundle is degraded instead (ErrNotGiven), and everything that does not need the source is still checked. The
+// environment naming is the default one: it is data the rules read, and no value of it refuses a bundle.
+func Check(ctx context.Context, files []string, sources map[string]string, withoutSources bool) (*decide.Engine, []*decide.Bundle, error) {
+	log := slog.New(slog.DiscardHandler)
+	cfg := Config{Sources: map[string]Source{}}
+	for name, f := range sources {
+		cfg.Sources[name] = Source{File: f}
+	}
+	read := fetcher(ctx, cfg, 0, log)
+	fetch := func(bundle string, src decide.SourceSpec) ([]byte, string, error) {
+		if _, given := cfg.Sources[src.Name]; !given && withoutSources {
+			return nil, "", &decide.SourceUnavailable{Err: ErrNotGiven}
+		}
+		return read(bundle, src)
+	}
+	bs, err := load(ctx, files, fetch, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	eng, err := decide.New(decide.Options{Bundles: bs})
+	if err != nil {
+		return nil, nil, err
+	}
+	return eng, bs, nil
 }
 
 // FetchSource reads a configured source for a caller other than a policy bundle (SDK-2's kind packs): the document

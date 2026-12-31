@@ -2511,6 +2511,9 @@
           },
           "rule": {
             "type": "string"
+          },
+          "sign_in_time": {
+            "type": "string"
           }
         },
         "required": [
@@ -6959,7 +6962,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again; with sign_in_time not-sent the token says no sign-in time that counts, and signing in again does not help"
           },
           "403": {
             "content": {
@@ -7064,7 +7067,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again; with sign_in_time not-sent the token says no sign-in time that counts, and signing in again does not help"
           },
           "403": {
             "content": {
@@ -7386,7 +7389,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, or one the authenticator refused"
           },
           "403": {
             "content": {
@@ -7602,7 +7605,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again; with sign_in_time not-sent the token says no sign-in time that counts, and signing in again does not help"
           },
           "403": {
             "content": {
@@ -7743,7 +7746,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, or one the authenticator refused"
           },
           "403": {
             "content": {
@@ -9003,7 +9006,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, or one the authenticator refused"
           },
           "403": {
             "content": {
@@ -9118,7 +9121,7 @@
                 }
               }
             },
-            "description": "no bearer token, one the authenticator refused, or (rule DG-AUTH-NOT-FRESH, with max_age and age) a sign-in older than CLEARANCE_FRESH_AUTH_* allows for this action: sign in again"
+            "description": "no bearer token, or one the authenticator refused"
           },
           "403": {
             "content": {

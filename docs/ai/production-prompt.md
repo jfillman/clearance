@@ -179,7 +179,7 @@ without a kubeconfig for the cluster, and protect the branch that Argo CD follow
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its change
 was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every write
 the policy covers, until its next change is cleared. After the upgrade, wait until the core has
-[given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+[given the lost grants back](../upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 In warn mode the gate for your applications blocks nothing. Read what it reports, then move in this order, one merged
 change at a time:

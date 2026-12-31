@@ -1,0 +1,55 @@
+name: login-keycloak
+# `clearance login` and `clearance login --fresh` against a real identity provider (CF-62): with the browser's session kept, a plain
+# login gets a token with the old sign-in time and says so, the core refuses it for a tier 3 clear, and --fresh asks for the
+# password and clears. The test is internal/server/login_keycloak_test.go; it starts the core itself and plays the person's browser.
+#
+# On a pull request that changes the sign-in, and by hand. Not a required check.
+on:
+  pull_request:
+    paths:
+      - internal/personcli/**
+      - internal/authn/**
+      - internal/gate/fresh.go
+      - internal/server/login_keycloak_test.go
+      - internal/server/testdata/keycloak-realm.json
+      - .github/workflows/login-keycloak.yaml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: login-keycloak-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  login-keycloak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: {shell: bash}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - name: Keycloak 26.8.4, in memory, with the test's realm
+        run: |
+          set -euo pipefail
+          docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+            -v "$PWD/internal/server/testdata/keycloak-realm.json:/opt/keycloak/data/import/realm.json:ro" \
+            quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165 start-dev --import-realm
+          for _ in $(seq 60); do
+            curl -sf http://localhost:8080/realms/clearance/.well-known/openid-configuration > /dev/null && exit 0
+            sleep 3
+          done
+          echo "::error::Keycloak did not start"
+          exit 1
+      - name: sign in, be refused, sign in again, clear
+        env:
+          CLEARANCE_TEST_KEYCLOAK: http://localhost:8080/realms/clearance
+        run: |
+          set -euo pipefail
+          go test -v -count=1 -race -run '^TestLoginWithKeycloak$' ./internal/server/ | tee "$RUNNER_TEMP/login.log"
+          grep -E '^--- PASS: TestLoginWithKeycloak ' "$RUNNER_TEMP/login.log"   # it ran, it did not skip
+      - if: failure()
+        run: docker logs keycloak | tail -80

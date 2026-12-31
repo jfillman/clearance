@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/attest"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -121,11 +122,10 @@ func BuildStatementAs(c *gate.Change, rec store.Record, issuer, pt string) (*att
 		return nil, no("the outcome record has no time")
 	}
 	obs, _ := oc["observed_revision"].(string)
-	prov, _ := rec["provider"].(string)
 	st.Predicate = attest.Predicate{
 		Clearance: claims.Clearance, Target: claims.Target, Tier: claims.Tier, Policy: claims.Policy,
 		Approvals: claims.Approvals, Provenance: claims.Provenance, Cleared: claims.Subjects,
-		Outcome: attest.Outcome{Seq: seq, Provider: prov, Applied: true, Matched: matched, Digest: digest,
+		Outcome: attest.Outcome{Seq: seq, Provider: evidence.ProviderName(rec), Applied: true, Matched: matched, Digest: digest,
 			ObservedRevision: obs, At: at},
 		Coverage: coverage, Limitations: lim,
 	}

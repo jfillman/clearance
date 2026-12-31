@@ -8,7 +8,7 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Upgrading: notes for 0.76.0 to 0.77.0
 
-Newer releases: [notes for each release](https://docs.clearancehq.dev/upgrade/notes-by-release.md). Older ones: [notes for 0.69.1 to 0.75.0](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md).
+Newer releases: [notes for 0.78.0](https://docs.clearancehq.dev/upgrade/notes-0-78.md), then [notes for each release](https://docs.clearancehq.dev/upgrade/notes-by-release.md). Older ones: [notes for 0.69.1 to 0.75.0](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md).
 
 ## 0.76.0: the gate's remaining keys follow the migration step
 

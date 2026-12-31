@@ -59,6 +59,7 @@ type fakeIdP struct {
 	expIn           time.Duration
 	noAuthTime      bool
 	authTimeAgo     time.Duration
+	iatAgo          time.Duration
 	badSig          bool
 	verifierBreaks  bool // the token endpoint refuses the PKCE verifier
 	tokenError      bool
@@ -138,7 +139,7 @@ func (f *fakeIdP) token(w http.ResponseWriter, r *http.Request) {
 	}
 	now := f.clk.now()
 	claims := map[string]any{"iss": f.iss, "aud": f.aud, "sub": "u-1", "email": "ada@example.com", "email_verified": true,
-		"preferred_username": "ada", "iat": now.Unix(), "exp": now.Add(f.expIn).Unix()}
+		"preferred_username": "ada", "iat": now.Add(-f.iatAgo).Unix(), "exp": now.Add(f.expIn).Unix()}
 	if f.crossClient {
 		for _, sc := range strings.Fields(ce.scope) {
 			if peer, ok := strings.CutPrefix(sc, "audience:server:client_id:"); ok {

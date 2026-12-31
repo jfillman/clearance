@@ -14,6 +14,7 @@ Full copies of the docs pages an install, an upgrade and troubleshooting need.
 - `upgrade-how-upgrades-work.md`: How upgrades work
 - `upgrade-restore-and-recover.md`: Restore and chain-suspect recovery
 - `upgrade-notes-by-release.md`: Upgrade notes for each release
+- `upgrade-notes-0-78.md`: Upgrade notes for 0.78.0
 - `upgrade-notes-0-76-to-0-77.md`: Upgrade notes for 0.76.0 to 0.77.0
 - `troubleshooting.md`: Troubleshooting by symptom
 
