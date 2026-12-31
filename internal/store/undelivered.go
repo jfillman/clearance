@@ -6,9 +6,10 @@ import (
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
-// Undelivered is pg.py PgChanges.undelivered's test on one change: its record's deployments hold an element with
+// Undelivered is the test for an undelivered deployment on one change: its record's deployments hold an element with
 // "delivered": false (the jsonb containment the query filters on) and one with a truthy answer and a falsy
-// delivered (the Python filter after it). store/pg runs the first in SQL and both here; store/memory runs both here.
+// delivered (the filter after it, with Python's truthiness, internal/pycompat). store/pg runs the first in SQL and
+// both here; store/memory runs both here.
 func Undelivered(c Change) bool {
 	var r struct {
 		Deployments []map[string]any `json:"deployments"`

@@ -14,23 +14,21 @@ component: core
 
 ## The store (`internal/store`)
 
-- **Same tables.** The core keeps `clearance_evidence`, `clearance_changes` and `clearance_definitions`, with the
-  columns, indexes and jsonb shapes the Python core created (`pg.py` SCHEMA, verbatim, `CREATE ... IF NOT EXISTS`
-  only). So the Go core can take over the live database at cutover without a migration. C-1 adds two
-  tables of its own, created the same way on the next start: `clearance_tokens` (one row per cleared change: the
-  cluster, nonce, key id, validity, revocation, the DSSE envelope and the JWT; indexed for the grant feed by
-  `(cluster, expires_at)` and for the refresh by `expires_at`, both where not revoked) and `clearance_signing_keys`
-  (the public keys the core has signed with). C-10 adds `clearance_feeds` (one row per cluster: the signed grant
-  feed and the tokens it lists) and the index `clearance_evidence_app` (`((record->>'principal'), seq)` where the
-  principal is `app:%`: the GitHub App installations' records, for clearance-api). The chart's reader role reads them through its default privileges. The gateway's
-  tables (sessions, artifacts, inbox, events, holds, results) are not the core's and are left alone.
-- **Versioned migrations (N-6).** The DDL above is migration 1 (`baseline`); a database from before N-6 adopts it with no
-  DDL change (it is recorded in `clearance_schema`, and nothing else is touched), and later changes are further
-  migrations, each in one transaction under the writer lock, forward only. A core refuses to start, with the code
-  `schema_requires_newer_core`, when the schema needs a newer core than it is. See [Upgrading](../upgrade.md).
-- **One writer.** Opening a writable store takes the advisory lock the Python core takes (`LockKey`, pg.py's
-  `"clr0"`) on a dedicated connection and holds it for the store's life. Every write runs on that connection, and a
-  second writer, Python or Go, fails to open, because two writers would fork the chain.
+- **The tables.** The core keeps the evidence chain (`clearance_evidence`), the gate's rows (`clearance_changes`,
+  `clearance_definitions`, `clearance_tokens`, `clearance_signing_keys`, `clearance_feeds`, `clearance_breakglass`,
+  `clearance_attestations` and the others below) and the tables of the ledger, the sync protocol and the chain's
+  integrity, every one named `clearance_*`. It creates and writes no other table. The chart's reader role reads them through
+  its default privileges. The record is hashed over canonical JSON (`internal/canon`), byte for byte
+  `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, so chains written by any earlier core still verify.
+- **Versioned migrations (N-6).** The schema is a forward-only list of migrations (`internal/store/pg/migrate.go`), each in
+  one transaction under the writer lock and recorded in `clearance_schema` with a checksum of its DDL. Migration 1
+  (`baseline`) is `CREATE ... IF NOT EXISTS` only, so a database a core before v0.58.0 created adopts it with no DDL change.
+  A released migration is never edited: a core refuses to start on a schema whose recorded checksum differs
+  (`schema_migration_changed`), and also when the schema needs a newer core than it is (`schema_requires_newer_core`).
+  See [Upgrading](../upgrade.md).
+- **One writer.** Opening a writable store takes the session-level advisory lock `LockKey` (`"clr0"`) on a dedicated
+  connection and holds it for the store's life. Every write runs on that connection, and a second writer fails to open,
+  because two writers would fork the chain.
 - **What the core promises about the chain** (FS-4, FS-5). The core never extends a chain that does not match the last signed
   checkpoint; it verifies every record since that checkpoint before it serves; and it keeps re-verifying the whole chain in the
   background, waiting `CLEARANCE_VERIFY_INTERVAL` (default 24 hours) after each pass ends before it starts the next, and a record
@@ -47,8 +45,7 @@ component: core
     after it stops the core from starting instead of being extended. The core listens before it verifies, but serves only
     `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`, then `{"state":"starting"}` for the rest
     of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
-    serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the
-    Python one byte for byte (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
+    serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly.
   - **In the background (FS-5).** Once the core serves, a verifier loop (`internal/core/verify.go`) re-verifies the chain from
     genesis, once after the start (at once after a start from a checkpoint, about a minute after a start from genesis) and then `CLEARANCE_VERIFY_INTERVAL` after each pass ends. A pass verifies up to the count
     the core itself had committed when the pass began (not the table's last row, so rows removed from the tail, or every row, are
