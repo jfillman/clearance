@@ -73,8 +73,8 @@ sample() {
     for side in base head; do
       src="$root"; [ "$side" = base ] && src="$wt/base"
       for p in "${pkgs[@]}"; do
-        (cd "$src/$p" && "$wt/$side-$(basename "$p").test" -test.run '^$' -test.bench "$filter" -test.benchmem -test.benchtime "$benchtime" -test.count 1) \
-          >> "$out/$prefix$side.txt" 2>> "$out/run.log"
+        (cd "$src/$p" && "$wt/$side-$(basename "$p").test" -test.run '^$' -test.bench "$filter" -test.benchmem -test.benchtime "$benchtime" -test.count 1 2>> "$out/run.log") |
+          sed "s|^pkg: .*|pkg: $p|" >> "$out/$prefix$side.txt" # without the module's path: benchstat compares only equal packages
       done
     done
   done

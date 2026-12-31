@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! git diff --quiet HEAD^1 -- otelexport; then
-            if ! git diff --exit-code HEAD^1 -- go.mod go.sum; then
+            if ! git diff --exit-code -I'^module ' HEAD^1 -- go.mod go.sum; then # the module's own name is no requirement
               echo "this pull request changes otelexport/ and the core's go.mod or go.sum" >&2; exit 1
             fi
           fi
