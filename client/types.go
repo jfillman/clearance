@@ -586,17 +586,24 @@ type ProtectionResult struct {
 // -- PUT /v1/grant-reports/{cluster} ------------------------------------------------------------------------------
 
 // GrantReportRequest is the change ids a cluster's active grants list (the whole set; nil is sent as []).
+//
+// InUse says of the changes in the last answer's Asked whether the cluster still uses them. Set it in every report, empty when
+// there is nothing to say: that tells the core that this reporter answers. nil is not sent, and the core then asks nothing. A core
+// from before the field refuses it with a 400.
 type GrantReportRequest struct {
-	Changes []string `json:"changes"`
+	Changes []string        `json:"changes"`
+	InUse   map[string]bool `json:"in_use,omitzero"`
 }
 
 // GrantReportResult is what a report did: how many reported changes the core took, the cluster's cleared changes no
-// report lists yet (Pending) and how many of its changes are held for people (Holding).
+// report lists yet (Pending) and how many of its changes are held for people (Holding). Asked are the superseded changes whose use
+// the core does not know: look for their tree on the live objects, and send the report again with InUse.
 type GrantReportResult struct {
 	Cluster string   `json:"cluster"`
 	Granted int      `json:"granted"`
 	Pending []string `json:"pending"`
 	Holding int      `json:"holding"`
+	Asked   []string `json:"asked,omitempty"`
 }
 
 // -- PUT /v1/definitions -------------------------------------------------------------------------------------------

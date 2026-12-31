@@ -283,6 +283,12 @@ type Tx interface {
 	PutChange(ctx context.Context, c Change) error
 	// PutLastApplied writes the target's last applied change (an upsert by cluster, env and app).
 	PutLastApplied(ctx context.Context, l LastApplied) error
+	// PutGrantUse writes what the core knows about the use of a superseded change (an upsert by change id), and DeleteGrantUse
+	// removes it (no error when there is none).
+	PutGrantUse(ctx context.Context, u GrantUse) error
+	DeleteGrantUse(ctx context.Context, changeID string) error
+	// PutGrantAnswers writes whether the cluster's agent says which grants are in use (an upsert by cluster).
+	PutGrantAnswers(ctx context.Context, cluster string, answers bool) error
 	// PutCommitChange writes which change answered a commit's registration (an upsert by repo, head, env, app, cluster and target).
 	PutCommitChange(ctx context.Context, c CommitChange) error
 	// PutDeploymentRequest writes a deployment GitHub asked about. A second write of the same request replaces only the change that
@@ -372,6 +378,14 @@ type Reader interface {
 	// in state cleared, and whose token is revoked: the ones whose token lapsed at the horizon in a core that did not
 	// except the running version. By id, at most limit.
 	LapsedRunning(ctx context.Context, limit int) ([]string, error)
+	// GrantUse is the change's row of PutGrantUse (ErrNotFound when it has none).
+	GrantUse(ctx context.Context, changeID string) (GrantUse, error)
+	// GrantUsesOpen are the cluster's rows of PutGrantUse without an answer (InUse false), and GrantUsesOf all of one target's.
+	// Both by change id.
+	GrantUsesOpen(ctx context.Context, cluster string) ([]GrantUse, error)
+	GrantUsesOf(ctx context.Context, cluster, env, app string) ([]GrantUse, error)
+	// GrantAnswers is what PutGrantAnswers wrote for the cluster last (false when nothing did).
+	GrantAnswers(ctx context.Context, cluster string) (bool, error)
 	// CommitChanges are the commit's rows of PutCommitChange, by env, app, cluster and target.
 	CommitChanges(ctx context.Context, repo, head string) ([]CommitChange, error)
 	// HoldingLinkedTo are the commits with a row of PutCommitChange that names the change and with a change of their own that

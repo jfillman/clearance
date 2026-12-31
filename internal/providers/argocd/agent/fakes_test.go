@@ -55,6 +55,7 @@ type fakeKube struct {
 	grantOps      int
 	workOps       int // anything that would touch a workload: must stay 0
 	failList      bool
+	failKind      string          // listing this kind fails, by its plural
 	log           []string        // grant operations, in order
 	failName      map[string]bool // writes of these grant names fail
 	verbs         map[string]int  // create, update, delete, valid, put, app, ns: the writes the agent made
@@ -65,7 +66,8 @@ type fakeKube struct {
 	failApp       map[string]error // UpdateApplicationSource of these Applications fails
 	failNS        map[string]error // SetNamespaceProtected of these namespaces fails
 	listAppErr    error
-	nsReadErr     map[string]error // GetNamespaceLabels of these namespaces fails
+	nsReadErr     map[string]error             // GetNamespaceLabels of these namespaces fails
+	nsStamps      map[string]map[string]string // the annotations of a Namespace
 	reads         map[string]int
 	schemaMissing []string // CRD schema fields that are not installed
 	schemaErr     error
@@ -236,6 +238,9 @@ func (k *fakeKube) ListObjects(_ context.Context, r agent.Resource, ns string) (
 	if k.failList {
 		return nil, errors.New("apiserver unreachable")
 	}
+	if k.failKind == r.Plural {
+		return nil, errors.New(r.Plural + " cannot be listed")
+	}
 	var out []agent.ObjectDetail
 	for _, o := range k.objs[ns] {
 		if strings.ToLower(o.Kind)+"s" == r.Plural {
@@ -296,6 +301,7 @@ type fakeCore struct {
 	granted      [][]string
 	grantAnswer  client.GrantReportResult
 	grantRefused error
+	uses         useQuestions // grantuse_test.go
 }
 
 func (c *fakeCore) ReportGranted(_ context.Context, cluster string, req *client.GrantReportRequest) (*client.GrantReportResult, error) {
@@ -305,13 +311,18 @@ func (c *fakeCore) ReportGranted(_ context.Context, cluster string, req *client.
 		return nil, errors.New("core unreachable")
 	}
 	if c.grantRefused != nil {
+		c.uses.refused++
 		return nil, c.grantRefused
 	}
 	if cluster != "hangar-prod" {
 		c.t.Errorf("a granted report for cluster %s: the agent reports its own", cluster)
 	}
+	if err := c.uses.take(req); err != nil {
+		return nil, err
+	}
 	c.granted = append(c.granted, append([]string{}, req.Changes...))
 	res := c.grantAnswer
+	res.Asked = c.uses.asked(req)
 	res.Cluster, res.Granted = cluster, len(req.Changes)
 	return &res, nil
 }

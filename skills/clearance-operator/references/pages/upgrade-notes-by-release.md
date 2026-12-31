@@ -42,6 +42,20 @@ provider sends `auth_time`: the core cannot know that. The warning for each writ
 **If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
 accepts such a token again.
 
+## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
+
+This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
+it, or just after, the older version now keeps its grant if the cluster uses it. Before, it lost the grant at once, and with
+`Deny` admission refused the rest of its sync.
+
+- **Upgrade the core and the agent**, in any order. Until both are on 0.82.0, it works as before.
+- **What you can see.** A `superseded` change can keep its grant for a while. If the version is not in use, its grant goes and the
+  record is `deploy.revoke`, `not in use on the cluster` ([the rules](https://docs.clearancehq.dev/gate/exceptions.md#the-state-machine)).
+- **A tool of yours that reads the grant feed** can see such changes too: [what the feed says](https://docs.clearancehq.dev/gate-sdk.md#tokens-and-the-grant-feed).
+- **If you manage the database grants yourself**, the core's role needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
+  `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
+- **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
+
 ## 0.81.0: the Argo CD plugin has kustomize 5.8.3 and Helm 4.3.3 {#plugin-kustomize}
 
 This is for an install with the Argo CD plugin. Two rare kinds of Application render differently with the new image. For every

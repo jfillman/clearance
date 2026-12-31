@@ -231,7 +231,10 @@ deployment names who cleared it, or says `policy`.
   Terraform plan keeps its 24 hours, and a kind loaded from a pack keeps its horizon.
 - **A new head invalidates it.** Registering a new head on the same pull request (for a pushed commit, `pr` 0: the
   same app, environment and cluster) revokes the older head's token, recorded as `deploy.revoke` (`token`: the
-  nonce, result `token revoked: superseded by <head>`). The grant feed stops listing it at once.
+  nonce, result `token revoked: superseded by <head>`). The grant feed stops listing it at once. Two cases differ: the
+  version that runs keeps its token until another one is applied, and one that may be in use keeps it until the cluster's agent
+  has said whether it is ([exceptions.md](../gate/exceptions.md#the-state-machine)). Neither is a clearance any more: the core
+  serves no token for them and `CheckNonce` refuses it. They are only in the grant feed.
 - **The signed grant feed** (C-10). In the same transaction as any write to a cluster's tokens, and at least every
   2 minutes, the core signs that cluster's feed: a DSSE envelope over every token live there, with a per-cluster
   `seq`, a 5-minute `exp` and each token's payload digest (`token.Feed`, `token.SignFeed`, `token.VerifyFeed`,

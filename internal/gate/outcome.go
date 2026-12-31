@@ -128,8 +128,18 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 			// attaches (and so reaches the attestation).
 			ev[Unattached] = "the outcome's " + NotTheChangesDestination + " (" + c.Cluster + "/" + c.Env + ", " +
 				c.App + "): the outcome is recorded, not attached"
+		case c.State == StateSuperseded:
+			// A new head can be registered before the outcome of the version it replaces arrives. While that version's token
+			// is still live (move), its outcome is attached: it says what runs.
+			var err error
+			if attach, err = w.keptLive(c); err != nil {
+				return err
+			}
+			if !attach {
+				ev[Unattached] = evidence.UnattachedState + c.State + evidence.UnattachedNotCleared
+			}
 		case c.State != StateCleared:
-			// The evidence is kept, but only a cleared change takes an outcome (and so an attestation): the record
+			// The evidence is kept, but a change that was not cleared takes no outcome (and so no attestation): the record
 			// says why this one was not attached.
 			ev[Unattached] = evidence.UnattachedState + c.State + evidence.UnattachedNotCleared
 		default:
