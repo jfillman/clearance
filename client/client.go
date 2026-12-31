@@ -463,7 +463,7 @@ func (c *Client) Keys(ctx context.Context) (*JWKS, error) {
 
 // servedJWK is an entry of the key set as a JWK. kty must be text. Another member that is empty or no text is kept as its
 // JSON: a reader takes a key without alg for one of ours, so alg: "" or alg: null must not look like none. strict refuses
-// an unknown member of an EC P-256 key; a key of another kind has others.
+// an unknown member of a key of ours (kty, crv, alg and use decide it, as in internal/token/jwks.go); another kind has others.
 func servedJWK(m map[string]json.RawMessage, strict bool) (JWK, error) {
 	var k JWK
 	if raw, there := m["kty"]; there {
@@ -483,7 +483,8 @@ func servedJWK(m map[string]json.RawMessage, strict bool) (JWK, error) {
 			*to = string(raw)
 		}
 	}
-	if strict && k.Kty == "EC" && k.Crv == "P-256" {
+	ours := k.Kty == "EC" && k.Crv == "P-256" && (k.Alg == "" || k.Alg == "ES256") && (k.Use == "" || k.Use == "sig")
+	if strict && ours {
 		for name := range m {
 			if _, known := members[name]; !known && name != "kty" {
 				return k, fmt.Errorf("unknown field %q", name)

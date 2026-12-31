@@ -304,7 +304,7 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
 - **From a running core, once, out of band**: `clearance keys thumbprint --url https://<core>` reads `GET /v1/keys`
   and prints the thumbprint of each key, recomputed from the key itself and not copied from `kid`. A `kid` that is not
   its key's thumbprint is reported as a `MISMATCH` and the command exits 1. A kind of key that the command does not know is
-  listed on stderr as `not checked: <kty>` and does not fail it. Do it from a place you already trust,
+  listed on stderr as `not checked: <kty>` and does not fail it, unless the core serves no key that it knows. Do it from a place you already trust,
   never from the gate's own path to the core. `--out` needs exactly one key.
 - **What the core says**: a successful `GET /readyz` (200) carries `tokenSigning: {enabled, keyId}`, `keyId` the
   thumbprint of the key this core process signs with, fixed at its start (the 503 answers do not carry it). A core with no

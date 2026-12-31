@@ -52,6 +52,19 @@ func TestKeysOfAnotherKind(t *testing.T) {
 			}
 		}
 	}
+	// alg and use make an EC P-256 key another kind too, and then it may have other members, also when decoding is strict.
+	for _, other := range []string{`"alg":"ES384"`, `"alg":""`, `"use":"enc"`, `"use":null`} {
+		got, err := read(t, `{"keys":[{"kty":"EC","crv":"P-256",`+other+`,"extra":true},`+ours+`]}`, true)
+		if err != nil || len(got) != 2 || got[1] != want {
+			t.Errorf("strict: %s: %+v %v", other, got, err)
+		}
+	}
+	for _, none := range []string{`,"alg":"ES256"`, `,"use":"sig"`} {
+		set := `{"keys":[` + strings.Replace(strings.Replace(ours, none, "", 1), `"kid"`, `"extra":1,"kid"`, 1) + `]}`
+		if _, err := read(t, set, true); !errors.Is(err, client.ErrBadResponse) {
+			t.Errorf("strict: a key of ours without %s: %v", none, err)
+		}
+	}
 	// Strict decoding still refuses a field that a key of ours does not have.
 	extra := `{"keys":[` + strings.Replace(ours, `"kid"`, `"extra":1,"kid"`, 1) + `]}`
 	if _, err := read(t, extra, true); !errors.Is(err, client.ErrBadResponse) {

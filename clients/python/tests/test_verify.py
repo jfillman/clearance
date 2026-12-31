@@ -262,14 +262,13 @@ def test_a_malformed_key_set_is_a_keys_refusal_not_a_crash(bad):
     assert len(V["bad_jwks"]) >= 4
     with pytest.raises(ValueError):
         _verify.keys_from_jwks(bad["jwks"])
-    c = CoreClient("http://127.0.0.1:1")
-    c.keys = lambda: type("K", (), {"to_dict": lambda self: bad["jwks"]})()  # type: ignore[method-assign]
     for kw in ({}, {"trusted_thumbprints": [V["keys"]["key"]["thumbprint"]]}):
-        c2 = CoreClient("http://127.0.0.1:1", **kw)
-        c2.keys = c.keys  # type: ignore[method-assign]
+        c = CoreClient("http://127.0.0.1:1", **kw)
+        c._key_set = lambda: bad["jwks"]  # type: ignore[method-assign]
         with pytest.raises(TokenVerificationError) as e:
-            verify(c2, VALID)
+            verify(c, VALID)
         assert e.value.reason == "keys"
+        assert isinstance(e.value.__cause__, ValueError), "the refusal must come from the key set, not from the network"
 
 
 def test_a_non_string_keyid_is_malformed_with_and_without_a_pin():

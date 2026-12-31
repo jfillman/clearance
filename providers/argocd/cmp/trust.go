@@ -141,10 +141,17 @@ func tokenKeys(ctx context.Context, d Deps, cfg Config, env client.Envelope) (js
 	if err != nil {
 		return nil, err
 	}
-	// A set with no key that can be used is said to be one here: beside the token there would be nothing left to say it.
-	if raw, err := trust.ServedJSON(set); err != nil {
+	raw, err := trust.ServedJSON(set)
+	if err != nil {
 		return nil, err
-	} else if ks, skipped, err := token.ReadJWKS(raw); err == nil && len(ks) == 0 && len(skipped) > 0 {
+	}
+	// The whole set is judged here, because beside the token only the named keys are left: one bad key of ours refuses it, and
+	// a set with no key that can be used is said to be one.
+	ks, skipped, err := token.ReadJWKS(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(ks) == 0 && len(skipped) > 0 {
 		return nil, token.NoUsableKey(token.ErrUnknownKey, ks, skipped)
 	}
 	keep := &client.JWKS{Keys: []client.JWK{}}

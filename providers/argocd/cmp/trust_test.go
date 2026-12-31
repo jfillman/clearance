@@ -205,6 +205,31 @@ func TestAPinnedPluginSkipsAKeyOfAnotherKind(t *testing.T) {
 	}
 }
 
+// One bad key of ours refuses the whole set, also when the token does not name it: the plugin keeps only the named keys, so it must
+// judge the set before.
+func TestABadKeyBesideTheNamedOneRefusesTheSet(t *testing.T) {
+	good, err := token.PublicJWK(newSigningKey(t).Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	notText, alias := client.JWK(good), client.JWK(good)
+	notText.X, alias.Kid = "7", "another"
+	for name, bad := range map[string]client.JWK{"an x that is no coordinate": notText, "a kid that is not the thumbprint": alias} {
+		for _, pinned := range []bool{true, false} {
+			e, c := pinnedEnv(t, false)
+			if !pinned {
+				e.cfg.Trust = trust.Trust{Require: true, Issuer: trust.DefaultIssuer}
+			}
+			c.also = []client.JWK{bad}
+			_, err := e.run(t)
+			wantCode(t, err, CodeRefusedToken)
+			if m := remembered(t, e); len(m) != 0 {
+				t.Errorf("%s, pinned=%v: remembered %v", name, pinned, m)
+			}
+		}
+	}
+}
+
 func TestAPinnedPluginEmitsAndRemembersNothingWithoutATokenItTrusts(t *testing.T) {
 	other := newSigningKey(t)
 	for name, tc := range map[string]struct {
