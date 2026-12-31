@@ -72,7 +72,7 @@ all is well. It never stops the start.
 > When you set a limit, [check with a real sign-in that `auth_time` is there](#sign-in-time-check). The way back is the setting: an
 > operator sets `accept`, and the core restarts.
 
-**Which providers send it.** Keycloak was tried. The others are from their own documents or source, not tried:
+**Which providers send it.** Keycloak was tried, and Dex 2.45.1 (it sends none). The others are from their own documents or source, not tried:
 
 | Provider | `auth_time` in the ID token |
 |---|---|
