@@ -1356,9 +1356,12 @@ for line in sys.stdin:
     found = found or (r.get("change") == sys.argv[1] and r.get("in_use") is True)
 sys.exit(not found)' "$1"
 }
-refuses_unlisted() { # NAMESPACE: the policy refuses Argo CD's controller a write that no grant lists
+refuses_unlisted() { # NAMESPACE: the policy refuses Argo CD's controller a write that no grant lists. A real write: it lets a dry run through
   local out
-  out="$(kubectl -n "$1" create configmap unlisted --from-literal=a=b --dry-run=server --as="system:serviceaccount:$ns_argo:argocd-application-controller" 2>&1)" && return 1
+  if out="$(kubectl -n "$1" create configmap unlisted --from-literal=a=b --as="system:serviceaccount:$ns_argo:argocd-application-controller" 2>&1)"; then
+    kubectl -n "$1" delete configmap unlisted > /dev/null # not yet refused: the next try must be able to create it
+    return 1
+  fi
   grep -F "clearance-protected-writes" <<< "$out" | grep -qF "denied request"
 }
 records_of() { db "SELECT count(*) FROM clearance_evidence WHERE record->>'tool' = '$1' AND record->'change'->>'id' = '$2'"; } # TOOL CHANGE
