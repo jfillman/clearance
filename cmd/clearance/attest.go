@@ -97,6 +97,7 @@ func attestVerify(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if opts.Keys, err = attest.ParseKeys(b); err != nil {
 			return fail("--key: %v", err)
 		}
+		token.NoteSkipped(stderr, "--key", b)
 	}
 	if *roots != "" {
 		b, ok := read(*roots)

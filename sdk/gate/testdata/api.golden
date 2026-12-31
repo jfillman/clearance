@@ -159,7 +159,9 @@ func LoadTrustedKeys(path string) ([]*ecdsa.PublicKey, error)
     LoadTrustedKeys reads Config.TrustedKeys from a file: PEM "PUBLIC KEY"
     blocks (as `clearance keys thumbprint --out` writes one) or a JWKS (as GET
     /v1/keys serves one, taken out of band). Every key must be ECDSA P-256;
-    a private key, an empty file or one over 64 KiB is an error.
+    a private key, an empty file or one over 64 KiB is an error. An entry of a
+    JWKS that is of a kind this release does not know is skipped, and named on
+    stderr; a file with no other key is an error.
 
 func Root(items []Item, facts map[string]any) (string, error)
     Root is the merkle/1 root of items and facts: what a merkle/1 description's

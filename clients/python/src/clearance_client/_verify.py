@@ -12,6 +12,7 @@ import binascii
 import hashlib
 import json
 import re
+import warnings
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -55,9 +56,6 @@ def thumbprint(pub: ec.EllipticCurvePublicKey) -> str:
 
 
 def _jwk_key(k: Mapping[str, Any]) -> ec.EllipticCurvePublicKey:
-    if (k.get("kty") != "EC" or k.get("crv") != "P-256" or k.get("alg", "ES256") != "ES256"
-            or k.get("use", "sig") != "sig"):
-        raise ValueError("a key that is not an EC P-256 ES256 signing key")
     try:
         x, y = _unb64url(k["x"]), _unb64url(k["y"])
     except (KeyError, TypeError, ValueError, binascii.Error) as exc:
@@ -70,24 +68,72 @@ def _jwk_key(k: Mapping[str, Any]) -> ec.EllipticCurvePublicKey:
         raise ValueError("a key that is not on P-256") from exc
 
 
-def keys_from_jwks(jwks: Mapping[str, Any]) -> Keys:
-    """A JWKS (GET /v1/keys) as keys by id. A key whose kid is not its recomputed thumbprint is refused, as the Go
-    verifier does: a key set cannot alias one key under another's id."""
+_JWK_FIELDS = {"kty", "crv", "alg", "use", "kid", "x", "y"}
+
+
+def _ours(k: Mapping[str, Any]) -> bool:
+    return (k["kty"] == "EC" and k.get("crv") == "P-256" and k.get("alg", "ES256") == "ES256"
+            and k.get("use", "sig") == "sig")
+
+
+def read_jwks(jwks: Any, *, strict: bool = False) -> tuple[Keys, list[Mapping[str, Any]]]:
+    """A key set (GET /v1/keys, or a file that holds one) as the keys that can be used, by id, and the entries that were
+    skipped because they are of a kind this release does not know (RFC 7517, section 5).
+
+    The rule is the Go verifier's (internal/token/jwks.go), and schemas/vectors/jwks-v1.json holds both to it. An entry
+    that is no object, or whose kty is missing, empty or no text, refuses the set. An entry is ours when kty is EC, crv
+    is P-256, alg is absent or ES256, and use is absent or sig: it is checked, its kid must be its recomputed thumbprint
+    (a key set cannot alias one key under another's id), and one bad key of ours refuses the set. Any other entry is
+    skipped: only those four members decide it, and its kid counts for nothing. strict also refuses a member that a key
+    of ours, or the set, does not have."""
     if not isinstance(jwks, Mapping) or not isinstance(jwks.get("keys", []), list):
         raise ValueError("the key set is not an object with a list of keys")
+    if strict and set(jwks) - {"keys"}:
+        raise ValueError(f"the key set has an unknown field {sorted(set(jwks) - {'keys'})[0]!r}")
     out: Keys = {}
+    skipped: list[Mapping[str, Any]] = []
     for k in jwks.get("keys", []):
-        if not isinstance(k, Mapping) or not isinstance(k.get("kid"), str):
-            raise ValueError("a key that is not an object with a string kid")
+        if not isinstance(k, Mapping) or not isinstance(k.get("kty"), str) or not k["kty"]:
+            raise ValueError("a key that is not an object with a kty")
+        if not _ours(k):
+            skipped.append(k)
+            continue
+        if strict and set(k) - _JWK_FIELDS:
+            raise ValueError(f"a key has an unknown field {sorted(set(k) - _JWK_FIELDS)[0]!r}")
+        if not isinstance(k.get("kid"), str):
+            raise ValueError("a key without a string kid")
         pub = _jwk_key(k)
         if thumbprint(pub) != k["kid"]:
             raise ValueError(f"key {k['kid']!r}: kid is not the key's thumbprint")
         out[k["kid"]] = pub
+    return out, skipped
+
+
+def keys_from_jwks(jwks: Any) -> Keys:
+    """read_jwks for a caller that has nobody to tell about a skipped key."""
+    return read_jwks(jwks)[0]
+
+
+def _kind(k: Mapping[str, Any]) -> str:
+    """The kty of a skipped entry, and for EC also what is not ours. For messages: quoted and cut."""
+    out = repr(k["kty"][:64])
+    if k["kty"] == "EC":
+        out += "".join(f" {f} {str(k[f])[:64]!r}" for f in ("crv", "alg", "use") if f in k)
     return out
 
 
+def only_unknown_kinds(keys: Keys, skipped: list[Mapping[str, Any]]) -> str:
+    """What to say when a key set held keys and none that can be used, with their kinds; "" when that is not so."""
+    if keys or not skipped:
+        return ""
+    kinds = sorted({_kind(k) for k in skipped})
+    more = ", ..." if len(kinds) > 5 else ""
+    return f"the key set holds only keys of a kind this release does not know (kty {', '.join(kinds[:5])}{more})"
+
+
 def parse_public_keys(raw: bytes) -> Keys:
-    """Public keys from a file: PKIX "PUBLIC KEY" PEM blocks (as `openssl ec -pubout` writes them), or a JWKS."""
+    """Public keys from a file: PKIX "PUBLIC KEY" PEM blocks (as `openssl ec -pubout` writes them), or a JWKS.
+    An entry of a JWKS that is of a kind this release does not know is skipped with a warning (on stderr by default)."""
     if len(raw) > MAX_KEY_FILE_BYTES:
         raise ValueError(f"public keys over {MAX_KEY_FILE_BYTES} bytes")
     out: Keys = {}
@@ -101,11 +147,15 @@ def parse_public_keys(raw: bytes) -> Keys:
     if out:
         return out
     try:
-        out = keys_from_jwks(json.loads(raw))
+        out, skipped = read_jwks(json.loads(raw))
     except (ValueError, AttributeError, TypeError) as exc:
         raise ValueError(f"the public keys are neither PEM nor a JWKS ({exc})") from exc
     if not out:
-        raise ValueError("no public key in the input")
+        why = only_unknown_kinds(out, skipped)
+        raise ValueError("no public key in the input" + (f": {why}" if why else ""))
+    for k in skipped:
+        warnings.warn(f"the key {str(k.get('kid'))[:64]!r} of the key file is skipped and does not count: this release does "
+                      f"not know its kind (kty {_kind(k)})", stacklevel=2)
     return out
 
 

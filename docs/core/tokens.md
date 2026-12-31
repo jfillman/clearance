@@ -248,6 +248,19 @@ when a checker is given. `Claims.Covers(apiVersion, kind, namespace, name, rende
 this object listed with this rendered hash. The parsers are fuzzed (`FuzzVerifyEnvelope`, `FuzzVerifyJWT`,
 `FuzzParseJWKS`).
 
+**A key set may hold a kind of key that a verifier does not know**, and it skips that key (RFC 7517, section 5). The Go verifiers and
+the Python client decide it in the same way, from `kty`, `crv`, `alg` and `use` alone (`schemas/vectors/jwks-v1.json` tests both):
+
+| The entry | What the verifier does |
+| --- | --- |
+| `kty` `EC`, `crv` `P-256`, `alg` absent or `ES256`, `use` absent or `sig` | uses it, after its checks: the coordinates, the point on the curve, and a `kid` that is the key's thumbprint. One that fails refuses the whole set |
+| any other `kty`, `crv`, `alg` or `use` | skips it and reads nothing else of it: its `kid` counts for nothing |
+| no JSON object, or no `kty` that is text | refuses the whole set |
+
+When a set holds only keys it does not know, no token verifies, and the refusal names their `kty`. A key file with no usable key is an
+error, and a command or gate that skips a key of a file names its `kid` on stderr: of two pinned keys, only the other one counts then.
+Releases before 0.82.0 refuse a set with an unknown kind of key.
+
 ### The key
 
 **ECDSA P-256 (ES256), from a file.** Chosen over Ed25519 because every consumer and signer in the path takes it:
@@ -283,7 +296,8 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
   pins as a key file.
 - **From a running core, once, out of band**: `clearance keys thumbprint --url https://<core>` reads `GET /v1/keys`
   and prints the thumbprint of each key, recomputed from the key itself and not copied from `kid`. A `kid` that is not
-  its key's thumbprint is reported as a `MISMATCH` and the command exits 1. Do it from a place you already trust,
+  its key's thumbprint is reported as a `MISMATCH` and the command exits 1. A kind of key that the command does not know is
+  listed on stderr as `not checked: <kty>` and does not fail it. Do it from a place you already trust,
   never from the gate's own path to the core. `--out` needs exactly one key.
 - **What the core says**: a successful `GET /readyz` (200) carries `tokenSigning: {enabled, keyId}`, `keyId` the
   thumbprint of the key this core process signs with, fixed at its start (the 503 answers do not carry it). A core with no

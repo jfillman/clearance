@@ -440,11 +440,57 @@ func (c *Client) Wait(ctx context.Context, changeID, known string, timeout time.
 // Keys is the clearance token verification keys (GET /v1/keys, a JWKS): what a verifier checks tokens with
 // offline.
 func (c *Client) Keys(ctx context.Context) (*JWKS, error) {
-	var out JWKS
-	if err := c.call(ctx, call{op: "getKeys", method: "GET", path: "/v1/keys", retry: retryAny}, &out); err != nil {
+	// Not into JWKS: a key of another kind may have any JSON type in a member that is text in ours.
+	var set struct {
+		Keys []map[string]json.RawMessage `json:"keys"`
+	}
+	if err := c.call(ctx, call{op: "getKeys", method: "GET", path: "/v1/keys", retry: retryAny}, &set); err != nil {
 		return nil, err
 	}
+	var out JWKS
+	if set.Keys != nil {
+		out.Keys = make([]JWK, 0, len(set.Keys))
+	}
+	for i, m := range set.Keys {
+		k, err := servedJWK(m, c.opt.StrictResponses)
+		if err != nil {
+			return nil, &ResponseError{Op: "getKeys", Status: http.StatusOK, Err: fmt.Errorf("keys[%d]: %w", i, err)}
+		}
+		out.Keys = append(out.Keys, k)
+	}
 	return &out, nil
+}
+
+// servedJWK is an entry of the key set as a JWK. kty must be text. Another member that is empty or no text is kept as its
+// JSON: a reader takes a key without alg for one of ours, so alg: "" or alg: null must not look like none. strict refuses
+// an unknown member of an EC P-256 key; a key of another kind has others.
+func servedJWK(m map[string]json.RawMessage, strict bool) (JWK, error) {
+	var k JWK
+	if raw, there := m["kty"]; there {
+		var kty *string
+		if err := json.Unmarshal(raw, &kty); err != nil || kty == nil {
+			return k, errors.New("kty is not text")
+		}
+		k.Kty = *kty
+	}
+	members := map[string]*string{"crv": &k.Crv, "x": &k.X, "y": &k.Y, "kid": &k.Kid, "alg": &k.Alg, "use": &k.Use}
+	for name, to := range members {
+		raw, there := m[name]
+		if !there {
+			continue
+		}
+		if json.Unmarshal(raw, to) != nil || *to == "" {
+			*to = string(raw)
+		}
+	}
+	if strict && k.Kty == "EC" && k.Crv == "P-256" {
+		for name := range m {
+			if _, known := members[name]; !known && name != "kty" {
+				return k, fmt.Errorf("unknown field %q", name)
+			}
+		}
+	}
+	return k, nil
 }
 
 // Healthz is GET /healthz. Probes bypass the breaker and do not move it.

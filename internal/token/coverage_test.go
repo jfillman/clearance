@@ -814,7 +814,7 @@ func TestParseJWKSRefusals(t *testing.T) {
 		"not json":    []byte("nope"),
 		"wrong shape": []byte(`{"keys":"x"}`),
 		"alias":       []byte(mustJSON(t, token.JWKS{Keys: []token.JWK{alias}})),
-		"one bad key": []byte(mustJSON(t, token.JWKS{Keys: []token.JWK{j, {Kty: "oct"}}})),
+		"one bad key": []byte(mustJSON(t, token.JWKS{Keys: []token.JWK{j, {Kty: "EC", Crv: "P-256", Alg: token.Algorithm, Use: "sig"}}})),
 	} {
 		if _, err := token.ParseJWKS(raw); err == nil {
 			t.Errorf("%s: accepted", name)

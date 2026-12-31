@@ -15,36 +15,41 @@ import (
 )
 
 type keyCache struct {
-	set token.KeySet
-	at  time.Time
+	set    token.KeySet
+	at     time.Time
+	unread []token.SkippedKey // what was served, when none of it is of a kind this release knows
 }
 
 const keyMaxAge = 5 * time.Minute
 
-// verificationKeys is GET /v1/keys, cached; force refetches (an unknown key id: the core rotated).
-func (a *Agent) verificationKeys(ctx context.Context, force bool) (token.KeySet, error) {
+// verificationKeys is GET /v1/keys, cached; force refetches (an unknown key id: the core rotated). The second answer is what
+// was served when none of it can be used, for the message.
+func (a *Agent) verificationKeys(ctx context.Context, force bool) (token.KeySet, []token.SkippedKey, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	pin := a.cfg.Pin
 	if pin != nil && !pin.NeedsFetch() {
-		return pin.Held(), nil // the agent holds every key it trusts
+		return pin.Held(), nil, nil // the agent holds every key it trusts
 	}
 	if !force && a.keys.set != nil && a.now().Sub(a.keys.at) < keyMaxAge {
-		return a.keys.set, nil
+		return a.keys.set, a.keys.unread, nil
 	}
 	raw, err := a.feeds.Keys(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	set, err := token.ParseJWKS(raw)
+	set, unread, err := token.ReadJWKS(raw)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if len(set) > 0 {
+		unread = nil
 	}
 	if pin != nil {
 		set = pin.Filter(set) // clearance-api serves the feed and the keys: only a pinned key counts
 	}
-	a.keys = keyCache{set, a.now()}
-	return set, nil
+	a.keys = keyCache{set, a.now(), unread}
+	return set, unread, nil
 }
 
 // unpinned names a key that is not a trusted one, when the agent has any (token.Unpinned).
@@ -84,15 +89,16 @@ func (a *Agent) verifyFeed(ctx context.Context, body []byte) (*verified, error) 
 	opts := token.FeedOptions{Issuer: a.cfg.Issuer, Cluster: a.cfg.Cluster, MinSeq: seq, Epoch: epoch, Now: a.now}
 	var feed *token.Feed
 	var keys token.KeySet
+	var unread []token.SkippedKey
 	for try := 0; ; try++ {
 		var err error
-		if keys, err = a.verificationKeys(ctx, try > 0); err != nil {
+		if keys, unread, err = a.verificationKeys(ctx, try > 0); err != nil {
 			return nil, fmt.Errorf("%w: %w", errNoKeys, err)
 		}
 		if feed, err = token.VerifyFeed(fb.Feed, keys, opts); err == nil {
 			break
 		} else if !errors.Is(err, token.ErrUnknownKey) || try > 0 {
-			return nil, a.unpinned(err)
+			return nil, a.unpinned(token.NoUsableKey(err, nil, unread))
 		}
 	}
 	if feed.Epoch == "" {

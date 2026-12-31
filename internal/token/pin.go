@@ -58,8 +58,9 @@ func CheckThumbprint(t string) error {
 }
 
 // ReadPublicKeys reads a file of pinned public keys: PEM "PUBLIC KEY" blocks or a JWKS (ParsePublicKeys). The keys
-// come back in thumbprint order. A private key, an empty file or a file over MaxPublicKeyBytes is an error.
-func ReadPublicKeys(path string) ([]*ecdsa.PublicKey, error) {
+// come back in thumbprint order. A private key, an empty file or a file over MaxPublicKeyBytes is an error. An entry of a
+// JWKS that is skipped is named on note, with what, the setting the file came from.
+func ReadPublicKeys(path, what string, note io.Writer) ([]*ecdsa.PublicKey, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -73,6 +74,7 @@ func ReadPublicKeys(path string) ([]*ecdsa.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	NoteSkipped(note, what, raw)
 	kids := make([]string, 0, len(ks))
 	for kid := range ks {
 		kids = append(kids, kid)

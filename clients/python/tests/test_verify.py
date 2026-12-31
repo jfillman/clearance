@@ -1,6 +1,7 @@
 """CoreClient.verify_token against the shared vectors (schemas/vectors/token-v1.json, also checked by
 sdk/gate's TestTokenVectors), and the pin options. Needs the `verify` extra (cryptography); the tests that do not
-are at the end. keys() is a stub serving the vector's JWKS: no core runs."""
+are at the end. The key set is a stub serving the vector's JWKS: no core runs. The key set vectors
+(schemas/vectors/jwks-v1.json, also checked by internal/token's TestJWKSVectors) are served over HTTP."""
 
 from __future__ import annotations
 
@@ -9,6 +10,8 @@ import copy
 import json
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -30,13 +33,14 @@ from clearance_client import _verify  # noqa: E402
 
 V = json.loads((REPO / "schemas" / "vectors" / "token-v1.json").read_text())
 CASES = V["cases"]
+KEY_SETS = json.loads((REPO / "schemas" / "vectors" / "jwks-v1.json").read_text())["cases"]
 ISSUER = V["tokens"]["manifest-tree"]["expect"]["issuer"]
 
 
 def client(served: str = "key", **kw) -> CoreClient:
-    """A client whose keys() serves the vector key `served` (what a core would)."""
+    """A client whose core serves the vector key `served` (what a core would)."""
     c = CoreClient("http://127.0.0.1:1", **kw)
-    c.keys = lambda: m.TokenJWKS.from_dict(V["keys"][served]["jwks"])  # type: ignore[method-assign]
+    c._key_set = lambda: V["keys"][served]["jwks"]  # type: ignore[method-assign]
     return c
 
 
@@ -102,7 +106,7 @@ def test_keys_that_cannot_be_fetched_are_a_refusal(failure):
     def fail():
         raise failure
 
-    c.keys = fail  # type: ignore[method-assign]
+    c._key_set = fail  # type: ignore[method-assign]
     with pytest.raises(TokenVerificationError) as e:
         verify(c, next(c for c in CASES if c["ok"]))
     assert e.value.reason == "keys" and e.value.__cause__ is failure
@@ -153,7 +157,7 @@ def test_a_core_serving_a_pinned_thumbprint_under_another_key_is_not_trusted():
     forged = copy.deepcopy(V["keys"]["other"]["jwks"])
     forged["keys"][0]["kid"] = V["keys"]["key"]["thumbprint"]
     c = CoreClient("http://127.0.0.1:1", trusted_thumbprints=[V["keys"]["key"]["thumbprint"]])
-    c.keys = lambda: m.TokenJWKS.from_dict(forged)  # type: ignore[method-assign]
+    c._key_set = lambda: forged  # type: ignore[method-assign]
     with pytest.raises(TokenVerificationError) as e:
         verify(c, VALID)
     assert e.value.reason == "keys"
@@ -310,9 +314,99 @@ def test_a_render_statement_is_no_clearance_token():
     env = {"payloadType": kind, "payload": base64.b64encode(payload).decode(),
            "signatures": [{"keyid": next(iter(keys)), "sig": base64.b64encode(sig).decode()}]}
     c = client()
-    c.keys = lambda: m.TokenJWKS.from_dict({"keys": []})  # type: ignore[method-assign]
+    c._key_set = lambda: {"keys": []}  # type: ignore[method-assign]
     with pytest.raises(TokenVerificationError):
         c.verify_token(e["change_id"], {"dsse": env, "nonce": "n"}, expect=expect(e), now=now)
     with pytest.raises(TokenVerificationError) as err:
         _verify.verify_signature(env, keys.get)
     assert err.value.reason == "malformed", err.value
+
+
+@pytest.fixture
+def serve():
+    """serve(document) is the URL of a server that answers every GET with it."""
+    servers = []
+
+    def start(doc) -> str:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(doc).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        servers.append(srv)
+        return f"http://127.0.0.1:{srv.server_port}"
+
+    yield start
+    for srv in servers:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize("case", KEY_SETS, ids=ids(KEY_SETS))
+def test_key_set_vectors(case):
+    if case["usable"] is None:
+        for strict in (False, True):
+            with pytest.raises(ValueError):
+                _verify.read_jwks(case["jwks"], strict=strict)
+        with pytest.raises(ValueError):
+            _verify.parse_public_keys(json.dumps(case["jwks"]).encode())
+        return
+    for strict in (False, True):
+        keys, skipped = _verify.read_jwks(case["jwks"], strict=strict)
+        assert sorted(keys) == case["usable"] and [k["kty"] for k in skipped] == case["skipped"]
+    assert sum(c["usable"] is None for c in KEY_SETS) > 50
+
+
+@pytest.mark.parametrize("case", KEY_SETS, ids=ids(KEY_SETS))
+def test_verify_token_with_the_key_set_vectors(case, serve, tmp_path):
+    """Through the real client: a good token verifies when the served set's usable keys hold its key, pinned by
+    thumbprint or not. A client that holds the key in a file does not read the set."""
+    kid = V["keys"]["key"]["thumbprint"]
+    url = serve(case["jwks"])
+    want = None if case["usable"] and kid in case["usable"] else "keys" if case["usable"] is None else "unknown_key"
+    for kw in ({}, {"trusted_thumbprints": [kid]}, {"strict_responses": True}):
+        with CoreClient(url, **kw) as c:
+            if want is None:
+                assert verify(c, VALID) == V["tokens"][VALID["token"]]["claims"]
+                continue
+            with pytest.raises(TokenVerificationError) as e:
+                verify(c, VALID)
+            assert e.value.reason == want, e.value
+            only = case["usable"] == [] and case["skipped"] != []
+            assert ("only keys of a kind this release does not know (kty 'AKP'" in str(e.value)) == only, e.value
+    with CoreClient(url, trusted_key_file=pin_file(tmp_path)) as c:
+        assert verify(c, VALID)
+
+
+def test_strict_responses_refuse_an_unknown_field_of_our_key():
+    doc = copy.deepcopy(V["keys"]["key"]["jwks"])
+    doc["keys"][0]["extra"] = 1
+    for kw, ok in (({}, True), ({"strict_responses": True}, False)):
+        c = client(**kw)
+        c._key_set = lambda: doc  # type: ignore[method-assign]
+        if ok:
+            assert verify(c, VALID)
+            continue
+        with pytest.raises(TokenVerificationError) as e:
+            verify(c, VALID)
+        assert e.value.reason == "keys"
+
+
+def test_a_key_file_says_what_it_skips(tmp_path):
+    ours = V["keys"]["key"]["jwks"]["keys"][0]
+    f = tmp_path / "keys.json"
+    f.write_text(json.dumps({"keys": [{"kty": "AKP", "kid": "second"}, ours]}))
+    with pytest.warns(UserWarning, match="'second' of the key file is skipped .*kty 'AKP'"):
+        c = CoreClient("http://127.0.0.1:1", trusted_key_file=f)
+    assert verify(c, VALID)
+    f.write_text(json.dumps({"keys": [{"kty": "AKP", "kid": "second"}]}))
+    with pytest.raises(ValueError, match="kty 'AKP'"):
+        CoreClient("http://127.0.0.1:1", trusted_key_file=f)

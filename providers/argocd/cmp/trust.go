@@ -141,13 +141,19 @@ func tokenKeys(ctx context.Context, d Deps, cfg Config, env client.Envelope) (js
 	if err != nil {
 		return nil, err
 	}
-	keep := client.JWKS{Keys: []client.JWK{}}
+	// A set with no key that can be used is said to be one here: beside the token there would be nothing left to say it.
+	if raw, err := trust.ServedJSON(set); err != nil {
+		return nil, err
+	} else if ks, skipped, err := token.ReadJWKS(raw); err == nil && len(ks) == 0 && len(skipped) > 0 {
+		return nil, token.NoUsableKey(token.ErrUnknownKey, ks, skipped)
+	}
+	keep := &client.JWKS{Keys: []client.JWK{}}
 	for _, k := range set.Keys {
 		if named(k.Kid) {
 			keep.Keys = append(keep.Keys, k)
 		}
 	}
-	return json.Marshal(keep)
+	return trust.ServedJSON(keep)
 }
 
 // verify checks the entry's token, or its render statement when it has no token, for this run (cfg) and the entry's tree,

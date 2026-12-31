@@ -309,6 +309,7 @@ func attestTrustFromEnv(getenv func(string) string) (*AttestTrust, error) {
 		if t.Keys, err = attest.ParseKeys(b); err != nil {
 			return nil, fmt.Errorf("CLEARANCE_API_ATTEST_KEY: %w", err)
 		}
+		token.NoteSkipped(os.Stderr, "CLEARANCE_API_ATTEST_KEY", b)
 	}
 	if getenv("CLEARANCE_API_ATTEST_TRUST_ROOT") != "" {
 		b, err := read("CLEARANCE_API_ATTEST_TRUST_ROOT")

@@ -331,10 +331,18 @@ func certIssuer(c *x509.Certificate) string {
 }
 
 // ParseKeys reads the keys to verify a static attestation against: a PEM public key (or a certificate), or the
-// core's JWKS (GET /v1/keys).
+// core's JWKS (GET /v1/keys). An entry of a JWKS of a kind this release does not know is skipped (token.NoteSkipped tells
+// the operator); one with only such entries is an error.
 func ParseKeys(raw []byte) (token.KeySet, error) {
 	if t := strings.TrimSpace(string(raw)); strings.HasPrefix(t, "{") {
-		return token.ParseJWKS(raw)
+		ks, skipped, err := token.ReadJWKS(raw)
+		if err != nil {
+			return nil, err
+		}
+		if why := token.OnlyUnknownKinds(ks, skipped); why != "" {
+			return nil, errors.New("attest: " + why)
+		}
+		return ks, nil
 	}
 	blk, _ := pem.Decode(raw)
 	if blk == nil {
