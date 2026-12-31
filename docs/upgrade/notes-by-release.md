@@ -13,6 +13,37 @@ component: install
 Upgrading from an older release? Read the notes in between first: [0.78.0](notes-0-78.md), before that
 [0.76.0 to 0.77.0](notes-0-76-to-0-77.md), and before that [0.69.1 to 0.75.0](notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
+## 0.82.0: a sign-in time that the provider does not send is refused {#sign-in-time-refused}
+
+This is for an install that sets `gate.freshAuthTier2` or `gate.freshAuthTier3Breakglass` and leaves `gate.freshAuthTokenTime` empty.
+Without a limit there is nothing to do.
+
+Empty now means `refuse`. If your identity provider does not say when a person signed in (no `auth_time` in the token), nobody can clear
+a change that a limit applies to with their own token. With `gate.freshAuthTier3Breakglass` set, **nobody can open or close break-glass
+that way either**. A new sign-in does not help.
+
+**Before you upgrade**, find out whether that is your install. A 0.81.0 core shows it in two places:
+
+- its log has a warning that names `CLEARANCE_FRESH_AUTH_TOKEN_TIME` for each write that passed only on the token's own time;
+- the records of clears and break-glass say `"sign_in_source": "iat"` for the same writes.
+
+Seeing neither proves nothing if nobody made such a write: [make one with a real sign-in](../core/tokens.md#sign-in-time-check).
+If you see one of them, make the provider send `auth_time`, or set this **before** the upgrade:
+
+```yaml
+gate:
+  freshAuthTokenTime: accept
+```
+
+It keeps what 0.81.0 does. Without the chart, set `CLEARANCE_FRESH_AUTH_TOKEN_TIME=accept` for the core and for `clearance web`. A chart
+before 0.81.0 refuses the setting: from there, set it in the same step as the upgrade.
+
+**After the upgrade** the core logs one warning at every start while a limit is set and the setting is not `accept`, even when your
+provider sends `auth_time`: the core cannot know that. The warning for each write is gone.
+
+**If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
+accepts such a token again.
+
 ## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
 
 This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
@@ -95,8 +126,8 @@ An upgrade that is refused changes nothing: the message names the setting, and t
 
 This is for an install that sets `gate.freshAuthTier2` or `gate.freshAuthTier3Breakglass`. Without a limit there is nothing to do.
 
-This release changes no answer until you set `gate.freshAuthTokenTime`. **A later release before 1.0 refuses a person whose identity
-provider does not say when they signed in, unless you have set `accept`.** Find out now whether that is your install:
+This release changes no answer until you set `gate.freshAuthTokenTime`. **From [0.82.0](#sign-in-time-refused) a person whose identity
+provider does not say when they signed in is refused, unless you have set `accept`.** Find out whether that is your install:
 
 - the core's log has a warning that names `CLEARANCE_FRESH_AUTH_TOKEN_TIME` for each write that passed only on the token's own time;
 - the records of clears and break-glass say `"sign_in_source": "iat"` for the same writes.

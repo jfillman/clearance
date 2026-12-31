@@ -31,7 +31,7 @@ type Config struct {
 	IdleTimeout      time.Duration // CLEARANCE_WEB_IDLE_TIMEOUT
 	MaxSessions      int           // CLEARANCE_WEB_MAX_SESSIONS
 	FreshMaxAge      time.Duration // CLEARANCE_WEB_FRESH_MAX_AGE: max_age asked of the IdP when the core wants a fresh login
-	FreshTokenTime   string        // CLEARANCE_FRESH_AUTH_TOKEN_TIME, as the core has it: refuse, or a fresh login may pass on the token's own time
+	FreshTokenTime   string        // CLEARANCE_FRESH_AUTH_TOKEN_TIME, as the core has it: accept lets a fresh login pass on the token's own time
 	MaxBodyBytes     int64         // CLEARANCE_WEB_MAX_BODY_BYTES: request body limit
 	MaxResponseBytes int64         // CLEARANCE_WEB_MAX_RESPONSE_BYTES: non-stream answer limit
 	RequestTimeout   time.Duration // CLEARANCE_WEB_REQUEST_TIMEOUT: deadline of a non-stream forwarded call
@@ -41,7 +41,7 @@ type Config struct {
 	TLSKeyFile       string        // CLEARANCE_WEB_TLS_KEY
 }
 
-// The values of FreshTokenTime (CLEARANCE_FRESH_AUTH_TOKEN_TIME, docs/core/tokens.md); empty is accept.
+// The values of FreshTokenTime (CLEARANCE_FRESH_AUTH_TOKEN_TIME, docs/core/tokens.md); empty is refuse.
 const (
 	tokenTimeAccept = "accept"
 	tokenTimeRefuse = "refuse"

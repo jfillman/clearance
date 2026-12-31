@@ -142,7 +142,7 @@ type idClaims struct {
 
 // checkIDToken verifies the token and the checks only the relying party makes: the nonce, that it is for this
 // client when it names several audiences (azp), and, for a fresh login, that auth_time is within maxAge.
-// A token without auth_time is judged by its iat, as the core does, unless tokenTime is refuse.
+// A token without auth_time is refused, as the core does, unless tokenTime is accept: then its iat counts.
 func (p *idp) checkIDToken(ctx context.Context, token, clientID, upstreamAud, nonce string, maxAge time.Duration, tokenTime string, now time.Time) (idClaims, error) {
 	cl, err := authn.VerifyIDToken(ctx, token, p.d.Issuer, clientID, p.keys, authn.DefaultLeeway, func() time.Time { return now })
 	if err != nil {
@@ -182,7 +182,7 @@ func (p *idp) checkIDToken(ctx context.Context, token, clientID, upstreamAud, no
 	if maxAge > 0 {
 		at := out.AuthTime
 		if at.IsZero() {
-			if tokenTime == tokenTimeRefuse {
+			if tokenTime != tokenTimeAccept {
 				return idClaims{}, errNoSignInTime
 			}
 			at = out.Iat

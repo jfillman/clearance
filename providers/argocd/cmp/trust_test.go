@@ -26,6 +26,7 @@ type signingCore struct {
 	e      *env
 	key    *token.KeySigner   // signs
 	serves []*token.KeySigner // GET /v1/keys
+	also   []client.JWK       // GET /v1/keys, before those
 	life   time.Duration      // the token's
 	tier   int                // the token's, and the answer's
 	change func(*client.Change)
@@ -98,7 +99,7 @@ func (c *signingCore) Keys(context.Context) (*client.JWKS, error) {
 	if c.down {
 		return nil, fmt.Errorf("%w: dial tcp: refused", client.ErrCoreUnavailable)
 	}
-	out := &client.JWKS{}
+	out := &client.JWKS{Keys: slices.Clone(c.also)}
 	for _, k := range c.serves {
 		j, err := token.PublicJWK(k.Public())
 		if err != nil {
@@ -174,6 +175,58 @@ func TestAPinnedPluginServesATokenOfItsCoreForTheMergeCommit(t *testing.T) {
 				t.Fatalf("%v, %d calls, %d renders, the same output: %v", err, c.calls, e.exec.count("helm", "template"), again == first)
 			}
 		})
+	}
+}
+
+// A core that also serves a key of a kind the plugin does not know, under the very kid it pins: the token still verifies, now and
+// when it is remembered, and when nothing else is served the refusal names the kind.
+func TestAPinnedPluginSkipsAKeyOfAnotherKind(t *testing.T) {
+	for _, byFile := range []bool{true, false} {
+		e, c := pinnedEnv(t, byFile)
+		c.also = []client.JWK{{Kty: "AKP", X: "7", Kid: c.key.KeyID()}, {Kty: "AKP", Kid: "other"}}
+		first, err := e.run(t)
+		if err != nil || !strings.Contains(first, "ch-signed") {
+			t.Fatalf("file=%v: %v: %.200s", byFile, err, first)
+		}
+		e.now = e.now.Add(time.Minute)
+		if again, err := e.run(t); err != nil || again != first || c.calls != 1 {
+			t.Fatalf("file=%v: remembered: %v, %d calls", byFile, err, c.calls)
+		}
+	}
+	e, c := pinnedEnv(t, false)
+	c.serves, c.also = nil, []client.JWK{{Kty: "AKP", Kid: c.key.KeyID()}}
+	_, err := e.run(t)
+	wantCode(t, err, CodeRefusedToken)
+	if !strings.Contains(fmt.Sprint(err), "kty AKP") {
+		t.Error(err)
+	}
+	if m := remembered(t, e); len(m) != 0 {
+		t.Errorf("remembered %v", m)
+	}
+}
+
+// One bad key of ours refuses the whole set, also when the token does not name it: the plugin keeps only the named keys, so it must
+// judge the set before.
+func TestABadKeyBesideTheNamedOneRefusesTheSet(t *testing.T) {
+	good, err := token.PublicJWK(newSigningKey(t).Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	notText, alias := client.JWK(good), client.JWK(good)
+	notText.X, alias.Kid = "7", "another"
+	for name, bad := range map[string]client.JWK{"an x that is no coordinate": notText, "a kid that is not the thumbprint": alias} {
+		for _, pinned := range []bool{true, false} {
+			e, c := pinnedEnv(t, false)
+			if !pinned {
+				e.cfg.Trust = trust.Trust{Require: true, Issuer: trust.DefaultIssuer}
+			}
+			c.also = []client.JWK{bad}
+			_, err := e.run(t)
+			wantCode(t, err, CodeRefusedToken)
+			if m := remembered(t, e); len(m) != 0 {
+				t.Errorf("%s, pinned=%v: remembered %v", name, pinned, m)
+			}
+		}
 	}
 }
 

@@ -166,7 +166,7 @@ class CoreClient:
     Clearance tokens (verify_token; needs the `verify` extra): trusted_key_file is a PEM or JWKS file of the core's
     public key(s) to trust, trusted_thumbprints the RFC 7638 thumbprints of keys to trust, and require_token makes a
     missing token a refusal. With either pin set, a token verifies only against a pinned key: a file's keys are used
-    directly, and the keys keys() serves only when their recomputed thumbprint is pinned, so a substituted core
+    directly, and a key the core serves only when their recomputed thumbprint is pinned, so a substituted core
     cannot clear a change by serving its own key. Without a pin the keys the core serves are trusted.
     """
 
@@ -332,6 +332,10 @@ class CoreClient:
         """The clearance token verification keys (a JWKS); public."""
         return self._call("getKeys", None, retry=_RETRY_ANY)
 
+    def _key_set(self) -> Any:
+        """The body of GET /v1/keys as it was sent: a key of another kind need not fit TokenJWK."""
+        return self._call("getKeys", None, retry=_RETRY_ANY, decode=False)
+
     def verify_token(self, change_id: str, token: Any, *, expect: Mapping[str, Any],
                      now: float | None = None) -> dict[str, Any] | None:
         """Verify a clearance token as the core served it for change_id (a GateTokenView, or its dict), and return its
@@ -362,17 +366,20 @@ class CoreClient:
                     return self._pin_keys[kid]
             if not served:
                 try:
-                    served.append(v.keys_from_jwks(self.keys().to_dict()))
+                    served.append(v.read_jwks(self._key_set(), strict=self.strict_responses))
                 except (ValueError, TypeError, AttributeError, CoreUnavailable, CoreRequestError, BadResponse,
                         TokenUnavailable) as exc:
                     raise TokenVerificationError("keys", str(exc)) from exc
-            return served[0].get(kid)
+            return served[0][0].get(kid)
 
         try:
             return v.verify(change_id, token, expect=expect, keys=lookup, now=time.time() if now is None else now)
         except TokenVerificationError as exc:
             if exc.reason == "unknown_key" and state["unpinned"]:
                 raise TokenVerificationError("unpinned_key", "the token's key is not pinned") from None
+            why = v.only_unknown_kinds(*served[0]) if exc.reason == "unknown_key" and served else ""
+            if why:
+                raise TokenVerificationError("unknown_key", why) from None
             raise
 
     def verify_provenance(self, request: Mapping[str, Any]) -> m.ProvenanceVerdict:
@@ -406,7 +413,7 @@ class CoreClient:
     # -- the call --------------------------------------------------------------------------------------------------
 
     def _call(self, op_id: str, body: Any, *, params: Mapping[str, str] | None = None,
-              on_behalf_of: str | None = None, retry: str, probe: bool = False):
+              on_behalf_of: str | None = None, retry: str, probe: bool = False, decode: bool = True):
         op = m.OPERATIONS[op_id]
         path = op.path
         for k, v in (params or {}).items():
@@ -447,7 +454,7 @@ class CoreClient:
                 self._breaker.cancel(is_probe)
                 raise
             try:
-                result = self._answer(op_id, op, status, raw, retry, retry_after=retry_after)
+                result = self._answer(op_id, op, status, raw, retry, retry_after=retry_after, decode=decode)
             except _Unavailable as u:
                 if u.retry_after is not None:
                     # A 503 with Retry-After: the core was busy and did not act. An answer, not an outage: it is waited
@@ -496,7 +503,8 @@ class CoreClient:
             raise ValueError("the token is empty or has whitespace or control characters")
         headers["Authorization"] = "Bearer " + tok
 
-    def _answer(self, op_id: str, op, status: int, raw: bytes, retry: str, *, retry_after: str | None = None):
+    def _answer(self, op_id: str, op, status: int, raw: bytes, retry: str, *, retry_after: str | None = None,
+                decode: bool = True):
         if status == 200 and getattr(op, "text", False):
             try:
                 return raw.decode("utf-8")
@@ -507,7 +515,7 @@ class CoreClient:
                 data = json.loads(raw)
             except ValueError as e:
                 raise BadResponse(op_id, status, f"not JSON: {e}") from None
-            if op.response is None:
+            if op.response is None or not decode:
                 return data
             try:
                 return op.response.from_dict(data, strict=self.strict_responses)

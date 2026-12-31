@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/jfillman/clearance/internal/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +20,7 @@ import (
 // doctorStubCore answers /healthz and the authenticated read the way the core does: 401 without the right bearer, 404 for a
 // change that does not exist. It records whether anything but a GET arrived.
 type doctorStubCore struct {
+	keys   string // GET /v1/keys ("": 404)
 	srv    *httptest.Server
 	nonGet int
 	want   string // the bearer it accepts; "" accepts any
@@ -38,6 +41,8 @@ func newDoctorStubCore(t *testing.T, want string) *doctorStubCore {
 			w.Write([]byte(`{"ok":true}`))
 		case r.URL.Path == "/readyz" && f.signs != "":
 			w.Write([]byte(`{"ready":true,"tokenSigning":` + f.signs + `}`))
+		case r.URL.Path == "/v1/keys" && f.keys != "":
+			w.Write([]byte(f.keys))
 		case strings.HasPrefix(r.URL.Path, "/v1/clearances/"):
 			if f.want != "" && r.Header.Get("Authorization") != "Bearer "+f.want {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -224,6 +229,32 @@ func TestDoctorTrustedKey(t *testing.T) {
 			if (code == 1) != (tc.level == levelFail) {
 				t.Errorf("exit %d", code)
 			}
+		})
+	}
+}
+
+// A core too old to name its signing key is judged by its key set: a key of a kind the plugin does not know is no trusted key,
+// whatever its kid says.
+func TestDoctorTrustedKeyFromTheKeySet(t *testing.T) {
+	key := newSigningKey(t)
+	j, err := token.PublicJWK(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours, _ := json.Marshal(j)
+	unknown := `{"kty":"AKP","x":7,"kid":"` + key.KeyID() + `"}`
+	for name, tc := range map[string]struct{ keys, level, says string }{
+		"the trusted key":                       {`{"keys":[` + string(ours) + `]}`, levelOK, "the core serves the trusted key"},
+		"beside a kind it does not know":        {`{"keys":[` + unknown + `,` + string(ours) + `]}`, levelOK, "the core serves the trusted key"},
+		"only a kind it does not know, its kid": {`{"keys":[` + unknown + `]}`, levelFail, "(kty AKP)"},
+		"a bad key":                             {`{"keys":[{"kty":"EC","crv":"P-256","kid":"` + key.KeyID() + `"}]}`, levelFail, "could not be read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDoctorFixture(t)
+			f.env["CLEARANCE_TRUSTED_KEY_THUMBPRINTS"] = key.KeyID()
+			f.core.keys = tc.keys
+			cs, _, _ := f.run(t)
+			doctorWant(t, cs, "trusted-key", tc.level, tc.says)
 		})
 	}
 }
