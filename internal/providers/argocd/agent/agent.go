@@ -248,8 +248,10 @@ func (a *Agent) Provider() string { return ProviderName + "/" + a.cfg.Version }
 type State struct {
 	Epoch      string            `json:"epoch"`
 	Seq        int64             `json:"seq"`
-	Outcomes   map[string]string `json:"outcomes"`
+	Outcomes   map[string]string `json:"outcomes"` // Application -> OperationKey of the last operation posted
 	Exceptions map[string]string `json:"exceptions"`
+	// OutcomeEnds is operationEnd of the operation in Outcomes. An agent before 0.82.0 does not write it, and drops it when it saves.
+	OutcomeEnds map[string]string `json:"outcomeEnds,omitempty"`
 	// The opt-in's (G-ARGO-10c) memory that must survive a restart: when each Application was last written (the
 	// three-writes-in-ten-minutes bound), the merged-grant problems being reported and since when, the pairs the core
 	// last took and the sequence number of the last report.
@@ -310,6 +312,9 @@ func (a *Agent) Load(ctx context.Context) error {
 	}
 	if a.st.Outcomes == nil {
 		a.st.Outcomes = map[string]string{}
+	}
+	if a.st.OutcomeEnds == nil {
+		a.st.OutcomeEnds = map[string]string{}
 	}
 	if a.st.Exceptions == nil {
 		a.st.Exceptions = map[string]string{}
