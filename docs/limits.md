@@ -40,7 +40,7 @@ Three things hold for every row:
 | **Only recorded** | A different plan at `report`. State written outside the gate, and drift, if the [AWS collector](observe-aws.md) runs |
 | **Missed** | [Which file `terraform apply` read](terraform-gate.md#without-the-protection-rule). A workflow that leaves the steps out. Two applies in one environment can mask each other |
 | **Needs** | `hold`, `release` and `report` around the apply, and a [pinned key](gate/trust-model.md) |
-| **Proof** | [`TestEndToEndHoldReleaseReport`](https://github.com/jfillman/clearance/blob/v0.81.0/cmd/clearance/terraform_test.go), with fixture plans. In a real workflow, and with HCP Terraform: **not proven yet** |
+| **Proof** | [`TestEndToEndHoldReleaseReport`](https://github.com/jfillman/clearance/blob/v0.81.0/cmd/clearance/terraform_test.go), with fixture plans. In a private workflow on AWS (0.33.0, November 2026), `release` stopped held plans and four cleared ones were applied. HCP Terraform: **not proven yet** |
 
 ### GitHub Actions, with the GitHub App
 
@@ -50,7 +50,7 @@ Three things hold for every row:
 | **Only recorded** | The outcome, and only if the workflow reports it |
 | **Missed** | What the job does once it is approved |
 | **Needs** | The App's protection rule on the environment. GitHub offers it for [public repositories or GitHub Enterprise](provenance-app.md#how-a-deployment-is-gated) |
-| **Proof** | [`TestAnUnregisteredCommitIsRejected`, `TestADeniedChangeRejectsTheWaitingDeployment`](https://github.com/jfillman/clearance/blob/v0.81.0/internal/githubapp/githubapp_test.go), with a stand-in for GitHub. Against GitHub itself: **not proven yet** |
+| **Proof** | [`TestAnUnregisteredCommitIsRejected`, `TestADeniedChangeRejectsTheWaitingDeployment`](https://github.com/jfillman/clearance/blob/v0.81.0/internal/githubapp/githubapp_test.go), with a stand-in for GitHub. On GitHub itself, in November 2026: [rejected](https://github.com/jfillman/clearance-deploy-scratch/actions/runs/41274084765/attempts/1), and [approved after a person cleared it](https://github.com/jfillman/clearance-deploy-scratch/actions/runs/41276930932). A denied change there: **not proven yet** |
 
 ### The CLI gate
 
