@@ -1,0 +1,63 @@
+name: copy-packages
+# Copies one release's images and charts, with their signatures, from ghcr.io/jfillman to the registry of this repository's
+# owner. It is for the move to the organization clearance-io and does nothing before it: GitHub leaves packages with the old
+# owner when a repository moves, and the tests on main install the latest release from the registry.
+# Started by hand, once, after the move and before the names on main change. The digests stay the same, so the signatures keep
+# the identity of the repository that made the release; the last step checks that. A new package is private: an owner of the
+# organization makes each one public afterwards.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The last release made before the move (vX.Y.Z)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: copy-packages
+  cancel-in-progress: false
+jobs:
+  copy:
+    if: github.repository == 'clearance-io/clearance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+      FROM: ghcr.io/jfillman
+      TO: ghcr.io/clearance-io
+      IDENTITY: https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/${{ inputs.tag }}
+      IMAGES: >-
+        clearance clearance-argocd-agent clearance-cmp clearance-wait clearance-observe-k8s clearance-observe-aws
+        clearance-witness clearance-slack clearance-grc clearance-extauthz clearance-otel clearance-vanta-mock clearance-docs
+      CHARTS: clearance clearance-argocd-agent clearance-observe-k8s clearance-observe-aws clearance-witness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check the tag
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - name: Install oras and cosign
+        run: |
+          tools/install-oras.sh "$RUNNER_TEMP/bin"
+          tools/install-cosign.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Copy, and check digest and signature of each
+        run: |
+          set -euo pipefail
+          copy() { # NAME TAG
+            oras cp -r "$FROM/$1:$2" "$TO/$1:$2"
+            digest=$(oras resolve "$FROM/$1:$2")
+            test "$digest" = "$(oras resolve "$TO/$1:$2")"
+            cosign verify "$TO/$1@$digest" --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            echo "$TO/$1:$2@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          for i in $IMAGES; do copy "$i" "$TAG"; done
+          for c in $CHARTS; do copy "charts/$c" "${TAG#v}"; done

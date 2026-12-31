@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   docs-release:
-    if: github.repository == 'jfillman/clearance'
+    # Not in forks. Both names, because the repository moves to the organization clearance-io, and this must work on that day.
+    if: github.repository == 'jfillman/clearance' || github.repository == 'clearance-io/clearance'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
