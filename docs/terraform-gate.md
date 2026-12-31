@@ -7,7 +7,7 @@ brief: >-
   run the binary, and a composite GitHub action wraps them. The page covers guardrails, each command, provider
   identity and conformance, a two-job workflow, exception detection for untraced applies and drift, the HCP
   Terraform run task, and what is not built. The commands are built and tested against a core with fixture
-  plans; the two-job workflow is unverified until its first real apply is cleared and matched, and the HCP
+  plans; the two-job workflow has run on a real AWS account, on 0.33.0 in November 2026, and the HCP
   Terraform run task is not live-verified.
 audience: [author, operate]
 depth: 3
@@ -19,7 +19,7 @@ ids: [G-TF-3]
 
 Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.yml`), tested against `clearance core
 --memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (G-TF-7,
-[below](#provider-identity-and-conformance-g-tf-7)). **Draft** on a real workflow: the two-job workflow below (G-TF-4) is **Unverified** until its first real apply is cleared and matched.
+[below](#provider-identity-and-conformance-g-tf-7)). The two-job workflow below (G-TF-4) ran on a real AWS account in November 2026, on 0.33.0 and without the protection rule: `release` stopped plans that were still held, and four cleared plans were applied and matched. Not seen there: a denied change, a changed plan file, a failed apply, a pinned key, or a later version.
 
 Three subcommands of the `clearance` binary put a saved Terraform plan behind the gate
 ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1), [Hold, release and
