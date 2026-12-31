@@ -13,6 +13,230 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-31
+
+### Breaking
+
+- Charts: a number given as text with a leading zero is refused or read as a decimal, no longer turned into another number
+  ([#782](https://github.com/jfillman/clearance/issues/782)). It concerns an install that gives one of these settings as text.
+  **Before the upgrade**, look at what is running: until now `core.recordsInflight.max: "0100"` gave 64 and `"08"` turned the bound
+  off, and `extauthz.maxCallsInFlight: "0100"` gave 64. Write the number you want, without the zero.
+  - The `clearance` chart refuses such a text in `core.recordsInflight.max` and `extauthz.maxCallsInFlight`, and a text over the
+    maximum in `core.recordsInflight.max` and `core.recordsRateLimit.burst`. `core.recordsInflight.max: "0"` still turns the bound off.
+  - The `clearance-argocd-agent` chart reads `010m` as 10 minutes in `alerts.checkedAtStaleAfter`, `statusHeartbeat` and
+    `grantExpiry.maxCacheAge`, as the agent does; its checks and its alert used 8. A heartbeat of `010m` with a threshold of `9m`
+    rendered and is now refused. So is a number of more than 9 digits.
+  - If you did not look, `helm upgrade` or the Argo CD sync stops with a message that names the setting, and what runs stays as it is
+    ([upgrade note](docs/upgrade/notes-by-release.md#chart-number-forms)).
+
+- Charts `clearance-argocd-agent`, `clearance-observe-k8s` and `clearance-observe-aws`: an empty address or port list in the network
+  policy is refused. It rendered a rule that **allowed every address** (or port). It concerns an install with
+  `networkPolicy.enabled: true` where `apiServerCIDRs`, `controlPlaneCIDRs` or `clearancePorts` is empty, or both `clearanceCIDRs`
+  and `clearancePeers` are. **Before the upgrade:** set the lists; every address is `[0.0.0.0/0]`, and `::/0` for IPv6. **On
+  Cilium** addresses do not match the cluster's nodes and pods: read the note first. If you did not, the chart does not render:
+  `helm upgrade` or the Argo CD sync stops with a message that names the list, and what runs stays as it is
+  ([upgrade note](docs/upgrade/notes-by-release.md#empty-address-lists), [#794](https://github.com/jfillman/clearance/issues/794)).
+
+- The Argo CD plugin image has kustomize 5.8.3 (before: 5.8.1), the version of Argo CD 3.4.19, 3.5.13 and 3.6.7, and Helm 4.3.3
+  (before: 4.2.1), which fixes [seven published Helm vulnerabilities](https://helm.sh/blog/security-release-v4.3.3-v3.22.2/). Two
+  rare kinds of Application render differently and need a new clearance:
+  - with kustomize, a `secretGenerator` with `behavior: merge` that merges into a Secret with `stringData`: the Secret now keeps
+    those keys;
+  - with Helm, an object whose last text ends in blank lines (`|+`), when another object follows it in the same template file: the
+    text now keeps those blank lines.
+
+  A chart whose `values.schema.json` points to a file or an address outside itself does not render. **Before the upgrade:** look
+  for the two cases as the [upgrade note](docs/upgrade/notes-by-release.md#plugin-kustomize) says, and plan the clearance. If you
+  did not, the Application's next sync is held for a clearance after the upgrade, and what runs stays as it is.
+- The plugin's git uses a bare repository only when a command names it (`safe.bareRepository=explicit`), as Argo CD's own
+  git does since these versions. There is nothing to do.
+
+- **Argo CD plugin: upgrade the `clearance-argocd-agent` chart before the plugin image, in every mode.** A held change now has a second wait
+  Job, which is no hook, and a ConfigMap that it reads. An older agent chart does not know them: with the admission policy in Deny, or the
+  grant-expiry webhook enforcing, an approved change does not sync, and otherwise the agent reports both as exceptions. An AppProject with
+  a `namespaceResourceWhitelist` must allow `ConfigMap` and `Job`. To roll back, take the plugin back first. `CLEARANCE_WAIT_SYNC_JOB=off` on
+  the plugin leaves both objects out ([upgrade note](docs/upgrade/notes-by-release.md#agent-chart-before-plugin)).
+
+### Added
+
+- A new Argo CD Application can be held from its first version, with automated sync on (Beta). Create it on the plugin source with
+  `adopt: "true"` and its real sources in `sources`: it renders nothing until the Argo CD agent has adopted it, and the agent does that
+  only once the core holds its app and environment as protected. Until then the plugin answers `CMP-REFUSED-NOT-ADOPTED`, and it refuses
+  `adopt` beside `app`, `env`, `cluster` or `switched`. The agent's status says why an Application is not adopted, and
+  `clearance_agent_unadopted_applications{reason}` counts them; the agent chart's alert `ClearanceApplicationNotAdopted` fires when one has
+  waited for 10 minutes. Upgrade the agent, then the plugin image, then the templates. Nothing changes for an Application without the parameter
+  ([docs/gate/annotation-opt-in.md](docs/gate/annotation-opt-in.md#a-new-application-held-from-its-first-version)).
+
+- Charts `clearance-argocd-agent` and `clearance-observe-k8s`: `networkPolicy.kubeAPIServer.ciliumEntity`, as the `clearance` chart
+  has it. Set it to true on Cilium, where an address does not match an API server on the cluster's nodes: the chart then also renders
+  a `CiliumNetworkPolicy` for the API server, and `apiServerCIDRs` and `controlPlaneCIDRs` may be empty. In Cilium's tunnel mode, its default,
+  the collector's audit events also need a policy of your own, which the docs give. Default false: nothing changes
+  ([On Cilium](docs/install/values-workloads.md#on-cilium), [#795](https://github.com/jfillman/clearance/issues/795)).
+
+- `CLEARANCE_CMP_TOOLS_DIR` in the Argo CD plugin's sidecar (beta): the directory `helm` and `kustomize` come from, so that the
+  plugin can render with the versions of your Argo CD. Not set, nothing changes. Set, no other `helm` or `kustomize` is ever
+  used: when one is missing or cannot be started, the render fails with `CMP-FAULT-TOOL`. `doctor` warns when the directory's
+  `argocd-version` file does not name the Argo CD that runs. The programs of OpenShift GitOps have not been tried. See
+  [the settings](docs/install-argocd-plugin/settings.md#helm-and-kustomize-from-argo-cd-optional).
+
+- `gate.freshAuthTokenTime` (`CLEARANCE_FRESH_AUTH_TOKEN_TIME`, beta): with a limit on the age of a sign-in, whether to `accept` or
+  `refuse` a person whose identity provider does not say when they signed in. Unset accepts, as before, and now logs a warning each
+  time; **a later release before 1.0 will refuse** ([upgrade note](docs/upgrade/notes-by-release.md#sign-in-time-setting)).
+- Evidence revision 19: the records of clears and break-glass say in `sign_in_source` where the sign-in time came from, when a limit
+  was checked.
+
+- `clearance login --fresh` (beta): a new sign-in in the browser, also when the identity provider still has a session, for an action
+  that needs a recent sign-in. The operator registers `http://127.0.0.1/callback` for the CLI's client at the provider; without
+  it plain `clearance login` works as before ([how it works](docs/cli/commands.md#login-fresh),
+  [#823](https://github.com/jfillman/clearance/issues/823)).
+
+- `oidc.caConfigMap` and `oidc.caKey` in the chart, `CLEARANCE_OIDC_CA_FILE` in the core, the api, the web UI and clearance-slack
+  (beta): the CA of an identity provider behind a private CA. It is trusted for the calls to that provider only, unlike
+  `SSL_CERT_FILE`, which is trust for the whole process. Not set, nothing changes. See
+  [an identity provider behind a private CA](docs/tls.md#an-identity-provider-behind-a-private-ca).
+
+- `clearance packet --reason-file <path>` (Beta): when no packet is made (exit 1), the file gets one word that says why, such as
+  `stream_diverged`, `stream_key_unlisted` or `failed`, so a job need not read the sentence on stderr. It can be a container's
+  termination message ([the codes, and an example Job](docs/packet.md#why-no-packet-was-made-in-one-word)). The sentences and the
+  exit codes stay as they are.
+- The packet of a mirrored stream has the time of the last record held as a field, `header.chain.stream.last_record_ts`. The
+  packet of an install's own chain does not change.
+
+- `clearance policy check <bundle.json>...` (beta): checks policy bundles offline with the code the core loads them with, so a
+  bundle that a new version refuses is found before the upgrade stops the old core. It prints each bundle's digest and its
+  highest rule cost beside the limit. `--source NAME=FILE` gives a local copy of a source, and `--without-sources` checks the rest
+  ([the command](docs/cli/commands.md#clearance-policy-check-beta)).
+
+### Changed
+
+- Agent chart: with `alerts.enabled`, `metricsListen` and `optIn.enabled` all set, the chart now also renders a PodMonitor for the agent itself
+  and the alert `ClearanceApplicationNotAdopted`. If you made a PodMonitor or ServiceMonitor of your own for the agent's `metrics` port, remove
+  it: the samples are otherwise stored twice. The alert is right either way. Without one of the three settings nothing changes
+  ([docs/gate/trust-model.md](docs/gate/trust-model.md#the-agents-metrics)).
+
+- The files of one tool call have a limit together: 1,000,000 YAML values, counted again for every check that reads them. One text
+  keeps its limit of 200,000. A long value now counts as one more for every 64 bytes, and an integer may be 4,300 characters
+  long, which is Python's own limit for a decimal number. A call past a limit is refused with `R000`, as before. Ordinary files are
+  far below all three.
+
+- The documented installs of the Argo CD plugin (the `argo-cd` Helm chart, plain manifests, the Argo CD Operator and the
+  follow-along) now copy `helm` and `kustomize` out of your Argo CD's image with an init container and set
+  `CLEARANCE_CMP_TOOLS_DIR`, so the plugin renders with the versions of your Argo CD. An install you already have does not
+  change until you take the new values over. A render can change on that day, and a changed render is a new change that can be
+  held: check it first, as in [Before you upgrade Argo CD](docs/install-argocd-plugin/operating.md#before-you-upgrade-argo-cd),
+  and do a hard refresh of the Applications after it. The example for OpenShift GitOps is as it was.
+
+- Docs: the production example and the settings to add before production recommend a limit on how old a sign-in may be:
+  `gate.freshAuthTier2: 8h`, and `gate.freshAuthTier3Breakglass: 15m` once a test of a new sign-in has passed. The chart's defaults
+  stay empty.
+
+- Install docs: an identity provider in the same cluster needs its own rule in `networkPolicy.extraEgress`, an https-only core
+  behind an OpenShift Route needs `termination: reencrypt`, and an old init container on OpenShift GitOps is removed in a step of its own.
+
+- Docs: how to trust an identity provider behind a private CA (`SSL_CERT_FILE` adds to the public roots, for the whole process),
+  which client CA the OpenShift log forwarder needs, the plugin images to change for a mirror registry, and what guards a private
+  repository where GitHub offers no deployment protection rule.
+
+- Docs: the status lines now say what has run live and what has not, among others for OpenShift, the collectors, attestations, the
+  Terraform gate and Slack. The README says that Clearance Cloud cannot be used yet.
+
+- Evidence packet: each approver has `approval_seq`, the record of that person's own approval, in packet.json, in the PDF and as the last column
+  of `human-cleared.csv`. The printed line says why when there is none.
+- Evidence packet: a change's `state` follows the gate. It can be `degraded`, a new value: a provider let a waiting change through while it could
+  not reach the core. A refused attempt no longer makes a change `exception`, and neither does an exception about a change that was denied, had
+  expired, was replaced by a newer one or is `degraded`, unless the window has an apply of it. A change from before the window starts at the
+  state it had by then, and not at `holding`. If you filter on `state`, check the filter
+  ([upgrade note](docs/upgrade/notes-by-release.md#packet-change-rows)).
+- `clearance verify --sample` notes a sampled record that was one approval and not the clearance of its change.
+
+### Fixed
+
+- The change attestation names the provider that reported the deploy, in `predicate.outcome.provider`. The field was always empty
+  since 0.33.0, the first release with attestations. An attestation that is already signed does not change; one signed after the
+  upgrade has the name ([#821](https://github.com/jfillman/clearance/issues/821)).
+
+- The commands that page with `--all` warn on stderr when it stops at the 2000-item cap, naming the flag that
+  narrows the range where the command has one, so a truncated list is not read as the whole of it
+  ([#788](https://github.com/jfillman/clearance/issues/788)).
+
+- The CLI guide explains the localhost-only plain HTTP rule and how to reach in-cluster services with `kubectl port-forward` or an HTTPS Route or Ingress.
+
+- The Argo CD plugin no longer holds an application at once in an outage of the core when the version that runs was cleared more
+  than 7 days ago. With a trusted key it now serves such a version until its clearance token ends, at tiers 0 and 1, as it does for
+  a younger one. Without one it serves it for `CLEARANCE_CMP_CACHE_TTL` (2 minutes by default) after the core last confirmed it.
+  While the core is up, the plugin's caches work for these versions again, so a render that did not change is not made again.
+
+- Argo CD agent chart: with `gate.enforce: true`, Argo CD can compare an application with server-side diff while its change is held. The
+  admission policy refused that comparison, which is a dry run by Argo CD's controller. So the application was `Unknown`, no sync started,
+  and no wait Job came, until the change was approved; after a denial, until Git changed. Nothing got through. Argo CD 3.6 turns
+  server-side diff on for every application with `ServerSideApply=true`. The policies `clearance-protected-writes` and
+  `clearance-argocd-limits` and the grant-expiry webhook now let a dry run through, which stores nothing. If you render the admission
+  policy yourself, render it again. A test with `--dry-run=server` as Argo CD's controller no longer shows what the gate refuses: test
+  with a real write.
+
+- Collector runbook: the settings for a new kind cluster now also work with Kubernetes 1.35 and older. Before, kind ignored them without a
+  message there, so the API server sent no audit events.
+
+- Argo CD agent: the outcome of a sync that failed no longer names the change that was running before it. When a sync of a new change was
+  held and then denied, the record said that the running change was not applied, and an evidence packet showed that change as `failed` and
+  later as `rolled-back`. The outcome now names a change only when the failed sync wrote objects of exactly that change, and it carries no
+  digest. Records that are already written stay as they are.
+
+- `clearance login` says when the identity provider reused an old sign-in, and a refusal with `DG-AUTH-NOT-FRESH` then says to sign
+  out at the provider first. Until now it said only "sign in again", which could give the same old sign-in
+  ([#823](https://github.com/jfillman/clearance/issues/823)).
+
+- Argo CD agent: the outcome of a sync that waited for an approval names the approved change. Argo CD keeps a render (24 hours by default)
+  and applies the one from the hold, whose objects carry no change id. The outcome then named no change, the change showed no outcome, an
+  evidence packet did not say that it was applied, and its clearance ended at its horizon although the version still ran. The agent now
+  takes the id from the signed clearance for the same target and tree that lists the applied objects. Records that are already written stay
+  as they are. To repair a version that already runs: a hard refresh of its Application, then a sync. `clearance changes show ID`
+  says `outcome  none reported` for such a change.
+
+- With `tls.plainHttp: false` the chart refused every Ingress, HTTPRoute and `edge` Route, so the web UI and clearance-slack could not
+  be exposed. It now refuses them for the core and the api only, which can still have a `reencrypt` Route. The web UI and
+  clearance-slack always serve plain http, so the hop from the router or the gateway to these two stays plain inside the cluster.
+
+- Argo CD plugin: the wait Job no longer stays behind when Argo CD renders again between the clear and the end of the Job, after a hard refresh
+  for example. The Job kept a finalizer, so deleting the Application with its resources, or the namespace, hung until somebody removed it. A
+  cleared render now carries the wait Job for 10 minutes after the hold has ended, and the sync waits for the Job until it ends
+  ([#801](https://github.com/jfillman/clearance/issues/801)). A Job that an older version left behind is not removed.
+
+- The web UI's new sign-in for an action that needs a recent one works with an identity provider that sends no `auth_time`. Until now
+  that sign-in was always refused.
+- The core's API contract no longer says that registering or denying a change and resolving an observation can be refused for an old
+  sign-in. They never were: only a clear and break-glass have a limit.
+
+### Security
+
+- Policy bundles, `documents`: a `tighten` field can no longer be loosened in two steps, by way of a value that the rule could not compare
+  (for example `2` to `2.0` to `0`). Such a change is now refused: numbers are compared by value, a new `null` is refused unless the
+  rule's own order ranks it, and a change from a value that is not on the rule's order needs a person. An old `null` counts as an unset
+  field.
+- Policy bundles, `documents`: a key that is in a keyed list more than once is refused unless its items stay as they are, and a counted
+  item whose field is `null` no longer meets `is_not`. In `equals`, `true` and `1` are two values.
+
+- Argo CD gate: a change to the application's own Namespace (a label or an annotation, for example) no longer takes effect before it is
+  approved. Argo CD applies a Namespace before the wait Job, so the change was live while it was held, and stayed after a denial. In a
+  protected namespace it is now held to the grant like every other object, by a new policy and binding, `clearance-protected-namespace`. With `gate.enforce: true`
+  a sync with such a change is refused until the change is cleared, and Argo CD's retry then applies it; with `false` it is admitted with a warning.
+  **Upgrade the agent first** if you render the policies yourself: an older agent's grant does not list the Namespace, so a cleared change to it is
+  refused until the new agent has written its grants. [What it covers and what it does not](https://github.com/jfillman/clearance/blob/main/docs/gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built).
+
+- `clearance packet`: a change that still waits for a second approval, or for the evidence ledger, is listed as `holding`, with no `clear_seq`,
+  and is not in the human-cleared list until its wait ends. A change has one human-cleared row.
+- `clearance packet`: an apply from before the change's clearance, or from after it ended with no new one, is not counted as cleared before
+  apply; a later clearance or sync does not change that. An apply reported after the end that its provider says started before it is claimed only.
+- The Map counts a change as decided when its wait ends, not at the first approval.
+
+- Argo CD plugin: a sync that runs no hooks now waits for the approval too. Self-heal at a gitops revision that Argo CD had already synced,
+  and `argocd app sync --strategy apply`, skipped the PreSync wait Job, so they could apply a render whose change was still held, unless the
+  admission policy was in Deny. For self-heal this needs a render that changes at the same gitops revision, for example with a chart on a
+  branch, and a revision that was first cleared by a change of another commit, as after an ordinary pull request. A held change
+  now also has an ordinary wait Job at the start of the sync ([what it holds, and what it does not](docs/gate/second-wait-job.md)). The
+  upgrade has an order: see the entry under Breaking and the
+  [upgrade note](docs/upgrade/notes-by-release.md#agent-chart-before-plugin).
+
 ## [0.80.0] - 2026-12-28
 
 ### Breaking
