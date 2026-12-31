@@ -113,7 +113,7 @@ More: [The deployment gate](../../gate.md).
 | `gate.freshAuthTier2` | duration | `""`, any valid sign-in will do | 2, sign-in | How recent a person's sign-in must be to clear a tier 2 change. `8h` is a good value. |
 | `gate.freshAuthTier3Breakglass` | duration | `""`, tier 3 uses the tier 2 limit; break-glass has none | 2, sign-in | The same for a tier 3 change and for break-glass. `15m` is a good value [once you have tried it](../settings.md#how-old-a-sign-in-may-be). |
 | `gate.freshAuthDelegates` | text | `""`, then `exempt` | 3, Your own portal | `require` also checks the sign-in time of a person a delegate names. |
-| `gate.freshAuthTokenTime` | `accept` or `refuse` | `""`, accepted, with a warning in the log each time | 4 | `accept` or `refuse` a person whose identity provider does not say when they signed in. |
+| `gate.freshAuthTokenTime` | `accept` or `refuse` | `""`, refused, when a limit is set | 4 | `accept` or `refuse` a person whose identity provider does not say when they signed in. |
 | `gate.delegatePersonAllowed` | list | `[]`, a delegate may name anyone | 3, Your own portal | The people a delegate may name: `user:<login>`, with `*` allowed. |
 | `gate.viasExtra` | list | `[]`, not used until you set it | 3, Your own portal | More names for the place a person acted from, beside `cli`, `web`, `slack` and `api`. |
 | `gate.unboundTree` | text | `""`, then `flag` | 4 | What happens to a change whose manifest digest is a placeholder: `flag` or `refuse`. |

@@ -223,8 +223,8 @@ gate:
   # @docs level=3 feature=portal
   freshAuthDelegates: ""
   # CLEARANCE_FRESH_AUTH_TOKEN_TIME: accept | refuse, for a person whose identity provider does not say when they signed in (a
-  # token without auth_time). accept takes the time the token was made; refuse refuses the action. Empty accepts and logs a
-  # warning each time; a later release refuses. The core and the web UI get the same value.
+  # token without auth_time). accept takes the time the token was made; refuse, or empty, refuses the action when a
+  # limit above is set, break-glass too. The core and the web UI get the same value.
   freshAuthTokenTime: ""
   # CLEARANCE_DELEGATE_PERSON_ALLOWED: globs (user:<login>) a person named by a delegate must match. Empty: any.
   # @docs level=3 feature=portal

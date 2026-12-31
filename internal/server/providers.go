@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"slices"
 
@@ -274,6 +275,9 @@ func checkAssurance(i int, p *Provider) error {
 	}
 	if _, err := p.RecipientKeys(); err != nil {
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: keys: %v", i, err)
+	}
+	for _, k := range p.Keys {
+		token.NoteSkipped(os.Stderr, fmt.Sprintf("CLEARANCE_PROVIDERS[%d]: keys", i), []byte(k))
 	}
 	return nil
 }

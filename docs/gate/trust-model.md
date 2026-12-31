@@ -50,7 +50,8 @@ A pin is the core's token signing key, held by the gate and set out of band:
 A flag replaces its environment variable. An action input that is empty passes no flag, so a job's environment
 still applies. A key file that does not read, a private key given as a pin, a thumbprint that is not 43 characters
 of unpadded base64url, or a `CLEARANCE_REQUIRE_TOKEN` that is not a boolean is a usage error (exit 2). A typo never
-falls back to no pin.
+falls back to no pin. A key of a JWKS file that is of [a kind the gate does not know](../core/tokens.md#verifying) does not count: the gate
+names it on stderr, and a file with no other key is an error.
 
 With a pin, a token verifies only against a pinned key:
 

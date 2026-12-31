@@ -398,6 +398,8 @@ newest; [gate.md](gate/people.md#proposer-kinds)). Code that classifies on it sh
 evidence of a human: `system` never yields a `confirmed-human` provenance level (it records `unknown`). Show a value
 it does not know as it is.
 
+A reader of `GET /v1/keys` skips a kind of key that it does not know ([the rule](core/tokens.md#verifying)).
+
 Clients released before this change are strict by default. They already have an opt-in that tolerates unknown fields
 without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and

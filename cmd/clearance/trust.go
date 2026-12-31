@@ -15,6 +15,7 @@ package main
 // With neither, the gate behaves as before and prints one line saying the token is not pinned or required.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
@@ -80,6 +81,7 @@ type tokenTrust struct {
 	require bool               // Config.RequireToken; always true with a pin
 	pin     *token.Pin         // nil: not pinned
 	offFlag bool               // --require-token=false was given beside a pin: it has no effect
+	notes   bytes.Buffer       // what the key file has that does not count, for note
 }
 
 // load reads the options: the flags, else the environment. A key file that does not read, a thumbprint that is not one
@@ -100,7 +102,7 @@ func (t *trustFlags) load(env map[string]string) (*tokenTrust, error) {
 		file = strings.TrimSpace(env["CLEARANCE_TRUSTED_KEY_FILE"])
 	}
 	if file != "" {
-		keys, err := token.ReadPublicKeys(file)
+		keys, err := token.ReadPublicKeys(file, "--trusted-key-file", &tt.notes)
 		if err != nil {
 			return nil, usagef("--trusted-key-file: %s", err)
 		}
@@ -140,9 +142,11 @@ func noteUntrusted(name string, stderr io.Writer) {
 	fmt.Fprintf(stderr, "clearance %s: the clearance token is not pinned or required: this gate trusts the core it calls (%s)\n", name, trustModelDoc)
 }
 
-// noteOffFlag says, in one line, that a --require-token=false given beside a pin has no effect. Only the flag counts: a
-// CLEARANCE_REQUIRE_TOKEN=false may be a whole job's setting, and the actions pass the flag only for true.
-func (tt *tokenTrust) noteOffFlag(name string, stderr io.Writer) {
+// note says what of the given options has no effect: a key of the key file that is of a kind this release does not know,
+// and a --require-token=false beside a pin. Of the latter only the flag counts: a CLEARANCE_REQUIRE_TOKEN=false may be a
+// whole job's setting, and the actions pass the flag only for true.
+func (tt *tokenTrust) note(name string, stderr io.Writer) {
+	_, _ = tt.notes.WriteTo(stderr)
 	if tt.offFlag {
 		fmt.Fprintf(stderr, "clearance %s: --require-token=false has no effect: a pinned key requires a token\n", name)
 	}
@@ -244,28 +248,26 @@ func (tt *tokenTrust) verify(ctx context.Context, base, id string, tok map[strin
 		return nil, err
 	}
 	nonce, _ := tok["nonce"].(string)
-	var keys token.KeySet
+	var keys, served token.KeySet
+	var skipped []token.SkippedKey
 	if tt.pin != nil && !tt.pin.NeedsFetch() {
 		keys = tt.pin.Held() // a pinned key file is used directly: the core's key set is not read
 	} else {
-		served, err := fetchJWKS(ctx, base)
+		raw, err := fetchJWKS(ctx, base)
+		if err == nil {
+			served, skipped, err = token.ReadJWKS(raw) // each kid must be its key's thumbprint, recomputed
+		}
 		if err != nil {
 			return nil, fmt.Errorf("the core's keys: %w", err)
 		}
-		keys = token.KeySet{}
-		for _, k := range served {
-			pub, err := k.Public() // the kid must be the key's thumbprint, recomputed
-			if err != nil {
-				return nil, fmt.Errorf("the core's keys: %w", err)
-			}
-			keys[k.Kid] = pub
-		}
+		keys = served
 		if tt.pin != nil {
-			keys = tt.pin.Filter(keys)
+			keys = tt.pin.Filter(served)
 		}
 	}
 	exp := token.Expect{ClearanceID: id, Commit: want.commit, Cluster: want.cluster, Kind: want.kind}
 	c, err := token.Verify(ctx, raw, keys, token.Options{Issuer: tokenIssuer, Expect: exp, Nonces: liveNonce(nonce)})
+	err = token.NoUsableKey(err, served, skipped)
 	if tt.pin != nil {
 		err = token.Unpinned(err)
 	}

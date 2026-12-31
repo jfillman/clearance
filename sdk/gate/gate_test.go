@@ -530,23 +530,23 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func TestKeyCache(t *testing.T) {
 	fetches := 0
 	now := time.Unix(1000, 0)
-	k := &keyCache{now: func() time.Time { return now }, fetch: func(context.Context) (token.KeySet, error) {
+	k := &keyCache{now: func() time.Time { return now }, fetch: func(context.Context) (token.KeySet, []token.SkippedKey, error) {
 		fetches++
-		return token.KeySet{}, nil
+		return token.KeySet{}, nil, nil
 	}}
 	ctx := context.Background()
-	_, gen, _ := k.get(ctx, 0)
-	if _, g2, _ := k.get(ctx, gen); g2 != gen+1 || fetches != 2 {
+	_, _, gen, _ := k.get(ctx, 0)
+	if _, _, g2, _ := k.get(ctx, gen); g2 != gen+1 || fetches != 2 {
 		t.Fatalf("a miss refetches: gen %d fetches %d", g2, fetches)
 	}
-	if _, _, _ = k.get(ctx, gen); fetches != 2 {
+	if _, _, _, _ = k.get(ctx, gen); fetches != 2 {
 		t.Fatalf("a second miss of the same generation fetched again: %d", fetches)
 	}
-	if _, _, _ = k.get(ctx, 0); fetches != 2 {
+	if _, _, _, _ = k.get(ctx, 0); fetches != 2 {
 		t.Fatalf("a fresh set was fetched again: %d", fetches)
 	}
 	now = now.Add(keyTTL)
-	if _, _, _ = k.get(ctx, 0); fetches != 3 {
+	if _, _, _, _ = k.get(ctx, 0); fetches != 3 {
 		t.Fatalf("an old set was kept: %d", fetches)
 	}
 }

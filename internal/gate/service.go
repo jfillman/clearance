@@ -855,7 +855,6 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 	})
 	if err == nil {
 		s.cleared(ctx, changeID, names)
-		s.warnTokenTime(ctx, "deploy.clear", changeID, source)
 	}
 	return out, err
 }

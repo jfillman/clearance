@@ -26,14 +26,14 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &logged
 }
 
-const tokenTimeWarning = "CLEARANCE_FRESH_AUTH_TOKEN_TIME"
+const tokenTimeSetting = "CLEARANCE_FRESH_AUTH_TOKEN_TIME"
 
 func TestATokensOwnTimeAsTheSignIn(t *testing.T) {
 	const limit = 10 * time.Minute
 	forwarded := map[string]string{vocab.Get().OnBehalfOfHeader: "user:erin", gate.HeaderAuthTime: strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)}
 	named := map[string]string{vocab.Get().OnBehalfOfHeader: "user:erin"}
 	for _, setting := range []string{"", gate.FreshTokenTimeAccept, gate.FreshTokenTimeRefuse} {
-		refuse := setting == gate.FreshTokenTimeRefuse
+		refuse := setting != gate.FreshTokenTimeAccept
 		for _, c := range []struct {
 			name, token string
 			headers     map[string]string
@@ -79,12 +79,8 @@ func TestATokensOwnTimeAsTheSignIn(t *testing.T) {
 						t.Errorf("sign_in_source %q, verified %v", got, rec["verified"])
 					}
 				}
-				warns := 0
-				if setting == "" && c.name == "iat" {
-					warns = 1
-				}
-				if n := strings.Count(logged.String(), tokenTimeWarning); n != warns {
-					t.Errorf("%d warnings, want %d: %s", n, warns, logged)
+				if strings.Contains(logged.String(), tokenTimeSetting) {
+					t.Errorf("a write logs a warning: %s", logged)
 				}
 			})
 		}
@@ -93,21 +89,17 @@ func TestATokensOwnTimeAsTheSignIn(t *testing.T) {
 
 func TestATokensOwnTimeAndBreakglass(t *testing.T) {
 	stores(t, func(t *testing.T, cfg core.Config) {
-		logged := captureLog(t)
 		cfg.Auth = ageAuth()
-		cfg.Gate.Fresh = gate.Freshness{Tier3Breakglass: 15 * time.Minute}
+		cfg.Gate.Fresh = gate.Freshness{Tier3Breakglass: 15 * time.Minute, TokenTime: gate.FreshTokenTimeAccept}
 		f := newFixture(t, cfg)
 		glass := map[string]any{"reason": "prod is down", "ttl": "45m", "cluster": "hangar-prod", "env": "prod"}
 		id := f.do("POST", "/v1/breakglass", "user:admin#iat:1m", glass).want(t, 200, "").body["id"].(string)
-		f.do("POST", "/v1/breakglass", "user:admin#iat:1m", glass).want(t, 409, "") // passed the limit, wrote nothing: no warning
+		f.do("POST", "/v1/breakglass", "user:admin#iat:1m", glass).want(t, 409, "") // passed the limit
 		f.do("POST", "/v1/breakglass/"+id+"/close", "user:admin#1m", nil).want(t, 200, "")
 		for tool, want := range map[string]string{"breakglass.open": "iat", "breakglass.close": "auth_time"} {
 			if rec := lastRecord(f, tool); rec["sign_in_source"] != want || !hasField(rec["verified"], "sign_in_source") {
 				t.Errorf("%s: %v", tool, rec)
 			}
-		}
-		if n := strings.Count(logged.String(), tokenTimeWarning); n != 1 {
-			t.Errorf("%d warnings: %s", n, logged)
 		}
 		// tier 3; what a caller says about it itself changes nothing on a clear, and is refused on a record
 		reg := f.do("POST", "/v1/clearances", ci, secretChange(strings.Repeat("e", 40))).want(t, 200, "")
@@ -120,4 +112,30 @@ func TestATokensOwnTimeAndBreakglass(t *testing.T) {
 		oob["record"].(map[string]any)["sign_in_source"] = "auth_time"
 		f.do("POST", "/v1/records", argo, oob).want(t, 400, "")
 	})
+}
+
+// Unset is as refuse: break-glass neither opens nor closes on the token's own time, and the refusal is not recorded.
+func TestBreakglassWithoutASignInTime(t *testing.T) {
+	for _, setting := range []string{"", gate.FreshTokenTimeRefuse} {
+		cfg := config(t, "")
+		cfg.Auth = ageAuth()
+		cfg.Gate.Fresh = gate.Freshness{Tier3Breakglass: 15 * time.Minute, TokenTime: setting}
+		f := newFixture(t, cfg)
+		glass := map[string]any{"reason": "prod is down", "ttl": "45m", "cluster": "hangar-prod", "env": "prod"}
+		refused := func(path string, body any) {
+			t.Helper()
+			if r := f.do("POST", path, "user:admin#iat:1m", body).want(t, 401, ""); r.body["sign_in_time"] != gate.SignInTimeNotSent {
+				t.Errorf("%q: %v", setting, r.body)
+			}
+		}
+		refused("/v1/breakglass", glass)
+		if countTool(f, "breakglass.open") != 0 {
+			t.Errorf("%q: a refused opening is recorded", setting)
+		}
+		id := f.do("POST", "/v1/breakglass", "user:admin#1m", glass).want(t, 200, "").body["id"].(string)
+		refused("/v1/breakglass/"+id+"/close", nil)
+		if countTool(f, "breakglass.close") != 0 {
+			t.Errorf("%q: a refused closing is recorded", setting)
+		}
+	}
 }

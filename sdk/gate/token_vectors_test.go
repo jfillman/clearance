@@ -117,8 +117,8 @@ func vectorReason(err error) string {
 // verifyVector drives a case through the real Runner.VerifyToken: a stub core serves the case's key set at /v1/keys,
 // the Runner's issuer and clock are the case's, and the Description holds what the case expects. An envelope that is
 // not a DSSE envelope of strings (a non-string keyid) cannot be a client.TokenView; the core's answer would not
-// decode, and the exported verify path, token.Verify on the raw bytes, refuses it.
-func verifyVector(t *testing.T, v tokenVectors, c tvCase) error {
+// decode, and the exported verify path, token.Verify on the raw bytes, refuses it. pins are the pinned keys, if any.
+func verifyVector(t *testing.T, v tokenVectors, c tvCase, pins ...Config) error {
 	t.Helper()
 	tk := v.Tokens[c.Token]
 	nonce := tk.Nonce
@@ -144,8 +144,12 @@ func verifyVector(t *testing.T, v tokenVectors, c tvCase) error {
 		_, _ = w.Write(v.Keys[c.Keys].JWKS)
 	}))
 	defer srv.Close()
-	r, err := New(Config{Core: ClientOptions{BaseURL: srv.URL, Token: client.StaticToken("x"), Provider: "vectors"},
-		OutboxDir: t.TempDir(), Issuer: e.Issuer, Now: func() time.Time { return now }})
+	cfg := Config{Core: ClientOptions{BaseURL: srv.URL, Token: client.StaticToken("x"), Provider: "vectors"},
+		OutboxDir: t.TempDir(), Issuer: e.Issuer, Now: func() time.Time { return now }}
+	for _, p := range pins {
+		cfg.TrustedKeys, cfg.TrustedThumbprints = p.TrustedKeys, p.TrustedThumbprints
+	}
+	r, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
