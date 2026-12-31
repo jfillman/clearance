@@ -156,10 +156,12 @@ held and nothing is applied, but the first sync fails instead of waiting. Argo C
 one or more objects failed to apply, reason: ... denied request: failed to configure binding: no params found for policy binding with `Deny` parameterNotFoundAction
 ```
 
-With Argo CD's default of five retries that sync ended as failed after a little over five minutes. **After the clearance, sync the
-Application by hand**, for example with `argocd app sync shop`: Argo CD started no sync by itself within four minutes, and a refresh did
-not start one either. Seen with Argo CD 3.4.19, 3.5.13 and 3.6.7. A clearance while the first sync still retries was not tested. The
-agent sets the label only after the first clearance, so this concerns only a namespace that somebody labelled earlier.
+With Argo CD's default of five retries that sync ended as failed after a little over five minutes. **After a clearance that comes later,
+sync the Application by hand**, for example with `argocd app sync shop`: Argo CD started no sync by itself within four minutes, and a
+refresh did not start one either. When the clearance came while the first sync still retried, the next retry waited as usual and the
+objects were applied without a sync by hand, 38 to 46 seconds after the clearance. A higher `syncPolicy.retry.limit` gives people more
+time for that. Both seen with Argo CD 3.4.19, 3.5.13 and 3.6.7. The agent sets the label only after the first clearance, so this
+concerns only a namespace that somebody labelled earlier.
 
 **`argocd app create` needs `--validate=false` for this form.** The Argo CD API server renders an Application before it creates it, and this one does
 not render: without the flag the command fails and creates nothing (case 12 of `tools/chart-install-test/adopt.sh`).
