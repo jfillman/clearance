@@ -211,6 +211,7 @@ type Options struct {
 	backfillHook     func(n int) error // test hook: called before every ever_cleared backfill statement with its batch size; an error fails the batch
 	lastAppliedOff   bool              // the migration list has no last-applied (a list of an earlier release): the table is not used
 	commitChangesOff bool              // the migration list has no commit-changes (a list of an earlier release): its two tables are not used
+	grantUseOff      bool              // the migration list has no grant-use (a list of an earlier release): its two tables are not used
 	everClearedOff   bool              // the migration list has no change-ever-cleared (a list of an earlier release): the column is not used
 	MaxConns         int32             // pool size (default pgxpool's)
 	Logger           *slog.Logger      // default slog.Default()
@@ -423,6 +424,10 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	if !hasMigration(list, commitChangesMigration) {
 		opt.commitChangesOff = true
 		s.Reader.opt.commitChangesOff = true
+	}
+	if !hasMigration(list, grantUseMigration) {
+		opt.grantUseOff = true
+		s.Reader.opt.grantUseOff = true
 	}
 	s.syncFill.on, s.syncFill.wake = hasMigration(list, syncIndexMigration), make(chan struct{}, 1)
 	s.fill.wake = make(chan struct{}, 1)

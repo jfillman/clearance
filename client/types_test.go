@@ -44,6 +44,7 @@ func TestWireTypesMirrorTheCore(t *testing.T) {
 		{client.WaitAnswer{}, server.WaitAnswer{}},
 		{client.JWKS{}, token.JWKS{}},
 		{client.Ready{}, server.Ready{}},
+		{client.GrantReportResult{}, server.GrantReportResult{}},
 		{client.Starting{}, server.Starting{}},
 	}
 	for _, p := range pairs {
@@ -220,5 +221,23 @@ func TestAnEmptyBundledListIsSentAndANilOneIsNot(t *testing.T) {
 	b, err = json.Marshal(client.DefinitionsRequest{Provider: "p", Pins: []client.PinnedDefinition{}})
 	if err != nil || strings.Contains(string(b), "bundled") {
 		t.Fatal(string(b), err)
+	}
+}
+
+// InUse that is empty tells the core that this reporter answers; nil leaves the field out, for a core from before it.
+func TestAnEmptyInUseIsSentAndANilOneIsNot(t *testing.T) {
+	for want, inUse := range map[string]map[string]bool{
+		`{"changes":[]}`:                         nil,
+		`{"changes":[],"in_use":{}}`:             {},
+		`{"changes":[],"in_use":{"ch-1":false}}`: {"ch-1": false},
+	} {
+		got, err := json.Marshal(client.GrantReportRequest{Changes: []string{}, InUse: inUse})
+		if err != nil || string(got) != want {
+			t.Errorf("%s %v, want %s", got, err, want)
+		}
+		var core server.GrantReportRequest
+		if err := json.Unmarshal(got, &core); err != nil || (core.InUse == nil) != (inUse == nil) || len(core.InUse) != len(inUse) {
+			t.Errorf("the core reads %s as %#v (%v)", got, core.InUse, err)
+		}
 	}
 }

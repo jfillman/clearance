@@ -266,11 +266,6 @@ kubectl -n web-prod create configmap by-hand --from-literal=a=b \
 delete configmap by-hand` and ask again. If it is still created, check the label with `kubectl get namespace web-prod --show-labels`.
 To go back to warn mode, remove the label: `kubectl label namespace web-prod clearancehq.dev/protected-`.
 
-**Before you push the next change,** wait until the agent has reported the version that runs. It takes up to 3 minutes:
-the agent's log then says `outcome posted` with the application's name, and `GET /v1/clearances/<change id>` shows
-`outcome.applied: true`. In the same way, let a sync end before you push another change.
-Otherwise the clearance of the version that runs can end, and Argo CD's writes are refused until you approve the new change.
-
 **Read more:** [the agent, the rule and the order to turn them on](../gate/argo-agent.md)
 
 ## 8. Add a witness and a backup {#step-8}

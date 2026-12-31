@@ -792,6 +792,27 @@ func (a *API) GetNamespaceLabels(ctx context.Context, ns string) (map[string]str
 	return nsLabelsIn(cur.Metadata.Labels, a.Domain), nil
 }
 
+// GetNamespace implements Kube. It is a list of one name: the agent may list Namespaces, and get none without the opt-in.
+func (a *API) GetNamespace(ctx context.Context, name string) (Object, error) {
+	var l struct {
+		Items []struct {
+			Metadata struct {
+				Name        string            `json:"name"`
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := a.call(ctx, "GET", "/api/v1/namespaces?fieldSelector="+url.QueryEscape("metadata.name="+name), "", nil, &l); err != nil {
+		return Object{}, err
+	}
+	for _, it := range l.Items {
+		if it.Metadata.Name == name {
+			return Object{APIVersion: "v1", Kind: "Namespace", Name: name, Annotations: it.Metadata.Annotations}, nil
+		}
+	}
+	return Object{}, ErrNotFound
+}
+
 // ClusterScopes implements Kube: /api and /apis discovery, one request per group version.
 func (a *API) ClusterScopes(ctx context.Context) (map[string]bool, error) {
 	type resources struct {
