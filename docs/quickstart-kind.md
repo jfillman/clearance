@@ -87,9 +87,11 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    `waiting for completion of hook batch/Job/clearance-awaiting-approval-<10 hex>` (the hash is of the Application's
    app, environment and cluster, so each Application in a namespace has its own wait Job), the Application stays `OutOfSync` and
    `Missing`, and **no workload exists** in its namespace.
-7. **Cleared.** `alice@example.test` approves the change (`POST /v1/clearances/<id>/clear`, with her token). The wait
-   Job ends, the next render carries the grant, and the Application becomes `Synced` and `Healthy`. The Deployment
-   carries the plugin's stamp (the `rendered` and `tree` annotations).
+7. **Cleared.** `alice@example.test` approves the change (`POST /v1/clearances/<id>/clear`, with her token). About
+   four minutes later the Application becomes `Synced` and `Healthy`. The Deployment carries the plugin's stamp (the `rendered` and
+   `tree` annotations). The four minutes are the quickstart's own: a held change has two wait Jobs, one after the other, and each gives
+   the Argo CD agent up to two minutes to report the grant. The quickstart installs no agent, so each waits its two minutes
+   ([the second wait Job](gate/second-wait-job.md)). With the agent they end when it reports the grant.
 8. **Evidence.** `helm test clearance` verifies the evidence chain from its first record.
 
 In a real install the person clears with the [CLI](cli.md) (`clearance changes clear <id>`) or the web UI, signed in

@@ -23,7 +23,11 @@ dry run, which would refuse a Job with the old name and another template. Everyt
 image, core URL or timeout gives another name. The hook has its values in its arguments, as before: Argo CD does not compare hooks.
 
 - **What you see.** The operation is Running with `waiting for healthy state of batch/Job/<name>`, and the Application is OutOfSync. Its
-  health does not change. In a full sync the hook waits first, and the second Job then ends within seconds.
+  health does not change. In a full sync the hook waits first. With the Argo CD agent the second Job then ends within seconds.
+- **Without the agent an approved change syncs about four minutes after the approval.** Nothing reports a grant, so each of the two Jobs
+  waits its whole `--granted-timeout`, two minutes, from the moment it sees that the change is cleared, and then ends with a warning. Before
+  0.81.0 there was one Job, and it took about two minutes. `CLEARANCE_WAIT_SYNC_JOB=off` on the plugin goes back to one Job; the syncs at
+  the top of this page then do not wait.
 - **The finished Job and the ConfigMap stay** in the namespace until the next held change replaces them or a sync with pruning removes them.
   Each change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job, under the old name.
   Without pruning they add up, and they count in a quota on Jobs. Deleting the Application with its resources removes them too.
