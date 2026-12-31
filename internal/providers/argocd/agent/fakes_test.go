@@ -66,7 +66,8 @@ type fakeKube struct {
 	failApp       map[string]error // UpdateApplicationSource of these Applications fails
 	failNS        map[string]error // SetNamespaceProtected of these namespaces fails
 	listAppErr    error
-	nsReadErr     map[string]error // GetNamespaceLabels of these namespaces fails
+	nsReadErr     map[string]error             // GetNamespaceLabels of these namespaces fails
+	nsStamps      map[string]map[string]string // the annotations of a Namespace
 	reads         map[string]int
 	schemaMissing []string // CRD schema fields that are not installed
 	schemaErr     error

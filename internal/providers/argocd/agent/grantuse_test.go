@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -362,4 +363,64 @@ func TestTheAnswersWithAProductDomain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The grant lists a Namespace that the change renders, so its stamp is a sign of use like any other object's. It can be the only
+// one: the change has nothing else, or its sync has written nothing else yet.
+func TestTheNamespaceOfAChangeIsASignOfUse(t *testing.T) {
+	alone := func(w *world) token.Claims {
+		return withNS(claim(w.feeds, ch1, "", t0.Add(-time.Minute)), "app-a", hex("1"))
+	}
+	beside := func(w *world) token.Claims {
+		return withNS(claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a"))), "app-a", hex("1"))
+	}
+	for name, c := range map[string]struct {
+		change func(w *world) token.Claims
+		stamps map[string]string
+		used   bool
+	}{
+		"the Namespace alone":                       {alone, map[string]string{agent.AnnTree: oldTree}, true},
+		"the Namespace, and nothing else yet":       {beside, map[string]string{agent.AnnTree: "sha256:" + oldTree}, true},
+		"the Namespace alone, of another tree":      {alone, map[string]string{agent.AnnTree: newTree}, false},
+		"the Namespace of another tree, no object":  {beside, map[string]string{agent.AnnTree: newTree}, false},
+		"the Namespace alone, that nothing stamped": {alone, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", nil)
+			change := c.change(w)
+			change.Subjects.TreeRoot = "sha256:" + oldTree
+			w.passes(change)
+			w.active("app-a")
+			w.kube.nsStamps = map[string]map[string]string{"app-a": c.stamps}
+			w.ask(ch1)
+			if err := w.sync(); err != nil {
+				t.Fatal(err)
+			}
+			w.wantAnswers(map[string]bool{ch1: c.used})
+			if w.hasGrant("app-a", ch1) != c.used {
+				t.Errorf("in use %v, and the grants are %v", c.used, keysOf(w.kube.grants))
+			}
+		})
+	}
+}
+
+// A Namespace that is gone is not in use. One that cannot be read gives no answer.
+func TestANamespaceThatCannotBeReadGivesNoAnswer(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	change := withNS(claim(w.feeds, ch1, "", t0.Add(-time.Minute)), "app-a", hex("1"))
+	change.Subjects.TreeRoot = oldTree
+	w.passes(change)
+	w.ask(ch1)
+	w.kube.nsReadErr["app-a"] = errors.New("the API server is away")
+	if err := w.sync(); err == nil || !strings.Contains(err.Error(), "reading the Namespace app-a") {
+		t.Errorf("the pass does not say what it could not read: %v", err)
+	}
+	w.wantAnswers()
+	w.active("app-a")
+	delete(w.kube.nsReadErr, "app-a")
+	delete(w.kube.ns, "app-a")
+	_ = w.sync()
+	w.wantAnswers(map[string]bool{ch1: false})
 }

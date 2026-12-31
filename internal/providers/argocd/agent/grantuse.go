@@ -23,13 +23,15 @@ func refusesInUse(err error) bool {
 
 // usesOf is, for each of the asked changes, whether a live object carries its tree. A change is left out when that cannot be
 // said: it is not in the verified feed, or a kind could not be listed in one of its namespaces (the error says which). An answer
-// from a part of the objects could take the grant from a version that runs.
+// from a part of the objects could take the grant from a version that runs. A Namespace that the change renders counts like its other
+// objects: the grant lists it too (nsgrant.go), and it can be all that the change has, or all that its sync has written so far.
 func (a *Agent) usesOf(ctx context.Context, claims []*token.Claims, asked []string) (map[string]bool, error) {
 	type seen struct {
 		trees map[string]bool
 		err   error
 	}
 	namespaces := map[string]seen{} // each listed once, for all the changes
+	own := map[string]seen{}        // the Namespaces themselves, each read once
 	out := map[string]bool{}
 	var errs []error
 	for _, c := range claims {
@@ -39,13 +41,17 @@ func (a *Agent) usesOf(ctx context.Context, claims []*token.Claims, asked []stri
 		}
 		used, known := false, true
 		for _, o := range c.Objects {
-			if o.Namespace == "" {
+			from, look, name := namespaces, a.liveTrees, o.Namespace
+			if n := namespaceOf(o); n != "" {
+				from, look, name = own, a.namespaceTree, n
+			}
+			if name == "" {
 				continue
 			}
-			ns, ok := namespaces[o.Namespace]
+			ns, ok := from[name]
 			if !ok {
-				ns.trees, ns.err = a.liveTrees(ctx, o.Namespace)
-				namespaces[o.Namespace] = ns
+				ns.trees, ns.err = look(ctx, name)
+				from[name] = ns
 				if ns.err != nil {
 					errs = append(errs, fmt.Errorf("looking for the superseded changes that are in use: %w", ns.err))
 				}
@@ -58,6 +64,24 @@ func (a *Agent) usesOf(ctx context.Context, claims []*token.Claims, asked []stri
 		}
 	}
 	return out, errors.Join(errs...)
+}
+
+// namespaceTree is the tree that the live Namespace ns was rendered in; none when it is not there or has no stamp.
+func (a *Agent) namespaceTree(ctx context.Context, ns string) (map[string]bool, error) {
+	o, err := a.kube.GetNamespace(ctx, ns)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the Namespace %s: %w", ns, err)
+	}
+	if a.cfg.Product.Active() {
+		o = normaliseStamp(o, a.cfg.Product)
+	}
+	if t := trimSHA(o.Annotations[AnnTree]); t != "" {
+		return map[string]bool{t: true}, nil
+	}
+	return nil, nil
 }
 
 // liveTrees are the trees that the live objects of namespace ns were rendered in. An object that a controller made is left out: it

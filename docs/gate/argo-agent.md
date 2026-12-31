@@ -99,11 +99,11 @@ change in its answer, in `asked` ([the rules](exceptions.md#the-state-machine)).
 
 1. lists the live objects in each namespace of that change's token, of every kind that the exception scan reads,
 2. looks for the change's tree in their `<domain>/tree` stamps. Objects that a controller made and the gate's own wait Job do not
-   count: a ReplicaSet can carry the stamps of an earlier version,
+   count: a ReplicaSet can carry the stamps of an earlier version. A Namespace that the change renders counts,
 3. sends the report again with `in_use`: `true` or `false` for each change,
 4. after a `false`, reads the feed again and removes the grant.
 
-When one kind in one of those namespaces cannot be listed, the agent gives no answer for that change, logs the error and tries again on the next
+When one kind in one of those namespaces, or such a Namespace, cannot be read, the agent gives no answer for that change, logs the error and tries again on the next
 pass. The grant stays meanwhile, for at most 15 minutes of reports. An agent that answers sends `in_use` in every report, empty when nothing is asked. A
 core before 0.82.0 does not know the field and refuses the report; the agent then sends it without.
 
