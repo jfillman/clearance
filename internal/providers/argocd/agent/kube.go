@@ -48,6 +48,8 @@ type Kube interface {
 	GrantSchemaFields(ctx context.Context) (map[string]bool, error)
 	// GetNamespaceLabels reads one namespace's labels (ErrNotFound when it does not exist yet).
 	GetNamespaceLabels(ctx context.Context, namespace string) (map[string]string, error)
+	// GetNamespace reads one Namespace as an object, with its stamps (ErrNotFound when it does not exist).
+	GetNamespace(ctx context.Context, name string) (Object, error)
 	// ClusterScopes is the cluster's discovery: kind -> cluster-scoped, from every API resource it serves (a kind
 	// served in two groups with different scopes is left out: ambiguous).
 	ClusterScopes(ctx context.Context) (map[string]bool, error)

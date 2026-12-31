@@ -251,43 +251,81 @@ func grantedIDs(claims []*token.Claims, grants []Grant, now time.Time) []string 
 // reportGranted tells the core which cleared changes an active grant lists, after a grant pass, and notes from its answer
 // whether to hurry (a change is held, or cleared and not yet granted). One call a pass; the core keeps the newest set,
 // so a repeat changes nothing. A refusal or an unreachable core leaves the grants as written and the wait Job to its bound.
-func (a *Agent) reportGranted(ctx context.Context, v *verified) error {
+//
+// The answer can ask whether superseded changes are still in use (grantuse.go). The agent then looks, and says so in a second
+// report. unused is whether that report named a change that is not in use: the core took it off the feed.
+func (a *Agent) reportGranted(ctx context.Context, v *verified) (unused bool, err error) {
 	grants, err := a.kube.ListGrants(ctx)
 	if err != nil {
-		return fmt.Errorf("listing the grants to report them granted: %w", err)
+		return false, fmt.Errorf("listing the grants to report them granted: %w", err)
 	}
 	ids := grantedIDs(v.claims, grants, a.now())
-	res, err := a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids})
+	asked, err := a.reportGrants(ctx, ids, map[string]bool{})
+	if err != nil || len(asked) == 0 {
+		return false, err
+	}
+	inUse, err := a.usesOf(ctx, v.claims, asked)
+	if len(inUse) == 0 {
+		return false, err
+	}
+	if _, serr := a.reportGrants(ctx, ids, inUse); serr != nil {
+		return false, errors.Join(err, serr)
+	}
+	for id, used := range inUse {
+		a.log.Info("said whether a superseded change is in use", "change", id, "in_use", used)
+		unused = unused || !used
+	}
+	return unused, err
+}
+
+// reportGrants is one granted report, with what the agent says about the changes it was asked for. It returns the changes that the
+// core asks for.
+func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse map[string]bool) (asked []string, err error) {
+	res, err := a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids, InUse: inUse})
+	if refusesInUse(err) {
+		res, err = a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids})
+	}
 	if err != nil {
 		var ae *client.APIError
 		if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) && a.grantWarn.CompareAndSwap(false, true) {
 			a.log.Warn("the core does not take granted reports from this agent: a PreSync wait Job waits for its bound (the provider's protection list must pair this agent's principal with the cluster)", "err", err)
 		}
-		return fmt.Errorf("reporting the granted changes: %w", err)
+		return nil, fmt.Errorf("reporting the granted changes: %w", err)
 	}
 	a.grantWarn.Store(false)
 	a.hurry.Store(len(res.Pending) > 0 || res.Holding > 0)
-	return nil
+	return res.Asked, nil
 }
 
+// fetchAndApply reads the feed and writes the grants from it. When the report after that named a change that is not in use, it
+// does so once more: the grant of that change goes in this pass and not in the next one.
 func (a *Agent) fetchAndApply(ctx context.Context) error {
+	unused, err := a.applyFeed(ctx)
+	if unused {
+		_, again := a.applyFeed(ctx)
+		err = errors.Join(err, again)
+	}
+	return err
+}
+
+func (a *Agent) applyFeed(ctx context.Context) (unused bool, err error) {
 	body, err := a.feeds.Feed(ctx, a.cfg.Cluster)
 	if err != nil {
 		a.feedStats.results[feedUnavailable].Add(1)
-		return fmt.Errorf("reading the grant feed (grants stay as they are): %w", err)
+		return false, fmt.Errorf("reading the grant feed (grants stay as they are): %w", err)
 	}
 	v, err := a.verifyFeed(ctx, body)
 	a.feedStats.read(err, a.now())
 	if err != nil {
-		return fmt.Errorf("the grant feed is refused (grants stay as they are): %w", err)
+		return false, fmt.Errorf("the grant feed is refused (grants stay as they are): %w", err)
 	}
 	a.noteClaims(v.claims)
 	if err := a.remember(ctx, v.feed); err != nil {
-		return fmt.Errorf("saving the feed's epoch and seq: %w", err)
+		return false, fmt.Errorf("saving the feed's epoch and seq: %w", err)
 	}
 	have, err := a.kube.ListGrants(ctx)
 	if err != nil {
-		return fmt.Errorf("listing the grants: %w", err)
+		return false, fmt.Errorf("listing the grants: %w", err)
 	}
 	var rerr error
 	switch {
@@ -299,7 +337,8 @@ func (a *Agent) fetchAndApply(ctx context.Context) error {
 		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now()), have)
 	}
 	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
-	return errors.Join(rerr, a.reportGranted(ctx, v))
+	unused, err = a.reportGranted(ctx, v)
+	return unused, errors.Join(rerr, err)
 }
 
 // desiredGrants is one grant per cleared change and protected namespace it names, listing the change's objects in

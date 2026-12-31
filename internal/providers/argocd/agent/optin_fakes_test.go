@@ -248,6 +248,18 @@ func mustAgent(t *testing.T, w *optWorld, edit func(*agent.Config)) *agent.Agent
 	return a
 }
 
+func (k *fakeKube) GetNamespace(_ context.Context, name string) (agent.Object, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.nsReadErr[name]; err != nil {
+		return agent.Object{}, err
+	}
+	if _, ok := k.ns[name]; !ok {
+		return agent.Object{}, agent.ErrNotFound
+	}
+	return agent.Object{APIVersion: "v1", Kind: "Namespace", Name: name, Annotations: k.nsStamps[name]}, nil
+}
+
 func (k *fakeKube) GetNamespaceLabels(_ context.Context, ns string) (map[string]string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
