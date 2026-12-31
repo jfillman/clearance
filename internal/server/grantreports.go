@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -58,6 +59,30 @@ type GrantReportResult struct {
 	Pending []string `json:"pending"`
 	Holding int      `json:"holding"`
 	Asked   []string `json:"asked,omitempty"`
+}
+
+// readGrantReport reads a report's body. encoding/json takes a null for false, and a false ends a token, which is final: so a null
+// for a change is refused.
+func readGrantReport(r io.Reader) (GrantReportRequest, error) {
+	var in struct {
+		Changes []string         `json:"changes"`
+		InUse   map[string]*bool `json:"in_use"`
+	}
+	if err := strictDecode(r, &in); err != nil {
+		return GrantReportRequest{}, err
+	}
+	out := GrantReportRequest{Changes: in.Changes}
+	if in.InUse == nil {
+		return out, nil
+	}
+	out.InUse = make(map[string]bool, len(in.InUse))
+	for id, used := range in.InUse {
+		if used == nil {
+			return GrantReportRequest{}, fmt.Errorf("in_use says null for %.200q: true or false", id)
+		}
+		out.InUse[id] = *used
+	}
+	return out, nil
 }
 
 // grantReports is the newest report per cluster.
@@ -131,8 +156,8 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	var body GrantReportRequest
-	if err := strictDecode(r.Body, &body); err != nil {
+	body, err := readGrantReport(r.Body)
+	if err != nil {
 		bodyError(w, err)
 		return
 	}

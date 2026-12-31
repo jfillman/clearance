@@ -193,6 +193,80 @@ func TestAKindThatCannotBeListedGivesNoAnswer(t *testing.T) {
 	}
 }
 
+// The agent does not look at every kind. What a sync wrote is in the Application, of any kind: when that is of the change, and nothing
+// that the agent looked at says whose it was, there is no answer. The change here has a Secret and a ClusterRole beside its Deployment.
+func TestASyncThatWroteOnlyWhatTheAgentDoesNotLookAtGivesNoAnswer(t *testing.T) {
+	wrote := func(group, kind, ns, name, status string) agent.SyncResource {
+		return agent.SyncResource{Group: group, Version: "v1", Kind: kind, Namespace: ns, Name: name, Status: status}
+	}
+	aSecret, aRole := wrote("", "Secret", "app-a", "key", "Synced"), wrote("rbac.authorization.k8s.io", "ClusterRole", "", "web", "Synced")
+	web := wrote("apps", "Deployment", "app-a", "web", "Synced")
+	roleInNS := aRole
+	roleInNS.Namespace = "app-a"
+	no, yes := map[string]bool{ch1: false}, map[string]bool{ch1: true}
+	for name, c := range map[string]struct {
+		wrote []agent.SyncResource
+		live  string // the tree of the live Deployment; "" is no Deployment
+		want  map[string]bool
+	}{
+		"no sync wrote anything of it":                   {nil, newTree, no},
+		"the Secret alone":                               {[]agent.SyncResource{aSecret}, newTree, nil},
+		"the ClusterRole alone":                          {[]agent.SyncResource{aRole}, newTree, nil},
+		"the ClusterRole, with the app's namespace":      {[]agent.SyncResource{roleInNS}, newTree, nil},
+		"the Secret, and the Deployment is not there":    {[]agent.SyncResource{aSecret, web}, "", nil},
+		"the Secret and the Deployment of another tree":  {[]agent.SyncResource{aSecret, web}, newTree, no},
+		"the Secret, and the Deployment has the tree":    {[]agent.SyncResource{aSecret}, oldTree, yes},
+		"the Secret was refused":                         {[]agent.SyncResource{wrote("", "Secret", "app-a", "key", "SyncFailed")}, newTree, no},
+		"a Secret of another name":                       {[]agent.SyncResource{wrote("", "Secret", "app-a", "other", "Synced")}, newTree, no},
+		"a Secret of that name in another namespace":     {[]agent.SyncResource{wrote("", "Secret", "app-b", "key", "Synced")}, newTree, no},
+		"an object of that name and kind, another group": {[]agent.SyncResource{wrote("example.com", "Secret", "app-a", "key", "Synced")}, newTree, no},
+	} {
+		for _, phase := range []string{"Running", "Succeeded", "Failed"} {
+			t.Run(name+", "+phase, func(t *testing.T) {
+				w := newWorld(t)
+				w.kube.protect("app-a", nil)
+				change := claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a")),
+					token.Object{APIVersion: "v1", Kind: "Secret", Name: "key", Rendered: hex("b"), Op: "changed"})
+				change.Objects = append(change.Objects, token.Object{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: "web", Rendered: hex("c"), Op: "changed"})
+				change.Subjects.TreeRoot = "sha256:" + oldTree
+				w.passes(change)
+				w.ask(ch1)
+				if c.live != "" {
+					w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", c.live)}
+				}
+				w.kube.apps = []agent.Application{{Namespace: "argocd", Name: "idle"}, {Namespace: "argocd", Name: "web", Op: &agent.Operation{Phase: phase, Resources: c.wrote}}}
+				if err := w.sync(); err != nil {
+					t.Fatal(err)
+				}
+				if c.want == nil {
+					w.wantAnswers()
+				} else {
+					w.wantAnswers(c.want)
+				}
+				if w.hasGrant("app-a", ch1) != (c.want == nil || c.want[ch1]) {
+					t.Errorf("answers %v, and the grants are %v", c.want, keysOf(w.kube.grants))
+				}
+			})
+		}
+	}
+}
+
+// Without the Applications a missing stamp proves nothing, and one that was found is still an answer.
+func TestApplicationsThatCannotBeListedGiveNoFalse(t *testing.T) {
+	w := supersededWorld(t)
+	w.kube.listAppErr = errors.New("the API server is away")
+	if err := w.sync(); err == nil || !strings.Contains(err.Error(), "listing the Applications") {
+		t.Errorf("the pass does not say what it could not list: %v", err)
+	}
+	w.wantAnswers()
+	if !w.hasGrant("app-a", ch1) {
+		t.Fatal("the grant went without an answer")
+	}
+	w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", oldTree)}
+	_ = w.sync()
+	w.wantAnswers(map[string]bool{ch1: true})
+}
+
 // A copy of an earlier version's annotations on what a controller made, and the wait Job of a change that has not started, are
 // not the change in use.
 func TestWhatIsNoSignOfUse(t *testing.T) {

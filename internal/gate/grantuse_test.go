@@ -161,6 +161,53 @@ func TestALateOutcomeOfAnOlderVersionLeavesTheQuestionOpen(t *testing.T) {
 	f.inFeed(t, ks, "A's outcome", a.ID)
 }
 
+// The same after the agent said that A is in use. Z's outcome can be a late one, and then A runs; or people went back to Z, and then
+// it does not. So the core asks again, and the agent's answer decides.
+func TestALateOutcomeOfAnOlderVersionAsksAgainAboutAVersionInUse(t *testing.T) {
+	for _, runs := range []bool{true, false} {
+		t.Run(fmt.Sprintf("A runs %t", runs), func(t *testing.T) {
+			f, ks := withTokens(t)
+			f.says(t, map[string]bool{})
+			z := f.pushed(t, "a", imageBump)
+			a := f.pushed(t, "1", imageBump)
+			f.pushed(t, "2", secret)
+			f.says(t, map[string]bool{a.ID: true, z.ID: true})
+			f.syncedTree(t, z.ID, treeOf("a"), false)
+			f.inFeed(t, ks, "Z's outcome", a.ID, z.ID)
+			f.says(t, map[string]bool{}, a.ID)
+			f.says(t, map[string]bool{a.ID: runs})
+			if !runs {
+				f.inFeed(t, ks, "A does not run", z.ID)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A, want one", n)
+				}
+				return
+			}
+			f.inFeed(t, ks, "A runs", a.ID, z.ID)
+			f.says(t, map[string]bool{})
+			f.syncedTree(t, a.ID, treeOf("1"), false)
+			f.inFeed(t, ks, "A's outcome", a.ID)
+		})
+	}
+}
+
+// Past A's horizon an outcome of Z is no late one: Z was applied again.
+func TestAnOlderVersionAppliedAgainEndsAVersionInUse(t *testing.T) {
+	f, ks := withTokens(t)
+	f.says(t, map[string]bool{})
+	z := f.pushed(t, "a", imageBump)
+	a := f.pushed(t, "1", imageBump)
+	f.pushed(t, "2", secret)
+	f.says(t, map[string]bool{a.ID: true, z.ID: true})
+	f.clock.advance(week + time.Hour)
+	f.refresh(t)
+	f.syncedTree(t, z.ID, treeOf("a"), false)
+	f.inFeed(t, ks, "Z again", z.ID)
+	if n := f.revokes(t, a.ID); n != 1 {
+		t.Fatalf("%d revokes of A, want one", n)
+	}
+}
+
 // An agent that says that A is not in use ends A's token, once.
 func TestAChangeNotInUseIsRevokedOnce(t *testing.T) {
 	f, ks, a, _ := question(t)

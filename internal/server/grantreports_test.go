@@ -199,6 +199,8 @@ func TestGrantReportChecksInUse(t *testing.T) {
 	f := protectionFixture(t, "")
 	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, `{"changes": [], "in_use": {"ch-1": "yes"}}`).want(t, 400, "bad request")
 	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, `{"changes": [], "in_use": []}`).want(t, 400, "bad request")
+	// A null for a change is no answer, and must not be taken for "not in use".
+	f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, `{"changes": [], "in_use": {"ch-1": true, "ch-2": null}}`).want(t, 400, `in_use says null for "ch-2"`)
 	many := map[string]bool{}
 	for i := 0; i <= server.MaxGrantReportChanges; i++ {
 		many[fmt.Sprint(i)] = true

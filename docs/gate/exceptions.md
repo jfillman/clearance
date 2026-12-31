@@ -134,6 +134,7 @@ is no clearance any more: the read serves none and the nonce check refuses it. W
 | The agent finds none | **revoked** ("not in use on the cluster") |
 | The version's applied outcome arrives | stays, by the same rules: the outcome is attached although the change is superseded |
 | A later change is applied | **revoked** ("successor <id> applied") |
+| An outcome shows that an older change was applied | stays, and the agent is asked again, also when it had said that the version is in use: the outcome can be a late one. After the change's horizon the token is **revoked** |
 | A `deploy.exception` names the change (`attempted-refused` excepted) | **revoked** ("exception: <kind>"). Once the agent has said that the version is in use, the exception is recorded and the token stays |
 | The agent reports for 15 minutes and gives no answer | **revoked**. Time in which no agent reports does not count |
 | The agent is replaced by one that does not answer | **revoked** at its first report |

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -118,8 +119,9 @@ func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 
 // retireSuperseded revokes the tokens of the superseded changes of by's app, environment and cluster that were kept
 // live because they were applied, or may have been (move): by has now applied, so the objects they stamped are replaced, and
-// their stamps stop being valid. Recorded as deploy.revoke. A change registered after by that waits for the agent's answer
-// stays: its sync can be the one that runs now, and by's outcome a late one.
+// their stamps stop being valid. Recorded as deploy.revoke. A change registered after by whose use the agent was asked about
+// stays: its sync can be the one that runs now, and by's outcome a late one. When the agent had said that it is in use, it is asked
+// again, since by can also be a version that people went back to. After the change's horizon that is what by's outcome means.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -147,7 +149,13 @@ func (w *writer) retireSuperseded(by *Change) {
 				w.err = err
 				return
 			}
-			if u != nil && !u.InUse {
+			if u != nil && (!u.InUse || w.now.Before(u.Horizon)) {
+				if u.InUse {
+					w.err = w.tx.PutGrantUse(w.ctx, store.GrantUse{ChangeID: u.ChangeID, Cluster: u.Cluster, Env: u.Env, App: u.App, Horizon: u.Horizon})
+				}
+				if w.err != nil {
+					return
+				}
 				continue
 			}
 		}
