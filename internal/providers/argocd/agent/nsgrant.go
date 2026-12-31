@@ -43,6 +43,11 @@ func (n nsClaim) entry() GrantObject {
 
 func (n nsClaim) expiresAt() string { return time.Unix(n.c.Expires, 0).UTC().Format(time.RFC3339) }
 
+// alone is a carried tree with the Namespace only.
+func (n nsClaim) alone(key string) CarriedTree {
+	return CarriedTree{Change: n.c.Subject, Tree: n.c.Subjects.TreeRoot, ExpiresAt: n.expiresAt(), Objects: map[string]GrantObject{key: n.entry()}}
+}
+
 // withNamespaces is want with the entries of the Namespaces that the live changes of claims render. protected lists the protected
 // namespaces; it is asked only when a Namespace has no grant. An error leaves the grants as they are: without the answer, a grant that
 // is there for the Namespace alone would be removed.
@@ -129,8 +134,13 @@ func withNamespace(g Grant, cs []nsClaim) Grant {
 		}
 	}
 	var alone []CarriedTree
+	by := map[string]int{} // the hashes that a tree of alone lists it at
 	for _, n := range cs {
 		if listed[n.o.Rendered] {
+			// The change that expires last carries it: with no feed to read, the agent only takes out what has expired.
+			if i, ok := by[n.o.Rendered]; ok && n.expiresAt() > alone[i].ExpiresAt {
+				alone[i] = n.alone(key)
+			}
 			continue
 		}
 		at := -1
@@ -148,8 +158,8 @@ func withNamespace(g Grant, cs []nsClaim) Grant {
 			obj[key] = n.entry()
 			trees[at].Objects = obj
 		case len(alone) < maxNamespaceCarried:
-			alone = append(alone, CarriedTree{Change: n.c.Subject, Tree: n.c.Subjects.TreeRoot, ExpiresAt: n.expiresAt(),
-				Objects: map[string]GrantObject{key: n.entry()}})
+			by[n.o.Rendered] = len(alone)
+			alone = append(alone, n.alone(key))
 		default:
 			continue
 		}

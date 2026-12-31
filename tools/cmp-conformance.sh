@@ -1006,9 +1006,10 @@ set_plugin() { # NAME=VALUE: a setting of the sidecar, until only the new pod is
   kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$1" > /dev/null || die "cannot set $1"
   kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
   for _ in $(seq 1 60); do
-    [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && break
+    [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && return
     sleep 2
   done
+  die "the repo-server's old pod is still there"
 }
 for a in $healing; do self_heal "$a"; done
 held_heal two

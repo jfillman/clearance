@@ -112,6 +112,17 @@ func TestANamespaceAloneGetsAGrantOfItsOwn(t *testing.T) {
 	}
 }
 
+// Two changes render the Namespace at one hash: the one that expires last carries it, so that it stays listed as long as either is live.
+func TestANamespaceHashIsCarriedByTheChangeThatExpiresLast(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	older := withNS(claim(w.feeds, ch2, "", t0.Add(-2*time.Minute)), "app-a", hex("1"))
+	older.Expires = t0.Add(time.Hour).Unix()
+	w.passes(claim(w.feeds, ch1, "app-a", t0.Add(-3*time.Minute), deploy("web", hex("a"))), older,
+		withNS(claim(w.feeds, "ch-00000000000000ff", "", t0.Add(-time.Minute)), "app-a", hex("1")))
+	wantEntries(t, w.active("app-a"), map[string]string{ch2: "1"})
+}
+
 // Without the protected label no policy asks for the Namespace: no grant is written for it, and the change does not wait for one.
 func TestANamespaceThatIsNotProtectedNeedsNoGrant(t *testing.T) {
 	for name, set := range map[string]func(w *world){"not protected": func(w *world) { w.kube.ns["app-a"] = map[string]string{} }, "missing": func(*world) {}} {

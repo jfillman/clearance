@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 )
 
@@ -27,6 +28,7 @@ type clearance struct {
 	applied    bool // applied while the clearance stood, or synced again since
 	may        bool // an outcome that may be such an apply
 	replaced   bool // another change was applied on the target since
+	mayReplace bool // an outcome of another change that may be such an apply
 }
 
 // applies says of each apply whether its change's clearance stood. A row without a ClearSeq needs no more said.
@@ -73,12 +75,13 @@ func (s *applies) outcome(c *Change, r Record) string {
 		if l != nil && (l.word == "" || l.superseded) {
 			l.may = true
 		}
+		s.runs(c, o, false)
 		return ""
 	}
 	if !*o.Applied {
 		return ""
 	}
-	s.runs(c, o)
+	s.runs(c, o, true)
 	if l == nil {
 		if c.early == nil && str(obj(r, "change"), "id") != "" { // a row without an id can be of more than one change
 			c.early = ptr(o.Seq)
@@ -86,17 +89,16 @@ func (s *applies) outcome(c *Change, r Record) string {
 		return ""
 	}
 	c.claimed = ""
-	stands := l.word == ""
+	stands, order := l.word == "", false
 	if l.superseded {
 		stands = l.token || l.applied && !l.replaced
-		if !l.token && (s.unseen(c, l.seq, o.Seq) || !l.applied && l.may && !l.replaced) {
-			c.claimed = claimedOrder
-			return ""
-		}
+		order = !l.token && (s.unseen(c, l.seq, o.Seq) || !l.replaced && (!l.applied && l.may || l.applied && l.mayReplace))
 	}
 	switch {
+	case order:
+		c.claimed = claimedOrder
 	case stands:
-		l.applied, l.replaced = true, false
+		l.applied, l.replaced, l.mayReplace = true, false, false
 	case startedWithin(str(obj(r, "outcome"), "started_at"), l.ts, l.end):
 		c.claimed, l.may = claimedStart, true
 	default:
@@ -109,8 +111,8 @@ func (s *applies) outcome(c *Change, r Record) string {
 }
 
 // runs notes that c was applied on its target, in the place of the change applied there before. Objects of no registered change with the
-// same tree are that change's own.
-func (s *applies) runs(c *Change, o *Outcome) {
+// same tree are that change's own. An outcome that does not say whether it applied anything (sure is false) only may have done so.
+func (s *applies) runs(c *Change, o *Outcome, sure bool) {
 	kind := gate.KindManifestTree
 	if c.Subject != nil && c.Subject.Kind != "" {
 		kind = c.Subject.Kind
@@ -121,15 +123,18 @@ func (s *applies) runs(c *Change, o *Outcome) {
 			return
 		}
 		if l := s.clears[prev]; l != nil {
-			l.replaced = true
+			l.replaced, l.mayReplace = l.replaced || sure, true
 		}
 	}
-	s.last[k] = c
+	if sure {
+		s.last[k] = c
+	}
 }
 
 // unseen is whether a record between the clear and the outcome is dated outside the window, so that no section reads it, and may be an
 // apply of c or of another change on its target. It runs only for a superseded change whose clear names no token, and reads back only
-// the records between the two that are outside the window.
+// the records between the two that are outside the window. As in a row, a report that is not about the change it names is about its own
+// destination only, and one that does not count says nothing.
 func (s *applies) unseen(c *Change, from, to int64) bool {
 	for seq := from + 1; seq < to; seq++ {
 		if s.b.c.isWindow(seq) {
@@ -140,13 +145,14 @@ func (s *applies) unseen(c *Change, from, to int64) bool {
 			s.b.err = err
 			return false
 		}
-		if str(r, "tool") != "deploy.outcome" {
+		standing := evidence.StandingOf(r)
+		if str(r, "tool") != "deploy.outcome" || standing == evidence.ReportNotCounted {
 			continue
 		}
 		if a := boolp(obj(r, "outcome")["applied"]); a != nil && !*a {
 			continue
 		}
-		if place, env := place(r); changeKey(r) == c.ID || place == c.Place && env == c.Env && str(r, "app") == c.App {
+		if place, env := place(r); standing == evidence.ReportCounts && changeKey(r) == c.ID || place == c.Place && env == c.Env && str(r, "app") == c.App {
 			return true
 		}
 	}

@@ -164,6 +164,7 @@ func (s *signing) supersede(app string) error {
 	ch["state"] = "superseded"
 	s.held[s.id(app)] = ch
 	s.superseded[app]++
+	delete(s.clearRenders, app) // it was for the change that ended
 	return nil
 }
 
@@ -211,7 +212,7 @@ func (s *signing) release(ctx context.Context, app string) error {
 func (s *signing) deny(app string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	was := s.held[heldID(app)]
+	was := s.held[s.id(app)]
 	if was == nil {
 		return fmt.Errorf("no held change of app %q", app)
 	}
@@ -221,7 +222,7 @@ func (s *signing) deny(app string) error {
 	}
 	ch["state"], ch["deny_reason"] = "denied", "denied by the test double"
 	ch["decided_at"] = time.Now().UTC().Format(time.RFC3339Nano)
-	s.held[heldID(app)] = ch
+	s.held[s.id(app)] = ch
 	return nil
 }
 
@@ -241,6 +242,7 @@ func (s *signing) hold(app string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.held, s.id(app))
+	delete(s.failing, s.id(app))
 	delete(s.clearRenders, app)
 }
 

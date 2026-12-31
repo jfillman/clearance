@@ -282,6 +282,31 @@ func TestAPacketOfAnApplyAndTheEndOfItsClearance(t *testing.T) {
 			s.apply(id, "1")
 			return id
 		}, claimed, "applied", 0},
+		{"applied, an outcome of its successor that does not say, applied again, no tokens", true, func(s step) string {
+			id := s.register("a", "1", imageBump)
+			s.apply(id, "1")
+			s.outcome(s.register("b", "2", imageBump), "2", map[string]any{"phase": "Unknown"})
+			s.apply(id, "1")
+			return id
+		}, claimed, "applied", 0},
+		{"a report of another destination out of the window's dates, superseded, applied, no tokens", true, func(s step) string {
+			id := s.register("a", "1", imageBump)
+			s.clock.advance(-3 * time.Hour)
+			s.send(id, "1", "elsewhere", "the outcome's "+evidence.NotTheChangesDestination+" (hangar-prod/prod, gate-api): the outcome is recorded, not attached", map[string]any{"applied": true})
+			s.clock.advance(3 * time.Hour)
+			s.register("b", "2", secret)
+			s.apply(id, "1")
+			return id
+		}, not, "expired", 0},
+		{"a report that does not count out of the window's dates, superseded, applied, no tokens", true, func(s step) string {
+			id := s.register("a", "1", imageBump)
+			s.clock.advance(-3 * time.Hour)
+			s.send(id, "1", "hangar-prod", evidence.NotTheSendersCluster+" (x): recorded, not counted", map[string]any{"applied": true})
+			s.clock.advance(3 * time.Hour)
+			s.register("b", "2", secret)
+			s.apply(id, "1")
+			return id
+		}, not, "expired", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _ := withTokens(t)
@@ -336,6 +361,27 @@ func TestAPacketOfTwoAppliesAfterTheEnd(t *testing.T) {
 		t.Errorf("%+v, want the apply at %d", a, bad)
 	}
 	if got := rowOf(t, pk, id).State; got != "exception" {
+		t.Errorf("state %s", got)
+	}
+}
+
+// An apply that the window does not show can leave the last apply's clearance open. It does not undo the uncleared one before it.
+func TestAnUnclearedApplyStaysBesideAnUnknownOrder(t *testing.T) {
+	f := newGate(t)
+	s := step{f, t}
+	id := s.register("a", "1", imageBump)
+	s.register("b", "2", secret)
+	s.apply(id, "1")
+	bad := rowOf(t, f.packetNow(t), id).Outcome.Seq
+	s.clock.advance(-3 * time.Hour)
+	s.apply(id, "1")
+	s.clock.advance(3 * time.Hour)
+	s.apply(id, "1")
+	pk := f.packetNow(t)
+	if a := assertion(t, pk, "deploy-cleared-before-apply"); a.Status != "not-met" || !slices.Equal(a.Seqs, []int64{bad}) {
+		t.Errorf("%+v, want the apply at %d", a, bad)
+	}
+	if got := rowOf(t, pk, id).State; got != "expired" {
 		t.Errorf("state %s", got)
 	}
 }
