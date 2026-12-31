@@ -17,9 +17,9 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 // keptWitness is a witness whose state is a file, so it can be started again trusting other log keys. drop makes it take a

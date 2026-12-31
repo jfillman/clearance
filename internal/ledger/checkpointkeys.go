@@ -9,7 +9,7 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // HeldVerifiers are the log keys the core holds outside the database, to check the signed verified checkpoints the store

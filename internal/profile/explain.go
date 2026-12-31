@@ -10,7 +10,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // explain picks one error the way python-jsonschema's best_match does (the shallowest error, a non-oneOf/anyOf

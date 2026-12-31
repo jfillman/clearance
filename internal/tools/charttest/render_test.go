@@ -5,10 +5,10 @@ package charttest
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/vocab"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/vocab"
 	"io"
 	"os"
 	"os/exec"
@@ -20,7 +20,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 const chartDir = "../../../charts/clearance"

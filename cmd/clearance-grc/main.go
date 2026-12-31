@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/internal/grc"
+	"clearancehq.dev/clearance/internal/grc"
 )
 
 var version = "dev"

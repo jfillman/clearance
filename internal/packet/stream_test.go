@@ -17,14 +17,14 @@ import (
 	"github.com/transparency-dev/merkle/testonly"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/syncstream"
-	"github.com/jfillman/clearance/internal/verify"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/internal/verify"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // sender is a source chain as a receiver would hold it, and the sender's log key.

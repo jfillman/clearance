@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // exceptionsSection builds one row per exception, in classes. Gate records (deploy.exception, deploy.degraded,

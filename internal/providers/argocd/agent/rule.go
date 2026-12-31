@@ -14,7 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // The gate rule (W-42; docs/gate.md, "The gate rule").

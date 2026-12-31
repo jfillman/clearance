@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // A sample document is read from a file anyone can hand an auditor: whatever it holds, the verifier returns a report and

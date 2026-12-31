@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // span is a place in a tempFile.

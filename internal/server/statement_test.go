@@ -22,14 +22,14 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // P-3 fixtures: a lab chain with a real witnessed checkpoint (and, when asked, a second witness that is not the lab's),

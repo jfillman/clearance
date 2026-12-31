@@ -14,7 +14,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jfillman/clearance/internal/slack"
+	"clearancehq.dev/clearance/internal/slack"
 )
 
 var version = "dev"

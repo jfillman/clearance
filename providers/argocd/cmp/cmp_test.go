@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 const (

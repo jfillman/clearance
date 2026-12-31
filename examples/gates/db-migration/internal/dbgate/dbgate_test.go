@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 // The context of the wait is over by the time Apply runs: the migration must not be bounded by it (db-migration-gate

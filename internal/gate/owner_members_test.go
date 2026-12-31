@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	dirfile "github.com/jfillman/clearance/internal/directory/file"
+	dirfile "clearancehq.dev/clearance/internal/directory/file"
 )
 
 const emptyOwnerWarning = "has no members; the owner seat cannot be filled (fix the owner in the catalog, or break-glass)"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // jwksSet are the settings that turn jwks workload authentication on, for a values file that does not already.

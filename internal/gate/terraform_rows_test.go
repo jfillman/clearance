@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/tfplan"
 )
 
 // terraformCELKind is the Terraform table as an author would write it in CEL, without rows, written independently of

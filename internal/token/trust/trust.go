@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The settings, by environment variable.

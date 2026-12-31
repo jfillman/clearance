@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // lkgEnv is cachedEnv with last-known-good on and the pre-render cache off, so a second run renders in full and a

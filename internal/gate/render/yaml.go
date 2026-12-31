@@ -1,8 +1,8 @@
 package render
 
 import (
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pyyaml"
 )
 
 // The documents of a rendered manifest file, read the way register.py reads them: yaml.safe_load_all, PyYAML's

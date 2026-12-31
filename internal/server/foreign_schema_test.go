@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 

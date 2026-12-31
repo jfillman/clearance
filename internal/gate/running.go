@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The version a target runs (store.LastApplied). A cleared change may wait to be applied until its horizon; once it is

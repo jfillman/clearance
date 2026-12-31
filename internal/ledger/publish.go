@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // PublishedKey is one key of GET /v1/ledger/keys. The field set is the contract a consumer decodes strictly (unknown

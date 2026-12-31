@@ -13,11 +13,11 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/syncrecv"
-	"github.com/jfillman/clearance/internal/syncstream"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // CF-3: the bounded read of witnessState gives the answer of the full read it replaced. oldWitnessState below is that full read,

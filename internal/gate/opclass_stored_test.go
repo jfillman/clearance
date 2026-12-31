@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // A change under a kind pack stored as none before #549 keeps the class it was given: a later record of it copies what

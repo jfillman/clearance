@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // FuzzProvenanceRequest: any JSON body is parsed or refused, and a parsed one verifies against no receipts.

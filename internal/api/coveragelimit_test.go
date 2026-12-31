@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 var covNow = t0.Add(72 * time.Hour)

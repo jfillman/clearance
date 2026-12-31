@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
+	"clearancehq.dev/clearance/internal/tlsutil/tlstest"
 )
 
 // pki writes a private CA and a leaf for 127.0.0.1 into dir and returns the file paths.

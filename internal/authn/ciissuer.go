@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/pkg/issuerkeys"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/pkg/issuerkeys"
 )
 
 // KindCIIdentity is a caller that proved itself with a CI system's OIDC ID token from a trusted CI issuer other than

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/cli"
 )
 
 func init() {

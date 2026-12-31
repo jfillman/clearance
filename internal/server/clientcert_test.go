@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/tlsutil"
-	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/tlsutil/tlstest"
 )
 
 // Client-certificate authentication on the core's listener (GW-5, ADR 0009 decision 2). These tests run the real TLS

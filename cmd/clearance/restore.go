@@ -11,11 +11,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 // `clearance restore verify` (N-11, beta): the checks a restored database must pass before a core starts on it. The chain

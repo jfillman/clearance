@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // G-ARGO-6: the chain of a release, joined by ids. PR -> change -> grant (the cleared token) -> deploy.outcome with

@@ -12,9 +12,9 @@ import (
 	"github.com/transparency-dev/merkle/compact"
 	"github.com/transparency-dev/merkle/rfc6962"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/schemas"
 )
 
 func body(t *testing.T, over func(m map[string]any)) map[string]any {

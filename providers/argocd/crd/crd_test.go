@@ -7,7 +7,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 func docs(t *testing.T, b []byte) []map[string]any {

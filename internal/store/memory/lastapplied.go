@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 func (t *tx) PutLastApplied(ctx context.Context, l store.LastApplied) error {

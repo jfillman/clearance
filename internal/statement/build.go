@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/receipt"
 )
 
 //go:embed data/questionnaire.json

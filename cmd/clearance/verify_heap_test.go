@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // The limits are about a third over what was first measured (2026-12-25): 21.7 MiB for 100,000 records, while the text of

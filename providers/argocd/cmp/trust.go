@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // What the plugin believes of the core's answer (docs/gate/trust-model.md).

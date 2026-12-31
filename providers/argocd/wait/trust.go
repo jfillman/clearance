@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // verifier checks a cleared answer's clearance token against the pinned thumbprints and against what this Job waits for,

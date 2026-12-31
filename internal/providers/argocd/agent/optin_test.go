@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // G-ARGO-10c: the annotation opt-in, against the fakes (fakes_test.go, optin_fakes_test.go).

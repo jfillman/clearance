@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/internal/pyyaml"
 )
 
 // gone is a field that is not in the file.

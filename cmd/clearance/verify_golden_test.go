@@ -20,10 +20,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 const verifyGoldDir = "testdata/verify-goldens"

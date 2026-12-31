@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // listAppliedChanges is GET /v1/clearances?target=<scope>/<environment>&applied=true&since=&until=[&kind=] (SDK-11, D-12):

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // CLEARANCE_FRESH_AUTH_TOKEN_TIME: whether the time a person's token was made counts as their sign-in. For each setting,

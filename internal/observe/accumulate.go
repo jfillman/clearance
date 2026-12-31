@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Accumulator makes the coverage statements of a window from one pass over a chain, for a reader that does not hold the

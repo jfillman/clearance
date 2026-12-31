@@ -8,10 +8,10 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The fixed chains of the packet goldens (packet_golden_test.go). Everything in them is written out: times, ids, keys and

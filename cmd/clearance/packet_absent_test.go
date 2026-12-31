@@ -17,10 +17,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 // goldLong is n plain records: more than one page of the packet's reads.

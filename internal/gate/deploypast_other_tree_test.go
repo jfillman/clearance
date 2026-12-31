@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // The real outcome of another tree that belongs to no change ends the running version for the deployment rule too (endsRun).

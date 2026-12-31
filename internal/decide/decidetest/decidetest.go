@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // Root is the repository root.

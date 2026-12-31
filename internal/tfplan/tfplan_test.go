@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 var ws = gate.Workspace{Backend: "s3", Key: "network/lab/terraform.tfstate", Name: "default"}

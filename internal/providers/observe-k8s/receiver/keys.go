@@ -3,8 +3,8 @@ package receiver
 import (
 	"sync/atomic"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // Component is the prefix of observe-k8s's own annotations: observe-k8s.<group>/<name> (product.Names.ComponentKey).

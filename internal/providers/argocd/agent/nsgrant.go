@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // A Namespace that a change renders is a cluster-scoped object, and the clearance-protected-namespace policy looks for it in the

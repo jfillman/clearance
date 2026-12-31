@@ -3,8 +3,8 @@ package gate
 import (
 	"context"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // Explanation is what POST /v1/clearance-policy/explain answers: the tier the core's rules give a change description

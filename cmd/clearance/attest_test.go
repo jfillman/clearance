@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func runAttest(args ...string) (int, string, string) {

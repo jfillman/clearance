@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // The identity link: a Slack user (in a workspace) bound to a person at the IdP, by two proofs made in one browser

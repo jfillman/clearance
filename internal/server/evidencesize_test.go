@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/hcprun"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // CF-49: every record a route writes to the core's own chain is measured once, in the group of who caused it. The check

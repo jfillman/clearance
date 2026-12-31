@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/client"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // W-42: the platform's gate rule, against the fakes.

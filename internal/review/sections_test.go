@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/review"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/review"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // withSections is Base without its sections, then with these, checked to load.

@@ -20,8 +20,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/examples/gates/db-migration/internal/scan"
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/examples/gates/db-migration/internal/scan"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 // Kind is the subject kind the signed pack defines.

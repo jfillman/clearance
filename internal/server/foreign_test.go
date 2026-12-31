@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // The foreign profile (GW-2, ADR 0009): a plain AuthZEN 1.0 request from a provider registered with profile foreign.

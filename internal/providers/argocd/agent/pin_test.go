@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // pinned is the world's agent with trusted keys: byFile keys it holds, else thumbprints of keys it takes from clearance-api.

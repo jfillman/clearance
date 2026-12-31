@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/review"
 )
 
 // A launcher runs the agent on the first model its definition lists, so a change of the first one is tier 2 however it came about.

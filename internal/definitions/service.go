@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Service is Gateway.apply_cluster_definitions: the loader's hand-off, recorded and persisted.

@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 func TestEvidenceOfOneSessionDoesNotReadTheChain(t *testing.T) {

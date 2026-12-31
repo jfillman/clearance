@@ -3,7 +3,7 @@ package schemas
 import (
 	"strconv"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // SchemaBase is the $id base of the schemas in SDK1Schemas (change-description, kind, policy, clearance-yaml and

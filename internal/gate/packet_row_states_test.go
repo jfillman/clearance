@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 func (s step) degraded(decision, id string) {

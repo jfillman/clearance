@@ -19,9 +19,9 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/parser"
 
-	"github.com/jfillman/clearance/internal/describe"
-	kcel "github.com/jfillman/clearance/internal/kinds/cel"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	kcel "clearancehq.dev/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Row is one row of a kind's rule table. A row with tier is an item rule: it tiers every item it matches. A row with

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/deprecation"
 )
 
 // SEP-3: the neutral directory names and their deprecated aliases read to the same Config; only the old names report a

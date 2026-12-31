@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // WaitPin is what the gate's own wait Jobs must run: the same three values the admission policy's exemption

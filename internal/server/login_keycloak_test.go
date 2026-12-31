@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/personcli"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/personcli"
 )
 
 // CF-62 against a real Keycloak: .github/workflows/login-keycloak.yaml starts one with testdata/keycloak-realm.json and sets

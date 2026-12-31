@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // NamespaceMeta is what the rule for a protected Namespace compares.

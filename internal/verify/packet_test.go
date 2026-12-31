@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 func TestLabPacketVerifiesUnderSuppliedKeys(t *testing.T) {

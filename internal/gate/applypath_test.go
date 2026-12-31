@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/applypath"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // SDK-10: the apply path a registration declares, what the core finds of it, and the targets that require it.

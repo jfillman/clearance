@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The gate's reports: deploy.exception (a change that landed outside a clearance, as the gate saw it) and

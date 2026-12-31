@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 var testPin = WaitPin{Image: "ghcr.io/jfillman/clearance-wait@sha256:abc", URL: "http://clearance.hangar-dev.local",

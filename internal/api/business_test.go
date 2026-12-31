@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/correlation"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/correlation"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // OC-3: GET /v1/evidence?business=<raw> finds the records whose business_ref is the value's HMAC under the current key,

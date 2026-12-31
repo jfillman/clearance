@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/release"
+	"clearancehq.dev/clearance/internal/release"
 )
 
 // Paths, relative to the module root.

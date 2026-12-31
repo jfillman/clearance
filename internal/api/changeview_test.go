@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 const oldRowValues = `{"id":"c-old","app":"gate-api","objects":[{"kind":"InferenceService","name":"llm","op":"added","fields":[],` +

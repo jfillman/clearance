@@ -80,7 +80,7 @@ make build-docs-mcp                   # from a clone: copies the docs in, then b
 cd tools/clearance-docs && go run ./gen && go build -o clearance-docs .
 ```
 
-**`go install` builds without the docs.** `go install github.com/jfillman/clearance/tools/clearance-docs@vX.Y.Z` and a
+**`go install` builds without the docs.** `go install clearancehq.dev/clearance/tools/clearance-docs@vX.Y.Z` and a
 plain `go build` embed only a placeholder, because the docs live outside the module and are not committed into it. The
 program then stops with `this binary was built without the docs` and exits 1. Use the release image or the steps
 above. The docs add about 2 MB to the binary.

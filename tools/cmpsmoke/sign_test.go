@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // The double's answers are what the conformance test says they are: only the token of an app in no list verifies under the pin, and

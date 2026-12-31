@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate/generic"
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate/generic"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 func init() {

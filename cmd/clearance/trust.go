@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // trustModelDoc is where the one line a gate with neither option prints points.

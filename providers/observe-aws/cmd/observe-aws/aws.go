@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/feeds"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/collector"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/feeds"
 )
 
 // roleConfig is a role the collector assumes with its own identity. The external id is an identifier, not a secret, but

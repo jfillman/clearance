@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // limitedFixture is the observed fixture with the records limit at burst a second's worth and a refill too slow to matter.

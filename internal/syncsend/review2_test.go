@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/syncsend"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // A records POST whose answer is lost may have been committed: a checkpoint stream reads the receiver's head again before it

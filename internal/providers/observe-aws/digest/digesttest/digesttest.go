@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/digest"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/digest"
 )
 
 // Trail is a fake trail: a bucket, a key pair and the objects written so far.

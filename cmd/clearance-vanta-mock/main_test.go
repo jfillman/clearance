@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/grc"
+	"clearancehq.dev/clearance/internal/grc"
 )
 
 const (

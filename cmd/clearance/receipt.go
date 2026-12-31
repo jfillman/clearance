@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/assurance"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/assurance"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/sampling"
 )
 
 // The recipient's commands (P-1, docs/assurance.md): for a firm that has no system to pull a packet and sign a receipt

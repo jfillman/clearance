@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // Workload sign-in: how a gate proves who it is to the core. Each is a TokenSource for ClientOptions.Token; the core

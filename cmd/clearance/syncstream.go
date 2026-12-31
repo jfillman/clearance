@@ -9,9 +9,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/syncstream"
 )
 
 // hasStreamFlag says whether args ask for a mirrored stream (--stream <id>, -stream, --stream=<id>).

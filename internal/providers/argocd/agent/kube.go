@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // Kube is the cluster the agent runs on, as far as it reaches it. kubeapi.go is the REST implementation (in-cluster,

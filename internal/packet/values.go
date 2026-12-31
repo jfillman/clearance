@@ -10,10 +10,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // What a gate's readback checked of each change, value by value (evidence revision 17). The rule of this file is that a

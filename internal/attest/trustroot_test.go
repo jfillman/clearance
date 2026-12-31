@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
 )
 
 func signBundle(t *testing.T, k keyless) []byte {

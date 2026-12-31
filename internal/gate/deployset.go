@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // maxDeployComment is how much of a comment GitHub gets (githubapp cuts the rest).

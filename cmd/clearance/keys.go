@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func init() {

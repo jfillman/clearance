@@ -2,17 +2,17 @@ package review
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"io"
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/httpjson"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // MaxBody is the review route's body cap (server.py _body: 64 KiB).

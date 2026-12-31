@@ -11,8 +11,8 @@ import (
 
 	"github.com/transparency-dev/tessera/api/layout"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // recordingChain remembers the lowest chain seq read through Records since the last reset.

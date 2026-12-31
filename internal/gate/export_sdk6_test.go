@@ -1,6 +1,6 @@
 package gate
 
-import "github.com/jfillman/clearance/internal/describe"
+import "clearancehq.dev/clearance/internal/describe"
 
 // PlanTier is planTier, for the SDK-6 replay in gate_test (which imports internal/tfplan, which imports this package).
 func PlanTier(d *describe.Description, protected, targeted bool, pol Policy, reasons []Reason) ([]Reason, int) {

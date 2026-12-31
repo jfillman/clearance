@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/httpjson"
 )
 
 // MaxWebhookBody is GitHub's own payload cap (25 MiB).

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 var (

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
+	"clearancehq.dev/clearance/sdk/gate/internal/coretest"
 )
 
 // answersTier is a proxy to core that sets the tier of every answer about a change that carries its token.

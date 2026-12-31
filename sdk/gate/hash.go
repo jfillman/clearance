@@ -3,8 +3,8 @@ package gate
 import (
 	"encoding/hex"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 // Canonical hashing (refinement 7). Every function here calls the core's reference implementation (internal/canon,

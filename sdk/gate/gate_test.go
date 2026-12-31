@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/describe"
-	gatecore "github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/describe"
+	gatecore "clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/sdk/gate/internal/coretest"
 )
 
 // ---- the golden vectors (refinement 7) ------------------------------------------------------------------------------

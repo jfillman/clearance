@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 func parseMap(m map[string]any) (*Compiled, error) {

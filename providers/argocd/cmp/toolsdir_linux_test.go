@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // Without the setting a program on PATH that the kernel refuses is reported as before: the plain error, a render error.

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // `policy render` output passes `policy check`; a policy that records a Secret body fails it, with a non-nil error (the

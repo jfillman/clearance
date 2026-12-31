@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/targets"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/targets"
 	"golang.org/x/sync/errgroup"
 )
 

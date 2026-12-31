@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 const platformSA = "system:serviceaccount:platform-cd:argocd-application-controller"

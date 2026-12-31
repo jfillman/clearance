@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Each agent on the fixture is one rule's case: the recommendation names the rule and the figures it read.
@@ -148,7 +148,7 @@ func TestNothingHereWritesADefinition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	const mod = "github.com/jfillman/clearance/internal/"
+	const mod = "clearancehq.dev/clearance/internal/"
 	for _, dep := range strings.Fields(string(out)) {
 		for _, writer := range []string{"server", "core", "decide", "store/pg", "store/memory", "bundles", "cli"} {
 			if dep == mod+writer {

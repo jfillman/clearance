@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 func classesOf(t *testing.T, r map[string]any) []string {

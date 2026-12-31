@@ -9,7 +9,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // NetnsEnv is the one setting for the private network namespace of the render steps (helm template, helm dependency

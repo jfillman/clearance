@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Which reports count. A deploy.outcome, deploy.exception or deploy.degraded can change what the gate knows: a change's

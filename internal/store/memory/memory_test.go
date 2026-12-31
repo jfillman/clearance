@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/storetest"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/storetest"
 )
 
 func TestConformance(t *testing.T) {

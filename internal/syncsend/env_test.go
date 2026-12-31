@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/internal/syncsend"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

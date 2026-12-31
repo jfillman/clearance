@@ -30,9 +30,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // EnvVars are the variables FromEnv reads.

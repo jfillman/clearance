@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // fakeSource lists lists[i] on the i-th list (the last one again after) and plays watches[i] on the i-th watch, then

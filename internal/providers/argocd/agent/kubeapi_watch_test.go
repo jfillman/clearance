@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 func standIn(t *testing.T, h http.HandlerFunc) *agent.API {

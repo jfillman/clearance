@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 func hbRig(t *testing.T, opts ...rigOpt) *rig {

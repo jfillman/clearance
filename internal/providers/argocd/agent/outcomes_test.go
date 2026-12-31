@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/token"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // stamped is a live object as Argo CD's client-side apply leaves it: the rendered content plus the tracking id and

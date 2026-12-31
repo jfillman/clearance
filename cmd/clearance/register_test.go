@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 const (

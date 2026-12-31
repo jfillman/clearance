@@ -9,8 +9,8 @@ package glob
 import (
 	"fmt"
 
-	"github.com/jfillman/clearance/internal/argosrc/globv1/internal/debug"
-	"github.com/jfillman/clearance/internal/argosrc/globv1/syntax"
+	"clearancehq.dev/clearance/internal/argosrc/globv1/internal/debug"
+	"clearancehq.dev/clearance/internal/argosrc/globv1/syntax"
 )
 
 // SyntaxError is returned by [Compile] when the given pattern can not be

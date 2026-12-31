@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // WhoAmI is GET /v1/whoami's answer: who the token says the caller is and what the api resolves that to. Nothing

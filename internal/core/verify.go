@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 // Background verification (FS-5). The core starts from a signed checkpoint and verifies only the records after it, so the

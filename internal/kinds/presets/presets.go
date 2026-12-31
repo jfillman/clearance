@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/describe"
-	kcel "github.com/jfillman/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/describe"
+	kcel "clearancehq.dev/clearance/internal/kinds/cel"
 )
 
 // The presets.

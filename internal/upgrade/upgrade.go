@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/compat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Input is what a check reads.

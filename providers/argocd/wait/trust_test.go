@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 func signer(t *testing.T) *token.KeySigner {

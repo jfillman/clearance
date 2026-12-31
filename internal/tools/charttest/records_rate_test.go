@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // SC-5: core.recordsRateLimit.perSecond and .burst are CLEARANCE_RECORDS_RATE and CLEARANCE_RECORDS_BURST. Unset ("") renders

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // Some syncs run no hooks: self-heal at a revision that Argo CD has already synced, and `argocd app sync --strategy apply`. So a held

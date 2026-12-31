@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/sampling"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // packetNow builds the packet of the hours around T0 as the chain is now, and requires `clearance verify` to find nothing wrong with it.

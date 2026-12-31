@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // keyPair writes a new P-256 key as a private key file (for a core) and its public half (for a gate's pin), and

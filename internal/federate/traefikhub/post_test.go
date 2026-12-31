@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/federate/traefikhub"
+	"clearancehq.dev/clearance/internal/federate/traefikhub"
 )
 
 func TestARerunPostsNothingTwice(t *testing.T) {

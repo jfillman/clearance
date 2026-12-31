@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/syncsend"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // truncate makes the receiver hold only the first n records, as if restored from an older copy.

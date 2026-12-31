@@ -24,7 +24,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Genesis is the prev_hash of record 0: the hash a stream's head has before it holds anything.

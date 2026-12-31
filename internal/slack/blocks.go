@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Action and callback ids.

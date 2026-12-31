@@ -17,11 +17,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/tfplan"
 )
 
 // ---- the Go table before SDK-6 (internal/gate/terraform.go at 00bd423c), the reference ----

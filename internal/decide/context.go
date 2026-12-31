@@ -12,9 +12,9 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/interpreter"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/pyyaml"
-	"github.com/jfillman/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/internal/scope"
 )
 
 var errOverflow = &EvalError{Class: ErrClassValue, Err: errors.New("overflow")}

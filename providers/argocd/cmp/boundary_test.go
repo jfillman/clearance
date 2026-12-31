@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // At the boundary: a render that uses all the time it is given, then a core that does not answer. Every attempt of the

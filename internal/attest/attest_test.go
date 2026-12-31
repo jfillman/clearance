@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 const (

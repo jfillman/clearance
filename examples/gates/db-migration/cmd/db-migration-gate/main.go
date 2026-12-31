@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/examples/gates/db-migration/internal/dbgate"
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/examples/gates/db-migration/internal/dbgate"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 func main() {

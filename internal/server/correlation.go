@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/correlation"
+	"clearancehq.dev/clearance/internal/correlation"
 )
 
 // Trace and business correlation (OC-1, ADR 0009 decision 10). A gateway that sits in front of an agent has a trace of

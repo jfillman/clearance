@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/sdk/gate"
-	"github.com/jfillman/clearance/sdk/gate/gatetest"
-	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/sdk/gate"
+	"clearancehq.dev/clearance/sdk/gate/gatetest"
+	"clearancehq.dev/clearance/sdk/gate/internal/coretest"
 )
 
 func TestMain(m *testing.M) { os.Exit(coretest.Main(m)) }

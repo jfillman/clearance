@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/core"
 )
 
 const (

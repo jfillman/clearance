@@ -8,10 +8,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/storetest"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/storetest"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // TestAChainVerifiesAcrossTheAuditEventKind extends the lab-shaped chain (the v0-draft fixture, then v1 records) with

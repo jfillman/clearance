@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // lookupIndexesDDL is migration 4: the two partial indexes behind store.Reader.HasOutcome and HasCoreStatement, so the core

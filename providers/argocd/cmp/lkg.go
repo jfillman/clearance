@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // Last-known-good (hardening F5). When the plugin itself faults before the decision (a panic, a tool that cannot start

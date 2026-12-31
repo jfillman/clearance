@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // parentKube is the world's fake cluster, except that the owning ApplicationSet is read through the real REST

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/syncrecv"
 )
 
 const (

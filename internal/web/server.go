@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/tlsutil"
 )
 
 // Options are the parts a test (or the build) swaps: the HTTP client for the IdP, the clock, the bundle, the secret.

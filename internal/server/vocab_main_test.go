@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 // The tests are written against the lab deployment's vocabulary (vocabtest.Lab).

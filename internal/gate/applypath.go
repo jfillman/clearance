@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/applypath"
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // The apply path a registration declares (SDK-10, D-8; docs/cli-gate.md "The apply path"). The core assesses it

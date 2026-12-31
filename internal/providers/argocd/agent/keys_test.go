@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // SEP-18 (D-1): the namespace labels, the Application annotations and the wait Job's label at each step. Reads accept

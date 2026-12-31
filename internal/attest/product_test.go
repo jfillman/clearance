@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attestor"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attestor"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // N-7: a verifier configured with a product domain accepts both predicate types, so a packet signed before the change

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/applypath"
-	"github.com/jfillman/clearance/internal/applypath/awsiam"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/gate/generic"
-	"github.com/jfillman/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/applypath/awsiam"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/gate/generic"
+	"clearancehq.dev/clearance/internal/githubapp"
 )
 
 // `clearance doctor gate` (SDK-10, docs/cli-gate.md "The apply path"; experimental): checks, from the operator's

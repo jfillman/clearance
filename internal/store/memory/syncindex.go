@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The index of the mirrored streams in memory: memStream.idx holds the row of each record, in the records' order, and is

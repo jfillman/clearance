@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // A gate exemption (W-42) is its own class, listed only when the packet has one, and is not counted as an unresolved

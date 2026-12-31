@@ -2,12 +2,12 @@ package personcli
 
 import (
 	"bufio"
+	"clearancehq.dev/clearance/internal/packet"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/jfillman/clearance/internal/packet"
 	"io"
 	"net/url"
 	"os"
@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // The write commands (docs/cli.md, Writes): clear, deny, resolve, break-glass. They go to the Clearance core

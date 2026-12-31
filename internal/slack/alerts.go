@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // The alerts that are not about one change: exceptions and break-glass, coverage that turned degraded or blind,

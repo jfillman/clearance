@@ -12,9 +12,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // Annotations the plugin stamps on every object it emits (docs/gate.md, Phase 2 design pass, (b)).

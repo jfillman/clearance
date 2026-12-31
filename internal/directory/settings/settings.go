@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/jfillman/clearance/internal/directory/backstage"
+	"clearancehq.dev/clearance/internal/directory/backstage"
 )
 
 // The kinds of group directory.

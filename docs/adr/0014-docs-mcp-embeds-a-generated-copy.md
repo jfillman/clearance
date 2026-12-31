@@ -50,7 +50,7 @@ under `internal/` cannot embed `docs/` and `schemas/`. The options were:
 ## Decision
 
 - The server is a separate program: `tools/clearance-docs`, with its **own `go.mod`** (module
-  `github.com/jfillman/clearance/tools/clearance-docs`, the path of its directory, as `internal/argosrc/globparity`
+  `clearancehq.dev/clearance/tools/clearance-docs`, the path of its directory, as `internal/argosrc/globparity`
   does). It imports nothing from the core module, so the root module and the `clearance` binary carry no MCP code and
   no MCP dependency, and the boundary tests pass unchanged. It ships as its own binary and its own release image
   (`clearance-docs`), to keep the boundary rule whole. A nested `go.mod` keeps the root's `go vet ./...` and

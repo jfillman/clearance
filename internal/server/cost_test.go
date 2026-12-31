@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // A-4 (AP-C1, AP-C2): a model call's outcome carries the model that answered and its usage; a run's records carry

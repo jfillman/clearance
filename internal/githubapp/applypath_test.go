@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/applypath"
 )
 
 // rulesGitHub answers the three calls ProtectionRules makes: the repository's installation, a token, the rules.

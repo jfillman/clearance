@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The plugin's hot paths, for the regression check in CI (the cmp-bench job in .github/workflows/cmp.yaml; docs/gate.md,

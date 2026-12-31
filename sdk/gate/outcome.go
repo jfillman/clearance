@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // OutcomeReport is what an apply of a change did, for its deploy.outcome record (docs/provider-protocol.md, Report

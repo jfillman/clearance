@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 )
 
 // MapIndexes are the partial indexes behind clearance-api's GET /v1/map (api/mapstore.go spells each predicate as its

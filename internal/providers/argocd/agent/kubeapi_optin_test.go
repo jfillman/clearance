@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // The opt-in's REST calls against a stand-in API server: what is read from an Application, the one JSON patch that

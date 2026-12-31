@@ -11,10 +11,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/opclass"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/opclass"
 )
 
 func init() {

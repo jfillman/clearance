@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // recordingCore answers POST /v1/records with status (200: recorded) and keeps the bodies.

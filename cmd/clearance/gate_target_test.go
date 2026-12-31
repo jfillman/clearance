@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/core"
 )
 
 // The helm example's target, as newGateCLI describes it.

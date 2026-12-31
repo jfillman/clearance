@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // toolSteps is every way the plugin starts helm and kustomize.

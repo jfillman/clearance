@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // Source lists and watches the active grants of every namespace (agent.API implements it).

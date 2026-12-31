@@ -11,10 +11,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // The durable chain-suspect marker (CF-7). FS-5 holds the chain-suspect state in memory, so a restart would forget it, and

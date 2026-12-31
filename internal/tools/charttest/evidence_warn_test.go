@@ -3,7 +3,7 @@ package charttest
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // CF-49: core.evidenceWarn renders only when set, 0 included; a value that is not a whole number of bytes is refused.

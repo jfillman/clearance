@@ -3,8 +3,8 @@ package gate
 import (
 	"context"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // PlanTierForTest is the core's Terraform tier of a plan's description in a protected workspace (planTier), as

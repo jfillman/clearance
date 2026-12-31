@@ -31,11 +31,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Schema is migration 1 (baseline): the evidence chain, the gate's changes, definitions, declared targets, protected

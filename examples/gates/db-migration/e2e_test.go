@@ -40,7 +40,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
 )
 
 const (

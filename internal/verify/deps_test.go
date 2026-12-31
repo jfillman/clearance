@@ -12,7 +12,7 @@ import (
 // The verifier stays installable alone: its dependency closure holds no database driver and none of the core's
 // packages (the store, the gate, the ledger, the packet builder, the server).
 func TestVerifierLinksNothingOfTheCoreOrADatabase(t *testing.T) {
-	for _, target := range []string{"github.com/jfillman/clearance/internal/verify", "github.com/jfillman/clearance/cmd/clearance-verify"} {
+	for _, target := range []string{"clearancehq.dev/clearance/internal/verify", "clearancehq.dev/clearance/cmd/clearance-verify"} {
 		out, err := exec.Command("go", "list", "-deps", target).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -31,7 +31,7 @@ func TestVerifierLinksNothingOfTheCoreOrADatabase(t *testing.T) {
 		}
 		own := 0
 		for _, d := range deps {
-			if strings.HasPrefix(d, "github.com/jfillman/clearance/") {
+			if strings.HasPrefix(d, "clearancehq.dev/clearance/") {
 				own++
 			}
 		}

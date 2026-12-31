@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // What the packet says of an apply after the end of its change's clearance: that it is not cleared, or why it is claimed only.

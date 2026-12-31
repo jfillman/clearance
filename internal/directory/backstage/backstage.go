@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 const (

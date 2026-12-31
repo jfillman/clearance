@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 func one(from Sender, kind string, size int) Measured {

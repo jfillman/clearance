@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // PDF renders the packet's presentation. It prints what the JSON says and nothing else: the same counts, the same

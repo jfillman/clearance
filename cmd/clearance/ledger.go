@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 func init() {

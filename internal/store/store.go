@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // LockKey is the session-level advisory lock of the one writer ("clr0" in ASCII): one Clearance writer per database.

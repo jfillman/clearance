@@ -1,4 +1,4 @@
-module github.com/jfillman/clearance/otelexport
+module clearancehq.dev/clearance/otelexport
 
 go 1.26.0
 

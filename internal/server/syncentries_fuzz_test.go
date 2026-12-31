@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // FuzzSyncBatch feeds the entries route's batch decoder and entry checks arbitrary bodies: never a panic; a batch that

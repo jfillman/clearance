@@ -12,8 +12,8 @@ package main
 
 // SettingRule is what a setting does when it is not set.
 import (
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 type SettingRule string

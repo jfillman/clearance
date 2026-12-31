@@ -13,7 +13,7 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 func signedCheckpoint(t *testing.T, o string, size uint64, signers ...note.Signer) []byte {

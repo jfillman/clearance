@@ -8,8 +8,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The granted signal (CF-38). A cleared change reaches the cluster as a grant the agent writes on its grant pass; until

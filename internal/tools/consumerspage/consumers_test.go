@@ -13,7 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/githubapp"
 )
 
 const (

@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const module = "github.com/jfillman/clearance"
+const module = "clearancehq.dev/clearance"
 
 // root is the repository root (the directory holding go.mod), found upward from the test's directory.
 func root(t *testing.T) string {

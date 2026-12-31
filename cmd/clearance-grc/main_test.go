@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/grc"
-	"github.com/jfillman/clearance/internal/grc/grctest"
+	"clearancehq.dev/clearance/internal/grc"
+	"clearancehq.dev/clearance/internal/grc/grctest"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

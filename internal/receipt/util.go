@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }

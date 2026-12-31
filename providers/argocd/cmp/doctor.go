@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // `clearance-cmp doctor` is the install preflight (docs/install-argocd-plugin.md, "Run doctor first"): it reads the

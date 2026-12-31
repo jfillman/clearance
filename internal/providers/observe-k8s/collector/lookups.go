@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // GrantSource lists the ClearanceGrants of the cluster (the Argo CD agent keeps them; the collector only reads).

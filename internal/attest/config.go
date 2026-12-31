@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Environment variables that select the backend (docs/core.md, Change attestations). Neither CLEARANCE_ATTEST_KEY_FILE

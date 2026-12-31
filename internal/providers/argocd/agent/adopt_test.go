@@ -15,8 +15,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/client"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/client"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // The adoption form: an Application created on the plugin source with adopt and its real sources, and nothing else.

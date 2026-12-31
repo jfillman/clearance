@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // An outcome and then a clear. The PDF prints the note on it. Records without a change id share a row by app, environment and tree and

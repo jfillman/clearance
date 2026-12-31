@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // realistic is the traffic-like part of the corpus: what the Python test suite and the fixture agents' calls

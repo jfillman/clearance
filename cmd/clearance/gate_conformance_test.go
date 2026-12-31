@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
-	"github.com/jfillman/clearance/internal/gate/generic"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
-	"github.com/jfillman/clearance/internal/kinds/packs"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
+	"clearancehq.dev/clearance/internal/gate/generic"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds/packs"
 )
 
 // gateExample is one example gate as the tests drive it.

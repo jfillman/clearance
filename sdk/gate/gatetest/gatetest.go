@@ -43,13 +43,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
-	"github.com/jfillman/clearance/internal/describe"
-	gatecore "github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
+	"clearancehq.dev/clearance/internal/describe"
+	gatecore "clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 // Level is a conformance level: L1, L2 (L3 adds readback, which the suite does not assert yet).

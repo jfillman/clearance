@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The change list pages by (updated_at, id): many changes sharing one second are all returned, none twice, on both

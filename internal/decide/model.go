@@ -3,7 +3,7 @@ package decide
 import (
 	"slices"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // model is Gateway.model_authorize and ModelProxy._decide.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/sampling"
 )
 
 func pi(n int64) *int64 { return &n }

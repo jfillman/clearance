@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 // RawEvent is one recorded raw event as a collector hands it over: the provider's own document, untouched, and the

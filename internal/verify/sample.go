@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/sampling"
 )
 
 // VerifySample checks a sample document (`GET /v1/packets/{id}/sample`, P-2) offline, the way Verify checks a packet.

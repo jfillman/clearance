@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The record-reader role (beta): a machine that reads every evidence record on GET /v1/stream?types=records and nothing

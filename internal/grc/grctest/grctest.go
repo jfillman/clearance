@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Vanta is a fake Vanta API: POST /oauth/token (JSON, client_credentials) and PUT /v1/resources/custom_resource (a

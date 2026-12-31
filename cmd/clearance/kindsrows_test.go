@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate/generic"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/gate/generic"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // SDK-13 Done when 2: gate init on the Flyway and Helm samples (ours, and SDK-8's examples') writes configs that pass

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The merged grant (G-ARGO-10c): one ClearanceGrant per namespace that a switched Application targets, built from the

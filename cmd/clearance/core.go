@@ -9,9 +9,9 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 func init() {
