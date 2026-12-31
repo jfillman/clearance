@@ -32,7 +32,8 @@ SELF = "tools/modulepath/"
 ENTRY = "changes/breaking/sep-19-module-path.md"
 # The upgrade note's section, in whichever page it is: from its heading to the next one of its level.
 NOTE = re.compile(r"^## [^\n]*\{#go-module-path\}$.*?(?=^## |\Z)", re.M | re.S)
-GENERATED = ("sdk/gate/testdata/api.golden", "contract/", "clients/python/", "skills/clearance-operator/references/")
+GENERATED = re.compile(r"sdk/gate/testdata/api\.golden|contract/clearance-(core|api)\.json|"
+                       r"clients/python/src/clearance_client/_(models|version)\.py|skills/clearance-operator/references/.*")
 GENERATORS = (
     ("go", "test", "-count=1", "./sdk/gate", "-run", "^TestAPIGolden$", "-update"),
     ("go", "generate", "./internal/server", "./internal/api"),
@@ -121,9 +122,7 @@ def main():
                 print(f"stays ({reason}): {name}:{line}")
         if new == text:
             continue
-        if name.startswith(GENERATED):
-            if args.check:
-                changed.append(name)
+        if GENERATED.fullmatch(name) and not args.check:
             continue
         changed.append(name)
         if not args.check:
@@ -145,7 +144,10 @@ def main():
     if not args.no_generate:
         for cmd in GENERATORS:
             run(*cmd, root=args.root)
-    return 0
+    left = [name for name, _, text in tracked(args.root) if rewrite(name, text, args.release)[0] != text]
+    for name in left:
+        print("still has the old module path:", name)
+    return 1 if left else 0
 
 
 if __name__ == "__main__":
