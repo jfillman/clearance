@@ -39,7 +39,7 @@ git clone --depth 1 https://github.com/jfillman/clearance
 ## 1. Try it on kind {#step-1}
 
 **What you do.** Run one script. In about ten minutes it makes a small cluster, holds a change, and clears it.
-After `it syncs` the script is quiet for about four minutes. That is normal here: two
+After `it syncs` the script is quiet for two to four minutes. That is normal here: two
 Jobs wait for a component that this step does not install.
 
 ```shell

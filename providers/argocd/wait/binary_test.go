@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 var (
@@ -115,6 +117,38 @@ func TestBinaryReadsItsConfigurationFromTheEnvironmentAndClears(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(f.calls, " "), "/v1/clearances/ch-9") {
 		t.Fatalf("the change id came from the environment: %v", f.calls)
+	}
+}
+
+// The variable that only the second Job has (cmp/syncjob.go) is how the wait knows that it is that Job.
+func TestBinaryKnowsTheSecondJobByItsVariable(t *testing.T) {
+	f := newFake("cleared")
+	f.setGranted(ptr(false))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	env := []string{"CLEARANCE_URL=" + srv.URL, "CLEARANCE_TOKEN_FILE=" + tokenFile(t), waitname.ChangeEnv + "=ch-1"}
+	for i, want := range []string{"at most 15s", "at most 2m0s"} {
+		cmd := exec.Command(waitBinary(t), "--change", "ch-1", "--termination-log", filepath.Join(t.TempDir(), "term"))
+		cmd.Env = env[:len(env)-i]
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+		lines, found := bufio.NewScanner(out), ""
+		for found == "" && lines.Scan() {
+			if strings.Contains(lines.Text(), "waiting for the agent's grant") {
+				found = lines.Text()
+			}
+		}
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if !strings.Contains(found, want) {
+			t.Errorf("with %v: %q, want %q", cmd.Env[2:], found, want)
+		}
 	}
 }
 
