@@ -1,0 +1,77 @@
+name: login-dex
+# The upgrade note of 0.82.0 about a sign-in time that the provider does not send (docs/upgrade/notes-by-release.md), followed once
+# with a real Dex that sends no auth_time: a core of v0.81.0 accepts a clear and break-glass and shows in its log and records that it
+# did so on the token's own time; the core of this checkout, on the same database, refuses both; with `accept` both pass again. The
+# test is internal/server/login_dex_test.go. It has no cluster, so the chart's own upgrade is NOT covered.
+#
+# Dex, its image and its settings are those of the follow-along page (docs/examples/follow-along/practice/sign-in.yaml).
+#
+# On a pull request that changes the sign-in, and by hand. Not a required check.
+on:
+  pull_request:
+    paths:
+      - internal/personcli/**
+      - internal/authn/**
+      - internal/gate/fresh.go
+      - internal/core/core.go
+      - internal/server/login_dex_test.go
+      - docs/examples/follow-along/practice/sign-in.yaml
+      - .github/workflows/login-dex.yaml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: login-dex-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  login-dex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: {shell: bash}
+    services:
+      postgres:
+        image: postgres:17
+        env: {POSTGRES_PASSWORD: test, POSTGRES_DB: postgres}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - name: Dex, as the follow-along page has it
+        run: |
+          set -euo pipefail
+          page=docs/examples/follow-along/practice/sign-in.yaml
+          yq 'select(.kind == "ConfigMap") | .data."config.yaml"' "$page" > "$RUNNER_TEMP/dex.yaml"
+          image=$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].image' "$page")
+          [[ "$image" =~ ^ghcr\.io/dexidp/dex:v[0-9.]+@sha256:[0-9a-f]{64}$ ]] || { echo "::error::no Dex image with a digest in $page: $image"; exit 1; }
+          docker run -d --name dex -p 127.0.0.1:5556:5556 -v "$RUNNER_TEMP/dex.yaml:/etc/clearance-dex/config.yaml:ro" \
+            "$image" dex serve /etc/clearance-dex/config.yaml
+          for _ in $(seq 60); do
+            curl -sf http://localhost:5556/dex/.well-known/openid-configuration > /dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::Dex did not start"
+          exit 1
+      # As docs/cli/commands.md installs it: Go checks the module against its checksum database.
+      - name: the clearance command of v0.81.0, and of this checkout
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          GOBIN="$RUNNER_TEMP/before" retry go install github.com/jfillman/clearance/cmd/clearance@v0.81.0
+          go build -o "$RUNNER_TEMP/after/clearance" ./cmd/clearance
+      - name: follow the note
+        env:
+          CLEARANCE_TEST_DEX: http://localhost:5556/dex
+          CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+        run: |
+          set -euo pipefail
+          export CLEARANCE_TEST_CORE_BEFORE="$RUNNER_TEMP/before/clearance" CLEARANCE_TEST_CORE_AFTER="$RUNNER_TEMP/after/clearance"
+          go test -v -count=1 -race -run '^TestTheUpgradeWithDex$' ./internal/server/ | tee "$RUNNER_TEMP/login.log"
+          grep -E '^--- PASS: TestTheUpgradeWithDex ' "$RUNNER_TEMP/login.log"   # it ran, it did not skip
+      - if: failure()
+        run: docker logs dex | tail -80
