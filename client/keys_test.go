@@ -65,6 +65,15 @@ func TestKeysOfAnotherKind(t *testing.T) {
 			t.Errorf("strict: a key of ours without %s: %v", none, err)
 		}
 	}
+	// In a key of ours x, y and kid must be text, strict or not.
+	for _, bad := range []string{`"x":7`, `"y":null`, `"kid":["k"]`} {
+		for _, strict := range []bool{false, true} {
+			set := `{"keys":[{"kty":"EC","crv":"P-256",` + bad + `},` + ours + `]}`
+			if got, err := read(t, set, strict); !errors.Is(err, client.ErrBadResponse) {
+				t.Errorf("strict %v: a key of ours with %s: %+v %v", strict, bad, got, err)
+			}
+		}
+	}
 	// Strict decoding still refuses a field that a key of ours does not have.
 	extra := `{"keys":[` + strings.Replace(ours, `"kid"`, `"extra":1,"kid"`, 1) + `]}`
 	if _, err := read(t, extra, true); !errors.Is(err, client.ErrBadResponse) {

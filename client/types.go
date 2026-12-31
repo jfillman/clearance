@@ -1530,7 +1530,7 @@ type JWKS struct {
 
 // JWK is one verification key. The core serves EC P-256 keys (kty EC, crv P-256, alg ES256, use sig), and those have Crv, X
 // and Y. A set may also hold a key of another kty: skip an entry whose Kty you do not know, and read nothing else of it. A
-// member that the core sent as something other than text is here as its JSON.
+// member of such an entry that the core sent as something other than text is here as its JSON.
 type JWK struct {
 	Kty string `json:"kty"`
 	Crv string `json:"crv"`

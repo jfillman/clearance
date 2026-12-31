@@ -461,9 +461,10 @@ func (c *Client) Keys(ctx context.Context) (*JWKS, error) {
 	return &out, nil
 }
 
-// servedJWK is an entry of the key set as a JWK. kty must be text. Another member that is empty or no text is kept as its
-// JSON: a reader takes a key without alg for one of ours, so alg: "" or alg: null must not look like none. strict refuses
-// an unknown member of a key of ours (kty, crv, alg and use decide it, as in internal/token/jwks.go); another kind has others.
+// servedJWK is an entry of the key set as a JWK. kty must be text, and so must x, y and kid of a key of ours (kty, crv, alg
+// and use decide which one is, as in internal/token/jwks.go). Another member that is empty or no text is kept as its JSON: a
+// reader takes a key without alg for one of ours, so alg: "" or alg: null must not look like none. strict refuses an unknown
+// member of a key of ours; another kind has others.
 func servedJWK(m map[string]json.RawMessage, strict bool) (JWK, error) {
 	var k JWK
 	if raw, there := m["kty"]; there {
@@ -484,6 +485,19 @@ func servedJWK(m map[string]json.RawMessage, strict bool) (JWK, error) {
 		}
 	}
 	ours := k.Kty == "EC" && k.Crv == "P-256" && (k.Alg == "" || k.Alg == "ES256") && (k.Use == "" || k.Use == "sig")
+	if ours {
+		for _, name := range []string{"x", "y", "kid"} {
+			raw, there := m[name]
+			if !there {
+				continue
+			}
+			var v *string
+			if err := json.Unmarshal(raw, &v); err != nil || v == nil {
+				return k, fmt.Errorf("%s is not text", name)
+			}
+			*members[name] = *v
+		}
+	}
 	if strict && ours {
 		for name := range m {
 			if _, known := members[name]; !known && name != "kty" {
