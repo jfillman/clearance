@@ -629,7 +629,7 @@ func (a *Agent) reconcileMerged(ctx context.Context, v *verified, want, have []G
 	}
 	merged, problems := a.applyMerged(want, have, view, v.claims, after)
 	errs := append([]error(nil), envErrs...)
-	if err := a.reconcile(ctx, merged, have); err != nil {
+	if err := a.reconcileAll(ctx, v.claims, merged, have); err != nil {
 		errs = append(errs, err)
 	}
 	if err := a.labelProtected(ctx, view, after); err != nil {

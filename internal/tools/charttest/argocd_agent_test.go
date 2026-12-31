@@ -397,7 +397,8 @@ func TestAdmissionPinsThePreviousWaitImage(t *testing.T) {
 	if !strings.Contains(off, has+"variables.waitctr.image == '"+cur+"' && ") || strings.Contains(off, "variables.waitctr.image in ") {
 		t.Errorf("an empty previousImage is not the single pinned image:\n%s", off)
 	}
-	// No waitJob.image is no exemption, whatever previousImage is: the expression starts with a false conjunct.
+	// No waitJob.image is no exemption, whatever previousImage is: the Job's part starts with a false conjunct, and
+	// the ConfigMap's needs the variable waitmarked, which ends with the same one.
 	none := exempt("--set", "waitJob.image=", "--set", "waitJob.previousImage="+prev)
 	if !strings.HasPrefix(none, "'' != '' && ") || strings.Contains(none, prev) {
 		t.Errorf("previousImage without image opens an exemption:\n%s", none)
@@ -457,18 +458,27 @@ func withoutAgentPreviousURL(docs map[string]obj) map[string]obj {
 	return docs
 }
 
-// withoutArgoCDLimits drops the clearance-argocd-limits policy and binding, which 0.66.0 did not render (CF-24 added them;
-// TestAdmissionArgoCDLimits covers them).
+// withoutArgoCDLimits drops what 0.66.0 did not render: the clearance-argocd-limits policy and binding (CF-24 added them;
+// TestAdmissionArgoCDLimits covers them), the clearance-protected-namespace ones (TestAdmissionProtectedNamespace) and the
+// webhook's rule for a Namespace, the second.
 func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
 	delete(docs, "ValidatingAdmissionPolicy/<nil>/clearance-argocd-limits")
 	delete(docs, "ValidatingAdmissionPolicyBinding/<nil>/clearance-argocd-limits")
+	delete(docs, "ValidatingAdmissionPolicy/<nil>/clearance-protected-namespace")
+	delete(docs, "ValidatingAdmissionPolicyBinding/<nil>/clearance-protected-namespace")
+	if w, ok := get(docs["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "webhooks", 0).(obj); ok {
+		if rules, _ := w["rules"].([]any); len(rules) == 2 {
+			w["rules"] = rules[:1]
+		}
+	}
 	return docs
 }
 
 // withoutPreviousImagePin puts the policy's image test back to the one 0.66.0 rendered: since then the exemption also accepts
 // waitJob.previousImage, which that render's values set (TestAdmissionPinsThePreviousWaitImage covers it), and the
-// arguments a plugin with a trusted key adds to the wait Job (the policy's envtest suite covers them).
+// arguments a plugin with a trusted key adds to the wait Job (the policy's envtest suite covers them), and the wait Job that is no hook.
 func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
+	withoutTheOrdinaryJob(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"])
 	vars, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec", "variables").([]any)
 	for _, v := range vars {
 		if o, _ := v.(obj); o != nil && o["name"] == "exempt" {
@@ -478,6 +488,46 @@ func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
 	}
 	return docs
 }
+
+// withoutTheOrdinaryJob puts a policy's variables back to the hook alone: without the second form of the Job and without its ConfigMap
+// (TestTheAdmissionPolicyExemptsTheWait covers both).
+func withoutTheOrdinaryJob(policy obj) {
+	vars, _ := get(policy, "spec", "variables").([]any)
+	var kept []any
+	marked := "" // the label test, which the variable waitpod had itself
+	for _, v := range vars {
+		o, _ := v.(obj)
+		e, _ := o["expression"].(string)
+		switch o["name"] {
+		case "waitreads", "waitdata":
+			continue
+		case "waitmarked":
+			marked = e[:strings.LastIndex(e, "'")]
+			marked = marked[:strings.LastIndex(marked, " && '")]
+			continue
+		case "waitpod":
+			e = strings.Replace(e, "variables.waitmarked && ", marked+" && ", 1)
+			o["expression"] = ordinaryWaitJob.ReplaceAllString(e, "'argocd.argoproj.io/hook' in variables.ann && $1 && ")
+		case "exempt":
+			e = strings.TrimRight(strings.TrimSuffix(e, "|| variables.waitdata"), " \n")
+			e = strings.Replace(e, " || (variables.waitreads && e.all(k, k in ['name', 'valueFrom']))", "", 1)
+			e = waitReadsData.ReplaceAllString(e, "")
+			o["expression"] = waitReadsOr.ReplaceAllString(e, "$1")
+		}
+		kept = append(kept, v)
+	}
+	if kept != nil {
+		policy["spec"].(obj)["variables"] = kept
+	}
+}
+
+var (
+	waitReadsData = regexp.MustCompile(`(?s)\(!variables\.waitreads \|\|.*?env\[2\]\.valueFrom\.configMapKeyRef\.name == variables\.waitctr\.env\[3\]\.valueFrom\.configMapKeyRef\.name\)\) &&\s`)
+	// waitReadsOr is a choice between the two forms: what the hook's form has.
+	waitReadsOr = regexp.MustCompile(`\(variables\.waitreads \? [^?:]+ : ((?:[^()]|\([^()]*\))+)\)`)
+)
+
+var ordinaryWaitJob = regexp.MustCompile(`(?s)\('argocd\.argoproj\.io/hook' in variables\.ann \? (\S+ == 'PreSync') :.*?-sync-\[0-9a-f\]\{10\}\$'\)\)\) &&\s`)
 
 // withoutTrustArgs takes the arguments a plugin with a trusted key adds out of the wait Job's rule.
 func withoutTrustArgs(e string) string {
@@ -574,10 +624,19 @@ func TestWaitJobStatusURLIsPinnedByTheAgentTheWebhookAndThePolicy(t *testing.T) 
 		}
 	}
 	exempt := waitExempt(t, docs)
-	for _, want := range []string{"variables.waitctr.env.size() in [2, 3]", "variables.waitctr.env[2].name == 'CLEARANCE_STATUS_URL'",
-		"variables.waitctr.env[2].value == '" + url + "'"} {
+	for _, want := range []string{"variables.waitctr.env.size() in (variables.waitreads ? [4, 5] : [2, 3])", "variables.waitctr.env[variables.waitreads ? 4 : 2].name == 'CLEARANCE_STATUS_URL'",
+		"variables.waitctr.env[variables.waitreads ? 4 : 2].value == '" + url + "'"} {
 		if !strings.Contains(exempt, want) {
 			t.Errorf("the exempt expression lacks %q", want)
+		}
+	}
+	// The hook has it after two variables, the ordinary Job after four.
+	exempted := exemptOf(t, mustHelmAgent(t, "-f", admissionValues, "--set", "waitJob.statusURL="+url))
+	for _, reads := range []bool{false, true} {
+		for v, want := range map[string]bool{"": true, url: true, "http://elsewhere.example.test": false} {
+			if got := exempted(waitJobObject(t, reads, v)); got != want {
+				t.Errorf("reads its change %v, status URL %q: exempt %v, want %v", reads, v, got, want)
+			}
 		}
 	}
 	// A character the policy will not embed in an expression is refused at render time, as for the other pins.

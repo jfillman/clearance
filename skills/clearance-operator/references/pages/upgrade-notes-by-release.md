@@ -97,6 +97,24 @@ the emergency way is closed too. First [check with a real sign-in](https://docs.
 **Rollback** is open: an older core ignores the setting and reads the records with the new field. An older chart refuses the value it
 does not know, so take it out first.
 
+## 0.81.0: evidence packets count some changes differently {#packet-change-rows}
+
+This is for anyone who compares packets over time or reads their files with a program. A packet now counts an apply as cleared only if the
+clearance stood when it was recorded. A change that was applied while it still waited, and then cleared and synced again, is now in
+`deploy-cleared-before-apply` as failed, with the seq of that first apply; before, it was counted as supported.
+
+- **Lower numbers.** For the same window, a packet made after the upgrade can show fewer human-cleared rows (one per change, not one per
+  approval), fewer changes with a `clear_seq`, and fewer supported in `deploy-cleared-before-apply`. The records are the same: the packet now
+  reads a change as cleared only from the record that ended its wait, not before it, and only until its clearance ends. That assertion can go
+  from `met` to `met-with-exceptions`, `claimed-only` or `not-met`; its seqs name the records to look at. In an insurer statement, the count of
+  critical changes can go down for the same reason.
+- **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
+  `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
+  `exception` finds fewer rows; every exception still has its own row under Exceptions.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading.
+- **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
+  `approvers_statement` in the CSV, must allow words after it.
+
 ## 0.79.0: chart settings have new names {#setting-names}
 
 This is for an install whose values use one of the names below. **You do not have to change anything to upgrade.** Each old
@@ -400,6 +418,29 @@ or the pull secret for its image. Without such a hook there is nothing to do.
 **Create these before you upgrade the plugin, outside the application's PreSync hooks.** The wait Job is now in sync wave
 `-1000000000`, so the hooks start only after it has ended. A Job that lacks one of the three waits until its deadline (by default a
 little over 24 hours), and the sync then fails.
+
+## 0.81.0: the Argo CD agent chart before the plugin {#agent-chart-before-plugin}
+
+This is for an install with the Argo CD plugin. A held change now has a second wait Job, which is no hook, and a ConfigMap that it reads
+([why](https://docs.clearancehq.dev/gate/second-wait-job.md)). It holds `argocd app sync --strategy apply`, and self-heal in
+[one case](https://docs.clearancehq.dev/gate/second-wait-job.md#held-at-a-synced-revision).
+
+1. **Upgrade the `clearance-argocd-agent` chart first, in every mode.** With the old plugin it changes nothing.
+2. **An AppProject that lists the kinds it allows** (`namespaceResourceWhitelist`) must allow `ConfigMap` and `Job`.
+3. **Then the plugin image, best while no change is held.** `clearance-cmp doctor` names the agent chart version that it needs. This holds for every
+   later change of the plugin or of its wait settings: a self-heal sync that waits meanwhile, and then retries, can apply without a wait. The
+   policy in Deny refuses that.
+4. **To roll back**, take the plugin back first, then the agent chart.
+
+**With the new plugin and an older agent chart:**
+
+- *The policy only warns, or is off:* the sync waits as it should, but the older agent reports the second Job and its ConfigMap as exceptions in the evidence.
+- *The policy is in Deny, or the grant-expiry webhook enforces:* an approved change does not sync. The sync fails with
+  `no .../rendered annotation on /ConfigMap/clearance-awaiting-approval-sync-...: it did not come from the Clearance plugin`. Upgrade the
+  agent chart, or set `CLEARANCE_WAIT_SYNC_JOB=off` on the plugin. Then hard-refresh the Application and sync it by hand.
+
+**A finished Job and its ConfigMap stay** in the namespace of each Application that had a held change. A quota on Jobs or ConfigMaps must have room for them.
+Each later change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job until a sync with pruning.
 
 ## Older releases
 

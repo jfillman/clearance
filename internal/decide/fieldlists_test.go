@@ -185,6 +185,25 @@ func TestFieldListsBoundAllDocumentsOfAText(t *testing.T) {
 	}
 }
 
+// The files of one call share a budget: each may be small enough and all of them together too large.
+func TestFilesOfACallShareABudget(t *testing.T) {
+	e := engine(t)
+	text := strings.Repeat("---\n"+aliased, 10)
+	call := func(n int) []any {
+		var files []any
+		for i := range n {
+			files = append(files, sent{"path": "f" + strconv.Itoa(i) + ".yaml", "before": text, "content": text})
+		}
+		return files
+	}
+	if r := fieldListCall(t, e, host, nil, call(2)...); !r.Decision {
+		t.Errorf("two files: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+	if r := fieldListCall(t, e, host, nil, call(5)...); r.Decision || r.Context.Rule != "R000" {
+		t.Errorf("five files: allowed %v by %q", r.Decision, r.Context.Rule)
+	}
+}
+
 // The name of a field repeats the keys above it, so a short text can stand for very long names: they have a bound of their own.
 func TestFieldListsBoundTheNamesOfFields(t *testing.T) {
 	e := engine(t)
@@ -206,6 +225,20 @@ func TestFieldListsBoundTheNamesOfFields(t *testing.T) {
 		if r := fieldListCall(t, e, l.deny, l.allow, values("", under(20, aliased))); name == "deny" && r.Context.Rule != "R000" {
 			t.Errorf("%s list, long names in a new file: %q", name, r.Context.Rule)
 		}
+	}
+	// The files of one call share that bound: one of them fits, and several together do not.
+	long := func(n int) []any {
+		var files []any
+		for i := range n {
+			files = append(files, sent{"path": "f" + strconv.Itoa(i) + ".yaml", "before": under(2, aliased), "content": under(2, other)})
+		}
+		return files
+	}
+	if r := fieldListCall(t, e, host, nil, long(1)...); !r.Decision {
+		t.Errorf("one file with long names: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+	if r := fieldListCall(t, e, host, nil, long(4)...); r.Decision || r.Context.Rule != "R000" {
+		t.Errorf("four files with long names: allowed %v by %q", r.Decision, r.Context.Rule)
 	}
 	// A large ordinary file in which every value changes.
 	var before, after strings.Builder

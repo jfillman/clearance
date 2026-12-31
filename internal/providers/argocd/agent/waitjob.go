@@ -3,13 +3,14 @@ package agent
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
-// WaitPin is what the gate's own PreSync wait Job must run: the same three values the admission policy's exemption
+// WaitPin is what the gate's own wait Jobs must run: the same three values the admission policy's exemption
 // is rendered with. An empty Image is no exemption, so the Job is reported as any other unstamped object.
 type WaitPin struct {
 	Image string // the pinned wait image, a digest reference
@@ -41,14 +42,38 @@ var (
 	waitTimeout  = regexp.MustCompile(`^[0-9hms.]{1,20}$`)
 )
 
-// isWaitJob reports whether a live object is exactly the wait Job the CMP injects (its name per waitname.Is). The Job carries no stamp and no
+// isWaitObject reports whether a live object is one of the wait Jobs the CMP injects, or the ConfigMap the second one reads.
+func isWaitObject(o ObjectDetail, pin WaitPin) bool { return isWaitJob(o, pin) || isWaitData(o, pin) }
+
+// waitDataTree is what the ConfigMap's tree may be: what the --tree argument may be.
+var waitDataTree = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// isWaitData reports whether o is exactly the ConfigMap of the ordinary Job (cmp/syncjob.go): the policy's waitdata. An immutable one is
+// not: the kubelet stops watching an immutable ConfigMap and keeps its copy while a pod refers to it, so the next change's pod could start
+// with the change before.
+func isWaitData(o ObjectDetail, pin WaitPin) bool {
+	c := o.Content
+	return pin.Image != "" && o.APIVersion == "v1" && o.Kind == "ConfigMap" && injectedWait(o.Labels, pin.Product) &&
+		waitname.IsSync(o.Name) && noHookInWave(o, waitname.DataWave) &&
+		len(c.Data) == 2 && waitChangeID.MatchString(c.Data[waitname.DataChange]) && waitDataTree.MatchString(c.Data[waitname.DataTree]) &&
+		len(c.BinaryData) == 0 && (c.Immutable == nil || !*c.Immutable)
+}
+
+// noHookInWave reports whether o is an ordinary object of this sync wave: no hook of Argo CD or Helm.
+func noHookInWave(o ObjectDetail, wave string) bool {
+	_, hook := o.Annotations["argocd.argoproj.io/hook"]
+	_, helmHook := o.Annotations["helm.sh/hook"]
+	return !hook && !helmHook && o.Annotations["argocd.argoproj.io/sync-wave"] == wave
+}
+
+// isWaitJob reports whether a live object is exactly one of the wait Jobs the CMP injects (waitForm). The Job carries no stamp and no
 // grant lists it, so without this every held release would report it as out-of-band. The name and label are free for
 // anyone to copy and the job mounts a Clearance token, so this checks the same field allowlist as the admission
 // policy's exemption (the waitjob, waitpod and exempt expressions of the clearance-protected-writes policy): keep the
 // two in step. The scan exists to catch writes admission did not stop, so it cannot rely on admission having checked.
 func isWaitJob(o ObjectDetail, pin WaitPin) bool {
-	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" || !waitname.Is(o.Name) ||
-		!injectedWait(o.Labels, pin.Product) || o.Annotations["argocd.argoproj.io/hook"] != "PreSync" {
+	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" ||
+		!injectedWait(o.Labels, pin.Product) || !waitForm(o) {
 		return false
 	}
 	var job map[string]any
@@ -61,15 +86,21 @@ func isWaitJob(o ObjectDetail, pin WaitPin) bool {
 		return false
 	}
 	ctr, _ := ctrs[0].(map[string]any)
-	return waitJobFields(job) && waitPodFields(pod, pin.PlatformIDs) && waitContainer(ctr, pin) && waitHostAlias(pod, pin.HostAlias) && waitVolume(pod, pin.CAConfigMap)
+	return waitJobFields(job) && waitPodFields(pod, pin.PlatformIDs) && waitContainer(ctr, pin, waitname.IsSync(o.Name)) && waitHostAlias(pod, pin.HostAlias) && waitVolume(pod, pin.CAConfigMap)
 }
 
-// IsWaitJob is isWaitJob for a caller outside the package (the grant-expiry webhook, which exempts the same Job the
-// admission policy does): the object's apiVersion, kind, name, labels, annotations and spec as admitted.
-func IsWaitJob(apiVersion, kind, name string, labels, annotations map[string]string, spec json.RawMessage, pin WaitPin) bool {
-	return isWaitJob(ObjectDetail{Object: Object{APIVersion: apiVersion, Kind: kind, Name: name, Labels: labels,
-		Annotations: annotations}, Spec: spec}, pin)
+// waitForm reports whether o is marked as one of the two Jobs of a held render: the PreSync hook, or the ordinary Job in the first wave of
+// the Sync phase, which is no hook at all. A Job between the two is neither. The two run the same; only where the change and the tree come from differs (waitArgs, waitDataEnv).
+func waitForm(o ObjectDetail) bool {
+	if hook, ok := o.Annotations["argocd.argoproj.io/hook"]; ok {
+		return hook == "PreSync" && waitname.Is(o.Name)
+	}
+	return noHookInWave(o, waitname.Wave) && waitname.IsSync(o.Name)
 }
+
+// IsWaitObject is isWaitObject for a caller outside the package (the grant-expiry webhook, which exempts the same objects the
+// admission policy does). Of o it reads the apiVersion, kind, name, labels, annotations, spec and content, as admitted.
+func IsWaitObject(o ObjectDetail, pin WaitPin) bool { return isWaitObject(o, pin) }
 
 func waitJobFields(job map[string]any) bool {
 	return only(job, "backoffLimit", "activeDeadlineSeconds", "template", "completions", "parallelism", "completionMode",
@@ -100,17 +131,24 @@ func waitPodIDs(sc map[string]any, platformIDs bool) bool {
 		sc["runAsNonRoot"] == true && sc["runAsUser"] == float64(65532) && sc["runAsGroup"] == float64(65532)
 }
 
-func waitContainer(ctr map[string]any, pin WaitPin) bool {
+// waitContainer checks the container. reads is the ordinary Job: its change and tree come from its ConfigMap, the hook's are written out.
+func waitContainer(ctr map[string]any, pin WaitPin, reads bool) bool {
 	sc := child(ctr, "securityContext")
 	caps := child(sc, "capabilities")
 	drop := items(caps, "drop")
 	args := strs(items(ctr, "args"))
 	env := items(ctr, "env")
+	if reads {
+		if !waitDataEnv(env) {
+			return false
+		}
+		env = slices.Delete(slices.Clone(env), 2, 4)
+	}
 	if !only(ctr, "name", "image", "imagePullPolicy", "args", "env", "securityContext", "resources",
 		"terminationMessagePolicy", "terminationMessagePath", "volumeMounts") ||
 		!absentOr(ctr, "terminationMessagePath", "/dev/termination-log") || !absentOr(ctr, "imagePullPolicy", "IfNotPresent") ||
 		!(ctr["image"] == pin.Image || (pin.PreviousImage != "" && ctr["image"] == pin.PreviousImage)) ||
-		!waitArgs(args) ||
+		!waitArgs(args, reads) ||
 		!(waitEnv(env, 0, "CLEARANCE_URL", pin.URL) || (pin.PreviousURL != "" && waitEnv(env, 0, "CLEARANCE_URL", pin.PreviousURL))) || !waitEnv(env, 1, "CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance") ||
 		!waitStatusEnv(env, pin.StatusURL) ||
 		!only(sc, "allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities") ||
@@ -157,10 +195,23 @@ var waitTrustArgs = []struct {
 
 var waitName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// waitArgs is the argument list: --change and --timeout, then either nothing or all of waitTrustArgs.
-func waitArgs(args []string) bool {
-	if len(args) != 4 && len(args) != 4+2*len(waitTrustArgs) || args[0] != "--change" || args[2] != "--timeout" ||
-		!waitChangeID.MatchString(args[1]) || !waitTimeout.MatchString(args[3]) {
+// waitArgs is the argument list: --change and --timeout, then either nothing or all of waitTrustArgs. When the Job reads its change, the
+// change and the tree are exactly the names of its two variables; otherwise neither is a variable.
+func waitArgs(args []string, reads bool) bool {
+	if len(args) != 4 && len(args) != 4+2*len(waitTrustArgs) || args[0] != "--change" || args[2] != "--timeout" || !waitTimeout.MatchString(args[3]) {
+		return false
+	}
+	if reads {
+		if args[1] != "$("+waitname.ChangeEnv+")" || len(args) > 4 && args[5] != "$("+waitname.TreeEnv+")" {
+			return false
+		}
+		args = slices.Clone(args)
+		args[1] = "read"
+		if len(args) > 4 {
+			args[5] = strings.Repeat("0", 64) // the two are checked: what follows is the hook's list
+		}
+	}
+	if !waitChangeID.MatchString(args[1]) {
 		return false
 	}
 	for i, a := range waitTrustArgs {
@@ -177,6 +228,27 @@ func waitEnv(env []any, i int, name, value string) bool {
 	}
 	e, _ := env[i].(map[string]any)
 	return only(e, "name", "value") && e["name"] == name && e["value"] == value
+}
+
+// waitDataEnv reports whether the third and fourth variable are the change and the tree, each from its key of a ConfigMap with the name
+// that isWaitData asks for, the same one, and neither optional.
+func waitDataEnv(env []any) bool {
+	if len(env) < 4 {
+		return false
+	}
+	from := func(i int, name, key string) string {
+		e, _ := env[i].(map[string]any)
+		src := child(e, "valueFrom")
+		ref := child(src, "configMapKeyRef")
+		cm, _ := ref["name"].(string)
+		if !only(e, "name", "valueFrom") || e["name"] != name || !only(src, "configMapKeyRef") || !only(ref, "name", "key") || ref["key"] != key ||
+			!waitname.IsSync(cm) {
+			return ""
+		}
+		return cm
+	}
+	change := from(2, waitname.ChangeEnv, waitname.DataChange)
+	return change != "" && change == from(3, waitname.TreeEnv, waitname.DataTree)
 }
 
 // waitStatusEnv is the variable list's length and its optional third entry: exactly two variables, or with a pinned status

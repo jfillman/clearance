@@ -3,6 +3,7 @@ package verify_test
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,12 +24,20 @@ type sampleLab struct {
 }
 
 func newSampleLab(t *testing.T, stratify string) *sampleLab {
+	return newSampleLabOf(t, stratify, "")
+}
+
+// newSampleLabOf is the lab whose clear records say the change is in this state, or say none.
+func newSampleLabOf(t *testing.T, stratify, state string) *sampleLab {
 	t.Helper()
 	l := newLab(t, labOpts{cosign: true,
 		mutRecords: func(rs []map[string]any) {
 			for i, r := range rs {
 				r["tool"] = "deploy.clear"
 				r["change"] = map[string]any{"id": "ch-" + string(rune('a'+i)), "app": "web", "env": "prod", "cluster": "c1"}
+				if state != "" {
+					r["change"].(map[string]any)["state"] = state
+				}
 			}
 		},
 		mutPacket: func(p map[string]any) {
@@ -132,6 +141,33 @@ func TestSampleVerifiesAgainstThePacketAndTheCoresRecord(t *testing.T) {
 			}
 			if rep.ExitCode() != 0 || len(rep.Checks) < 8 {
 				t.Fatalf("exit %d, %d checks", rep.ExitCode(), len(rep.Checks))
+			}
+		})
+	}
+}
+
+// A sampled record that was one approval of a change that still waited is noted, by change, and the sample verifies as it did.
+func TestSampleNotesARecordThatWasOneApproval(t *testing.T) {
+	for state, want := range map[string]int{"": 0, "cleared": 0, "holding": 2} {
+		t.Run("state "+state, func(t *testing.T) {
+			s := newSampleLabOf(t, sampling.StratifyNone, state)
+			rep := verify.VerifySample(s.file, s.dir, s.opts2())
+			wantStatus(t, rep, "sample: the selection", verify.Pass)
+			if rep.ExitCode() != 0 {
+				t.Errorf("exit %d", rep.ExitCode())
+			}
+			var out strings.Builder
+			rep.Write(&out)
+			if n := strings.Count(out.String(), "was one approval of the change"); n != want {
+				t.Errorf("%d notes, want %d:\n%s", n, want, out.String())
+			}
+			if strings.Contains(out.String(), "each the clearing record") != (want == 0) {
+				t.Errorf("the check says of the records:\n%s", out.String())
+			}
+			for _, it := range s.doc.Selected {
+				if note := fmt.Sprintf("change %s: record %d was one approval", it.Change, it.Seq); strings.Contains(out.String(), note) != (want > 0) {
+					t.Errorf("%q: want it %v", note, want > 0)
+				}
 			}
 		})
 	}

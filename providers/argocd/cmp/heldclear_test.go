@@ -10,9 +10,9 @@ import (
 	"github.com/jfillman/clearance/internal/token/trust"
 )
 
-// A render shortly after a hold ended carries the wait Job, from the core's answer and from each store; no store holds it.
+// A render shortly after a hold ended carries both wait Jobs and the ConfigMap, from the core's answer and from each store; no store holds them.
 func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
-	const job = `"kind":"Job"`
+	const wait = "Sync wait: clearance awaiting approval" // in the hook's annotation too, which says PreSync
 	held := func(e *env, by string) {
 		at := e.now.Add(-time.Minute).Format(time.RFC3339Nano)
 		e.core.answer.Head, e.core.answer.ClearedBy, e.core.answer.DecidedAt = e.cfg.Revision, &by, &at
@@ -26,10 +26,10 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 			name  string
 			after time.Duration
 			want  int
-		}{{"the core's answer", 0, 1}, {"the caches", time.Minute, 1}, {"the core confirms", 4 * time.Minute, 1}, {"later", 5 * time.Minute, 0}} {
+		}{{"the core's answer", 0, 3}, {"the caches", time.Minute, 3}, {"the core confirms", 4 * time.Minute, 3}, {"later", 5 * time.Minute, 0}} {
 			e.now = e.now.Add(step.after)
-			if out := e.gen(t); strings.Count(out, job) != step.want {
-				t.Errorf("%s, %s: %d Jobs, want %d", by, step.name, strings.Count(out, job), step.want)
+			if out := e.gen(t); strings.Count(out, wait) != step.want {
+				t.Errorf("%s, %s: %d, want %d", by, step.name, strings.Count(out, wait), step.want)
 			}
 		}
 		for _, sub := range []string{rendersDir, lkgDir} {
@@ -37,7 +37,7 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 			cfg.chartCommit, cfg.chartLooked = chartSHA, true
 			key := map[string]string{rendersDir: renderKey(cfg), lkgDir: lkgKey(cfg)}[sub]
 			ent, ok := e.d.Cache.getEntry(sub, key, e.now)
-			if !ok || ent.Held == nil || strings.Contains(string(ent.Stream), job) {
+			if !ok || ent.Held == nil || strings.Contains(string(ent.Stream), wait) {
 				t.Errorf("%s, %s: found %v, held %v, or the Job is stored", by, sub, ok, ent.Held)
 			}
 		}
@@ -54,7 +54,7 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 		e := cachedEnv(t)
 		held(e, "people")
 		change(e)
-		if strings.Contains(e.gen(t), job) {
+		if strings.Contains(e.gen(t), wait) {
 			t.Errorf("%s: the render carries the Job", name)
 		}
 	}
@@ -80,28 +80,28 @@ func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
 	e.gen(t)
 	e.now = e.now.Add(3 * time.Minute)
 	e.core.err = &client.UnavailableError{Op: "registerChange", Reason: "timeout"}
-	if strings.Contains(e.gen(t), job) {
+	if strings.Contains(e.gen(t), wait) {
 		t.Error("the outage policy: the render carries the Job")
 	}
 }
 
-// jobIn is the one wait Job of a render as it was written, or "" when there is none.
-func jobIn(t *testing.T, stream string) string {
+// waitIn is the two wait Jobs and the ConfigMap of a render as they were written, or "" when there is none of them.
+func waitIn(t *testing.T, stream string) string {
 	t.Helper()
-	var job string
+	var wait []string
 	for _, doc := range strings.Split(stream, "---\n") {
-		if strings.Contains(doc, `"kind":"Job"`) {
-			if job != "" {
-				t.Fatal("two Jobs in one render")
-			}
-			job = strings.TrimSpace(doc)
+		if strings.Contains(doc, "Sync wait: clearance awaiting approval") {
+			wait = append(wait, strings.TrimSpace(doc))
 		}
 	}
-	return job
+	if len(wait) != 0 && len(wait) != 3 {
+		t.Fatalf("%d wait objects in one render, want 3 or none", len(wait))
+	}
+	return strings.Join(wait, "\n")
 }
 
-// The Job of a cleared render is the held render's, byte for byte (its name and its arguments with it), whatever serves the render:
-// a full render, the pre-render cache, last-known-good after a fault, or the tree cache alone. After the time, none of them adds it.
+// The wait Jobs and the ConfigMap of a cleared render are the held render's, byte for byte (their names and arguments with them), whatever
+// serves the render: a full render, the pre-render cache, last-known-good after a fault, or the tree cache alone. After the time, none adds them.
 func TestTheJobAfterAClearIsTheHeldRendersFromEveryStore(t *testing.T) {
 	steps := []struct {
 		sinceClear time.Duration
@@ -136,9 +136,9 @@ func TestTheJobAfterAClearIsTheHeldRendersFromEveryStore(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				job := jobIn(t, held)
+				job := waitIn(t, held)
 				if job == "" || pinned != strings.Contains(job, `"--tree"`) {
-					t.Fatalf("the held render's Job: %s", job)
+					t.Fatalf("the held render's wait objects: %s", job)
 				}
 
 				cleared := created.Add(time.Hour)
@@ -158,8 +158,8 @@ func TestTheJobAfterAClearIsTheHeldRendersFromEveryStore(t *testing.T) {
 					if s.want {
 						want = job
 					}
-					if got := jobIn(t, out); got != want {
-						t.Errorf("%s after the clear, the Job is\n%s\nwant\n%s", s.sinceClear, got, want)
+					if got := waitIn(t, out); got != want {
+						t.Errorf("%s after the clear, the wait objects are\n%s\nwant\n%s", s.sinceClear, got, want)
 					}
 					if c.calls != s.calls {
 						t.Errorf("%s after the clear: %d core calls, want %d", s.sinceClear, c.calls, s.calls)

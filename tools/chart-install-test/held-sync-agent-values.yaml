@@ -1,0 +1,22 @@
+# The agent of the held-sync test (tools/chart-install-test/held-sync.sh): the admission policy in Deny for Argo CD's own
+# controller. held-sync.sh sets the images and the trusted key.
+productDomain: clearancehq.dev
+domainMigration: {step: 3}
+cluster: held-kind
+environment: prod
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+argocd:
+  namespace: argocd
+  projects: [default]
+  applicationControllerServiceAccount: argocd/argocd-application-controller
+protectedNamespaces: [held-early, held-late, held-moved, held-image]
+admission:
+  enabled: true
+gate:
+  enforce: true
+grantExpiry:
+  # No grant-expiry webhook here (it needs cert-manager). The test does not depend on expiry: its grants are minutes old.
+  acceptResidualRisk: true
+grantInterval: 10s
+scanInterval: 15s

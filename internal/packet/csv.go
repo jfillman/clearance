@@ -123,10 +123,10 @@ func CSVs(pk *Packet) (map[string][]byte, error) {
 			if kind == "" {
 				kind = "unrecorded"
 			}
-			rows = append(rows, []string{h.Change, h.App, h.Env, fmt.Sprint(h.ClearSeq), a.Person, a.Sub, a.Iss, a.Role, a.Via, a.At, kind, h.Printed})
+			rows = append(rows, []string{h.Change, h.App, h.Env, fmt.Sprint(h.ClearSeq), a.Person, a.Sub, a.Iss, a.Role, a.Via, a.At, kind, h.Printed, ptrStr(a.ApprovalSeq)})
 		}
 	}
-	do(put("human-cleared.csv", []string{"change", "app", "env", "clear_seq", "person", "sub", "iss", "role", "via", "at", "kind", "approvers_statement"}, rows))
+	do(put("human-cleared.csv", []string{"change", "app", "env", "clear_seq", "person", "sub", "iss", "role", "via", "at", "kind", "approvers_statement", "approval_seq"}, rows))
 	rows = nil
 	for _, a := range pk.AIIdentities {
 		rows = append(rows, []string{a.Agent, strings.Join(a.Principals, " "), strings.Join(a.ModelVersions, " "), itoa(a.Records), itoa(a.Allowed), itoa(a.Denied),

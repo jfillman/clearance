@@ -331,11 +331,11 @@ func emit(tree *Tree, out io.Writer, o Outcome, id string, cfg Config) (Outcome,
 		tree.Stamp(id)
 	} else {
 		tree.Stamp("")
-		job, err := waitJobFor(cfg, id, tree.Root)
+		jobs, err := waitObjectsFor(cfg, id, tree.Root)
 		if err != nil {
 			return "", err
 		}
-		objs = append(append([]map[string]any{}, objs...), job)
+		objs = append(append([]map[string]any{}, objs...), jobs...)
 	}
 	return o, WriteStream(out, objs)
 }

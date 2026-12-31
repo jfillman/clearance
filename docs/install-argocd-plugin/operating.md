@@ -431,6 +431,10 @@ The order is **settings before image**:
 5. To try a release on one Application before the rest, run it as a second sidecar under the canary plugin name
    ([gate.md](../gate/plugin.md#rolling-out-a-plugin-release)): the image ships `config-canary/plugin.yaml` for it.
 
+**The agent chart first, in every mode.** When a release changes the wait Jobs, upgrade the `clearance-argocd-agent` chart before the
+plugin, and roll back in the opposite order. An agent chart that does not know a wait Job reports it as an exception, and its policy in
+Deny refuses it, so an approved change does not sync.
+
 **Rollback** is the reverse: re-pin the previous image digest, wait for the repo-server, hard-refresh the Applications.
 The plugin keeps no database and a schema is not involved; the core is not changed by a sidecar rollback. A setting the
 old image does not know is ignored. If you rolled the **settings** forward (a new required one), keeping them is harmless.
@@ -526,7 +530,7 @@ Argo CD. Afterwards:
 From [gate.md](../gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built) and "Rendering any source":
 
 - **It is not a control by itself.** It renders, hashes, registers and stamps. Refusal of an unstamped or ungranted object
-  is the admission policy's; the PreSync wait is not a control (`argocd app sync --strategy apply` skips hooks).
+  is the admission policy's; the wait Jobs are not a control ([what does not wait](../gate/second-wait-job.md#what-still-does-not-wait)).
 - **No private chart repository and no credentials.** The sidecar holds no git or registry credential
   (`helm.passCredentials` is accepted and ignored). A private chart repository, or a registry that needs
   `helm registry login`, is not supported: the fetch fails and the error says so.

@@ -125,6 +125,12 @@ func randomSteps(rng *rand.Rand) []refStep {
 		case k < 14:
 			add(refProvider, evidence.KindVerification, seen, map[string]any{"about": about})
 		case k < 15:
+			switch i % 3 { // a clear that ended the wait, one of an approval that did not, and one that does not say
+			case 0:
+				change["state"] = "cleared"
+			case 1:
+				change["state"] = "holding"
+			}
 			add(refCore, "deploy.clear", map[string]any{"change": change})
 		case k < 16:
 			add(refCore, "deploy.revoke", map[string]any{"change": change})
@@ -178,7 +184,7 @@ func refCarried(recs []Record, p Params) []int64 {
 			continue
 		}
 		for _, l := range recs[seqOf(r)+1:] {
-			if str(l, "tool") == "deploy.clear" && changeKey(l) == changeKey(r) && str(obj(l, "change"), "id") != "" {
+			if str(l, "tool") == "deploy.clear" && str(obj(l, "change"), "state") != "holding" && changeKey(l) == changeKey(r) && str(obj(l, "change"), "id") != "" {
 				seqs[seqOf(l)] = true
 				break
 			}

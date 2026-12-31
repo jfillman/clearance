@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -62,8 +63,12 @@ func tierOf(name string) (int, bool) {
 	return 0, false
 }
 
+// maxCallNodes bounds what the files of one call cause together: the values of every text that is read, once for each check
+// that reads it, and what a bundle's documents find in them. Past it the call is refused (R000).
+const maxCallNodes = 1_000_000
+
 // buildContext is Policy.build_context: the CEL activation for one tool call, and each bundle's document findings.
-func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*activation, *CallInput, [][][]Problem, error) {
+func (e *engine) buildContext(ctx context.Context, req *EvaluationRequest, args *pycompat.Map) (*activation, *CallInput, [][][]Problem, error) {
 	tool := req.Resource.ID
 	s := req.Context.Session
 	sc := req.Context.Scope
@@ -139,12 +144,13 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 		acting = req.Subject.Properties.ActingAs
 	}
 
+	budget := pyyaml.NewBudget(maxCallNodes)
 	pathViolations, fieldViolations := 0, 0
 	if len(paths) > 0 {
 		pathViolations = e.globs.PathViolations(paths, sc.DenyPaths)
 	}
 	if len(files) > 0 {
-		n, err := e.fileFieldViolations(files, sc.FieldDeny, sc.FieldAllow)
+		n, err := e.fileFieldViolations(ctx, budget, files, sc.FieldDeny, sc.FieldAllow)
 		if err != nil {
 			return nil, in, nil, err
 		}
@@ -206,7 +212,7 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 
 	states := make([][][]Problem, len(e.b.bundles))
 	for i, cb := range e.b.bundles {
-		bad, probs, err := e.bundleContext(cb, in, files, v)
+		bad, probs, err := e.bundleContext(ctx, budget, cb, in, files, v)
 		if err != nil {
 			return nil, in, nil, err
 		}
@@ -220,11 +226,12 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 // fileFieldViolations counts what the agent's field lists (AF-9a) refuse in the files of a call. A YAML or JSON file needs
 // both of its texts, `before` ("" for a new file) and `content`: one that cannot be compared counts as a violation,
 // because nobody can say which fields it changes. A file of another name counts only for what can be read from it.
-func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, error) {
+func (e *engine) fileFieldViolations(ctx context.Context, budget *pyyaml.Budget, files []any, deny, allow []string) (int, error) {
 	if len(deny) == 0 && len(allow) == 0 {
 		return 0, nil
 	}
 	total := 0
+	room := scope.NewRoom()
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
@@ -232,11 +239,11 @@ func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, er
 			continue
 		}
 		strict := structuredFile(fm)
-		before, okBefore, err := documents(fm, "before")
+		before, okBefore, err := documents(ctx, budget, fm, "before")
 		if err != nil {
 			return 0, err
 		}
-		content, okContent, err := documents(fm, "content")
+		content, okContent, err := documents(ctx, budget, fm, "content")
 		if err != nil {
 			return 0, err
 		}
@@ -247,7 +254,6 @@ func (e *engine) fileFieldViolations(files []any, deny, allow []string) (int, er
 		if !strict && (!okContent || !slices.ContainsFunc(content, container)) {
 			continue
 		}
-		room := scope.NewRoom()
 		for i := range max(len(before), len(content)) {
 			b, a := documentAt(before, i), documentAt(content, i)
 			if b == nil {
@@ -282,12 +288,12 @@ func structuredFile(f *pycompat.Map) bool {
 
 // documents is the YAML documents of a file's text; ok is false when there is no text or it does not parse. An error
 // is a text no answer can be given for (too large, a date that does not exist): the call is refused (R000).
-func documents(f *pycompat.Map, field string) (docs []any, ok bool, err error) {
+func documents(ctx context.Context, budget *pyyaml.Budget, f *pycompat.Map, field string) (docs []any, ok bool, err error) {
 	text, ok := asString(f.GetStr(field))
 	if !ok {
 		return nil, false, nil
 	}
-	docs, err = pyyaml.SafeLoadStream(text)
+	docs, err = budget.SafeLoadStream(ctx, text)
 	var ye *pyyaml.Error
 	if errors.As(err, &ye) {
 		return nil, false, nil
@@ -413,7 +419,7 @@ func callActivation(in *CallInput) *ctxActivation {
 
 // bundleContext computes one bundle's vars (into the rules' activation), its bad-argument count and its
 // documents' findings for a call.
-func (e *engine) bundleContext(cb *compiledBundle, in *CallInput, files []any, v []ref.Val) (int, [][]Problem, error) {
+func (e *engine) bundleContext(ctx context.Context, budget *pyyaml.Budget, cb *compiledBundle, in *CallInput, files []any, v []ref.Val) (int, [][]Problem, error) {
 	base := callActivation(in)
 	act := &varActivation{base: base, names: map[string]int{}, vals: make([]ref.Val, len(cb.vars))}
 	for i, p := range cb.vars {
@@ -460,7 +466,7 @@ func (e *engine) bundleContext(cb *compiledBundle, in *CallInput, files []any, v
 			continue
 		}
 		if len(files) > 0 && in.Spec != nil && in.Spec.WritesFiles {
-			found, err := d.Problems(files)
+			found, err := d.Problems(ctx, budget, files)
 			if err != nil {
 				return 0, nil, err
 			}

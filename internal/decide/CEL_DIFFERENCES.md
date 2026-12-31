@@ -56,6 +56,8 @@ the corpus. The Go engine fails closed instead, and the R-1d route records the d
 |---|---|---|
 | A YAML date that does not exist (`a: 2024-02-30`) in a file's `before`/`content` | `ValueError` from PyYAML, uncaught | deny R000 "ValueError" (tested: `TestNonYAMLErrorFailsClosed`; the corpus probe asserts the Python raise) |
 | A YAML document past 200,000 nodes (an alias bomb) or nested past 256 | evaluates (slowly) or `RecursionError` | deny R000 "ValueError" (never treated as unparseable, which would skip field scope) |
+| A YAML text whose long values, or a call whose files together, pass the limits in docs/core/decisions-and-auth.md | evaluates | deny R000 "ValueError" |
+| A YAML integer of more than 4,300 characters that is not decimal (hexadecimal, octal, binary, base 60) | evaluates | deny R000 "ValueError" |
 | Requested limits of the wrong JSON type (`"tool_calls": "x"`, `"tools": "abc"`, `"tier_ceiling": "T9"`, a non-object) | `TypeError`/`KeyError` uncaught, or coerced (`True` as 1, a string as its characters) | deny R008 with a message naming the field |
 | Arguments that are not a JSON object | `AttributeError` uncaught | the request does not decode (400) |
 | A lone surrogate (`"\ud800"`) in arguments | `UnicodeEncodeError` hashing the arguments, uncaught | encoding/json reads it as U+FFFD; decided normally |

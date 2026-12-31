@@ -945,6 +945,7 @@ reference is split into the pages below; the status of what is built is the firs
 - [The deployment gate: the grant-expiry webhook](https://docs.clearancehq.dev/gate/grant-expiry-webhook.md): The grant-expiry webhook, which refuses a write under an expired grant even when the Argo CD agent has stopped.
 - [The deployment gate: platform kinds, the change id and the Terraform plan](https://docs.clearancehq.dev/gate/subjects.md): What a change can be: OpenShift and KServe platform kinds, registering from GitLab CI, the change id, the manifest-tree digest and the Terraform plan subject.
 - [The Argo CD plugin and the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md): The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
+- [The Argo CD plugin's second wait Job](https://docs.clearancehq.dev/gate/second-wait-job.md): The Argo CD plugin's second wait Job: why a held change has one, what you see while it waits, and what still does not wait.
 - [The Argo CD plugin: settings, benchmarks and parity](https://docs.clearancehq.dev/gate/plugin-settings.md): The Argo CD plugin's parameters and settings, its caches and last-known-good store, the benchmarks CI runs, and parity with the Tekton check.
 - [The Argo CD plugin's release gates](https://docs.clearancehq.dev/gate/plugin-release-gates.md): The CI jobs that the Argo CD plugin must pass before a release: what each one runs, and when it fails.
 - [The Argo CD plugin: rendering any source](https://docs.clearancehq.dev/gate/render-any-source.md): How the plugin renders any Application source, its parameter contract and failure modes, the parity suite, and the wiring and checks for a workload cluster.
@@ -2115,6 +2116,16 @@ Source: https://docs.clearancehq.dev/gate/plugin.md (depth 3)
 The Argo CD plugin and PreSync wait: what generate does, its three outcomes, record-only mode, the lookup by tree and rolling out a release.
 
 Full page: https://docs.clearancehq.dev/gate/plugin.md
+
+---
+
+# The second wait Job
+
+Source: https://docs.clearancehq.dev/gate/second-wait-job.md (depth 3)
+
+The Argo CD plugin's second wait Job: why a held change has one, what you see while it waits, and what still does not wait.
+
+Full page: https://docs.clearancehq.dev/gate/second-wait-job.md
 
 ---
 

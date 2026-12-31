@@ -113,8 +113,12 @@ func TestAuditIsIgnoreAndEnforceIsFailFromOneSwitch(t *testing.T) {
 		}
 		rule := get(w, "rules", 0).(obj)
 		if !reflect.DeepEqual(toStrings(rule["operations"]), []string{"CREATE", "UPDATE"}) || rule["scope"] != "Namespaced" ||
-			!reflect.DeepEqual(toStrings(rule["resources"]), []string{"*"}) || len(get(w, "rules").([]any)) != 1 {
+			!reflect.DeepEqual(toStrings(rule["resources"]), []string{"*"}) || len(get(w, "rules").([]any)) != 2 {
 			t.Errorf("%s: rules %v", c.mode, get(w, "rules"))
+		}
+		if nr := get(w, "rules", 1).(obj); !reflect.DeepEqual(toStrings(nr["operations"]), []string{"UPDATE"}) || nr["scope"] != "Cluster" ||
+			!reflect.DeepEqual(toStrings(nr["resources"]), []string{"namespaces"}) || !reflect.DeepEqual(toStrings(nr["apiGroups"]), []string{""}) {
+			t.Errorf("%s: the Namespace's rule %v", c.mode, nr)
 		}
 		if svc := get(w, "clientConfig", "service").(obj); svc["name"] != "clearance-grant-expiry" || svc["path"] != "/validate" ||
 			svc["namespace"] != "clearance-system" || svc["port"] != 443 {

@@ -163,6 +163,10 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 		bad("setting", err.Error(), "set "+LKGEnv+" to off or on, or remove it (off)")
 		blank[LKGEnv] = true
 	}
+	if _, err := ParseSyncJob(env.Get(SyncJobEnv)); err != nil {
+		bad("setting", err.Error(), "set "+SyncJobEnv+" to on or off, or remove it (on)")
+		blank[SyncJobEnv] = true
+	}
 	if _, err := ParseGlobEngine(env.Get(GlobEngineEnv)); err != nil {
 		bad("setting", err.Error(), "set "+GlobEngineEnv+" to 3.5 or 3.6, or remove it (3.5)")
 		blank[GlobEngineEnv] = true
@@ -222,6 +226,13 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 	}
 	if cfg.WaitImage == "" {
 		add(levelWarn, "wait-image", "CLEARANCE_WAIT_IMAGE is not set: a change held for people cannot get its PreSync wait Job", "set CLEARANCE_WAIT_IMAGE to the clearance-wait image")
+	}
+	if on, err := ParseSyncJob(env.Get(SyncJobEnv)); err == nil && on {
+		add(levelOK, "wait-job", "a held change has two wait Jobs ("+SyncJobEnv+" is on): the clearance-argocd-agent chart must be version "+syncJobAgentChart+
+			" or later, and this check cannot see its version; with an older one, set "+SyncJobEnv+"=off", "")
+	} else if err == nil {
+		add(levelWarn, "wait-job", SyncJobEnv+" is off: a sync that runs no hooks, such as self-heal at the same revision, does not wait for the approval; only the admission policy in Deny stops it",
+			"upgrade the clearance-argocd-agent chart to "+syncJobAgentChart+" or later, then remove "+SyncJobEnv)
 	}
 	if cfg.Trust.Pin == nil && !blank[trust.EnvKeyFile] {
 		add(levelWarn, "trusted-key", "no trusted key is set: whoever can answer in the core's place can clear a change",

@@ -340,6 +340,10 @@ type Change struct {
 	ValuesOmitted           int         `json:"values_omitted,omitempty"`
 	ValuesOmittedNotChecked int         `json:"values_omitted_not_checked,omitempty"`
 	ValuesNote              string      `json:"values_note,omitempty"`
+
+	early     *int64 // the first apply before a clear in the window ended the change's wait; without such a clear it says nothing
+	uncleared *int64 // the newest apply after the clearance was withdrawn, with none since
+	claimed   string // why the newest apply is claimed only (claimedStart or claimedOrder), "" when it is not
 }
 
 // ApplyPathLine is how the packet prints an apply path: "no apply path" for none, else "apply path <declared>
@@ -385,6 +389,10 @@ type Approver struct {
 	// OwnChangeCheck is the record's own_change_check: compared, not-comparable or no-person, "" for an approval of an older
 	// core. compared does not say that the approver and the people behind the change are different people.
 	OwnChangeCheck string `json:"own_change_check,omitempty"`
+	// ApprovalSeq is the deploy.clear record this approval wrote, which the packet carries; for the approval that ended the
+	// change's wait it is the ClearSeq. Absent when that record is before the packet's window or no single record fits; the
+	// change's Printed says which.
+	ApprovalSeq *int64 `json:"approval_seq,omitempty"`
 }
 
 // HumanChange is a change a person cleared.
@@ -397,7 +405,8 @@ type HumanChange struct {
 	Approvers []Approver `json:"approvers"`
 	// Statement is token.ApproversStatement over the approvals: the line, or "" when the records cannot prove it.
 	Statement string `json:"approvers_statement"`
-	Printed   string `json:"printed"`
+	// Printed is the statement as the packet prints it, and why an approver has no ApprovalSeq when one has none.
+	Printed string `json:"printed"`
 }
 
 // AIIdentity is one agent seen in the window.

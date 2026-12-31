@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, judging_dry_runs, load_policies, wait_job  # noqa: E402
+from test_admission import AGENT, ARGO, H1, H3, OTHER, Apiserver, judging_dry_runs, load_policies, sync_job, wait_data, wait_job  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -69,9 +69,9 @@ def main():
     legacy_policies = judging_dry_runs(load_policies(deny=True))
     # The installer's render, as text (the command reads the file's own layout): Deny, both fields flipped.
     text = (HERE / "admission.yaml").read_text()
-    assert text.count("validationActions: [Warn, Audit]") == 4 and text.count("    parameterNotFoundAction: Allow") == 1
+    assert text.count("validationActions: [Warn, Audit]") == 5 and text.count("    parameterNotFoundAction: Allow") == 2
     text = text.replace("validationActions: [Warn, Audit]", "validationActions: [Deny, Audit]").replace(
-        "    parameterNotFoundAction: Allow", "    parameterNotFoundAction: Deny")
+        "    parameterNotFoundAction: Allow", "    parameterNotFoundAction: Deny", 1)  # the Namespace's binding, the second, keeps Allow
     legacy_file = work / "admission-deny.yaml"
     legacy_file.write_text(text)
 
@@ -178,6 +178,8 @@ def main():
         check("step 1: refuse both stamps with the domain's at another hash (the domain's policy checks it)", False,
               create(cm("mixed", legacy=H1, new=H3)), "at " + H3)
         check("step 1: the wait Job is still exempt", True, create(wait_job("wait-1")))
+        check("step 1: the wait Job that is no hook is still exempt", True, create(sync_job("aaaaaaaaa1")))
+        check("step 1: its ConfigMap is still exempt", True, create(wait_data("clearance-awaiting-approval-sync-bbbbbbbbb1")))
         sh(["delete", "clearancegrant." + D, "g1", "-n", "prot"], who=AGENT)
         time.sleep(1)
         check("step 1: a namespace with no domain grant yet is governed by the legacy policy alone", True,
@@ -209,6 +211,8 @@ def main():
         check("step 3: refuse an unstamped object", False, create(cm("bare")), "no " + D + "/rendered annotation")
         check("step 3: refuse the domain's stamp at another hash", False, create(cm("app-cm", new=H3)), "at " + H3)
         check("step 3: the wait Job is still exempt", True, create(wait_job("wait-3")))
+        check("step 3: the wait Job that is no hook is still exempt", True, create(sync_job("aaaaaaaaa3")))
+        check("step 3: its ConfigMap is still exempt", True, create(wait_data("clearance-awaiting-approval-sync-bbbbbbbbb3")))
 
         print("-- step 3: the removal guard, through the agent's REST code")
         # old-cm is stamped only with the legacy prefix (step 1): the guard must refuse (negative).

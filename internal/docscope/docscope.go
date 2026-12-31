@@ -12,6 +12,7 @@ package docscope
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,7 +50,9 @@ type Template struct {
 // Keyed is a keyed-collection invariant: the list at At, its items keyed by Key (items that are not mappings, or
 // whose key is not a string, are not in it). When At is not a list the collection is Default. An item whose
 // Attribute changes between two present items is a problem (Changed); an item whose Attribute is, before or after,
-// one of Protected, and that is added, removed or changed at all, is a problem (ProtectedChange).
+// one of Protected, and that is added, removed or changed at all, is a problem (ProtectedChange). A key that is in
+// the list more than once, before or after, is a problem unless all its items stay as they are (listedTwice): one item
+// would hide the other from a reader that takes the first, or the last.
 type Keyed struct {
 	Rule            string          `json:"rule"`
 	At              string          `json:"at"`
@@ -81,7 +84,8 @@ type Counter struct {
 }
 
 // Condition is a test on one item: the first of Field's keys whose value is truthy (the last one's value when none
-// is, as Python's `a or b`), compared with Equals (==) or IsNot (not identical; a missing key is not anything).
+// is, as Python's `a or b`), compared with Equals (the same value) or IsNot (another value; a missing key is not anything, and a
+// null does not hold: a reader may take it for the value that is named).
 type Condition struct {
 	Field  []string `json:"field"`
 	Equals any      `json:"equals,omitempty"`
@@ -105,8 +109,8 @@ type Config struct {
 }
 
 // Rule is one pointer rule: a JSON-pointer pattern (`*` one segment, `**` any number), its scope (human, open, tighten
-// or propose), why it is human-only, for tighten its order ("bool", "int", or a list loosest first) and the value an
-// unset field has, and for propose the kinds of change ("added", "changed", "removed") that are propose (empty: every
+// or propose), why it is human-only, for tighten its order ("bool", "int" for any number, or a list loosest first) and
+// the value an unset field has (null: none), and for propose the kinds of change ("added", "changed", "removed") that are propose (empty: every
 // kind); any other kind of change to the field is human.
 type Rule struct {
 	Pattern    string
@@ -254,9 +258,8 @@ type pyErr struct{ class string }
 func (e *pyErr) Error() string { return e.class }
 
 var (
-	errAttr     = &pyErr{"AttributeError"}
-	errType     = &pyErr{"TypeError"}
-	errOverflow = &pyErr{"OverflowError"}
+	errAttr = &pyErr{"AttributeError"}
+	errType = &pyErr{"TypeError"}
 )
 
 // room bounds the names of fields that a call's files build here, and the text of the findings, which repeats them.
@@ -331,18 +334,20 @@ func (c *Config) wholeFile(p string, why string) Problem {
 }
 
 // loadIfStr is `yaml.safe_load(x) if isinstance(x, str) else x`.
-func loadIfStr(v any) (any, error) {
+func loadIfStr(ctx context.Context, budget *pyyaml.Budget, v any) (any, error) {
 	if s, ok := v.(string); ok {
-		return pyyaml.SafeLoad(s)
+		return budget.SafeLoad(ctx, s)
 	}
 	return v, nil
 }
 
 // Problems checks every file of a call ({path, before, content}) that is this check's file. A non-YAML error
-// from the loader (a PyYAML ValueError) is returned: the caller fails closed.
-func (c *Config) Problems(files []any) ([]Problem, error) {
+// from the loader (a PyYAML ValueError, the end of the budget or of ctx) is returned: the caller fails closed. What is
+// found counts against the budget too, because it is kept.
+func (c *Config) Problems(ctx context.Context, budget *pyyaml.Budget, files []any) ([]Problem, error) {
 	var problems []Problem
 	r := room{scope.NewRoom()}
+	var err error
 	for _, f := range files {
 		fm, ok := f.(*pycompat.Map)
 		if !ok {
@@ -353,45 +358,64 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 			continue
 		}
 		fp := pv.(string)
+		if err = budget.Take(1); err != nil {
+			return nil, err
+		}
 		before, _ := fm.GetStr("before")
 		content, _ := fm.GetStr("content")
 		if _, sent := fm.GetStr("op"); sent {
-			problems = append(problems, c.wholeFile(fp, "`op` is not supported: send the file's whole new content"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "`op` is not supported: send the file's whole new content")); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if before == nil {
-			problems = append(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file")); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		base, err := loadIfStr(before)
-		var head any
+		var base, head any
+		base, err = loadIfStr(ctx, budget, before)
 		if err == nil {
-			head, err = loadIfStr(content)
+			head, err = loadIfStr(ctx, budget, content)
 		}
 		if err != nil {
 			var ye *pyyaml.Error
 			if errors.As(err, &ye) {
-				problems = append(problems, c.wholeFile(fp, "does not parse as YAML"))
+				if problems, err = r.add(problems, c.wholeFile(fp, "does not parse as YAML")); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			return nil, err
 		}
 		if _, isMap := base.(*pycompat.Map); base != nil && !isMap {
-			problems = append(problems, c.wholeFile(fp, "the current content (`before`) is not a YAML mapping"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "the current content (`before`) is not a YAML mapping")); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		hm, isMap := head.(*pycompat.Map)
 		if !isMap {
-			problems = append(problems, c.wholeFile(fp, "the new content is not a YAML mapping"))
+			if problems, err = r.add(problems, c.wholeFile(fp, "the new content is not a YAML mapping")); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		found, err := c.scopeProblems(base, hm, r)
+		var found []Problem
+		found, err = c.scopeProblems(base, hm, r)
 		if err != nil {
 			var pe *pyErr
 			if errors.As(err, &pe) {
-				problems = append(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class)))
+				if problems, err = r.add(problems, c.wholeFile(fp, fmt.Sprintf("the scope check could not be evaluated (%s)", pe.class))); err != nil {
+					return nil, err
+				}
 				continue
 			}
+			return nil, err
+		}
+		if err := budget.Take(len(found)); err != nil {
 			return nil, err
 		}
 		if err := r.take(copies * len(found) * len(fp)); err != nil {
@@ -482,14 +506,21 @@ func get(m *pycompat.Map, k any) any {
 	return missing
 }
 
-// eqTop is pycompat.Same, with MISSING equal only to itself: a value that goes from `1` to `true` has changed.
+// same is pycompat.Same, with NaN equal to itself: a value nobody touched has not changed.
+func same(a, b any) bool {
+	x, xf := a.(float64)
+	y, yf := b.(float64)
+	return xf && yf && math.IsNaN(x) && math.IsNaN(y) || pycompat.Same(a, b)
+}
+
+// eqTop is same, with MISSING equal only to itself: a value that goes from `1` to `true` has changed.
 func eqTop(a, b any) bool {
 	_, am := a.(missingT)
 	_, bm := b.(missingT)
 	if am || bm {
 		return am && bm
 	}
-	return pycompat.Same(a, b)
+	return same(a, b)
 }
 
 func named(items []any) bool {
@@ -543,7 +574,7 @@ func pairList(base, head []any) []pair {
 	for hi, hv := range head {
 		found := -1
 		for i, bv := range base {
-			if !used[i] && pycompat.Same(bv, hv) {
+			if !used[i] && same(bv, hv) {
 				found = i
 				break
 			}
@@ -689,66 +720,72 @@ func changes(base, head any, pointer string, depth int, r room) ([]change, error
 
 // --- tighten-only comparison -----------------------------------------------------------------
 
-// rank is _rank: where a value sits on the rule's order, loosest lowest; ok false when it is not on it.
-func rank(order, value any) (float64, bool, error) {
+// rank is where a value sits on the rule's order, loosest lowest, as a number for pycompat.NumCmp; ok false when it is
+// not on it. A number ranks as itself, so two of any size are compared exactly.
+func rank(order, value any) (any, bool) {
 	switch o := order.(type) {
 	case string:
+		_, isBool := value.(bool)
 		switch o {
 		case "bool":
-			b, ok := value.(bool)
-			if !ok {
-				return 0, false, nil
-			}
-			if b {
-				return 1, true, nil
-			}
-			return 0, true, nil
+			return value, isBool
 		case "int":
-			switch x := value.(type) {
-			case int64:
-				return float64(x), true, nil
-			case *big.Int:
-				f, _ := new(big.Float).SetInt(x).Float64()
-				if math.IsInf(f, 0) {
-					return 0, false, errOverflow // float(int) past 1e308
-				}
-				return f, true, nil
-			}
+			n, ok := pycompat.Number(value) // not for NaN
+			return value, ok && !isBool && !n.IsInf()
 		}
-		return 0, false, nil
 	case []any:
-		if _, isMissing := value.(missingT); isMissing {
-			return 0, false, nil
-		}
 		for i, e := range o {
-			if pycompat.EqualIn(e, value) {
-				return float64(i), true, nil
+			if same(e, value) {
+				return int64(i), true
 			}
 		}
 	}
-	return 0, false, nil
+	return nil, false
 }
 
-func loosened(r *Rule, before, after any) (bool, error) {
-	b, a := before, after
-	if _, m := b.(missingT); m && r.hasDefault {
-		b = r.Default
+// verdict is what a change of a tighten field is.
+type verdict int
+
+const (
+	allowed verdict = iota
+	loosened
+	incomparable // the old value is not on the order, so nothing says which way the change goes: a person makes it
+)
+
+// tighten judges a change of a tighten field. An unset field has the default; an old null is unset too. A new null is
+// a value that is not on the order, whatever the default: a reader may take it for "off". An order that lists null
+// ranks it as any other value.
+func tighten(r *Rule, before, after any) verdict {
+	_, wasMissing := before.(missingT)
+	_, isMissing := after.(missingT)
+	_, nullRanks := rank(r.Order, nil)
+	hasDefault := r.hasDefault && (r.Default != nil || nullRanks)
+	wasNull := before == nil && !nullRanks
+	if wasNull && isMissing {
+		return allowed
 	}
-	if _, m := a.(missingT); m && r.hasDefault {
+	b, a := before, after
+	if wasMissing || wasNull {
+		b = missing
+		if hasDefault {
+			b = r.Default
+		}
+	}
+	if isMissing && hasDefault {
 		a = r.Default
 	}
-	rb, okB, err := rank(r.Order, b)
-	if err != nil {
-		return false, err
+	rb, okB := rank(r.Order, b)
+	if _, unset := b.(missingT); !okB && !unset {
+		return incomparable
 	}
-	ra, okA, err := rank(r.Order, a)
-	if err != nil {
-		return false, err
-	}
+	ra, okA := rank(r.Order, a)
 	if !okA {
-		return okB, nil
+		return loosened
 	}
-	return okB && ra < rb, nil
+	if c, _ := pycompat.NumCmp(ra, rb); okB && c < 0 {
+		return loosened
+	}
+	return allowed
 }
 
 func show(v any, r *Rule) string {
@@ -788,16 +825,17 @@ func at(doc any, pointer string) (any, error) {
 	return v, nil
 }
 
-func (k *Keyed) items(doc any) (*pycompat.Map, error) {
+// items is the collection by key, the last item of a key (as Python's dict), and every item of each key.
+func (k *Keyed) items(doc any) (*pycompat.Map, map[string][]any, error) {
 	e, err := at(doc, k.At)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	l, ok := e.([]any)
 	if !ok {
 		l, _ = k.def.([]any)
 	}
-	out := pycompat.NewMap(len(l))
+	out, all := pycompat.NewMap(len(l)), map[string][]any{}
 	for _, it := range l {
 		m, ok := it.(*pycompat.Map)
 		if !ok {
@@ -806,10 +844,11 @@ func (k *Keyed) items(doc any) (*pycompat.Map, error) {
 		if n, _ := m.GetStr(k.Key); n != nil {
 			if s, isStr := n.(string); isStr {
 				out.Set(s, m)
+				all[s] = append(all[s], m)
 			}
 		}
 	}
-	return out, nil
+	return out, all, nil
 }
 
 // iterate is Python `for s in (x or [])`: a dict yields its keys, a str its characters.
@@ -856,9 +895,9 @@ func (cd *Condition) holds(item *pycompat.Map) bool {
 		}
 	}
 	if cd.IsNot != nil {
-		return !present || v != cd.IsNot
+		return !present || v != nil && !same(v, cd.IsNot)
 	}
-	return pycompat.Equal(v, cd.Equals)
+	return same(v, cd.Equals)
 }
 
 // counts is, per entry of the mapping at At, how many items each counter counts.
@@ -917,16 +956,17 @@ func union(a, b *pycompat.Map) *pycompat.Map {
 }
 
 func (k *Keyed) problems(base, head any, r room) ([]Problem, error) {
-	bE, err := k.items(base)
+	bE, bAll, err := k.items(base)
 	if err != nil {
 		return nil, err
 	}
-	hE, err := k.items(head)
+	hE, hAll, err := k.items(head)
 	if err != nil {
 		return nil, err
 	}
 	var out []Problem
-	for _, key := range union(bE, hE).Keys() {
+	keys := union(bE, hE).Keys()
+	for _, key := range keys {
 		name := key.(string)
 		bv, bok := bE.Get(key)
 		hv, hok := hE.Get(key)
@@ -952,10 +992,10 @@ func (k *Keyed) problems(base, head any, r room) ([]Problem, error) {
 			}
 		}
 		// `b and h`: a dict here is truthy when it has a key, and every item has its key.
-		if bok && hok && !pycompat.Same(bt, ht) {
+		if bok && hok && !same(bt, ht) {
 			out, err = r.add(out, Problem{ptr + "/" + esc(k.Attribute), k.Rule,
 				fill(k.Changed, name, pycompat.Str(bt), pycompat.Str(ht), "changed"), k.Changed.Hint})
-		} else if protected && !(bok && hok && pycompat.Same(bv, hv)) {
+		} else if protected && !(bok && hok && same(bv, hv)) {
 			what := "changed"
 			if !bok {
 				what = "added"
@@ -966,6 +1006,29 @@ func (k *Keyed) problems(base, head any, r room) ([]Problem, error) {
 				k.ProtectedChange.Hint})
 		}
 		if err != nil {
+			return nil, err
+		}
+	}
+	twice, err := k.listedTwice(keys, bAll, hAll, r)
+	return append(out, twice...), err
+}
+
+// listedTwice finds the keys that are in the list more than once, before or after, and whose items did not all stay as
+// they are, in their order.
+func (k *Keyed) listedTwice(keys []any, base, head map[string][]any, r room) ([]Problem, error) {
+	var out []Problem
+	for _, key := range keys {
+		name := key.(string)
+		b, h := base[name], head[name]
+		if len(b) < 2 && len(h) < 2 || same(b, h) {
+			continue
+		}
+		ptr, err := r.pointer(k.At, name)
+		if err != nil {
+			return nil, err
+		}
+		if out, err = r.add(out, Problem{ptr, k.Rule, "'" + name + "' is listed more than once",
+			"Keep one entry for each name. When the file already lists it twice, a person cleans it up."}); err != nil {
 			return nil, err
 		}
 	}
@@ -1059,17 +1122,16 @@ func (c *Config) scopeProblems(base any, head *pycompat.Map, left room) ([]Probl
 			}
 			problems, err = left.add(problems, Problem{ch.ptr, c.Human.Rule, msg, hint})
 		} else if r.AgentScope == "tighten" {
-			var l bool
-			l, err = loosened(r, ch.b, ch.h)
-			if err != nil {
-				return nil, err
-			}
-			if l {
+			if v := tighten(r, ch.b, ch.h); v != allowed {
 				if err := left.fits(ch.b, ch.h); err != nil {
 					return nil, err
 				}
+				msg := ch.ptr + " loosened"
+				if v == incomparable {
+					msg = ch.ptr + " changed from a value this rule cannot compare"
+				}
 				problems, err = left.add(problems, Problem{ch.ptr, c.Loosened.Rule,
-					fmt.Sprintf("%s loosened (%s -> %s)", ch.ptr, show(ch.b, r), show(ch.h, r)), c.Loosened.Hint})
+					fmt.Sprintf("%s (%s -> %s)", msg, show(ch.b, r), show(ch.h, r)), c.Loosened.Hint})
 			}
 		}
 		if err != nil {

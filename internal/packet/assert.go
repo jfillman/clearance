@@ -99,11 +99,28 @@ func appliedChanges(pk *Packet) []Change {
 
 func evalClearedBeforeApply(pk *Packet, _ *builder) Assertion {
 	a := Assertion{}
+	before, after, claims := 0, 0, map[string]int{}
 	for _, c := range appliedChanges(pk) {
 		a.Population++
 		switch {
+		case c.Clear != nil && c.early != nil:
+			a.Failed++
+			before++
+			a.note(*c.early)
+			if c.uncleared != nil {
+				after++
+				a.note(*c.uncleared)
+			}
 		case c.Clear == nil || *c.Clear > c.Outcome.Seq:
 			a.Failed++
+			a.note(c.Outcome.Seq)
+		case c.uncleared != nil:
+			a.Failed++
+			after++
+			a.note(*c.uncleared)
+		case c.claimed != "":
+			a.ClaimedOnly++
+			claims[c.claimed]++
 			a.note(c.Outcome.Seq)
 		case !c.ClearVerified:
 			a.ClaimedOnly++
@@ -113,6 +130,17 @@ func evalClearedBeforeApply(pk *Packet, _ *builder) Assertion {
 		}
 	}
 	a.Note = "Population: changes with an applied outcome in the window. A clearance recorded earlier in the window or before it counts only if its record is in the window."
+	if before > 0 {
+		a.Note += fmt.Sprintf(" %s: %d. Not cleared before apply.", appliedBefore, before)
+	}
+	if after > 0 {
+		a.Note += fmt.Sprintf(" %s: %d. Not cleared before apply.", appliedAfter, after)
+	}
+	for _, why := range []string{claimedStart, claimedOrder} {
+		if n := claims[why]; n > 0 {
+			a.Note += fmt.Sprintf(" %s: %d. Claimed only.", why, n)
+		}
+	}
 	return finish(a)
 }
 

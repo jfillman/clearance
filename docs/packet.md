@@ -158,7 +158,7 @@ be writing there.
 
 What memory still grows with:
 
-- **The chain**: 32 bytes a record, and about 64 more for each record a checkpoint covers.
+- **The chain**: 32 bytes a record, about 64 more for each record a checkpoint covers, and about 40 for each change.
 - **The window**: about 9 bytes for each record from its first on, a few small entries for each observation and each
   exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
   CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
@@ -262,7 +262,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 
 | Evaluator | Population and rule |
 | --- | --- |
-| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome |
+| `deploy-cleared-before-apply` | Changes with an applied outcome: a clearance, with a verified decision and tier, earlier than the outcome and [not ended before it](#an-apply-outside-its-clearance) |
 | `approvals-distinct-people` | Human-cleared changes: [`token.ApproversStatement`](gate.md) holds (all approvals kind `person`, distinct subjects) |
 | `outcome-matches-cleared` | Applied outcomes: only a comparison the core made itself (a plan's verified `matched`) counts; a provider's own claim is `claimed_only` |
 | `failures-rolled-back` | Failed changes: a rollback is the deploying provider's claim, so it is `claimed_only`, never support |
@@ -274,21 +274,29 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 **Changes.** One row per change from its `deploy.*` records: app, environment, cluster or Terraform workspace, the
 subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's variable-set hash), tier, the I-1
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
-`revoked`, ...), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
+`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
 
-**Human-cleared changes.** The approvals on each `deploy.clear`: person, subject, issuer, role, delegate, time and the
-**kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
-`token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
-from the records". `own_change_check` is on an approver when the record has it
-([what it says](gate/people.md#own-change-check)). The PDF prints a line for an approval whose name could not be compared,
-or that had no person's name to compare with: "not established whether they cleared their own change". It prints nothing
-for `compared`, which does not say that two people were involved, and nothing for an approval of an older release. The CSV
-does not have the field.
+#### The state of a change
+
+A row starts at what the gate had made of the change before the window, and follows the change's records in it:
+[the rules](packet/changes.md#the-state-of-a-change).
+
+#### An apply outside its clearance
+
+An apply after the clearance ended, or before it was given, is not cleared before apply, whatever the row's outcome says:
+[the cases](packet/changes.md#an-apply-outside-its-clearance).
+
+#### Who cleared a change
+
+**Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person,
+subject, issuer, role, delegate, time, the **kind** the approval route recorded (C-14), and the `seq` of the person's own approval
+(`approval_seq`). What each field proves, and what is printed when a record cannot show it:
+[who cleared a change](packet/changes.md#who-cleared-a-change).
 
 **AI identities.** Each agent that appears on a record in the window: principals, records, allowed and denied, the
 changes it proposed, the provenance levels, and the model versions (claimed by the runtime provider).

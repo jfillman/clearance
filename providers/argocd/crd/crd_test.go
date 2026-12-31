@@ -60,11 +60,14 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 		// documents, last); step 3 adds the second binding of the protected-writes policy (after the first).
 		want := []string{"clearance-protected-writes.clearance.example", "clearance-protected-writes.clearance.example",
 			"clearance-argocd-limits.clearance.example", "clearance-argocd-limits.clearance.example",
-			"clearance-grant-writer.clearance.example", "clearance-grant-writer.clearance.example"}
+			"clearance-grant-writer.clearance.example", "clearance-grant-writer.clearance.example",
+			"clearance-protected-namespace.clearance.example", "clearance-protected-namespace.clearance.example"}
 		if step == 3 {
 			want = append(want[:2], append([]string{"clearance-protected-writes-legacy-label.clearance.example"}, want[2:]...)...)
+			want = append(want, "clearance-protected-namespace-legacy-label.clearance.example")
 		} else {
-			want = append(want, "clearance-protected-writes-domain-label.clearance.example", "clearance-protected-writes-domain-label.clearance.example")
+			want = append(want, "clearance-protected-writes-domain-label.clearance.example", "clearance-protected-writes-domain-label.clearance.example",
+				"clearance-protected-namespace-domain-label.clearance.example", "clearance-protected-namespace-domain-label.clearance.example")
 		}
 		names := []string{}
 		for _, x := range d {
@@ -84,6 +87,11 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 		if step <= 2 {
 			main = s[:strings.Index(s, "# SEP-18 steps 1 and 2")]
 		}
+		// The one place that still names the legacy stamps: the list of what the protected-namespace policy never compares.
+		if strings.Count(main, "'clearance.hangar.io/rendered', 'clearance.hangar.io/tree', ") != 1 {
+			t.Fatalf("step %d: the legacy stamps are not in the list of ignored annotations", step)
+		}
+		main = strings.Replace(main, "'clearance.hangar.io/rendered', ", "", 1)
 		if get(d[0], "spec", "paramKind", "apiVersion") != "clearance.example/v1" ||
 			!strings.Contains(main, `'clearance.example/rendered' in variables.ann`) || strings.Contains(main, "clearance.hangar.io/rendered") ||
 			!strings.Contains(main, `matchLabels: {clearance.example/active: "true"}`) || strings.Count(main, `apiGroups: ["clearance.example"]`) != 2 ||
@@ -96,7 +104,7 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 			if got := sel(d[0], "spec", "matchConstraints", "namespaceSelector"); got != "map[matchLabels:map[clearance.hangar.io/protected:true]]" {
 				t.Fatalf("step %d: the domain's policy selects %s", step, got)
 			}
-			cp, cb := d[6], d[7]
+			cp, cb := d[8], d[9]
 			if got := sel(cp, "spec", "matchConstraints", "namespaceSelector"); got != "map[matchExpressions:[map[key:clearance.hangar.io/protected operator:NotIn values:[true]]] matchLabels:map[clearance.example/protected:true]]" {
 				t.Fatalf("step %d: the copy selects %s", step, got)
 			}
@@ -112,6 +120,44 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 				sel(d[1], "spec", "paramRef") != sel(d[2], "spec", "paramRef") {
 				t.Fatalf("step 3: the bindings: %v %v", d[1], d[2])
 			}
+		}
+		// The protected-namespace policy: the domain's stamp and grant, never Deny without a grant, and the label under either key.
+		np, nb := d[6], d[7]
+		if step == 3 {
+			np, nb = d[7], d[8]
+			if get(np, "spec", "matchConstraints", "namespaceSelector") != nil ||
+				sel(nb, "spec", "matchResources", "namespaceSelector") != sel(d[1], "spec", "matchResources", "namespaceSelector") ||
+				sel(d[9], "spec", "matchResources", "namespaceSelector") != sel(d[2], "spec", "matchResources", "namespaceSelector") ||
+				get(d[9], "spec", "policyName") != "clearance-protected-namespace.clearance.example" || sel(d[9], "spec", "paramRef") != sel(nb, "spec", "paramRef") {
+				t.Fatalf("step 3: the Namespace's bindings: %v %v", nb, d[9])
+			}
+		} else {
+			cp, cb := d[10], d[11]
+			if sel(np, "spec", "matchConstraints", "namespaceSelector") != sel(d[0], "spec", "matchConstraints", "namespaceSelector") ||
+				sel(cp, "spec", "matchConstraints", "namespaceSelector") != sel(d[8], "spec", "matchConstraints", "namespaceSelector") ||
+				get(cp, "spec", "paramKind", "apiVersion") != "clearance.hangar.io/v1" || !strings.Contains(sel(cp, "spec", "matchConditions"), "name:not-a-dry-run") ||
+				get(cb, "spec", "policyName") != "clearance-protected-namespace-domain-label.clearance.example" ||
+				get(cb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" ||
+				!strings.Contains(sel(cp, "spec", "variables"), "expression:'clearance.hangar.io/rendered' name:stamp") {
+				t.Fatalf("step %d: the Namespace policy's copy: %v %v", step, cp, cb)
+			}
+			ignored := ""
+			for _, v := range get(cp, "spec", "variables").([]any) {
+				if v.(map[string]any)["name"] == "ignored" {
+					ignored = v.(map[string]any)["expression"].(string)
+				}
+			}
+			for _, k := range []string{"clearance.example/rendered", "clearance.example/tree", "clearance.example/grant", "clearance.example/release",
+				"clearance.hangar.io/tree", "clearance.hangar.io/grant", "clearance.hangar.io/release", "argocd.argoproj.io/tracking-id"} {
+				if !strings.Contains(ignored, "'"+k+"'") {
+					t.Errorf("step %d: the copy compares %s: %s", step, k, ignored)
+				}
+			}
+		}
+		if get(np, "spec", "paramKind", "apiVersion") != "clearance.example/v1" || !strings.Contains(sel(np, "spec", "matchConditions"), "name:not-a-dry-run") || !strings.Contains(sel(np, "spec", "variables"), "expression:'clearance.example/rendered' name:stamp") ||
+			get(nb, "spec", "policyName") != "clearance-protected-namespace.clearance.example" || get(nb, "spec", "paramRef", "parameterNotFoundAction") != "Allow" ||
+			sel(nb, "spec", "paramRef", "selector") != "map[matchLabels:map[clearance.example/active:true]]" {
+			t.Fatalf("step %d: the Namespace policy: %v %v", step, np, nb)
 		}
 		// The wait Job's label is taken under either prefix.
 		if !strings.Contains(main, "'clearance.example/injected' in object.metadata.labels") || !strings.Contains(main, "'clearance.hangar.io/injected' in object.metadata.labels") {

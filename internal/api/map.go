@@ -335,7 +335,9 @@ func (b *mapBuild) add(t *Tally, idx []int, seen map[int]bool) {
 			t.Lanes.Requested += g.Changes
 			t.Lanes.Tiered += g.Changes // the tier is decided at registration: every request carries one
 		case "deploy.clear", "deploy.deny", "deploy.expire":
-			t.Lanes.Decided += g.Changes
+			if !g.Waiting { // an approval that ended no wait: the change is not decided
+				t.Lanes.Decided += g.Changes
+			}
 			t.Decisions += g.Count
 		case "deploy.outcome":
 			if g.Applied != "false" {

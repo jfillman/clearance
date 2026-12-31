@@ -134,6 +134,30 @@ func BenchmarkGenerateCold(b *testing.B) {
 	}
 }
 
+// BenchmarkGenerateHeld is a whole run whose change is held, with the chart in the chart cache: the hook alone, and with the second wait Job
+// (the default). It has the time and the size of the second Job in the plugin's output; what the cluster has to do for it is not here.
+func BenchmarkGenerateHeld(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		on   bool
+	}{{"hook", false}, {"both", true}} {
+		b.Run(c.name, func(b *testing.B) {
+			e := benchEnv(b)
+			e.cfg.WaitSyncJob = c.on
+			e.core.answer = &client.Change{ID: "ch-held", State: "holding", Tier: 2}
+			var out bytes.Buffer
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				out.Reset()
+				if o, err := Generate(context.Background(), e.d, e.cfg, e.src, &out); err != nil || o != Held {
+					b.Fatal(o, err)
+				}
+			}
+			b.ReportMetric(float64(out.Len()), "out-B")
+		})
+	}
+}
+
 // BenchmarkRenderChartParameters is Render alone: the chart from a cold chart cache (the fake clone), the symlink
 // check, the value files and helm's output.
 func BenchmarkRenderChartParameters(b *testing.B) {

@@ -27,7 +27,7 @@ internal/providers/argocd/grantexpiry/webhook.go 1
 internal/providers/observe-k8s/auditpolicy/policy.go 1
 internal/providers/observe-k8s/receiver/receiver.go 2
 providers/argocd/cmp/objects.go 4
-providers/argocd/crd/admission.yaml 9
+providers/argocd/crd/admission.yaml 14
 providers/argocd/crd/clearancegrant-crd.yaml 4
 schemas/change-attestation.schema.json 3
 schemas/change-request.schema.json 1
