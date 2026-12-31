@@ -484,10 +484,13 @@ request for a new sign-in fails.
   then has no limit.
 - **`gate.freshAuthTier3Breakglass: 15m`** is for tier 3 changes and break-glass. Set it only after this test has passed.
 
-**The test.** On a test install, set `15m`. Sign in, wait more than 15 minutes, run `clearance login` again and open break-glass on a
-test app. It can fail, because `clearance login` [does not ask the provider for a new sign-in](https://github.com/jfillman/clearance/issues/823).
-If the provider still knows the person, the new token can carry the old `auth_time`, and the core refuses it too. With `8h` this can
-also happen, but less often. There are two ways through:
+**The test.** Register `http://127.0.0.1/callback` at the provider, as a redirect address of the CLI's client. On a test install, set
+`15m`. Sign in, wait more than 15 minutes, run [`clearance login --fresh`](https://docs.clearancehq.dev/cli/commands.md#login-fresh) (since 0.81.0, beta) and open
+break-glass on a test app.
+
+A plain `clearance login` can fail this test. It does not ask the provider for a new sign-in, so the new token can carry the old
+`auth_time`, and the core refuses it too. With `8h` this can also happen, but less often. Where `--fresh` does not work, such as over
+SSH, there are two ways through:
 
 - sign out at the provider, and run `clearance login` again; or
 - to clear a change, use the web UI, which does ask the provider for a new sign-in. It cannot open break-glass: only the CLI can.
@@ -895,7 +898,7 @@ more people. The list is empty by default, and then nobody can clear a tier 3 ch
        [DG-APPROVER-SAME](https://docs.clearancehq.dev/e/DG-APPROVER-SAME.md).
     3. **No owner group.** An app with none cannot be cleared at tier 2 or 3
        ([DG-NO-OWNER](https://docs.clearancehq.dev/e/DG-NO-OWNER.md)). Set the owner in the directory. A stale sign-in is refused too
-       ([DG-AUTH-NOT-FRESH](https://docs.clearancehq.dev/e/DG-AUTH-NOT-FRESH.md)): run `clearance login` again.
+       ([DG-AUTH-NOT-FRESH](https://docs.clearancehq.dev/e/DG-AUTH-NOT-FRESH.md)): run `clearance login --fresh`.
 
 ## Go deeper
 
