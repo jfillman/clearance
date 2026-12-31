@@ -10,8 +10,8 @@ import (
 )
 
 // The core with the ids that the Argo CD agent gives: two syncs that started in the same second are two records, the second is attached to
-// its change, and the version before it loses its token. When Argo CD writes the end of a sync again, as an error, that is a record too, and
-// the version still runs.
+// its change, and the version before it loses its token. When Argo CD writes the end of a sync again, as an error, that is a record too. The
+// latest outcome stands, as for every failed sync, but the version that runs keeps its token.
 func TestTwoSyncsOfOneSecondAreTwoRecords(t *testing.T) {
 	ps, err := server.ParseProviders(`[{"name": "argo-gate", "version": "0.1.0", "principals": ["hangar-prod/argocd/*"],
 	  "kinds": ["deploy.outcome", "deploy.exception"]}]`)
@@ -61,9 +61,7 @@ func TestTwoSyncsOfOneSecondAreTwoRecords(t *testing.T) {
 		t.Errorf("%d revokes of the version before, want 1", revoked(before.ID))
 	}
 	report(next, "Error", "2026-12-31T21:31:40Z")
-	got := f.stored(t, next.ID)
-	t.Logf("after the second end: state %s, outcome %+v", got.State, got.Outcome)
-	if got.State != gate.StateCleared || revoked(next.ID) != 0 {
+	if got := f.stored(t, next.ID); got.State != gate.StateCleared || revoked(next.ID) != 0 {
 		t.Errorf("the version that runs is %s with %d revokes", got.State, revoked(next.ID))
 	}
 	if n := len(f.toolRecords("deploy.outcome")); n != 4 {

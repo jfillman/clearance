@@ -211,7 +211,8 @@ event (`source.event_id`, [evidence.md](../evidence.md)), and the agent does: ea
 SHA-256 hex. The name is `<app UID>@<startedAt>@<finishedAt>@<hash of the revisions>`, because Argo CD's times are whole seconds and two
 syncs can start in the same one. Before 0.82.0 it ended after `startedAt`, and the second of two such syncs had no outcome. In two rare
 cases Argo CD writes the end of one sync again (its controller fails just after the first time, or two controllers work on the
-Application at once): that is a second outcome. The same operation has the same id on every replica and
+Application at once): that is a second outcome. The later one counts, so after a failed one the change can read as not applied until its
+next good sync; its grant stays. The same operation has the same id on every replica and
 after every restart, so an outcome posted twice (a new leader that reloaded state the old one had not saved, or
 `--repost-on-start`) is one record: the second answer is `duplicate: true` with the first record's reference, and the agent
 treats it as done. A repeated `deploy.outcome` also tells the attestation signer again with the first record, so an
