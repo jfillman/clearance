@@ -1,12 +1,13 @@
-// Package pg is store.Store on Postgres (pgx/v5), ported from clearance pg.py for the tables the core keeps:
-// clearance_evidence, clearance_changes and clearance_definitions. The others in pg.py's SCHEMA belong to the
-// gateway (sessions, artifacts, inbox, events, holds, results) and are left alone.
+// Package pg is store.Store on Postgres (pgx/v5). The schema is the versioned list in migrate.go, applied at open under
+// the writer lock. Every table the store creates or writes is named clearance_*.
 //
 // One writer. Open takes the session-level advisory lock store.LockKey on a dedicated connection and keeps it for
 // the life of the Store; every write transaction runs on that connection, so a write cannot happen without the
-// lock. Reads outside a transaction go through one pgxpool per process. On open the chain is verified from genesis,
-// streamed in batches (pg.py's PgAuditLog loaded the whole chain at once), and its head read back: a row edited,
-// deleted or reordered stops the core from starting instead of being extended.
+// lock. Reads outside a transaction go through one pgxpool per process. On open the chain is verified from the newest
+// signed verified checkpoint (checkpoint.go) or from genesis, streamed in batches, and its head read back: a row edited,
+// deleted or reordered after that point stops the core from starting instead of being extended. Once the core serves,
+// the whole chain is verified again in the background (VerifyChain), and a bad record puts the store in chain-suspect
+// (suspect.go).
 //
 // OpenReader is the read-only mode for clearance-api and `clearance chain verify --dsn`: no lock, no migration,
 // every session default_transaction_read_only.
@@ -37,12 +38,12 @@ import (
 	"github.com/jfillman/clearance/internal/store"
 )
 
-// Schema is pg.py's SCHEMA for the core's tables, verbatim, plus the Go core's own (clearance_tokens and
-// clearance_signing_keys, C-1; clearance_feeds and the App installations' index, C-10; clearance_breakglass and the
-// exceptions index behind clearance-api's GET /v1/exceptions, C-6; clearance_ledger_checkpoints, C-3: the witnessed checkpoints of the evidence ledger; clearance_evidence_cost, A-4: the records
-// clearance-api's counts by=cost sums, model-call outcomes with usage and run.finish with cost): CREATE ... IF NOT
-// EXISTS only (and one ADD COLUMN IF NOT EXISTS, clearance_signing_keys.revoked_at: a nullable column no other reader selects),
-// so migrate never drops or rewrites what is there.
+// Schema is migration 1 (baseline): the evidence chain, the gate's changes, definitions, declared targets, protected
+// pairs and tree people, tokens and signing keys, grant feeds, break-glass windows, attestations, ledger checkpoints,
+// packets, and their indexes. It is CREATE ... IF NOT
+// EXISTS only (and one ADD COLUMN IF NOT EXISTS), so a database a core before v0.58.0 created adopts it with no DDL
+// change. It is released: never edit it (its checksum is recorded, TestAnEditedReleasedMigrationIsRefused); a new shape
+// is a new migration in migrate.go.
 const Schema = `
 CREATE TABLE IF NOT EXISTS clearance_evidence (
   seq        bigint PRIMARY KEY,
@@ -540,7 +541,7 @@ func (r *Reader) Verify(ctx context.Context, each func(seq int64, hash string)) 
 }
 
 // verifyStream verifies clearance_evidence from checkpoint from onward, opt.VerifyBatch rows at a time by keyset
-// on seq. Beyond the record itself (every audit.py verify check) it requires the seq, hash and prev_hash columns
+// on seq. Beyond the record itself (every evidence.Verifier check) it requires the seq, hash and prev_hash columns
 // to agree with the record.
 func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt Options, each func(seq int64, hash string)) (evidence.Checkpoint, error) {
 	batch := opt.VerifyBatch
@@ -1855,7 +1856,7 @@ func assurance(ctx context.Context, q querier, opt Options, seq int64) (string, 
 
 const changeCols = "SELECT id, app, env, state, repo, pr, head, expires_at, record::text FROM clearance_changes"
 
-// undeliveredWhere is pg.py's containment test; store.Undelivered then applies its Python filter.
+// undeliveredWhere is the containment test of store.Undelivered, which then applies the rest of its test.
 const undeliveredWhere = `record->'deployments' @> '[{"delivered": false}]'::jsonb`
 
 func change(ctx context.Context, q querier, opt Options, id string) (store.Change, error) {
@@ -1869,7 +1870,7 @@ func change(ctx context.Context, q querier, opt Options, id string) (store.Chang
 	return cs[0], nil
 }
 
-// changes reads clearance_changes rows matching where, in pg.py's order (record->>'created_at'), id breaking ties.
+// changes reads clearance_changes rows matching where, oldest first (record->>'created_at'), id breaking ties.
 func changes(ctx context.Context, q querier, opt Options, where string, keep func(store.Change) bool, args ...any) ([]store.Change, error) {
 	return changesBy(ctx, q, opt, where, `record->>'created_at' COLLATE "C", id COLLATE "C"`, keep, args...)
 }
