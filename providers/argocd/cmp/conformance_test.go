@@ -69,6 +69,9 @@ func (k *fakeArgo) GrantSchemaFields(context.Context) (map[string]bool, error) {
 func (k *fakeArgo) GetNamespaceLabels(context.Context, string) (map[string]string, error) {
 	return nil, errors.New("not used")
 }
+func (k *fakeArgo) GetNamespace(context.Context, string) (agent.Object, error) {
+	return agent.Object{}, errors.New("not used")
+}
 func (k *fakeArgo) SetNamespaceProtected(context.Context, string, bool) error {
 	return errors.New("not used")
 }

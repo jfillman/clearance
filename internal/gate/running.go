@@ -89,6 +89,17 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 		return
 	}
 	in := !w.now.After(horizon(c))
+	if c.State == StateSuperseded { // its own horizon moved when it was superseded: the row of the question kept it
+		u, err := grantUse(w.ctx, w.tx, c.ID)
+		if err != nil {
+			w.err = err
+			return
+		}
+		in = u != nil && (u.InUse || !w.now.After(u.Horizon))
+		if w.err = w.tx.DeleteGrantUse(w.ctx, c.ID); w.err != nil {
+			return
+		}
+	}
 	l := store.LastApplied{Cluster: c.Cluster, Env: c.Env, App: c.App, ChangeID: c.ID, Seq: seq, At: w.now, InTime: &in}
 	if !in {
 		// After the horizon the outcome alone proves nothing. A sync of the version that already runs keeps what is known of
@@ -124,33 +135,53 @@ func (w *writer) nowRuns(c *Change, seq int64) {
 //
 // A target without a row (between the first start on 0.78.0 and the end of the fill) keeps what it has: nothing here names
 // the version that ran.
+//
+// The version that runs can also be one that an agent's answer kept: endsUse ends that one by the same outcome.
 func (w *writer) endsRun(ev store.Event, id string, named *Change) {
-	oc, _ := ev["outcome"].(map[string]any)
-	if ok, _ := oc["applied"].(bool); w.err != nil || !ok || (named != nil && !isTree(named)) {
+	at, ok := shownBy(ev, named)
+	if w.err != nil || !ok {
 		return
 	}
+	w.endsLast(at, id)
+	w.endsUse(at, id)
+}
+
+// shown is the one tree that an outcome shows on its target.
+type shown struct{ cluster, env, app, tree string }
+
+// shownBy is what ev shows, and false when it does not show one applied manifest tree (endsRun).
+func shownBy(ev store.Event, named *Change) (shown, bool) {
+	oc, _ := ev["outcome"].(map[string]any)
+	if ok, _ := oc["applied"].(bool); !ok || (named != nil && !isTree(named)) {
+		return shown{}, false
+	}
 	if mixed, _ := oc["mixed_stamps"].(bool); mixed {
-		return
+		return shown{}, false
 	}
 	ch, _ := ev["change"].(map[string]any)
 	tree, _ := ch["tree"].(string)
 	subj, _ := ev["subject"].(map[string]any)
 	kind, _ := subj["kind"].(string)
 	if kind != "" && kind != KindManifestTree {
-		return
+		return shown{}, false
 	}
 	if tree == "" && kind == KindManifestTree { // a gate built on the SDK names the kind and the digest, not the tree
 		dg, _ := oc["digests"].(map[string]any)
 		tree, _ = dg["sha256"].(string)
 	}
 	if tree == "" || Unbound(tree) {
-		return
+		return shown{}, false
 	}
 	d, _ := ev["destination"].(map[string]any)
 	cluster, _ := d["cluster"].(string)
 	env, _ := d["environment"].(string)
 	app, _ := ev["app"].(string)
-	l, err := w.tx.LastApplied(w.ctx, cluster, env, app)
+	return shown{cluster, env, app, tree}, true
+}
+
+// endsLast is endsRun for the target's last applied change.
+func (w *writer) endsLast(at shown, id string) {
+	l, err := w.tx.LastApplied(w.ctx, at.cluster, at.env, at.app)
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
@@ -166,7 +197,7 @@ func (w *writer) endsRun(ev store.Event, id string, named *Change) {
 		w.err = err
 		return
 	}
-	if c == nil || c.TreeDigest == "" || Unbound(c.TreeDigest) || bareHex(c.TreeDigest) == bareHex(tree) {
+	if c == nil || c.TreeDigest == "" || Unbound(c.TreeDigest) || bareHex(c.TreeDigest) == bareHex(at.tree) {
 		return
 	}
 	old := applied(c) && c.Outcome.Seq > l.Seq
@@ -179,7 +210,7 @@ func (w *writer) endsRun(ev store.Event, id string, named *Change) {
 	no := false
 	l.InTime = &no
 	if w.err = w.tx.PutLastApplied(w.ctx, l); w.err == nil && c.State == StateSuperseded {
-		w.revoke(c, "another tree applied", map[string]any{"tree": bareHex(tree)})
+		w.revoke(c, "another tree applied", map[string]any{"tree": bareHex(at.tree)})
 	}
 }
 
@@ -229,7 +260,7 @@ func (s *Service) recoverOne(tx store.Tx, w *writer, id string) (bool, error) {
 	if err != nil || tk.RevokedAt == nil {
 		return false, err
 	}
-	row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, true)
+	row, ok, err := s.Tokens.mint(w.ctx, c, tk.Nonce, w.now, true, nil)
 	if err != nil {
 		return false, fmt.Errorf("gate: re-issuing the clearance token: %w", err)
 	}
