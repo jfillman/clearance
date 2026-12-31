@@ -14,6 +14,8 @@
 # 1. install the previous release, run traffic, verify the chain (helm test), take the pre-upgrade backup (pg_dump);
 # 2. upgrade to the candidate with no product domain named: helm upgrade fails and nothing changes (SEP-5); then upgrade
 #    to the candidate naming the legacy domain (its migrations run at core start), run traffic, verify the chain;
+#    all with a limit on the sign-in's age, and with gate.freshAuthTokenTime: accept set as the upgrade note of 0.82.0 says
+#    (sign-in-time-refused): it reaches the upgraded core, and without it that core warns at its start and runs;
 # 3. expand-only release: roll back to the previous core on the upgraded schema, run traffic (a write), verify again;
 #    no-rollback release: the previous core refuses the schema (its log names schema_requires_newer_core), then the restore:
 #    stop the core, restore the backup, start the previous core, run traffic, verify the chain.
@@ -84,6 +86,19 @@ core_domain() { # the product domain the running core was started with (its pred
   kubectl -n "$ns" get deploy clearance-core -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="CLEARANCE_PRODUCT_DOMAIN")].value}'
 }
 
+token_time() { # CLEARANCE_FRESH_AUTH_TOKEN_TIME of the running core, empty when it is not set
+  kubectl -n "$ns" get deploy clearance-core -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="CLEARANCE_FRESH_AUTH_TOKEN_TIME")].value}'
+}
+
+start_warnings() { # how many times the newest core pod warned at its start that a missing sign-in time is refused
+  local pod
+  pod=$(kubectl -n "$ns" get pods -o json | python3 -c '
+import json, sys
+pods = [p["metadata"] for p in json.load(sys.stdin)["items"] if p["metadata"]["name"].startswith("clearance-core-")]
+print(max(pods, key=lambda m: m["creationTimestamp"])["name"])')
+  kubectl -n "$ns" logs "$pod" | awk '/sign-in-time-check/ {n++} END {print n+0}'
+}
+
 traffic() { # LABEL: the fake provider decides, records and clears; then the chain verifies from genesis
   kubectl delete pod installtest outsider -n clearance-test --ignore-not-found --wait=true >/dev/null
   INSTALLTEST_IMAGE="$INSTALLTEST_IMAGE" API_URL="" envsubst '${INSTALLTEST_IMAGE} ${API_URL}' < "$ci/installtest-pod.yaml" | kubectl apply -f -
@@ -98,11 +113,20 @@ traffic() { # LABEL: the fake provider decides, records and clears; then the cha
   if helm test clearance -n "$ns" --logs >/dev/null; then note "PASS $1: traffic recorded and the chain verifies (helm test)"; else note "FAIL $1: chain verify"; fail=1; fi
 }
 
+limits=(--set gate.freshAuthTier2=8h --set gate.freshAuthTier3Breakglass=15m)
+accept=(--set gate.freshAuthTokenTime=accept)
+
 echo "### Upgrade test" >> "$summary"
-install "$PREV_CHART" "$PREV_TAG"
+install "$PREV_CHART" "$PREV_TAG" "${limits[@]}"
 traffic "previous release ($PREV_TAG)"
 kubectl -n "$ns" exec deploy/postgres -- pg_dump -U clearance -Fc clearance > "$PWD/pre-upgrade.dump"
 test -s pre-upgrade.dump && note "PASS pre-upgrade backup taken ($(wc -c < pre-upgrade.dump) bytes)"
+
+# The upgrade note: accept is set before the upgrade. A chart before 0.81.0 refuses the setting; from there it goes with the upgrade.
+if grep -q '^  freshAuthTokenTime:' "$PREV_CHART/values.yaml"; then
+  install "$PREV_CHART" "$PREV_TAG" "${limits[@]}" "${accept[@]}"
+  if [ "$(token_time)" = accept ]; then note "PASS the previous release takes gate.freshAuthTokenTime: accept"; else note "FAIL the previous core has token time '$(token_time)', not accept"; fail=1; fi
+fi
 
 # The candidate with no product domain named: helm upgrade fails before it changes anything, and the error gives the line.
 before=$(snapshot)
@@ -121,7 +145,13 @@ else
   fi
 fi
 
-install "$NEW_CHART" "$NEW_TAG"
+install "$NEW_CHART" "$NEW_TAG" "${limits[@]}" "${accept[@]}"
+warned=$(start_warnings)
+if [ "$(token_time)" = accept ] && [ "$warned" = 0 ]; then
+  note "PASS gate.freshAuthTokenTime: accept reaches the upgraded core, which does not warn"
+else
+  note "FAIL the upgraded core has token time '$(token_time)' and warned $warned times, want accept and 0"; fail=1
+fi
 if [ "$(core_domain)" = "$legacy_domain" ]; then
   note "PASS the upgrade that names $legacy_domain keeps the legacy names (predicate type https://$legacy_domain/change-attestation/v1)"
 else
@@ -130,8 +160,17 @@ fi
 traffic "candidate ($VERSION) after the upgrade"
 kubectl -n "$ns" logs deploy/clearance-core --tail=400 | grep -i "clearance schema migrated\|clearance store open" | tail -n 5 || true
 
+# Without the setting: the core refuses such a person, says so once at its start, and runs (install waits for it).
+install "$NEW_CHART" "$NEW_TAG" "${limits[@]}"
+warned=$(start_warnings)
+if [ -z "$(token_time)" ] && [ "$warned" = 1 ]; then
+  note "PASS with a limit and no gate.freshAuthTokenTime the upgraded core starts and warns once"
+else
+  note "FAIL with no gate.freshAuthTokenTime the core has token time '$(token_time)' and warned $warned times, want none and 1"; fail=1
+fi
+
 if [ "$no_rollback" = false ]; then
-  install "$PREV_CHART" "$PREV_TAG"
+  install "$PREV_CHART" "$PREV_TAG" "${limits[@]}"
   traffic "previous core on the upgraded schema ($PREV_TAG, expand-only rollback)"
 else
   # The previous core must refuse the schema, with the named code.

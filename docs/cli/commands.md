@@ -445,7 +445,8 @@ the count, state, cause, note and seqs. Then it asks `[y/N]`. Rules:
 ([core.md](../core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)). The core answers `401` `DG-AUTH-NOT-FRESH`; the CLI exits 4
 with `sign in again (clearance login --fresh): your sign-in is 22m0s old; this action needs one at most 15m0s old`. The CLI
 holds the token for up to an hour, so sign in again ([`login --fresh`](#login-fresh)) and repeat the command. With a provider that sends no
-sign-in time (`auth_time`) it names plain `clearance login`.
+sign-in time (`auth_time`) a new sign-in does not help, and the CLI says so, unless the core [accepts the token's own time](../core/tokens.md#sign-in-time-not-sent):
+then it names plain `clearance login`.
 
 If you still have a session at the identity provider, it may reuse your old sign-in, and the core refuses the new token
 too. `clearance login` then says so in a note, and the refusal says it as well. Run `clearance login --fresh`. Where that is not set

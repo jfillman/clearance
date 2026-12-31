@@ -485,7 +485,7 @@ func TestAPinnedGateGoesAheadOnATokenItHolds(t *testing.T) {
 			proxy := coretest.NewProxy(t, core.URL)
 			r := outageRunner(t, proxy.URL, c.cfg)
 			if c.read {
-				if _, _, err := r.keys.get(ctxFor(t, 10*time.Second), 0); err != nil {
+				if _, _, _, err := r.keys.get(ctxFor(t, 10*time.Second), 0); err != nil {
 					t.Fatal(err)
 				}
 			}

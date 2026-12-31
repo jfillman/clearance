@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -75,7 +76,7 @@ func FromEnv(get func(string) string) (Trust, error) {
 	}
 	pin, err := token.NewPin(nil, prints)
 	if file := strings.TrimSpace(get(EnvKeyFile)); file != "" {
-		keys, kerr := token.ReadPublicKeys(file)
+		keys, kerr := token.ReadPublicKeys(file, EnvKeyFile, os.Stderr)
 		if kerr != nil {
 			return Trust{}, fmt.Errorf("%s: %w", EnvKeyFile, kerr)
 		}

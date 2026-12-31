@@ -209,6 +209,40 @@ func TestFreshAuthConfig(t *testing.T) {
 	}
 }
 
+// One warning at each start while a limit is set and a token without auth_time is refused, and the start goes on.
+func TestTheStartWarningAboutTheSignInTime(t *testing.T) {
+	const glass, check = "open or close break-glass", "core/tokens/#sign-in-time-check"
+	for _, setting := range []string{"", "refuse", "accept"} {
+		for _, c := range []struct{ tier2, tier3 string }{{"", ""}, {"0", "0"}, {"8h", ""}, {"", "15m"}, {"8h", "15m"}} {
+			fresh, err := ParseFreshAuth(c.tier2, c.tier3, "", setting)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if setting != "accept" && (fresh.Tier2 > 0 || fresh.Tier3Breakglass > 0) {
+				want = 1
+			}
+			cfg := Config{Memory: true, Version: "test", Auth: DevAuthenticator(), MaxClockSkew: -1}
+			cfg.Gate.Fresh = fresh
+			for start := range 2 {
+				var logs bytes.Buffer
+				core, err := Build(context.Background(), cfg, nil, slog.New(slog.NewTextHandler(&logs, nil)))
+				if err != nil {
+					t.Fatalf("%q %+v: the start stopped: %v", setting, c, err)
+				}
+				core.Close()
+				out := logs.String()
+				if n := strings.Count(out, check); n != want || strings.Count(out, "CLEARANCE_FRESH_AUTH_TOKEN_TIME") != want {
+					t.Errorf("%q %+v, start %d: %d warnings, want %d: %s", setting, c, start, n, want, out)
+				}
+				if got := strings.Contains(out, glass); got != (want == 1 && fresh.Tier3Breakglass > 0) {
+					t.Errorf("%q %+v: names break-glass: %v", setting, c, got)
+				}
+			}
+		}
+	}
+}
+
 func TestTheTLSListenerSettings(t *testing.T) {
 	base := map[string]string{"CLEARANCE_DSN": "postgres://x", "CLEARANCE_BUNDLES": "/b/hangar.json", "AGENT_LOGINS": vocabtest.AgentLogin}
 	with := func(kv map[string]string) map[string]string {

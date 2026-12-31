@@ -6,7 +6,6 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -54,7 +53,7 @@ func keysThumbprint(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 	}
 	var pubs []*ecdsa.PublicKey
-	mismatch := false
+	mismatch, skipped := false, 0
 	if *keyFile != "" {
 		pub, err := readPublicKeyFile(*keyFile)
 		if err != nil {
@@ -63,15 +62,25 @@ func keysThumbprint(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 		pubs = append(pubs, pub)
 	} else {
-		keys, err := fetchJWKS(ctx, *url)
+		raw, err := fetchJWKS(ctx, *url)
+		var entries []token.JWKSEntry
+		if err == nil {
+			entries, err = token.JWKSEntries(raw)
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, "clearance: keys thumbprint:", err)
 			return 1
 		}
-		for _, k := range keys {
+		for _, e := range entries {
+			if s := e.Skipped; s != nil {
+				skipped++
+				fmt.Fprintf(stderr, "clearance: keys thumbprint: not checked: %s (the key served as %q)\n", s.Kind(), s.Kid)
+				continue
+			}
+			k := e.JWK
 			pub, err := jwkPoint(k)
 			if err != nil {
-				fmt.Fprintf(stderr, "clearance: keys thumbprint: the key served as %q is not an EC P-256 key\n", k.Kid)
+				fmt.Fprintf(stderr, "clearance: keys thumbprint: the key served as %q is not a point on P-256\n", k.Kid)
 				mismatch = true
 				continue
 			}
@@ -111,6 +120,10 @@ func keysThumbprint(ctx context.Context, args []string, stdout, stderr io.Writer
 		return 1
 	}
 	if len(pubs) == 0 {
+		if skipped > 0 {
+			fmt.Fprintln(stderr, "clearance: keys thumbprint: the core serves only keys of a kind this release does not know")
+			return 1
+		}
 		fmt.Fprintln(stderr, "clearance: keys thumbprint: the core serves no keys")
 		return 1
 	}
@@ -158,11 +171,8 @@ func readPublicKeyFile(path string) (*ecdsa.PublicKey, error) {
 }
 
 // jwkPoint is the key a JWK carries, without Public's check of the kid: the caller compares the kid with the thumbprint itself, to say
-// which of the two is wrong.
+// which of the two is wrong. k is a key of ours (token.JWKSEntries).
 func jwkPoint(k token.JWK) (*ecdsa.PublicKey, error) {
-	if k.Kty != "EC" || k.Crv != "P-256" {
-		return nil, errors.New("not an EC P-256 key")
-	}
 	x, errX := base64.RawURLEncoding.DecodeString(k.X)
 	y, errY := base64.RawURLEncoding.DecodeString(k.Y)
 	if errX != nil || errY != nil || len(x) != 32 || len(y) != 32 {
@@ -171,7 +181,8 @@ func jwkPoint(k token.JWK) (*ecdsa.PublicKey, error) {
 	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
 }
 
-func fetchJWKS(ctx context.Context, base string) ([]token.JWK, error) {
+// fetchJWKS is the body of GET /v1/keys, not yet read.
+func fetchJWKS(ctx context.Context, base string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/v1/keys", nil)
@@ -190,9 +201,5 @@ func fetchJWKS(ctx context.Context, base string) ([]token.JWK, error) {
 	if err != nil || len(raw) > token.MaxJWKSBytes {
 		return nil, errors.New("the key set could not be read")
 	}
-	var set token.JWKS
-	if err := json.Unmarshal(raw, &set); err != nil {
-		return nil, errors.New("the key set is not JSON")
-	}
-	return set.Keys, nil
+	return raw, nil
 }

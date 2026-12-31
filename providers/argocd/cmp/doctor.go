@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/token"
 	"github.com/jfillman/clearance/internal/token/trust"
 )
 
@@ -436,13 +437,27 @@ func doctorTrust(ctx context.Context, env DoctorEnv, cfg Config, anon *client.Cl
 		add(levelFail, name, "the core's keys could not be read: "+err.Error(), "the core must answer GET /v1/keys")
 		return
 	}
-	for _, k := range set.Keys {
-		if slices.Contains(pinned, k.Kid) {
-			add(levelOK, name, "the core serves the trusted key "+k.Kid+" (it did not say which key it signs with)", "")
+	raw, err := trust.ServedJSON(set)
+	var served token.KeySet
+	var skipped []token.SkippedKey
+	if err == nil {
+		served, skipped, err = token.ReadJWKS(raw)
+	}
+	if err != nil {
+		add(levelFail, name, "the core's keys could not be read: "+err.Error(), "the core must answer GET /v1/keys")
+		return
+	}
+	for _, kid := range pinned {
+		if served[kid] != nil {
+			add(levelOK, name, "the core serves the trusted key "+kid+" (it did not say which key it signs with)", "")
 			return
 		}
 	}
-	add(levelFail, name, "the core serves no trusted key: every change is refused", fix)
+	msg := "the core serves no trusted key: every change is refused"
+	if why := token.OnlyUnknownKinds(served, skipped); why != "" {
+		msg += "; " + why
+	}
+	add(levelFail, name, msg, fix)
 }
 
 func validCoreURL(s string) bool {

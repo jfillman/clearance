@@ -26,15 +26,15 @@ func verifier(t trust.Trust, want trust.Want, keys func(context.Context) (*clien
 		if err != nil {
 			return err
 		}
-		raw, err := json.Marshal(set)
+		raw, err := trust.ServedJSON(set)
 		if err != nil {
 			return err
 		}
-		served, err := token.ParseJWKS(raw)
+		served, skipped, err := token.ReadJWKS(raw)
 		if err != nil {
 			return err
 		}
 		_, err = t.Verify(ctx, env, t.Keys(served), now(), want)
-		return err
+		return token.NoUsableKey(err, served, skipped)
 	}
 }

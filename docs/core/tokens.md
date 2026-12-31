@@ -22,7 +22,7 @@ A person's write may be refused when the sign-in behind it is too old. The core 
 verified, so it holds from every surface (the CLI, a portal, a Slack action) and cannot be skipped by a client.
 
 - **The sign-in time** is the token's `auth_time` when the IdP sends it (the moment the person authenticated), else its
-  `iat`, the moment the token was made, unless you [refuse that](#sign-in-time-not-sent). Both are
+  `iat`, the moment the token was made, if you [accept that](#sign-in-time-not-sent). Both are
   verified by the authenticator. A token with neither integer, or one dated in the future beyond the 30 s leeway, is not
   fresh.
 - **The limits**, per action class, each a Go duration from `1m` to `24h`, **unset by default: no requirement** (a
@@ -41,7 +41,7 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
   (`clearance login --fresh`)" and exit 4; the person signs in again and repeats the action. A provider that still has a session may
   put the old `auth_time` in the new token of a plain `clearance login`; [`--fresh`](../cli/commands.md#login-fresh) asks it for a new
   sign-in, and needs one redirect address registered at the provider. Only Keycloak was tried. With a provider that sends no
-  `auth_time`, such as Dex, `--fresh` fails: run plain `clearance login` and repeat the action.
+  `auth_time`, such as Dex, `--fresh` fails. With [`accept`](#sign-in-time-not-sent), run plain `clearance login` and repeat the action.
 - **Delegates.** A delegate (a portal's backend) names the person; it holds the person's session, not their ID token, so it
   cannot prove their `auth_time`. By default (`CLEARANCE_FRESH_AUTH_DELEGATES=exempt`) a delegate-named write is **not**
   checked: the limits apply to direct person tokens only, and nothing about the delegate path is weakened. With
@@ -60,16 +60,19 @@ what such a token is worth where a limit applies. Without a limit it does nothin
 | Value | A person's token without `auth_time` |
 |---|---|
 | `accept` | its `iat` is checked against the limit |
-| `refuse` | the action is refused, `DG-AUTH-NOT-FRESH`, with `"sign_in_time": "not-sent"` and no `age` in the body. Signing in again does not help, and the CLI and the web UI do not ask for it |
-| unset | as `accept`, and the core logs a warning for each write that passed this way. A later release refuses it |
+| `refuse`, or unset | the action is refused, `DG-AUTH-NOT-FRESH`, with `"sign_in_time": "not-sent"` and no `age` in the body. Signing in again does not help, and the CLI and the web UI do not ask for it |
 
-> **`refuse` can close break-glass too.** With a provider that sends no `auth_time`, nobody can then clear a change with their own token
+Before 0.82.0, unset was as `accept`. While a limit is set and such a token is refused, the core logs one warning at every start, with a
+link to [the check](#sign-in-time-check). It cannot know whether your provider sends `auth_time`, so the warning is there even when
+all is well. It never stops the start.
+
+> **This can close break-glass too.** With a provider that sends no `auth_time`, nobody can then clear a change with their own token
 > when a limit applies to it, and with `gate.freshAuthTier3Breakglass` set **nobody can open or close break-glass** that way. A window
 > that is open still ends at its time limit. A write through a delegate is not affected: it follows `CLEARANCE_FRESH_AUTH_DELEGATES`.
-> Set `refuse` only after [a real sign-in has shown `auth_time`](#sign-in-time-check). The way back is the setting: an operator sets
-> `accept`, and the core restarts.
+> When you set a limit, [check with a real sign-in that `auth_time` is there](#sign-in-time-check). The way back is the setting: an
+> operator sets `accept`, and the core restarts.
 
-**Which providers send it.** Keycloak was tried. The others are from their own documents or source, not tried:
+**Which providers send it.** Keycloak was tried, and Dex 2.45.1 (it sends none). The others are from their own documents or source, not tried:
 
 | Provider | `auth_time` in the ID token |
 |---|---|
@@ -80,17 +83,18 @@ what such a token is worth where a limit applies. Without a limit it does nothin
 | Auth0 | when the sign-in asks for a new one, as `clearance login --fresh` and the web UI do. For a plain `clearance login` its page does not say |
 | Google | only when the request asks for the claim, which Clearance does not do |
 
-### Check your provider before you set `refuse` {#sign-in-time-check}
+### Check whether your provider sends the sign-in time {#sign-in-time-check}
 
 The record of each write that a limit was checked for (`deploy.clear`, `breakglass.open`,
 `breakglass.close`) says in `sign_in_source` where the time came from: `auth_time`, `iat`, `delegate` (a delegate forwarded it) or
 `dev`.
 
 1. Sign in, and make one write that has a limit: clear a change, or open break-glass and close it again.
-2. Read `sign_in_source` in its record. It must say `auth_time`.
-3. Do it once for each way your people sign in: `clearance login` and the web UI can get different tokens.
+2. If it is refused with `"sign_in_time": "not-sent"`, the provider does not send `auth_time`. Make it send it, or set `accept`.
+3. If it passes, read `sign_in_source` in its record. `auth_time` is what you want. `iat` means that it passed only because of `accept`.
+4. Do it once for each way your people sign in: `clearance login` and the web UI can get different tokens.
 
-No warning in the log proves nothing: break-glass has its own limit, and perhaps nobody has used it since the upgrade.
+Do this before you need break-glass. It has its own limit, so a clear that passes without one proves nothing about it.
 
 ### Who a delegate may name (G8)
 
@@ -251,6 +255,19 @@ when a checker is given. `Claims.Covers(apiVersion, kind, namespace, name, rende
 this object listed with this rendered hash. The parsers are fuzzed (`FuzzVerifyEnvelope`, `FuzzVerifyJWT`,
 `FuzzParseJWKS`).
 
+**A key set may hold a kind of key that a verifier does not know**, and it skips that key (RFC 7517, section 5). The Go verifiers and
+the Python client decide it in the same way, from `kty`, `crv`, `alg` and `use` alone (`schemas/vectors/jwks-v1.json` tests both):
+
+| The entry | What the verifier does |
+| --- | --- |
+| `kty` `EC`, `crv` `P-256`, `alg` absent or `ES256`, `use` absent or `sig` | uses it, after its checks: the coordinates, the point on the curve, and a `kid` that is the key's thumbprint. One that fails refuses the whole set |
+| any other `kty`, `crv`, `alg` or `use` | skips it and reads nothing else of it: its `kid` counts for nothing |
+| no JSON object, or no `kty` that is text | refuses the whole set |
+
+When a set holds only keys it does not know, no token verifies, and the refusal names their `kty`. A key file with no usable key is an
+error, and a command or gate that skips a key of a file names its `kid` on stderr: of two pinned keys, only the other one counts then.
+Releases before 0.82.0 refuse a set with an unknown kind of key.
+
 ### The key
 
 **ECDSA P-256 (ES256), from a file.** Chosen over Ed25519 because every consumer and signer in the path takes it:
@@ -286,7 +303,8 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
   pins as a key file.
 - **From a running core, once, out of band**: `clearance keys thumbprint --url https://<core>` reads `GET /v1/keys`
   and prints the thumbprint of each key, recomputed from the key itself and not copied from `kid`. A `kid` that is not
-  its key's thumbprint is reported as a `MISMATCH` and the command exits 1. Do it from a place you already trust,
+  its key's thumbprint is reported as a `MISMATCH` and the command exits 1. A kind of key that the command does not know is
+  listed on stderr as `not checked: <kty>` and does not fail it, unless the core serves no key that it knows. Do it from a place you already trust,
   never from the gate's own path to the core. `--out` needs exactly one key.
 - **What the core says**: a successful `GET /readyz` (200) carries `tokenSigning: {enabled, keyId}`, `keyId` the
   thumbprint of the key this core process signs with, fixed at its start (the 503 answers do not carry it). A core with no

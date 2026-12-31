@@ -421,6 +421,9 @@ func FuzzParseJWKS(f *testing.F) {
 	b, _ := json.Marshal(token.JWKS{Keys: []token.JWK{j}})
 	f.Add(b)
 	f.Add([]byte(`{"keys":[{"kty":"EC","crv":"P-256","x":"","y":""}]}`))
+	for _, c := range newJWKSVectors(f).Cases {
+		f.Add([]byte(c.JWKS))
+	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		ks, err := token.ParseJWKS(raw)
 		if err != nil {

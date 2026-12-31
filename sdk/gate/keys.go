@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jfillman/clearance/internal/token"
+	"github.com/jfillman/clearance/internal/token/trust"
 )
 
 // Token and grant-feed verification against the core's keys (GET /v1/keys). The key set is cached for keyTTL; a
@@ -39,36 +41,37 @@ var (
 )
 
 type keyCache struct {
-	fetch func(context.Context) (token.KeySet, error)
+	fetch func(context.Context) (token.KeySet, []token.SkippedKey, error)
 	now   func() time.Time
 
 	mu      sync.Mutex
 	keys    token.KeySet
-	gen     uint64 // counts fetches, so concurrent misses refetch once
+	skipped []token.SkippedKey // the entries of keys' set that are of a kind this release does not know
+	gen     uint64             // counts fetches, so concurrent misses refetch once
 	fetched time.Time
 }
 
-// get is the key set to verify with and its generation. stale, when non-zero, is a generation that missed a key: it
+// get is the key set to verify with, the entries skipped in it, and its generation. stale, when non-zero, is a generation that missed a key: it
 // is refetched unless another caller already fetched past it.
-func (k *keyCache) get(ctx context.Context, stale uint64) (token.KeySet, uint64, error) {
+func (k *keyCache) get(ctx context.Context, stale uint64) (token.KeySet, []token.SkippedKey, uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	fresh := k.keys != nil && k.now().Sub(k.fetched) < keyTTL
 	if fresh && (stale == 0 || k.gen > stale) {
-		return k.keys, k.gen, nil
+		return k.keys, k.skipped, k.gen, nil
 	}
-	ks, err := k.fetch(ctx)
+	ks, skipped, err := k.fetch(ctx)
 	if err != nil {
-		return nil, 0, fmt.Errorf("gate: fetching the core's keys: %w", err)
+		return nil, nil, 0, fmt.Errorf("gate: fetching the core's keys: %w", err)
 	}
-	k.keys, k.fetched = ks, k.now()
+	k.keys, k.skipped, k.fetched = ks, skipped, k.now()
 	k.gen++
-	return ks, k.gen, nil
+	return ks, skipped, k.gen, nil
 }
 
 // withKeys runs verify with the cached keys, and once more with a refetched set when it fails with an unknown key id.
 func (k *keyCache) withKeys(ctx context.Context, verify func(token.KeySet) error) error {
-	ks, gen, err := k.get(ctx, 0)
+	ks, skipped, gen, err := k.get(ctx, 0)
 	if err != nil {
 		return err
 	}
@@ -76,23 +79,23 @@ func (k *keyCache) withKeys(ctx context.Context, verify func(token.KeySet) error
 	if !errors.Is(err, token.ErrUnknownKey) {
 		return err
 	}
-	if ks, _, err = k.get(ctx, gen); err != nil {
+	if ks, skipped, _, err = k.get(ctx, gen); err != nil {
 		return err
 	}
-	return verify(ks)
+	return token.NoUsableKey(verify(ks), ks, skipped)
 }
 
 // fetchKeys reads GET /v1/keys through the client and parses it with the core's own JWKS rules.
-func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, error) {
+func (r *Runner) fetchKeys(ctx context.Context) (token.KeySet, []token.SkippedKey, error) {
 	set, err := r.core.Keys(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	raw, err := json.Marshal(set)
+	raw, err := trust.ServedJSON(set)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return token.ParseJWKS(raw)
+	return token.ReadJWKS(raw)
 }
 
 // VerifyToken checks a clearance token, as the core served it for changeID, against the trusted keys and against
@@ -180,9 +183,10 @@ func (r *Runner) RequireToken() bool { return r.require }
 
 // LoadTrustedKeys reads Config.TrustedKeys from a file: PEM "PUBLIC KEY" blocks (as `clearance keys thumbprint --out`
 // writes one) or a JWKS (as GET /v1/keys serves one, taken out of band). Every key must be ECDSA P-256; a private
-// key, an empty file or one over 64 KiB is an error.
+// key, an empty file or one over 64 KiB is an error. An entry of a JWKS that is of a kind this release does not know is
+// skipped, and named on stderr; a file with no other key is an error.
 func LoadTrustedKeys(path string) ([]*ecdsa.PublicKey, error) {
-	keys, err := token.ReadPublicKeys(path)
+	keys, err := token.ReadPublicKeys(path, "trusted keys", os.Stderr)
 	if err != nil {
 		return nil, fmt.Errorf("gate: trusted keys: %w", err)
 	}

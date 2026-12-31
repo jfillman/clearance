@@ -476,6 +476,7 @@ type fakeFeeds struct {
 	seq     int64
 	clock   *clock
 	down    bool
+	keys    func(string) string // set: changes the JSON of the entries of GET /v1/keys
 	claims  []token.Claims
 	// raw overrides the body (a tampered or odd feed).
 	raw []byte
@@ -503,7 +504,15 @@ func (f *fakeFeeds) Keys(context.Context) ([]byte, error) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return json.Marshal(token.JWKS{Keys: []token.JWK{j}})
+	raw, err := json.Marshal(j)
+	if err != nil {
+		return nil, err
+	}
+	entries := string(raw)
+	if f.keys != nil {
+		entries = f.keys(entries)
+	}
+	return []byte(`{"keys":[` + entries + `]}`), nil
 }
 
 // publish signs the feed of the current claims at the next seq.
