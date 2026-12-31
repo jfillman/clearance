@@ -344,9 +344,9 @@ d = json.load(sys.stdin)
 print("cleared: change %s is %s (tier %s), record %s" % (d.get("id"), d.get("state"), d.get("tier"), d.get("audit_seq")))'
 fi
 
-# No agent runs here, so no grant is reported, and each of the two wait Jobs of a held change ends only 2 minutes after it
-# sees that the change is cleared (docs/gate/second-wait-job.md). One runs after the other.
-step "it syncs (about 4 minutes: nothing here reports a grant, and two wait Jobs give it 2 minutes each)"
+# No agent runs here, so no grant is reported, and the wait Jobs of a held change end only some time after the change is
+# cleared (docs/gate/second-wait-job.md): with 0.81.0 after 2 minutes each, one after the other.
+step "it syncs (2 to 4 minutes: nothing here reports a grant, and the wait Jobs give it time to come)"
 wait_for 420 "the Application to sync" synced
 echo "Application $app: $(k -n "$ns_argo" get app "$app" -o jsonpath='sync={.status.sync.status} health={.status.health.status}')"
 k -n "$app_ns" get deploy,svc
