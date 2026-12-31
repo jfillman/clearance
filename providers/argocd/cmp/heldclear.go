@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // A running sync follows its hooks by the render: if Argo CD renders again after the clear and before the wait Job has ended, and the

@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/tfplan"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // lineWriter calls fn for each line written to it.

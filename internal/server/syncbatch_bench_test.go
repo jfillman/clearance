@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/syncrecv"
 )
 
 // growBench seals n more records of a gateway's session, about 1 KiB each, with the members most records carry, so that

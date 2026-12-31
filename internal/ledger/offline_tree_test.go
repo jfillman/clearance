@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 // Every entry of every tree size up to 70 has a proof that verifies, also from a tree that holds more entries.

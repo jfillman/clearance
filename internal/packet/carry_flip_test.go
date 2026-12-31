@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 const carrySc = "aws-flip"

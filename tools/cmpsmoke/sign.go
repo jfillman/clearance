@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // signing is the -sign part of the double: a core that signs clearance tokens, and what somebody who answers in its place can do.

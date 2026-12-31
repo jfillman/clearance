@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Argo CD applies the render it kept from the hold: the tree and the hashes are on the objects, and no change id.

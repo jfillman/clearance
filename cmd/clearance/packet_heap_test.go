@@ -13,10 +13,10 @@ import (
 	f_log "github.com/transparency-dev/formats/log"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // The limits are about a third over what was first measured (2026-12-24): 47.2 MiB for 100,000 records, and 488 bytes a

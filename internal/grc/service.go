@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Service is the push loop. It reads the changes of the window from clearance-api, builds the complete evidence

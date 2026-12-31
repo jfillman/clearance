@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
-	awsscope "github.com/jfillman/clearance/internal/providers/observe-aws/scope"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/collector"
+	awsscope "clearancehq.dev/clearance/internal/providers/observe-aws/scope"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 const awsProviders = `[{"name": "observe-aws", "version": "0.1.0", "principals": ["observed-system/observe-aws"],

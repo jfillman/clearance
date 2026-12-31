@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 // Why a readback failed (ReadbackReport.Failed): a closed list. An error's own text is never sent: it can hold what

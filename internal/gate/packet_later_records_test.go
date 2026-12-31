@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // step registers, applies and reports a minute apart, so that each record has a time of its own.

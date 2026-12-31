@@ -19,8 +19,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // startGateCore runs `clearance core --memory` with both example packs loaded (signed with a throwaway key), the

@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Core is the Clearance core as the agent uses it: its own records, and the break-glass windows open now.

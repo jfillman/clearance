@@ -18,7 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // lastAppliedMigration is the name of the migration that adds clearance_last_applied. The store uses the table only when

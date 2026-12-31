@@ -22,12 +22,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/httpjson"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/tfplan"
 )
 
 // Limits.

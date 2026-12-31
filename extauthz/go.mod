@@ -1,4 +1,4 @@
-module github.com/jfillman/clearance/extauthz
+module clearancehq.dev/clearance/extauthz
 
 go 1.26.0
 

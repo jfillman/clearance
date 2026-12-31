@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The token vectors (SDK-20): schemas/vectors/token-v1.json, a clearance token of each kind, the keys that verify

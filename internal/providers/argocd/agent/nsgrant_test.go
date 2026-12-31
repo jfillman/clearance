@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // withNS is c with the Namespace ns, which the change renders at hash.

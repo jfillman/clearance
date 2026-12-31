@@ -49,7 +49,7 @@ func TestAPIGolden(t *testing.T) {
 	}
 }
 
-const modulePath = "github.com/jfillman/clearance"
+const modulePath = "clearancehq.dev/clearance"
 
 func apiSurface(t *testing.T) []byte {
 	t.Helper()

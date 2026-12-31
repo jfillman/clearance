@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // GW-8: the foreign request is its own model, a mirror of the core's decide.ForeignRequest (the same walk as

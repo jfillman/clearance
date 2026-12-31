@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // signingCore clears every registration and signs its token, as a core with a signing key does. A test changes one thing.

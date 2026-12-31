@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // setAt sets the member at a dotted path of a decoded JSON object.

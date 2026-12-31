@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // Whether the rule that the people behind a change cannot clear it (rolesBehind) could compare an approver's name with

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // testLedgerKeySupersede: an emergency rotation over a pending one (A-35) is the one place a not_after that is set changes,

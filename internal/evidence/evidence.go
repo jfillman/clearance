@@ -14,12 +14,12 @@
 package evidence
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"math"
 	"regexp"
 	"sort"
@@ -27,7 +27,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // Genesis is the prev_hash of record 0.

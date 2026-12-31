@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // again registers body once more and returns the answer the verifier gets.

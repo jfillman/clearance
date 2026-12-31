@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/recordretry/retrytest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/recordretry/retrytest"
 )
 
 // SC-5, SC-9: the core answers the collector's observation 429 twice (over its records rate) or 503 with Retry-After

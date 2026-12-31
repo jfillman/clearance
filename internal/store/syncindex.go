@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // The index of a mirrored stream (SC-10, docs/sync.md): one narrow row per mirrored record, derived from the record and

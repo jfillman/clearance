@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // sinceTime reads --since: an RFC 3339 time or date, or a span back from now (30m, 24h, 7d).

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // verifyLongPacket writes the packet of a generated chain of n records, all in the window and all under the checkpoint.

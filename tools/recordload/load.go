@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // providerName is the load's registered provider: the source label of its records.

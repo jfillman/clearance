@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
-	"github.com/jfillman/clearance/internal/kinds/packs"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds/packs"
 )
 
 const helmKind = "com.example.helm-release"

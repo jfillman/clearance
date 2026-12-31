@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jfillman/clearance/internal/api"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/api"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 func main() {

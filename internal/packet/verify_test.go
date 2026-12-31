@@ -23,13 +23,13 @@ import (
 	"github.com/transparency-dev/merkle/rfc6962"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // The offline verifier (C-4) against real packets: the lab-shaped 30-day window of the packet tests, a real witnessed
@@ -698,7 +698,7 @@ func TestVerifyBinaryRunsWithNoNetwork(t *testing.T) {
 	}
 	lp := buildLabPacket(t, true)
 	bin := filepath.Join(t.TempDir(), "clearance-verify")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/jfillman/clearance/cmd/clearance-verify").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", bin, "clearancehq.dev/clearance/cmd/clearance-verify").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	files := t.TempDir()

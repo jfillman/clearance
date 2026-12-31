@@ -27,7 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 func main() {

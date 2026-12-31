@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // ErrWatchGone is a watch whose resourceVersion the API server no longer holds (410).

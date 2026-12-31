@@ -22,10 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/hcprun"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 const token = "4QEuyyxug1f2rw.atlasv1.test-only-not-a-real-token"

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // nsCase is one case of the table that the admission policy's test reads too (test_admission.py, run_namespace).

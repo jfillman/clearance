@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 func healthy() (TrailState, RecorderState, []RuleState) {

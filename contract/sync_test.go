@@ -11,9 +11,9 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/contract"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/contract"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 const syncURL = "urn:clearance:schema:sync:v1"

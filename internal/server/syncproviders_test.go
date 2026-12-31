@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // A provider is an appender when its routes list sync.entries and its kinds list audit.event: either alone would do nothing

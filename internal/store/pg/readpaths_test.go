@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/pkg/syncverify"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/pkg/syncverify"
 )
 
 // The conformance suite (TestConformance) reads through the Store, which reads through its Reader, and through a

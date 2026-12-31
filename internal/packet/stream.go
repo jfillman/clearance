@@ -7,10 +7,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/syncstream"
 )
 
 // A packet of a mirrored stream (docs/packet.md), and the notice a packet of the chain that accepted streams carries

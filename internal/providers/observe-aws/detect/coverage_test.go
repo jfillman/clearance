@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // rtFunc lets a test stand in for the network: the code under test dials https://sts.<region>.amazonaws.com and the

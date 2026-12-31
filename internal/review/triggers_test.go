@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/review"
 )
 
 const (

@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 // srcGroups: dev and lead are in the owner group, sec is in the outside group, lead2 is in both.

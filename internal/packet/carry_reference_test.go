@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // heldChain is a chain held whole, for the tests that need to know every record.

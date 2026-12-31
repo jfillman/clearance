@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/storetest"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/storetest"
 )
 
 // CF-45: a stored change that is cleared counts as ever cleared even when its flag was never set (on Postgres, a change

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 const evalBody = `{"subject":{"type":"principal","id":"user:alice","properties":{"kind":"user","tier_ceiling":2}},

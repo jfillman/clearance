@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // The scopes of a random chain. The last is never used by a record.

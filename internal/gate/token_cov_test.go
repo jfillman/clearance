@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func clearedWithToken(t *testing.T) (*fixture, token.KeySet, *gate.Change, store.Token) {

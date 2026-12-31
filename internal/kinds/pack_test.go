@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
 )
 
 func trustKey(t *testing.T, k kindstest.Key) *kinds.Trust {

@@ -19,7 +19,7 @@ import (
 
 const (
 	vendoredDir  = "../globv1"
-	vendoredPath = "github.com/jfillman/clearance/internal/argosrc/globv1"
+	vendoredPath = "clearancehq.dev/clearance/internal/argosrc/globv1"
 	upstreamPath = "github.com/gobwas/glob"
 )
 

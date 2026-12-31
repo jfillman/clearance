@@ -1,13 +1,13 @@
 package agent_test
 
 import (
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func (c *fakeCore) lastGranted() []string {

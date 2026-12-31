@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // deployRequests is what GitHub asked about one run and environment so far, and the changes that keep the entries.

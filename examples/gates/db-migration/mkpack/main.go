@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 const kindName = "com.example.db-migration"

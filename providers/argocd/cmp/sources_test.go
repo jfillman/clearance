@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // genericRun answers git and helm for the generic mode the way the real tools would for gate-api's sources: the

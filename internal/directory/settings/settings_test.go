@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/directory/backstage"
+	"clearancehq.dev/clearance/internal/directory/backstage"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

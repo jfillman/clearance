@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // CF-39: an object whose newest write is by a field manager on Config.IgnoreManagers is not an exception; by any other

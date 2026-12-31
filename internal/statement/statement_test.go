@@ -9,8 +9,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // packetJSON is a small, hand-written packet.json with every field a statement reads, and values that must never reach one.

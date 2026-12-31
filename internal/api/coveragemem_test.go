@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 func covMemWorld(scopes, obs, health, assess, stateBytes int) world {

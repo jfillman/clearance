@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // writePacketFile is a verifier's view of a directory that holds one file.

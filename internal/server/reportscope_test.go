@@ -18,18 +18,18 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/api"
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/personcli"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/api"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/personcli"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 // Which reports about a change count (reportscope.go). In protectionFixture agent-prod has an entry for hangar-prod, agent-dev one

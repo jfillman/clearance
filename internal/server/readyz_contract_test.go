@@ -8,8 +8,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // held is the body of a core that waits for its witnesses after a start.

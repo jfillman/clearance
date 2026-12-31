@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Authenticator verifies a bearer token. Any error is a refusal.

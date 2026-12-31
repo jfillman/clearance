@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/compat"
 )
 
 // The shipped list and the shipped table obey N-6e: this is the CI gate a release's migrations pass.

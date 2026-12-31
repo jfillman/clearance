@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
 )
 
 // loadCaseFiles writes a case's bundles and sources to files: the bundle files in order, and the source files by name.

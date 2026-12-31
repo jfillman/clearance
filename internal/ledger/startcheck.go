@@ -18,7 +18,7 @@ import (
 	f_log "github.com/transparency-dev/formats/log"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The comparison at start. A database restored to an older copy is consistent with itself, so nothing in it says that records

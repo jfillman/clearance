@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 func TestTheForeignSkippedRulesAreRealRulesWithNames(t *testing.T) {

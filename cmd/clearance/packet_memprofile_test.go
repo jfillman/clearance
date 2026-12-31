@@ -33,10 +33,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 // goldGenerated is n records shaped like a working chain, all in the window: observations with their assessments, health,

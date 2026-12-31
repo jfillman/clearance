@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 // metrics is one scrape: the value of each series, by its name and labels as written.

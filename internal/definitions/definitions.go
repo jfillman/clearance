@@ -11,14 +11,14 @@
 package definitions
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"slices"
 	"sort"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // RunIdentityNamespace is where a workload agent's service account lives (definitions.RUN_IDENTITY_NAMESPACE): the

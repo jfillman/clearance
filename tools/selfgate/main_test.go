@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 	"go.yaml.in/yaml/v3"
 )
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/behaviour"
+	"clearancehq.dev/clearance/internal/behaviour"
 )
 
 // The behaviour report (AR-1) over records the core itself wrote: foreign decisions, and a change held for people.

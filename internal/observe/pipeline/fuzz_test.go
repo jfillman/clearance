@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // FuzzProcess: whatever a collector hands over, Process answers or refuses and never panics.

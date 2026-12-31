@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 var dbW = evidence.Writer{Provider: evidence.Provider{Name: "db-gate", Version: "1.0.0"}, Verified: evidence.ProviderVerified}

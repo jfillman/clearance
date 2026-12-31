@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // A refusal that carries a rule names its page: {"error", "rule", "hint", "docs"} (DOC-8, D-4 a).

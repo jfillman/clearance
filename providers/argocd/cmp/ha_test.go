@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // Repo-server high availability (W-34 F9; docs/install-argocd-plugin.md, "More than one repo-server"). Every cache the

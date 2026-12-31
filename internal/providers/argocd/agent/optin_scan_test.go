@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // CF-44: with the opt-in on, a namespace an Application opts into is watched for out-of-band writes from the opt-in, not

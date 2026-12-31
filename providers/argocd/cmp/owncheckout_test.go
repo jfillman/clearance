@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // An Application switched to the plugin in sources mode whose own gitops repository is private (I-83): the sidecar

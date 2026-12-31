@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 // syncBuffer is a buffer the serving goroutine and the test may both touch.

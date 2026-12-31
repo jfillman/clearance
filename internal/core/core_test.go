@@ -2,13 +2,13 @@ package core
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/correlation"
+	"clearancehq.dev/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/tlsutil/tlstest"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/correlation"
-	"github.com/jfillman/clearance/internal/tlsutil"
-	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"io"
 	"log/slog"
 	"maps"

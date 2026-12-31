@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/schemas"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 

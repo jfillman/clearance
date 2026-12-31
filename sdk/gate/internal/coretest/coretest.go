@@ -81,7 +81,7 @@ func binary(t *testing.T) string {
 			name += ".exe"
 		}
 		p := filepath.Join(binDir, name)
-		if out, err := exec.Command("go", "build", "-o", p, "github.com/jfillman/clearance/cmd/clearance").CombinedOutput(); err != nil {
+		if out, err := exec.Command("go", "build", "-o", p, "clearancehq.dev/clearance/cmd/clearance").CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("building the clearance binary: %v\n%s", err, out)
 			return
 		}

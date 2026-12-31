@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 const pastWords = "its clearance has ended and another version runs there; push a new commit and have it cleared"

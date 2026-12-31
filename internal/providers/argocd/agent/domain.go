@@ -8,8 +8,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // The product-domain migration (N-7, docs/product-domain.md): the agent's side of moving the gate from the legacy API

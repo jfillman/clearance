@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Minted is the configuration of the minted key source: the log key is made and kept by the core (EnsureKey), so

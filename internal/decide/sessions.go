@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // maxDepth is session.MAX_DEPTH.

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // The outage actions a gate declares (Info.Outage), as the core's policy names them.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/applypath"
 )
 
 type doctorRules struct{ rules map[string][]applypath.Rule }

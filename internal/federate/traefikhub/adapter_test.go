@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/federate/traefikhub"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/federate/traefikhub"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 func open(t *testing.T, name string) *os.File {

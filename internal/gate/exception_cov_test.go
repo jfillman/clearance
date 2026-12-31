@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func TestExceptionReportKindsAndHelpers(t *testing.T) {

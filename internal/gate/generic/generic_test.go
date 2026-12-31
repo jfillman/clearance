@@ -11,8 +11,8 @@ import (
 
 	gocel "cel.dev/cel-go/cel"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 const commit = "0123456789abcdef0123456789abcdef01234567"

@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 func init() {

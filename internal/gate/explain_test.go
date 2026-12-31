@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 func treeDesc(items ...map[string]any) map[string]any {

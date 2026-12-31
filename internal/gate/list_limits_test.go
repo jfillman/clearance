@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 func numbered(n int, format string) []string {

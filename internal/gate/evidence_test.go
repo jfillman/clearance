@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // holdKnob is an EvidenceGate a test turns on and off.

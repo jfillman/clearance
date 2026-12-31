@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // FuzzChangeRequest: any JSON body is parsed or refused (BadChange), never a panic; a parsed one classifies

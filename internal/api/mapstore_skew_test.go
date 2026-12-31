@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // A runtime decision's ts is its caller's context.now, which may be ahead of the core's clock: one written at 11:57 with

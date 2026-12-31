@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // -- the signed grant feed (C-10) -----------------------------------------------------------------------------------

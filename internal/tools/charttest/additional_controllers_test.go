@@ -8,8 +8,8 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/providers/argocd/crd"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/providers/argocd/crd"
 )
 
 // CF-46: argocd.additionalApplicationControllers. Every entry is matched by clearance-argocd-limits; one with

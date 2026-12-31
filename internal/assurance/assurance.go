@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/sampling"
 )
 
 // Client reaches a core's packet routes.

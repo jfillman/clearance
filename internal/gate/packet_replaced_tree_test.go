@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // packetSubject builds the packet of the hours around T0, writes it to a new directory and returns that and the digest

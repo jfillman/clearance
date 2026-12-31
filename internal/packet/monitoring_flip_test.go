@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 // The live gate: StopLogging succeeded and the core flipped the account blind; the collector's routine health record a

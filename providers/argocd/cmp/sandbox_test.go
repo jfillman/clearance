@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // fakeBin puts executables that print their environment first on PATH.

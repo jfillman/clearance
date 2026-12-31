@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Fulcio's certificate extensions: the OIDC issuer, v1 (raw string) and v2 (DER UTF8String).

@@ -11,17 +11,17 @@
 package gate
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"regexp"
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Limits and patterns (gate.py constants).

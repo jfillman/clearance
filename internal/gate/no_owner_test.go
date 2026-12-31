@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // settableOwners is a directory whose owner for an app can be set during a test.

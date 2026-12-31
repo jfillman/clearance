@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Readback is a deploy.readback's object (evidence revision 17): whether the gate's readback ran, when it read the

@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // modelSource is where a From the core filled came from: the registration record it was read from.

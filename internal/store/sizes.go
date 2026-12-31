@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // How much evidence each sender writes (CF-49). It is measured and nothing is refused: a record over a threshold is

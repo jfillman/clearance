@@ -24,10 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/statusurl"
-	"github.com/jfillman/clearance/internal/tlsutil"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/statusurl"
+	"clearancehq.dev/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // Exit codes.

@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/federate/traefikhub"
+	"clearancehq.dev/clearance/internal/federate/traefikhub"
 )
 
 // FuzzIngest: no Hub log or access log line makes the adapter panic, and every record it builds is one the core

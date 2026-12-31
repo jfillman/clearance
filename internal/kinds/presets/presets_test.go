@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 func load(t *testing.T, path string) any {

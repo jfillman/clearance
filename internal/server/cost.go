@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The flight recorder's fields (AP-C1, AP-C2; A-4): what a run's records say about the model it ran on, the

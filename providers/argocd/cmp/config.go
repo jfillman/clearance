@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/statusurl"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/statusurl"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // Config is everything one `generate` run knows: what Argo CD says (ARGOCD_APP_*), the Application's plugin

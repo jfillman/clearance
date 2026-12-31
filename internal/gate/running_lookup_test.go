@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // clearance issue 808: Argo CD registers each commit of the main branch without a pull request. A commit that leaves the

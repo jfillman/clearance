@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // The approval record is in the CSV and the PDF beside the person and who signed them in, and an approval without one says nothing.

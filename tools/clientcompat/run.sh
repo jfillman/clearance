@@ -65,7 +65,9 @@ for tag in $tags; do
   "$dir/venv/bin/pip" install --quiet --disable-pip-version-check --no-index --no-deps "$dir/$wheel"
   "$dir/venv/bin/python" "$here/python_client.py" "$dir/cases.json" || fail=1
   # The driver is this checkout's; the client it is built with is the release's.
-  cp "$here/goclient/main.go" "$dir/src/clientcompat/main.go"
+  # The release's Go module can have another path than this checkout's: the driver imports the release's.
+  module=$(sed -n 's/^module //p' "$dir/src/go.mod")
+  sed "s|\"[^\"]*/clearance/client\"|\"$module/client\"|" "$here/goclient/main.go" > "$dir/src/clientcompat/main.go"
   (cd "$dir/src" && go run ./clientcompat "$dir/cases.json") || fail=1
 done
 [ "$tried" -eq 0 ] || [ "$compared" -gt 0 ] ||

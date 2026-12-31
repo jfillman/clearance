@@ -1,15 +1,15 @@
 package api
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Roles, as api.py names them.

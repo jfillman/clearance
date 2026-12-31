@@ -8,10 +8,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 const agentLimits = `{"tier_ceiling":"T2","ttl_minutes":30,"tool_calls":10,"github_calls":10,"open_prs":1,"model_tokens":10,

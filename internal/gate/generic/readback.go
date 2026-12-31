@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 // Readback and drift (SDK-11, experimental; docs/cli-gate.md "Readback and drift"): after an apply the gate reads the

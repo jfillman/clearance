@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // TypeRule is one category of Terraform resource types the baseline makes tier 3, by fnmatch glob.

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Only a cleared change takes a provider's outcome (and so an attestation); for any other state the evidence is kept

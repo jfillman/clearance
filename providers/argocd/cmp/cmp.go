@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 // Core is the part of the Clearance client the plugin uses.

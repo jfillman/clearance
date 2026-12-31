@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 // The fold and the comparison (SDK-11). Keys and digests are short stand-ins: the engine compares strings.

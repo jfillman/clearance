@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/tlsutil"
 )
 
 // Config is the server's settings (env CLEARANCE_WEB_*; the flags of `clearance web` override).

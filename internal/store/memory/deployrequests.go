@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // requestKey is clearance_deployment_requests' primary key.

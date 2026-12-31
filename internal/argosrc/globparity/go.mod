@@ -1,4 +1,4 @@
-module github.com/jfillman/clearance/internal/argosrc/globparity
+module clearancehq.dev/clearance/internal/argosrc/globparity
 
 go 1.26.0
 

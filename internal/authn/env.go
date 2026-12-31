@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/tlsutil"
-	"github.com/jfillman/clearance/pkg/issuerkeys"
+	"clearancehq.dev/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/pkg/issuerkeys"
 )
 
 // EnvVars are the variables FromEnv reads (autopilot serve.py's config_from_env and build_auth). An empty value is

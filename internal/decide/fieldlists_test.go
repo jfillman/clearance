@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
 )
 
 type sent map[string]any

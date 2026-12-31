@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest"
 )
 
 // readyzOf runs a memory core with cfg and returns /readyz's attestation block.

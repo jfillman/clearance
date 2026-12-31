@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/iam/types"
 
-	"github.com/jfillman/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/applypath"
 )
 
 type fakeIAM struct {

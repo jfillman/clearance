@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // ToolsDirEnv names a directory that holds the `helm` and `kustomize` of the Argo CD beside the plugin, so the plugin

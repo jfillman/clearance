@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // adoptEnv is the environment of an Application in the adoption form: adopt and sources, and none of the agent's values.

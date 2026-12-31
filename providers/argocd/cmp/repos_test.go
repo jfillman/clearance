@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 const allowedAirframe = "https://github.com/jfillman/airframe.git"

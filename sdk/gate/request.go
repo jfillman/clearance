@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/jfillman/clearance/client"
-	gatecore "github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/client"
+	gatecore "clearancehq.dev/clearance/internal/gate"
 )
 
 // ErrKindNotRegistrable was the error for a description of a kind other than the two built-in ones, before the core

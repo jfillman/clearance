@@ -133,12 +133,12 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: tools/fuzz-all.sh 10s
         env:
-          FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
+          FUZZ_EXCLUDE: '^clearancehq\.dev/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - if: github.event_name == 'pull_request'
         run: tools/fuzz-changed.sh "origin/$BASE_REF" 10s
         env:
           BASE_REF: ${{ github.base_ref }}
-          FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
+          FUZZ_EXCLUDE: '^clearancehq\.dev/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
   # The plugin's image smoke test, upgrade test, fuzzing, soak and HA checks are .github/workflows/cmp.yaml, which the
   # release workflow also calls before it builds an image.
@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! git diff --quiet HEAD^1 -- otelexport; then
-            if ! git diff --exit-code HEAD^1 -- go.mod go.sum; then
+            if ! git diff --exit-code -I'^module ' HEAD^1 -- go.mod go.sum; then # the module's own name is no requirement
               echo "this pull request changes otelexport/ and the core's go.mod or go.sum" >&2; exit 1
             fi
           fi

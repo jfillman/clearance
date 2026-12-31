@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 func init() {

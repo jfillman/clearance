@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/release"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/release"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 func TestNotesAndTagCheckAgainstTheRepo(t *testing.T) {

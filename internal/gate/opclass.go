@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/opclass"
+	"clearancehq.dev/clearance/internal/opclass"
 )
 
 // The operational class (I-1) says what a change does to the thing it changes, apart from the tier. The tier is the

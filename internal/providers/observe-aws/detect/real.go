@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Terraform runs the terraform binary: plan -detailed-exitcode -lock=false (it must not hold the state lock a

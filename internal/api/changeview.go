@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 // redactChangeJSON is a stored change row as it is shown. A row stored before the core redacted objects[].values may

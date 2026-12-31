@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Main is `clearance verify` and the clearance-verify binary: args are the arguments after the command name. It

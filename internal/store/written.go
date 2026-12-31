@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // The labels clearance_records_written_total uses beside the recorded names.

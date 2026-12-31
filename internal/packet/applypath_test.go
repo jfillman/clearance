@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // SDK-10: the packet prints each change's apply path as its records carry it (claimed or failed for now, A-129 b) with the path,

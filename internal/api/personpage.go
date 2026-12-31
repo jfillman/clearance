@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 // A page of evidence for a person. The walk (evidenceSQL) reads the chain backwards and asks of each record whether the

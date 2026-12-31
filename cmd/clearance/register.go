@@ -21,10 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Exit codes of register.py.

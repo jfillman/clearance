@@ -17,7 +17,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // codeRx is a whole string literal that is a code: one of gate.CodePrefixes (DG-, DF-, PK-, CMP-: the same list the

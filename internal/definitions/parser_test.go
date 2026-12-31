@@ -1,14 +1,14 @@
 package definitions_test
 
 import (
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"os"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/profile"
 )
 
 // parseDef is the definition parser these tests use: deftest's stand-in, then (TestMain runs the package twice)

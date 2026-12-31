@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 // DefaultMetricsLabelLimit is how many distinct values the kind and the actor label of clearance_observe_exceptions_total

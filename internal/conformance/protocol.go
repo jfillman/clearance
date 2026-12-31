@@ -29,7 +29,7 @@ import (
 	"net/url"
 	"regexp"
 
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 // SuiteVersion names this assertion set. It changes when what an existing provider must do to pass changes (an

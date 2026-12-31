@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // The packet carries each approval's own_change_check as its record has it, and the PDF has a line for an approval whose

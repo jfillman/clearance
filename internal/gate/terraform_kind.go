@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // SDK-6: the Terraform tier table is the embedded kind terraform-plan's rules (internal/kinds/builtin/

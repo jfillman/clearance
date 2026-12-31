@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The seven checks of a verification statement (P-3), in order. The hosted page prints exactly these.

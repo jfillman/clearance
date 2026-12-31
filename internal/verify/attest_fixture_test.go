@@ -20,8 +20,8 @@ import (
 
 	"github.com/transparency-dev/merkle/rfc6962"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // A throwaway Sigstore: a CA that issues Fulcio-shaped leaf certificates, a Rekor key that signs entry timestamps, and bundles built

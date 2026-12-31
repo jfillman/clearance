@@ -23,9 +23,9 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 
-	kcel "github.com/jfillman/clearance/internal/kinds/cel"
-	"github.com/jfillman/clearance/internal/kinds/presets"
-	"github.com/jfillman/clearance/schemas"
+	kcel "clearancehq.dev/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/kinds/presets"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // APIVersion is the configuration's apiVersion.

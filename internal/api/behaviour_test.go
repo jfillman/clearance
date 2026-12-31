@@ -57,7 +57,7 @@ func TestBehaviourRouteIsReadOnly(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if dep == "github.com/jfillman/clearance/internal/server" || dep == "github.com/jfillman/clearance/internal/core" {
+		if dep == "clearancehq.dev/clearance/internal/server" || dep == "clearancehq.dev/clearance/internal/core" {
 			t.Errorf("clearance-api depends on %s", dep)
 		}
 	}

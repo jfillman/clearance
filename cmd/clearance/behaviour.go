@@ -9,10 +9,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/jfillman/clearance/internal/behaviour"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/behaviour"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 func init() {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/syncrecv"
 )
 
 // A receiver refuses to start when no one could use it (no appender and no admin), and with the dev authenticator; with an

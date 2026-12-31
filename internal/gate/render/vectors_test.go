@@ -17,8 +17,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/schemas"
 )
 
 var update = flag.Bool("update", false, "rewrite the tree/1 and plan/1 vectors in schemas/vectors")

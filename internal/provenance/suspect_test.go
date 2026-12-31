@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // A store in chain-suspect (FS-5) is the core refusing everything, so the route answers 503, never a 4xx or a bare 500.

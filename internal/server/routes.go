@@ -5,16 +5,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/githubapp"
-	"github.com/jfillman/clearance/internal/hcprun"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/review"
-	"github.com/jfillman/clearance/internal/sampling"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // How a route authenticates its caller.

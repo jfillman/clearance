@@ -16,8 +16,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // StatementType is the in-toto Statement v1 _type.

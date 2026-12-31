@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // fakeCore speaks the core's wait route: GET /v1/clearances/{id} and GET /v1/clearances/{id}/wait?state=&timeout=.

@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/receiver"
 )
 
 // Source names a managed-cluster audit source (it is also the health record's source.name).

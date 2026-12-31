@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/statement"
 )
 
 func input(mod func(map[string]any)) statement.Input {

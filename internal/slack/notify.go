@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Notifier keeps Slack's view of the gate's changes: one message (a thread root) per change per destination, a DM to

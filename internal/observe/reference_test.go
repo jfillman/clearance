@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // This file is Build as it was before the accumulator (SC-14): it holds every record and reads them at the end. It is

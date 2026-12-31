@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/internal/syncsend"
 )
 
 // The sender is off unless CLEARANCE_SYNC_SEND is true: a core with it off builds none, reports none in /readyz and sends

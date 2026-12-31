@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // The cases of providers/argocd/crd/test_admission.py (the admission policy against a real kube-apiserver, Deny mode),

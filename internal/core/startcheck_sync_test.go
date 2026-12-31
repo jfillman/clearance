@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/syncsend"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // startReceiver is a receiver of one stream that takes every batch, and answers 503 while it is busy.

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // The sign-in is the OIDC authorization code flow with PKCE (S256) as a confidential client. The verification of

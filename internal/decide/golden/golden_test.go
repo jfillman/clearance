@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 const corpusPath = "../../../testdata/golden/corpus.jsonl"

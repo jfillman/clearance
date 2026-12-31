@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // GW-6, GW-9: a session reader sees its own records of the tasks its own verified caller opened, children included, and

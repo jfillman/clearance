@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // A-4 (AP-C2): counts by=cost sums the model-call outcomes' usage and the run.finish records' runs and seconds,

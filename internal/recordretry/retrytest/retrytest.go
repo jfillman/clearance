@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // Core is the fake. Refuse is how many posts are answered Status (429, or 503 for a busy core) first; Take, when set,

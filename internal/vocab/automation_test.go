@@ -3,7 +3,7 @@ package vocab_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 func TestWildMatchIsLiteralExceptStar(t *testing.T) {

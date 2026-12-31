@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 func clears(t *testing.T, s *gate.Service) string {

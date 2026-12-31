@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jfillman/clearance/internal/behaviour"
+	"clearancehq.dev/clearance/internal/behaviour"
 )
 
 // behaviourDays is the period when since is not given.

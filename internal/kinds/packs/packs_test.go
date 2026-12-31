@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
-	"github.com/jfillman/clearance/internal/kinds/packs"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds/packs"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

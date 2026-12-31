@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
 )
 
 // setPackEnv sets every variable the command reads for packs, so none comes from the shell that runs the test.

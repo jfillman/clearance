@@ -1,8 +1,8 @@
 package verify
 
 import (
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // facts is what the checks after recordsCheck need of the records besides their seqs and hashes. It takes each record

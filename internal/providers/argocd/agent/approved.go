@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Argo CD keeps a held render (24 hours by default) and applies it when the wait ends, so the objects of an approved change often carry

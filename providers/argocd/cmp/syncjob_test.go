@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 func heldRender(t *testing.T, change func(*env)) []map[string]any {

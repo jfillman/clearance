@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // client is github_app's _call: GitHub's REST API with a deadline on every call. Redirects are followed only on

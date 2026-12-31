@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // The command line of the offline verifier: which flags are refused, which trust inputs are read, and the exit code

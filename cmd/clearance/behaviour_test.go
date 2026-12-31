@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/behaviour"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/behaviour"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 func TestBehaviourReport(t *testing.T) {

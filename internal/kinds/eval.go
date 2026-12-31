@@ -10,8 +10,8 @@ import (
 
 	gocel "cel.dev/cel-go/cel"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // ErrBuiltin is Evaluate's answer for a kind that says builtin (manifest-tree): its tiers are the core's Go

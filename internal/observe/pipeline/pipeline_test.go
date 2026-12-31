@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden reports from the corpus")

@@ -25,9 +25,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 const (
@@ -206,7 +206,7 @@ func (h *harness) setUp(ctx context.Context, rep *report) error {
 	}
 	h.onClose(func() { h.coreLog.Close(); h.witnessLog.Close() })
 
-	root, err := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Dir}}", "github.com/jfillman/clearance").Output()
+	root, err := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Dir}}", "clearancehq.dev/clearance").Output()
 	if err != nil {
 		return fmt.Errorf("run it from a checkout of the repository: %w", err)
 	}

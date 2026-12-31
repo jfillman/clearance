@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // OS-3: record-only mode. A tier-2 change renders, no wait Job is in the output, and the core was asked to record it

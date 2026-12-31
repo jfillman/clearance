@@ -22,10 +22,10 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/describe"
-	kcel "github.com/jfillman/clearance/internal/kinds/cel"
-	"github.com/jfillman/clearance/internal/kinds/presets"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/describe"
+	kcel "clearancehq.dev/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/kinds/presets"
 )
 
 // MaxOutput bounds the describe step's output.

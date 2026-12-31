@@ -20,10 +20,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/providers/argocd/grantexpiry"
-	"github.com/jfillman/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/argocd/grantexpiry"
+	"clearancehq.dev/clearance/internal/tlsutil"
 )
 
 var version = "dev"

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // N-7: with a product domain the webhook reads the stamp under either prefix (an object stamped only under the domain

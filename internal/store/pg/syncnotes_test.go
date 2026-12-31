@@ -7,8 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // rows513 matches the actual row count in an EXPLAIN line (PostgreSQL 18 prints two decimals).

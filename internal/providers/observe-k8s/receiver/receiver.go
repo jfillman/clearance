@@ -27,7 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/queue"
 )
 
 // Annotations the receiver puts on an event it changed, under the legacy prefix: with a product domain the step decides

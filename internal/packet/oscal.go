@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // OSCALVersion is the OSCAL release the component definition is written against (the latest at the time of writing,

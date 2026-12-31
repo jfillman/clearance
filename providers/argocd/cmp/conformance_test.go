@@ -27,12 +27,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 const conformanceVersion = "0.0.0-conformance"

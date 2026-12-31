@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // The check docs/gate/people.md asks of every operator, through the core's API with a signed ID token: Dana proposes a

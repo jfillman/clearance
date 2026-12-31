@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"regexp"
 
-	"github.com/jfillman/clearance/internal/applypath"
+	"clearancehq.dev/clearance/internal/applypath"
 )
 
 // ownerRepoRx is a GitHub repository, owner/name.

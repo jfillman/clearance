@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // SC-11: a real receiver's own packet names the streams it accepted, with their counts and heads; a packet of a stream

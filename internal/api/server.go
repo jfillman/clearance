@@ -18,10 +18,10 @@
 package api
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -29,10 +29,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/httpjson"
 )
 
 // Limits (api.py).

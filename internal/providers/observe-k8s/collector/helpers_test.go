@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/queue"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 const cluster = "prod-1"

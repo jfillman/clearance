@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The tests' cores answer with a change and no token. answered makes it the registration's answer: what the test left out

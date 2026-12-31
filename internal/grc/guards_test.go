@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/grc"
-	"github.com/jfillman/clearance/internal/grc/grctest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/grc"
+	"clearancehq.dev/clearance/internal/grc/grctest"
 )
 
 // clearedThen is a change that was cleared ago ago and has since moved to state (superseded, exception) at now-since.

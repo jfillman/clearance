@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The policy-engine verdict a deployment decision records (C-8, docs/gate.md "The policy in the record").

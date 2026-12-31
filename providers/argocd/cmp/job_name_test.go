@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // Two gated Applications deploying into one namespace each get their own wait Job: with one fixed name the hook's

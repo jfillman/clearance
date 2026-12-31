@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/token/trust"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/token/trust"
 )
 
 // A render shortly after a hold ended carries both wait Jobs and the ConfigMap, from the core's answer and from each store; no store holds them.
