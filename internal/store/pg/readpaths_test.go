@@ -80,6 +80,12 @@ func seedEverything(t *testing.T, s *Store) {
 		if err := tx.PutDeploymentRequest(bg, store.DeploymentRequest{Repo: "o/r", RunID: 5, Environment: "prod", DeploymentID: 7, Head: "h9", ChangeID: "c1", At: readT0}); err != nil {
 			return err
 		}
+		if err := tx.PutGrantUse(bg, store.GrantUse{ChangeID: "c1", Cluster: "k1", Env: "prod", App: "app", Horizon: readT0, Waited: time.Minute, ReportedAt: &readT0}); err != nil {
+			return err
+		}
+		if err := tx.PutGrantAnswers(bg, "k1", true); err != nil {
+			return err
+		}
 		if err := tx.PutTreePeople(bg, store.TreePeople{Key: "t|1", Target: "t", UpdatedAt: readT0, HasSource: true, Record: json.RawMessage(`{"proposers":["user:a"]}`)}); err != nil {
 			return err
 		}
@@ -188,6 +194,11 @@ func snapshot(t *testing.T, r store.Reader) map[string]string {
 	call("LapsedRunning", func() (any, error) { return r.LapsedRunning(bg, 10) })
 	call("CommitChanges", func() (any, error) { return r.CommitChanges(bg, "o/r", "h9") })
 	call("DeploymentRequests", func() (any, error) { return r.DeploymentRequests(bg, "o/r", 5, "prod") })
+	call("GrantUse", func() (any, error) { return r.GrantUse(bg, "c1") })
+	call("GrantUseNone", func() (any, error) { return r.GrantUse(bg, "nope") })
+	call("GrantUsesOpen", func() (any, error) { return r.GrantUsesOpen(bg, "k1") })
+	call("GrantUsesOf", func() (any, error) { return r.GrantUsesOf(bg, "k1", "prod", "app") })
+	call("GrantAnswers", func() (any, error) { return r.GrantAnswers(bg, "k1") })
 	call("Definitions", func() (any, error) { return r.Definitions(bg) })
 	call("Targets", func() (any, error) { return r.Targets(bg) })
 	call("Protections", func() (any, error) { return r.Protections(bg) })
@@ -259,7 +270,7 @@ func TestEveryReadAgreesAcrossStoreTransactionAndReader(t *testing.T) {
 	}
 	// Not vacuous: what was seeded is found (no error, a non-empty answer), what was not is ErrNotFound.
 	for _, name := range []string{"Receipts", "EventRecord", "LatestHealth", "LatestConfig", "HasCoreStatement", "Change", "ChangesForPR", "ChangesForHead",
-		"ChangesCleared", "ChangesHolding", "ChangesApplied", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "LastApplied", "LapsedRunning", "CommitChanges", "DeploymentRequests", "Definitions", "Targets", "Protections", "Token",
+		"ChangesCleared", "ChangesHolding", "ChangesApplied", "ChangesUndelivered", "TreePeople", "TreePeopleForTarget", "LastApplied", "LapsedRunning", "CommitChanges", "DeploymentRequests", "GrantUse", "GrantUsesOpen", "GrantUsesOf", "GrantAnswers", "Definitions", "Targets", "Protections", "Token",
 		"TokensDue", "SigningKeys", "LiveTokens", "Feed", "FeedClusters", "Attestation", "Packet", "Breakglass", "BreakglassOpen", "LedgerKeys",
 		"SyncStream", "SyncHashes", "SyncRecords", "SyncCheckpoints", "LatestSyncCheckpoint", "SyncNotesCheckpoint", "SyncNotesAttestation", "SyncAttestations"} {
 		got := viaStore[name]

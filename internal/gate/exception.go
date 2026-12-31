@@ -386,6 +386,19 @@ func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer
 		case ev["tool"] == KindDegraded && ev["decision"] == "allow" && c.State == StateHolding:
 			w.move(c, StateDegraded, "", nil)
 			c.Ended = &Ended{Seq: seq, Tool: KindDegraded}
+		case ev["tool"] == KindException && c.State == StateSuperseded && ev["exception"].(map[string]any)["kind"] != KindAttemptedRefused:
+			// The change stays superseded. A token that waits for the agent's answer ends; that of a version that runs stays,
+			// so that its grant does not end under it.
+			u, err := grantUse(ctx, tx, c.ID)
+			if err != nil {
+				w.err = err
+				return err
+			}
+			if u != nil && !u.InUse {
+				kind, _ := ev["exception"].(map[string]any)["kind"].(string)
+				w.revoke(c, "exception: "+kind, map[string]any{"exception": seq, "kind": kind})
+			}
+			return nil
 		default:
 			return nil
 		}

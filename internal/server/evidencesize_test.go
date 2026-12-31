@@ -32,7 +32,6 @@ var noSignInRoutes = map[string]bool{"GET /v1/packets/{id}": true, "GET /v1/pack
 var notSizedHere = map[string]string{
 	"POST /v1/clearance-policy/explain": "it answers a question",
 	"POST /v1/definitions/review":       "it answers a question",
-	"PUT /v1/grant-reports/{cluster}":   "the report is kept in memory",
 	"POST /v1/ledger/keys/rotate":       "it needs a ledger: internal/core tests it",
 	"POST /v1/github/webhook":           "its worker writes after the request: internal/githubapp tests it",
 	"POST " + hcprun.Path:               "its worker writes after the request: internal/hcprun tests it",
