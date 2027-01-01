@@ -1627,7 +1627,7 @@ The `D-values-...` rows are setting names that changed before 1.0. They differ f
   A new name set to its default counts as not set, so then the old one wins: remove the old name.
 - The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
 
-[The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-by-release.md#setting-names) has the whole list.
+[The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-0-79.md#setting-names) has the whole list.
 
 ---
 
@@ -1875,9 +1875,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.80.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.79.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-79.md (depth 3)
+
+What the Clearance release 0.79.0 changes for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-79.md
 
 ---
 
