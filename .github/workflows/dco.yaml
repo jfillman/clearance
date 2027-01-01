@@ -12,6 +12,11 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  # A new push to a pull request stops the run of the one before. Every other run has a group of its own and is never stopped.
+  # The name is written out: in a called workflow, github.workflow is the caller's, and its parts would stop each other.
+  group: dco-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   dco:
     runs-on: ubuntu-latest

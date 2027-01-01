@@ -26,6 +26,11 @@ env:
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
   # benchstat, pinned (go install verifies the module against the checksum database).
   BENCHSTAT_VERSION: v0.0.0-20261117185222-4febdb082b2c
+concurrency:
+  # A new push to a pull request stops the run of the one before. Every other run has a group of its own and is never stopped.
+  # The name is written out: in a called workflow, github.workflow is the caller's, and its parts would stop each other.
+  group: cmp-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   # The built clearance-cmp image, run the way Argo CD runs the plugin (tools/cmp-smoke.sh; docs/gate.md, "The smoke
   # test of the built image"): cwd is the checkout, Argo CD's environment, uid 999, a read-only root, a tmpfs /tmp, a
