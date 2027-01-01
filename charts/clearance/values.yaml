@@ -279,7 +279,7 @@ ledger:
   #       Role and RoleBinding (create and get on secrets) for the core, and no key mount. Needs etcd encryption at rest.
   #       Refused with existingSecret and retiredKeys: the key table is the one source of truth.
   # ledger.key is a map; it is left unset here (null) on purpose: Helm refuses to replace a default map with the old
-  # string form, and the string form (ledger.key: <item>) has to stay accepted until the
+  # string form, and the string form (ledger.key: <item>, D-ledger-values) has to stay accepted until the
   # next major version of the chart, and at least until the date in docs/deprecations.md.
   # The keys and their defaults:
   #   key.source: file               file | minted
