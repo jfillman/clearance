@@ -46,7 +46,7 @@ var items = []Item{
 		Replacement:  "the per-Application name clearance-awaiting-approval-<suffix>, in use since v0.71.0",
 		DeprecatedIn: "v0.74.0",
 		DeprecatedOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
-		RemoveAfter:  time.Date(2027, 3, 16, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 3, 17, 0, 0, 0, 0, time.UTC),
 	},
 	{
 		// SEP-18 (D-1): read by the Argo CD agent and the grant-expiry webhook (one warning per process and the counter),
@@ -59,7 +59,7 @@ var items = []Item{
 		DeprecatedIn: "v0.76.0",
 		DeprecatedOn: time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC),
 		// The first minor release after v1.0.0 (D-1), and not before the policy's 90 days.
-		RemoveAfter: time.Date(2027, 3, 22, 0, 0, 0, 0, time.UTC),
+		RemoveAfter: time.Date(2027, 3, 24, 0, 0, 0, 0, time.UTC),
 	},
 	{
 		// Chart values, as D-backstage-values: the install notes list them; the binaries never see them. Removed with the
