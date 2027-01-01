@@ -127,7 +127,7 @@ func TestBinaryKnowsTheSecondJobByItsVariable(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	env := []string{"CLEARANCE_URL=" + srv.URL, "CLEARANCE_TOKEN_FILE=" + tokenFile(t), waitname.ChangeEnv + "=ch-1"}
-	for i, want := range []string{"at most 15s", "at most 2m0s"} {
+	for i, want := range []string{"at most 40s", "at most 2m0s"} {
 		cmd := exec.Command(waitBinary(t), "--change", "ch-1", "--termination-log", filepath.Join(t.TempDir(), "term"))
 		cmd.Env = env[:len(env)-i]
 		out, err := cmd.StdoutPipe()
