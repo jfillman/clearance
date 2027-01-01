@@ -431,23 +431,37 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		if err != nil {
 			return err
 		}
+		if existing != nil && req.Kind() == KindTerraformPlan && !s.ownChange(p, existing) {
+			// A verifier bound to an app may register a plan for any app, but not register again the one that another
+			// registrar holds for another app: what the plan is judged by (its owner group, paths, checks and policy) and the
+			// people behind it come from its own registrar. That holds for a decided plan too, whose answer can carry a token.
+			return gerr("DG-VERIFIER-APP", fmt.Sprintf("%s may not register change %s again: it is a plan for %s, and another app's verifier or an unbound one registered it", p.ID,
+				existing.ID, existing.App), fmt.Sprintf("Nothing was registered. Register the plan again from the pipeline of the app that registered it first, or from %s's own "+
+				"(CLEARANCE_VERIFIER_APP_BINDING=off turns this check off).", existing.App), 403)
+		}
 		if err := mismatch(existing, req); err != nil {
 			return err
 		}
+		if existing != nil && req.Kind() == KindTerraformPlan && !sameTarget(existing, req) {
+			// The plan is the change's, and the change keeps its target: it is judged for that one, so a registration for
+			// another neither takes the protection of its environment away nor names another owner group.
+			req.Protected, req.Owner = req.Protected || existing.Protected, existing.Owner
+		}
+		stands := existing != nil && (existing.State != StateHolding || existing.keepsItsTree(req))
 		if existing != nil {
 			// A re-registration adds its proposer and set to the change's, never removes (the change's snapshot of the tree's).
 			changed, err := s.applyPeople(w, existing, req, tree, p.ID, false)
 			if err != nil {
 				return err
 			}
-			if changed && existing.State != StateHolding {
+			if changed && stands {
 				w.put(existing)
 			}
 		}
 		if err := tree.save(ctx, tx, w.now); err != nil {
 			return err
 		}
-		if existing != nil && existing.State != StateHolding {
+		if stands {
 			out = existing
 			return w.linkCommit(req, existing)
 		}
@@ -626,10 +640,25 @@ func (c *Change) subjectKind() string {
 	return c.Subject.Kind
 }
 
-// mismatch refuses a registration the change stored under its id may not answer: the stored change must be of
-// the same kind (a definition release and a manifest tree of one commit and target have one id), app, environment, cluster and repository (except a Terraform plan's), and a decided one of the same bound tree (bare hex; a placeholder
-// on either side is not compared). Otherwise DG-CHANGE-MISMATCH (409), and the registration changes nothing. A holding
-// change of another tree is not refused: it takes the new request and its tree, and is classified again.
+// sameTarget says whether the change is stored for the request's app, environment and cluster.
+func sameTarget(c *Change, req ChangeRequest) bool {
+	return c.App == req.App && c.Env == req.Env && c.Cluster == req.Cluster
+}
+
+// keepsItsTree says whether a holding change stands as it is against req: the change has a rendered tree and the request a
+// placeholder, which is an empty or a failed render and describes nothing of that tree. The other way round, the change
+// takes the request's tree (takeTree).
+func (c *Change) keepsItsTree(req ChangeRequest) bool {
+	return req.treeKind() && Unbound(req.TreeDigest) && !Unbound(c.TreeDigest)
+}
+
+// mismatch refuses a registration the change stored under its id may not answer: the stored change must be of the same kind
+// (a definition release and a manifest tree of one commit and target have one id, and so have the releases of two agents: the
+// agent must be the same too), of the same app, environment, cluster and
+// repository (except a Terraform plan's), and a decided one of the same bound tree (bare hex; a placeholder on either side is
+// not compared). A Terraform plan must do the same as the stored one (samePlan). Otherwise DG-CHANGE-MISMATCH (409), and the
+// registration changes nothing. A holding change of another tree is not refused: it takes the new request and its tree, and is
+// classified again, unless that tree is a placeholder (keepsItsTree).
 func mismatch(existing *Change, req ChangeRequest) error {
 	if existing == nil {
 		return nil
@@ -638,9 +667,27 @@ func mismatch(existing *Change, req ChangeRequest) error {
 		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is a %s, not a %s as in this registration", existing.ID, kind, req.Kind()),
 			"Nothing was registered. Register the two kinds from different commits, or for different environments.", 409)
 	}
-	// A saved Terraform plan's id is per repository, workspace and plan, whoever registers it: the target is not compared.
-	if req.Kind() != KindTerraformPlan &&
-		(existing.App != req.App || existing.Env != req.Env || existing.Cluster != req.Cluster || existing.Repo != req.Repo) {
+	// The id does not name the agent. A stored release without a name (none is written so) is not compared.
+	if req.Kind() == KindDefinition && existing.Subject.Name != "" {
+		if name, _ := req.Definition["name"].(string); name != existing.Subject.Name {
+			return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s releases the agent %s, not %s as in this registration", existing.ID, existing.Subject.Name, name),
+				"Nothing was registered. Release each agent from a pull request of its own.", 409)
+		}
+	}
+	// A saved Terraform plan's id is per repository, workspace and plan, whoever registers it: the target is not compared,
+	// but a plan cleared only because its environment is not protected does not answer for one that is. What the plan does
+	// is compared: one plan file has one list of resources.
+	if req.Kind() == KindTerraformPlan {
+		if !samePlan(existing.Subject, req.Subject) {
+			return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s, registered by %s, is of the same plan with other resources, or with another targeted",
+				existing.ID, existing.RegisteredBy),
+				"Nothing was registered. Describe the plan as it was described first, or make a new plan.", 409)
+		}
+		if existing.State == StateCleared && !existing.Protected && req.Protected && !sameTarget(existing, req) {
+			return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s was cleared for %s/%s, which is not protected, and %s/%s is", existing.ID,
+				existing.App, existing.Env, req.App, req.Env), "Nothing was registered. Make a new plan and register it for its own environment.", 409)
+		}
+	} else if !sameTarget(existing, req) || existing.Repo != req.Repo {
 		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is of %s/%s on %s from %s, not of this registration", existing.ID,
 			existing.App, existing.Env, existing.Cluster, existing.Repo), "Nothing was registered.", 409)
 	}

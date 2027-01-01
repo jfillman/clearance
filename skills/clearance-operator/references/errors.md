@@ -84,8 +84,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 409 on registering a change
 - What it means: The change id already exists for something other than this registration.
-- The usual cause: The id belongs to a change of another kind (a definition release and a manifest tree of one commit have one id), of another app, environment, cluster or repository, or to a settled change for another tree.
-- The fix: Register the change under the id the deployment really has. Nothing was registered.
+- The usual cause: The id belongs to a change of another kind (a definition release and a manifest tree of one commit have one id), of another agent's release, of another app, environment, cluster or repository, to a settled change for another tree, or to the same Terraform plan described with other resources.
+- The fix: Register the change under the id the deployment really has. Release each agent from a pull request of its own. For a Terraform plan, describe it as it was described first or make a new plan. Nothing was registered.
 - Page: https://docs.clearancehq.dev/e/DG-CHANGE-MISMATCH/
 
 ### DG-CONSISTENCY
@@ -348,8 +348,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 403 on registering a change
 - What it means: A verifier registered a change for an app that is not its own.
-- The usual cause: A verifier running as app-<app>-cicd may register manifest-tree changes, definition releases and described changes for that app only.
-- The fix: Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off.
+- The usual cause: A verifier running as app-<app>-cicd may register manifest-tree changes, definition releases and described changes for that app only. It may register a Terraform plan for any app, but may not register again one for another app that no verifier of its own app registered.
+- The fix: Register from the app's own pipeline, or a plan from a pipeline of the app that registered it first. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off.
 - Page: https://docs.clearancehq.dev/e/DG-VERIFIER-APP/
 
 ### DG-VIA
