@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -122,11 +123,15 @@ func (st *state) helm(ctx context.Context, pos int, req Request, s Source, env E
 		return nil, nerr
 	}
 	out, err := st.o.Run(ctx, appPath, netEnv, "helm", args...)
+	notMoved := "" // why a packaged dependency is not in charts/, for the error of a chart that still misses one
 	if err != nil && isMissingDependency(err) {
 		// A dependency under file:// inside the source is packaged into charts/ without a repository index, so a chart
 		// that mixes it with vendored dependencies renders offline (--skip-refresh below has no index for the others).
 		if serr := st.stageLocalDependencies(ctx, root, appPath, netEnv); IsToolStart(serr) {
 			return nil, srcErrorf("%w", pos, serr)
+		} else if me := (*packageMoveError)(nil); errors.As(serr, &me) {
+			// Not the end: the dependency build below may still provide the dependency.
+			notMoved = "; " + strings.ReplaceAll(serr.Error(), "\n", "; ")
 		} else if serr != nil {
 			return nil, unsupported(pos, "a file:// chart dependency that does not match its constraint", serr.Error())
 		}
@@ -140,12 +145,15 @@ func (st *state) helm(ctx context.Context, pos int, req Request, s Source, env E
 			return nil, srcErrorf("%w", pos, berr)
 		} else if berr != nil {
 			return nil, unsupported(pos, "a chart dependency that cannot be built here",
-				"helm dependency build failed (the plugin holds no repository definitions or credentials, and no network): "+firstLine(berr.Error()))
+				"helm dependency build failed (the plugin holds no repository definitions or credentials, and no network): "+firstLine(berr.Error())+notMoved)
 		}
 		out, err = st.o.Run(ctx, appPath, netEnv, "helm", args...)
 	}
 	if err != nil {
-		return nil, srcErrorf("helm template: %w", pos, err)
+		if !isMissingDependency(err) {
+			notMoved = ""
+		}
+		return nil, srcErrorf("helm template: %w%s", pos, err, notMoved)
 	}
 	return out, nil
 }
@@ -357,7 +365,8 @@ func ReleaseIDFromValues(docs [][]byte) string {
 
 // stageLocalDependencies packages each `file://` dependency of the chart that lies inside the source into charts/,
 // unless charts/ already holds it. Best effort and offline: whatever it cannot do is left to the build that follows,
-// which refuses a remote dependency. An error is a version that does not match, or a helm that could not be started.
+// which refuses a remote dependency. An error is a version that does not match, a helm that could not be started, or,
+// after every dependency was tried, the packages that could not be moved into charts/ (packageMoveError).
 // (This reads Chart.yaml only to save work; it is not a security check, the network-off environment is.)
 func (st *state) stageLocalDependencies(ctx context.Context, root, chartDir string, env []string) error {
 	b, err := os.ReadFile(filepath.Join(chartDir, "Chart.yaml"))
@@ -378,6 +387,7 @@ func (st *state) stageLocalDependencies(ctx context.Context, root, chartDir stri
 	if err != nil {
 		return nil
 	}
+	var notMoved []error
 	for _, d := range c.Dependencies {
 		rest, ok := strings.CutPrefix(d.Repository, "file://")
 		if !ok || rest == "" || d.Name == "" || strings.ContainsAny(d.Name, "/\\") {
@@ -397,16 +407,69 @@ func (st *state) stageLocalDependencies(ctx context.Context, root, chartDir stri
 		if err := checkLocalVersion(real, d.Name, d.Version); err != nil {
 			return err
 		}
-		dest := filepath.Join(chartDir, "charts")
-		if os.MkdirAll(dest, 0o755) != nil {
-			continue
-		}
 		if CheckSymlinksIn(real, rootReal) != nil { // helm package follows links: never package a tree that reaches outside the source
 			continue
 		}
-		if _, err := st.o.Run(ctx, chartDir, env, "helm", "package", real, "--destination", dest); IsToolStart(err) {
+		if err := st.packageInto(ctx, rootReal, chartDir, real, env); err != nil {
+			if me := (*packageMoveError)(nil); !errors.As(err, &me) {
+				return err
+			}
+			notMoved = append(notMoved, err)
+		}
+	}
+	return errors.Join(notMoved...)
+}
+
+// packageMoveError is a packaged dependency that could not be moved into the chart's charts/.
+type packageMoveError struct {
+	Package string // the package's file name
+	Err     error
+}
+
+// Error gives the cause without the paths, which are the render's own temporary ones.
+func (e *packageMoveError) Error() string {
+	cause := e.Err
+	var le *os.LinkError
+	if errors.As(cause, &le) {
+		cause = le.Err
+	}
+	return fmt.Sprintf("the packaged dependency %s could not be moved into the chart's charts folder: %v", e.Package, cause)
+}
+func (e *packageMoveError) Unwrap() error { return e.Err }
+
+// packageInto packages the chart at src into chartDir's charts/. helm package writes through a link that has the
+// package's name, also one to a file that does not exist, so it writes into a new directory of the render's scratch and
+// the package is renamed into place: a rename replaces a link and does not follow it. charts/ may itself be a link, but
+// only to a directory inside the source. Best effort, as its caller: the only errors are a helm that could not be started
+// and a package that could not be moved (packageMoveError).
+func (st *state) packageInto(ctx context.Context, rootReal, chartDir, src string, env []string) error {
+	tmp, err := os.MkdirTemp(st.o.Work, "package-")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := st.o.Run(ctx, chartDir, env, "helm", "package", src, "--destination", tmp); err != nil {
+		if IsToolStart(err) {
 			return err
 		}
+		return nil
+	}
+	// helm names the package for the chart's own name and version, which need not be the dependency's.
+	made, err := os.ReadDir(tmp)
+	if err != nil || len(made) != 1 || !made[0].Type().IsRegular() {
+		return nil
+	}
+	charts := filepath.Join(chartDir, "charts")
+	if os.MkdirAll(charts, 0o755) != nil {
+		return nil
+	}
+	dest, err := filepath.EvalSymlinks(charts)
+	if err != nil || (dest != rootReal && !strings.HasPrefix(dest, rootReal+string(os.PathSeparator))) {
+		return nil
+	}
+	name := made[0].Name()
+	if err := os.Rename(filepath.Join(tmp, name), filepath.Join(dest, name)); err != nil {
+		return &packageMoveError{Package: name, Err: err}
 	}
 	return nil
 }
