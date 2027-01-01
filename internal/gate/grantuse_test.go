@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds/kindstest"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -134,6 +136,67 @@ func TestAnExpiredTokenOfAReplacedVersionIsNotIssuedAgain(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A was applied and then superseded, and its token expired because no refresh ran. B's outcome ends it with one record, as it does for
+// a live token, and the next refresh has nothing to end.
+func TestAnAppliedVersionWithAnExpiredTokenEndsWithARecord(t *testing.T) {
+	for _, expired := range []bool{true, false} {
+		t.Run(fmt.Sprintf("expired %t", expired), func(t *testing.T) {
+			f, ks := withTokens(t)
+			a := f.pushed(t, "1", imageBump)
+			f.syncedTree(t, a.ID, treeOf("1"), false)
+			b := f.pushed(t, "2", secret)
+			if expired {
+				f.clock.advance(20 * time.Minute)
+			}
+			if got := !f.token(t, a.ID).ExpiresAt.After(f.clock.now()); got != expired || !f.tokenLive(t, a.ID) {
+				t.Fatalf("setup: A's token is expired: %t", got)
+			}
+			f.clearedBy(t, b.ID, "root", "erin")
+			f.syncedTree(t, b.ID, treeOf("2"), false)
+			for _, when := range []string{"B is applied", "a later refresh"} {
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%s: %d revokes of A, want one", when, n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, when, b.ID)
+			}
+			if l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api"); err != nil || l.ChangeID != b.ID {
+				t.Fatalf("the target's last applied change: %+v %v", l, err)
+			}
+		})
+	}
+}
+
+// A change of another kind with the same cluster, environment and app replaces no tree: the version that runs, applied or in use by the
+// agent's answer, gets its expired token again.
+func TestAnAppliedChangeOfAnotherKindLeavesAnExpiredToken(t *testing.T) {
+	for _, known := range []string{"applied", "in use"} {
+		t.Run(known, func(t *testing.T) {
+			f, ks := withTokens(t)
+			f.says(t, map[string]bool{})
+			a := f.pushed(t, "1", imageBump)
+			if known == "applied" {
+				f.syncedTree(t, a.ID, treeOf("1"), false)
+			}
+			f.pushed(t, "2", secret)
+			if known == "in use" {
+				f.says(t, map[string]bool{a.ID: true})
+			}
+			f.clock.advance(20 * time.Minute)
+			n := *f.get(t, a.ID)
+			n.ID, n.State, n.PR, n.Outcome = "ch-00000000000000ab", "cleared", 99, nil
+			n.Subject, n.Description = nil, &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: treeOf("other")}}
+			f.seed(t, &n)
+			f.syncedTree(t, n.ID, treeOf("other"), false)
+			if got := f.get(t, n.ID).Outcome; got == nil || !got.Applied {
+				t.Fatalf("setup: the other kind's outcome: %+v", got)
+			}
+			f.refresh(t)
+			f.inFeed(t, ks, "another kind applied", a.ID)
+		})
 	}
 }
 

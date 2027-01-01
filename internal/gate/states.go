@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -123,8 +124,9 @@ func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 // stays: its sync can be the one that runs now, and by's outcome a late one. When the agent had said that it is in use, it is asked
 // again, since by can also be a version that people went back to. After the change's horizon that is what by's outcome means.
 //
-// A token that expired while no refresh ran is not among the live ones, and the next refresh would issue it again for a change
-// that has a row of the question (standingOf). So the target's rows are walked too.
+// A token that expired while no refresh ran is not among the live ones. The next refresh would issue it again for a change that has a
+// row of the question (standingOf), and would end that of the last applied change without a record. So the changes that the target's
+// rows name are walked too, when by is a manifest tree: the rows are about trees, and a change of another kind replaces none.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -134,19 +136,29 @@ func (w *writer) retireSuperseded(by *Change) {
 		w.err = err
 		return
 	}
-	uses, err := w.tx.GrantUsesOf(w.ctx, by.Cluster, by.Env, by.App)
-	if err != nil {
-		w.err = fmt.Errorf("gate: %w", err)
-		return
-	}
-	ids := make([]string, 0, len(live)+len(uses))
+	ids := make([]string, 0, len(live)+1)
 	for _, tk := range live {
 		ids = append(ids, tk.ChangeID)
 	}
-	for _, u := range uses {
-		if !slices.Contains(ids, u.ChangeID) {
+	if isTree(by) {
+		uses, err := w.tx.GrantUsesOf(w.ctx, by.Cluster, by.Env, by.App)
+		if err != nil {
+			w.err = fmt.Errorf("gate: %w", err)
+			return
+		}
+		for _, u := range uses {
 			ids = append(ids, u.ChangeID)
 		}
+		last, err := w.tx.LastApplied(w.ctx, by.Cluster, by.Env, by.App)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			w.err = fmt.Errorf("gate: %w", err)
+			return
+		}
+		if err == nil {
+			ids = append(ids, last.ChangeID)
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
 	}
 	for _, id := range ids {
 		if id == by.ID {
