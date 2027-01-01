@@ -137,6 +137,20 @@ func TestOlderClearancesAreCarriedAndAnotherApplicationsObjectsAreNot(t *testing
 	}
 }
 
+// The merged grant carries the versions that run before newer changes too.
+func TestAMergedGrantCarriesTheVersionsThatRunFirst(t *testing.T) {
+	w := newOptWorld(t)
+	opt2(w)
+	claims, runs := crowd(w.world)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
+	w.feeds.claims = claims
+	w.publishSync()
+	g, ok := w.merged("app-a")
+	if got := carriedIDs(g); !ok || len(got) != agent.MaxCarried || got[0] != runs[1].Subject || got[1] != runs[0].Subject || got[2] != claims[19].Subject {
+		t.Fatalf("carried: %v", got)
+	}
+}
+
 // -- two Applications, one object -----------------------------------------------------------------------------------
 
 func exceptions(w *optWorld) []string {

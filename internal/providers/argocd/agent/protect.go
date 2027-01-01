@@ -627,7 +627,7 @@ func (a *Agent) reconcileMerged(ctx context.Context, v *verified, want, have []G
 	for _, ns := range done {
 		delete(after, ns)
 	}
-	merged, problems := a.applyMerged(want, have, view, v.claims, after)
+	merged, problems := a.applyMerged(want, have, view, v.claims, after, v.live)
 	errs := append([]error(nil), envErrs...)
 	if err := a.reconcileAll(ctx, v.claims, merged, have); err != nil {
 		errs = append(errs, err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +360,93 @@ func TestCarriedIsPerNamespaceAndBounded(t *testing.T) {
 	}
 	if g := w.grant("elsewhere", ch3); len(g.Spec.Carried) != 0 {
 		t.Errorf("another namespace's trees are not carried: %+v", g.Spec.Carried)
+	}
+}
+
+// crowd is, for each of two Applications that share app-a, the version that runs (decided first) and ten newer changes, which is under
+// the core's limit of open questions of one application (gate.MaxOpenUses) and together more than one grant carries.
+func crowd(w *world) (claims []token.Claims, runs []token.Claims) {
+	for i := range 22 {
+		app := []string{"web", "api"}[i%2]
+		c := claim(w.feeds, fmt.Sprintf("ch-%016x", 0x100+i), "app-a", t0.Add(time.Duration(i-60)*time.Second), deploy(app, fmt.Sprintf("%064x", 0x100+i)))
+		c.Target.App, c.Subjects.TreeRoot = app, "sha256:"+fmt.Sprintf("%064x", 0x200+i)
+		if i < 2 {
+			runs = append(runs, c)
+		}
+		claims = append(claims, c)
+	}
+	return claims, runs
+}
+
+func carriedIDs(g agent.Grant) []string {
+	var out []string
+	for _, c := range g.Spec.Carried {
+		out = append(out, c.Change)
+	}
+	return out
+}
+
+// liveAs is the Deployment of c, live and rendered in c's tree.
+func liveAs(c token.Claims) agent.ObjectDetail {
+	return treeObj("apps/v1", "Deployment", c.Objects[0].Name, strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:"))
+}
+
+// The versions that run are carried before newer changes, for each Application of the namespace, and the limit holds. Nothing else
+// about the order changes: the rest are the newest.
+func TestTheVersionsThatRunAreCarriedFirst(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
+	w.passes(claims...)
+	want := []string{runs[1].Subject, runs[0].Subject}
+	for i := 20; len(want) < agent.MaxCarried; i-- { // 21 is the active one
+		want = append(want, claims[i].Subject)
+	}
+	g := w.active("app-a")
+	if got := carriedIDs(g); g.Name != claims[21].Subject || !slices.Equal(got, want) {
+		t.Fatalf("%s carries %v, want %v", g.Name, got, want)
+	}
+	// A version that lost its clearance is not carried, although its objects are live.
+	w.passes(claims[1:]...)
+	if got := carriedIDs(w.active("app-a")); slices.Contains(got, runs[0].Subject) || got[0] != runs[1].Subject || len(got) != agent.MaxCarried {
+		t.Errorf("after one of the running versions was revoked: %v", got)
+	}
+}
+
+// What a controller made can have a copy of an earlier version's stamp, and is no sign that the version runs.
+func TestATreeOfAnOwnedObjectIsNotCarriedFirst(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	o := liveAs(runs[0])
+	o.Owned = true
+	w.kube.objs["app-a"] = []agent.ObjectDetail{o}
+	w.passes(claims...)
+	if got := carriedIDs(w.active("app-a")); slices.Contains(got, runs[0].Subject) || got[0] != claims[20].Subject {
+		t.Errorf("carried: %v", got)
+	}
+}
+
+// The live objects are read only when the limit leaves something out. A kind that cannot be listed then takes nothing from what the
+// other kinds say, and the pass reports it after it wrote the grants.
+func TestTheLiveObjectsAreReadOnlyOverTheLimit(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+	w.kube.failKind = "configmaps"
+	w.passes(append(slices.Clone(runs[:1]), claims[22-agent.MaxCarried:]...)...) // 16 beside the active one: no error
+	if got := carriedIDs(w.active("app-a")); len(got) != agent.MaxCarried || got[len(got)-1] != runs[0].Subject {
+		t.Errorf("at the limit: %v", got)
+	}
+	w.feeds.claims = claims
+	w.feeds.publish()
+	if err := w.sync(); err == nil || !strings.Contains(err.Error(), "configmaps in app-a") {
+		t.Errorf("the pass does not say what it could not list: %v", err)
+	}
+	if got := carriedIDs(w.active("app-a")); len(got) != agent.MaxCarried || got[0] != runs[0].Subject {
+		t.Errorf("over the limit: %v", got)
 	}
 }
 

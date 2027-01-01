@@ -144,8 +144,10 @@ A carried entry lives only as long as its change's clearance:
   pass, **whether or not the feed can be read**, so a carried tree cannot outlive its clearance because the active
   grant is still valid. The admission policy has no clock; it never reads `expiresAt` (the
   [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built) does, on every write it sees).
-- The agent carries at most 16 changes (the newest by decision time); another namespace's trees are never carried. With one
-  grant per change, a running version can be left out when 16 newer changes are cleared for the same namespace. The merged
+- The agent carries at most 16 changes; another namespace's trees are never carried. When there are more, it reads the namespace's
+  live objects and carries the versions that their `<domain>/tree` stamps name first, for every Application there, and then the
+  newest by decision time. A stamp only changes the order: a tree without a live clearance is never carried. Up to 8 of the 16 can
+  be changes that are there only for their Namespace, so a running version can still be left out when more than 8 run. The merged
   grant puts each application's newest tree into its own objects, so there the limit applies only to older trees.
 
 What this admits, and what it does not: the running tree, a tree that was cleared and has not merged, and a tree
