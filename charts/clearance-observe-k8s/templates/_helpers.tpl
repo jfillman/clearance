@@ -103,7 +103,7 @@ saying which to write. It is this chart's own: it may differ from the agent char
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sa) }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" }}{{ end -}}
 {{- $sa -}}
 {{- end -}}
-{{- /* rules.argoControllerSubject is a deprecated alias, read until the next major chart version: when set it wins (NOTES.txt says so). */ -}}
+{{- /* rules.argoControllerSubject is a deprecated alias, not removed before the date in docs/deprecations.md: when set it wins (NOTES.txt says so). */ -}}
 {{- define "observe.argoSubject" -}}
 {{- if .Values.rules.argoControllerSubject -}}{{ .Values.rules.argoControllerSubject }}
 {{- else -}}{{ $p := splitList "/" (include "observe.argoSA" .) }}system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}{{- end -}}

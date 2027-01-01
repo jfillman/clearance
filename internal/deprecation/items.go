@@ -77,6 +77,14 @@ var items = []Item{
 		Replacement:  "argocd.applicationControllerServiceAccount",
 		DeprecatedIn: "v0.82.0",
 	},
+	{
+		// A field of the Go client, which is Stable. The client ignores it, so nothing logs or counts a use. Out of use
+		// since 0.64.0; dated as D-ledger-values.
+		ID:           "D-go-client-allow-unknown-fields",
+		What:         "the Go client's Options.AllowUnknownFields",
+		Replacement:  "nothing: unknown response fields are tolerated by default (Options.StrictResponses refuses them)",
+		DeprecatedIn: "v0.82.0",
+	},
 	chartValue("D-values-audience", "clearance", "audience", "auth.workload.audience"),
 	chartValue("D-values-signing", "clearance", "signing", "token.signingKey"),
 	chartValue("D-values-agents", "clearance", "agents", "agentDefinitions"),
