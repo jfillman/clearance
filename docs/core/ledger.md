@@ -202,6 +202,15 @@ still trusts the key that signed the last checkpoint.
   and has since written more than it lost starts, as before. The next checkpoint carries the proof, and the witness
   refuses it if the records differ.
 
+### How large the chain grows
+
+The records are in PostgreSQL, so plan that disk first: **about 3 kB for each record, indexes included.** In a compressed dump of the
+database it was about 180 bytes a record.
+
+This is one measurement, in a lab in January 2027: about 2.92 million records took 8.8 GB (1.4 GB of it indexes), and the dump of the
+whole database 535 MB. Your number can differ. Records of large changes are larger, and [two metrics](configuration.md#evidence-size)
+show the size of yours. Nothing deletes old records, so the chain only grows.
+
 ### The volume, and rebuilding it
 
 Tessera has no PostgreSQL driver, so the log's tiles are files on a volume. **The chain in PostgreSQL stays the source
