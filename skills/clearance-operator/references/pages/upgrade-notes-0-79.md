@@ -8,7 +8,7 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 # Upgrading: notes for 0.79.0
 
-Newer releases: [notes for each release](https://docs.clearancehq.dev/upgrade/notes-by-release.md). Older ones: [notes for 0.78.0](https://docs.clearancehq.dev/upgrade/notes-0-78.md).
+Newer releases: [notes for 0.80.0 to 0.81.0](https://docs.clearancehq.dev/upgrade/notes-0-80-to-0-81.md), then [notes for each release](https://docs.clearancehq.dev/upgrade/notes-by-release.md). Older ones: [notes for 0.78.0](https://docs.clearancehq.dev/upgrade/notes-0-78.md).
 
 ## 0.79.0: chart settings have new names {#setting-names}
 
