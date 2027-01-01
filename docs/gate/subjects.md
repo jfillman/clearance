@@ -142,9 +142,12 @@ returned to it, and the registration opens a new change that is classified again
 denial by a person included). No lookup under the old id is made.
 
 `POST /v1/clearances` answers a registration with the change stored under its id only when that change is of the
-same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
+same kind (a definition release and a manifest tree of one commit, app, environment and cluster have one id; the one
+registered first keeps it), of the same agent when it is a definition release (the id does not name the agent, so release each agent
+from a pull request of its own), of the same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
 when the change is decided (not holding), of the same bound tree digest (a placeholder digest on either side is not
-compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and nothing is registered or recorded. A holding change
+compared). A saved plan must also be described as doing the same
+([below](#hold-release-and-outcome-for-a-plan-g-tf-2-built)). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and nothing is registered or recorded. A holding change
 re-registered with another bound tree takes the new request and its tree (the digest, subject, paths and objects)
 and is classified again, so it is cleared, and later matched by tree, as the tree it names. An approval clears the
 tree it was given for: the approvals the change had are set aside (kept in its history with the reason, recorded as
@@ -152,6 +155,10 @@ tree it was given for: the approvals the change had are set aside (kept in its h
 set aside this way may approve the new tree. A holding change denied because the new request's `clearance.yaml`
 loosens the baseline takes the new tree too, so the denial describes the tree it denied and the same request again
 is answered with it.
+
+A registration that changes the decision on a holding change (its state, its tier or who must clear it) is recorded as a
+`deploy.request` of its own, whose principal is the verifier that sent it and whose result begins `registered again:`. One
+that changes none of them writes no record.
 
 ## The manifest-tree digest (Built)
 
@@ -195,6 +202,12 @@ is `CLEARANCE_GATE_UNBOUND_TREE` (chart `gate.unboundTree`):
 - `refuse`: `DG-UNBOUND` (400), nothing recorded. The plan is to make this the default one release later, once every
   registrar sends a real tree.
 
+**A placeholder does not change a held tree.** When a holding change has a rendered tree and is registered again with a
+placeholder, the core answers with the change as it stands, whatever the rest of the registration says: its tree, objects,
+owner, checks, tier and approvals stay, and it is neither cleared nor denied. Only the people that the registration names are
+added to [the people behind the change](people.md#the-people-behind-a-change-built). The other way round, a change that is held on a placeholder takes a
+rendered tree when it is registered with one, and is tiered again for that.
+
 `clearance register` itself refuses an `--after` that holds no manifests (exit 2) rather than send the empty tree.
 
 The manifest-tree digest is the `tree/1` root function of the [generic change description](../change-description.md)
@@ -211,7 +224,8 @@ A change's **subject** is what it binds to. Beside the Kubernetes object diff (k
 `treeDigest` and `objects`) and an agent definition's release (kind `definition`), a change can now be a saved
 Terraform plan. The verifier sends it as the request's `subject` (`schemas/change-request.schema.json`, the whole
 request's schema; `POST /v1/clearances` from a verifier, `CLEARANCE_VERIFIERS`, or from a GitHub Actions workflow's
-OIDC token, which registers for its own repository only, `DG-REPO`):
+OIDC token, which registers for its own repository only, `DG-REPO`). A release of an agent's definition lists no objects:
+a request with a `definition` and a non-empty `objects` is refused (400), as one with a plan is:
 
 ```json
 "subject": {
@@ -327,7 +341,14 @@ Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `requ
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
 16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the
 [change id](#the-change-id) of a manifest tree. The same saved plan registered again (a re-run, another job, the merge commit) is the same change:
-a holding one is re-evaluated with the new checks, a decided one returned as it stands, with one `deploy.request`.
+a holding one is re-evaluated with the new checks, a decided one returned as it stands, with one
+`deploy.request` unless the decision changes ([the change id](#the-change-id)). One plan does one thing, so each registration
+must list the same resources (in any order, with the same actions, fields and action reasons) and the same `targeted`. One that
+does not is refused `DG-CHANGE-MISMATCH` (409), which names the verifier that registered the plan first, and the stored change stays as it is: make a new plan. The
+change keeps the app, environment and cluster it was registered for first. A registration for others
+keeps the change's owner group, and is judged as protected when either of the two environments is. A plan that was cleared because its environment is not protected does not answer a
+registration for a protected one (`DG-CHANGE-MISMATCH` too). A [verifier bound to an app](people.md#the-people-behind-a-change-built)
+may register the plan again only when the plan is for its app or a verifier of its app registered it first (`DG-VERIFIER-APP`, 403).
 Another workspace, state key or plan is another change, so two workspaces planned at one commit no longer collide.
 Superseding is unchanged: a new head on the same pull request supersedes the heads still holding.
 

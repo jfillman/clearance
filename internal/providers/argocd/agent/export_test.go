@@ -71,3 +71,8 @@ func SetApprovedMax(n int) int { old := approvedMax; approvedMax = n; return old
 
 // SetLog gives a its log, for a test that reads it.
 func SetLog(a *Agent, l *slog.Logger) { a.log = l }
+
+// SetProtectsReads sets the limits of the reads that ask whether the core protects a change's environment.
+func SetProtectsReads(a *Agent, atOnce int, each, all time.Duration) {
+	a.reads = protectsReads{atOnce, each, all}
+}

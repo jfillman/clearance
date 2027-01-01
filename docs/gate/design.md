@@ -162,7 +162,7 @@ Evidence records, in the existing chain, `boundary: deployment`:
 
 | Tool | When | Carries |
 |---|---|---|
-| `deploy.request` | the check registers a change | app, env, repo, pr, commit, tree digest, objects, tier and why, provenance, requirement |
+| `deploy.request` | the check registers a change, or registers a holding one again and that changes its state, its tier or who must clear it | app, env, repo, pr, commit, tree digest, objects, tier and why, provenance, requirement |
 | `deploy.clear` | policy or a person clears | principal (policy or the person), via, which requirement it satisfies; `approvals` (each person's IdP `sub` and `iss`, `via`, `role`, `at`), `cleared_by`, and `token` (the clearance token's nonce) when it cleared the change (C-1) |
 | `deploy.revoke` | a cleared change's token is revoked: a new head supersedes it, a later change is applied, an exception names it, or its cluster's agent says that it is not in use | the revoked token's nonce and why, such as the head that superseded it (C-1) |
 | `deploy.attestation` | the core signed the change's attestation after an applied `deploy.outcome` (C-2) | `attestation` {digest (sha256 of the DSSE envelope), backend, outcome_seq, rekor_log_index, rekor_uuid, key_id}; [core.md](../core/tokens.md#change-attestations); one change's records, in order: `GET /v1/clearances/{id}/records`; the signed list and server-side verification: [clearance-api.md](../clearance-api/reference.md#change-history-and-attestations) |

@@ -567,7 +567,7 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 		}
 	}
 	if len(heldNS) == 0 {
-		return a.reconcileAll(ctx, v.claims, want, have)
+		return a.reconcileAll(ctx, v, want, have)
 	}
 	view, verr := a.optInView(ctx) // read only
 	unknown := map[string]bool{}
@@ -589,9 +589,9 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 			continue
 		}
 		if h.Name == MergedGrantName && verr == nil && !unknown[h.Namespace] {
-			h = a.liveHeld(h, h.Namespace, v.claims, view.classes)
+			h = a.liveHeld(h, h.Namespace, v.fit, view.classes)
 		}
 		out = append(out, h)
 	}
-	return a.reconcileAll(ctx, v.claims, out, have)
+	return a.reconcileAll(ctx, v, out, have)
 }

@@ -3,7 +3,6 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -458,15 +457,15 @@ func newer(w *world) token.Claims {
 	return c
 }
 
-// A running version whose only stamp is on a kind that cannot be listed, or in a namespace of which the agent cannot read the label,
-// stays carried: what the active grant listed before comes first. A version that lost its clearance does not stay.
+// A running version whose only stamp is on a kind that cannot be listed stays carried: what the active grant listed before comes first.
+// A version that lost its clearance does not stay. Without the list of the protected namespaces the grants only lose what
+// has left the feed (withdraw_test.go).
 func TestAFailedReadLeavesTheRunningVersionCarried(t *testing.T) {
 	for name, c := range map[string]struct {
 		fail func(k *fakeKube)
 		says string
 	}{
-		"its kind":                 {func(k *fakeKube) { k.failKind = "deployments" }, "deployments in app-a"},
-		"the protected namespaces": {func(k *fakeKube) { k.failProtected = errors.New("the API server is away") }, "listing the protected namespaces"},
+		"its kind": {func(k *fakeKube) { k.failKind = "deployments" }, "deployments in app-a"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -498,7 +497,7 @@ func TestAFailedReadLeavesTheRunningVersionCarried(t *testing.T) {
 			if got := failing(append(slices.Clone(claims[1:]), newer(w))...); slices.Contains(got, runs[0].Subject) {
 				t.Errorf("a version without a clearance is carried: %v", got)
 			}
-			w.kube.failKind, w.kube.failProtected = "", nil
+			w.kube.failKind = ""
 			w.passes(append(slices.Clone(claims), newer(w))...)
 			if got := carriedIDs(w.active("app-a")); got[0] != runs[0].Subject || got[1] != claims[21].Subject {
 				t.Errorf("after the read works again: %v", got)
@@ -521,8 +520,8 @@ func TestANamespaceThatIsNotProtectedIsNotRead(t *testing.T) {
 	}
 }
 
-// The protected namespaces are listed once in a pass, for all the namespaces over the limit, and not below it.
-func TestTheProtectedNamespacesAreListedOnceAndOnlyOverTheLimit(t *testing.T) {
+// The protected namespaces are listed once in a pass: the order of the carried trees uses the same list as the rest of the pass.
+func TestTheProtectedNamespacesAreListedOnceInAPass(t *testing.T) {
 	w := newWorld(t)
 	w.kube.protect("app-a", nil)
 	w.kube.protect("app-b", nil)
@@ -537,8 +536,8 @@ func TestTheProtectedNamespacesAreListedOnceAndOnlyOverTheLimit(t *testing.T) {
 		w.passes(claims...)
 		return w.kube.nsLists - before
 	}
-	if at, over := lists(claims[21-agent.MaxCarried:]...), lists(claims...); over != at+1 {
-		t.Errorf("%d lists at the limit and %d over it, want one more", at, over)
+	if at, over := lists(claims[21-agent.MaxCarried:]...), lists(claims...); at != 1 || over != 1 {
+		t.Errorf("%d lists at the limit and %d over it, want 1", at, over)
 	}
 }
 

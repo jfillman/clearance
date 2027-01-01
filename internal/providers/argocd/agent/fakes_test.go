@@ -486,6 +486,12 @@ type fakeFeeds struct {
 	raw []byte
 	// published: the claims of the feed as last signed: what the agent has verified and may grant from.
 	published []token.Claims
+	// unprotected: the changes to an environment that the core does not protect. clearance, when set, answers GET /v1/clearances/{id} in
+	// the place of that. reads counts the reads by change.
+	unprotected map[string]bool
+	clearance   func(ctx context.Context, id string) ([]byte, error)
+	mu          sync.Mutex // reads: the agent reads several at once
+	reads       map[string]int
 }
 
 func newFeeds(t *testing.T, c *clock) *fakeFeeds {
@@ -557,6 +563,19 @@ func (f *fakeFeeds) Feed(context.Context, string) ([]byte, error) {
 		return nil, errors.New("clearance-api unreachable")
 	}
 	return f.raw, nil
+}
+
+func (f *fakeFeeds) Clearance(ctx context.Context, id string) ([]byte, error) {
+	f.mu.Lock()
+	if f.reads == nil {
+		f.reads = map[string]int{}
+	}
+	f.reads[id]++
+	f.mu.Unlock()
+	if f.clearance != nil {
+		return f.clearance(ctx, id)
+	}
+	return fmt.Appendf(nil, `{"id":%q,"protected":%t}`, id, !f.unprotected[id]), nil
 }
 
 // claim is a cleared change's token claims: objects in ns, decided at decided.

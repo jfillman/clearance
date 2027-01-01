@@ -155,6 +155,23 @@
                 "type": "string",
                 "pattern": "^(sha256:)?[0-9a-f]{64}$"
               }
+            },
+            "if": {
+              "required": [
+                "definition"
+              ],
+              "properties": {
+                "definition": {
+                  "type": "object"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "objects": {
+                  "maxItems": 0
+                }
+              }
             }
           }
         }

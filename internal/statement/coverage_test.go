@@ -382,6 +382,43 @@ func TestSameDerivedNamesWhatDiffers(t *testing.T) {
 	}
 }
 
+// A statement made before a coverage state was added does not list it: that is no difference while no record has the
+// state, and one as soon as a record has it.
+func TestAStateTheStatementDoesNotListIsADifferenceOnlyWhenCounted(t *testing.T) {
+	in := input(nil)
+	in.RecordsJSONL = []byte(record(t, 1, false) + "\n")
+	d, err := statement.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := statement.Summarize(in.PacketJSON, in.RecordsJSONL, statement.ProfileInsurer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := slices.Clone(d.Summary.ByCoverage)
+	zero, counted := 0, 0
+	for i, c := range all {
+		d.Summary.ByCoverage = slices.Delete(slices.Clone(all), i, i+1)
+		var want []string
+		if c.Count == 0 {
+			zero++
+		} else {
+			counted++
+			want = []string{"counts by coverage state"}
+		}
+		if bad := statement.SameDerived(d, der); !slices.Equal(bad, want) {
+			t.Errorf("%s (%d) left out: %v, want %v", c.State, c.Count, bad, want)
+		}
+	}
+	if zero == 0 || counted == 0 {
+		t.Fatalf("the packet needs a state with and one without records: %v", all)
+	}
+	d.Summary.ByCoverage = append(slices.Clone(all), statement.Count{State: "not-a-state"})
+	if bad := statement.SameDerived(d, der); len(bad) != 1 {
+		t.Errorf("a state nobody knows: %v", bad)
+	}
+}
+
 func TestQuestionnaireJSONIsACopy(t *testing.T) {
 	a := statement.QuestionnaireJSON()
 	if len(a) == 0 {

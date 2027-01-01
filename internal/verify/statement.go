@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	f_note "github.com/transparency-dev/formats/note"
+	"golang.org/x/mod/sumdb/note"
+
 	"github.com/jfillman/clearance/internal/statement"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -469,20 +472,20 @@ func witnessChecks(c *ctx, base []Check, doc *statement.Document, so StatementOp
 	switch {
 	case len(so.IndependentWitnesses) > 0:
 		pol, _ := c.material(c.opts.WitnessPolicy, filePolicy)
-		if n, _ := count(trustedWitnessNames(so.IndependentWitnesses, pol)); n > 0 {
+		if n := len(signedBy(c.cp.raw, trustedWitnesses(so.IndependentWitnesses, pol))); n > 0 {
 			out = append(out, Check{Name: "a witness the issuer does not run", Status: Pass, Detail: fmt.Sprintf("%d countersignature(s) from a witness you know the issuer does not run", n)})
 		} else {
 			out = append(out, notWit)
 		}
 	case len(so.DeclaredIndependent) > 0:
-		if n, hit := count(so.DeclaredIndependent); n > 0 {
+		if n, hit := count(oneKeyNames(so.DeclaredIndependent, policyKeys(c))); n > 0 {
 			out = append(out, Check{Name: "a witness the issuer does not run", Status: PassDeclared,
 				Detail: "countersigned by " + strings.Join(hit, ", ") + ", a witness the ISSUER DECLARES independent of it. The countersignature was verified; the witness's independence is the issuer's declaration, not something verified here. Confirm it yourself with --independent-witness " + hit[0] + "=<the witness's key from the witness policy>"})
 		} else {
 			out = append(out, notWit)
 		}
 	default:
-		if n, _ := count(doc.Witness.Independent); n > 0 {
+		if n, _ := count(oneKeyNames(doc.Witness.Independent, policyKeys(c))); n > 0 {
 			out = append(out, Check{Name: "a witness the issuer does not run", Status: SelfVouched,
 				Detail: "a countersignature is from a witness the issuer declares independent of it; supply the independent witnesses you know (--independent-witness) to check that yourself"})
 		} else {
@@ -492,22 +495,51 @@ func witnessChecks(c *ctx, base []Check, doc *statement.Document, so StatementOp
 	return out
 }
 
-// trustedWitnessNames are the names a verifier's --independent-witness entries vouch for: name=<vkey>, where the witness policy
+// trustedWitnesses are the witnesses a verifier's --independent-witness entries vouch for: name=<vkey>, where the witness policy
 // lists that very key under that name. A bare name vouches for nothing: a name is only a label until it is tied to a key the
-// witness policy holds, and "I know this witness is independent" is a claim about a key.
-func trustedWitnessNames(entries []string, policy []byte) []string {
-	var out []string
+// witness policy holds, and "I know this witness is independent" is a claim about a key. So the caller checks the checkpoint
+// with these keys and no others: another key under the same name, in the policy or in the log key list, is not this witness.
+func trustedWitnesses(entries []string, policy []byte) []note.Verifier {
+	listed := policyWitnesses(policy)
+	var out []note.Verifier
 	for _, e := range entries {
 		name, key, keyed := strings.Cut(e, "=")
-		if !keyed || name == "" || key == "" {
+		if !keyed || name == "" || key == "" || !slices.Contains(listed[name], key) {
 			continue
 		}
-		for _, ln := range strings.Split(string(policy), "\n") {
-			f := strings.Fields(ln)
-			if len(f) >= 3 && f[0] == "witness" && f[2] == key && strings.SplitN(key, "+", 2)[0] == name {
-				out = append(out, name)
-				break
+		if v, err := f_note.NewVerifierForCosignatureV1(key); err == nil && v.Name() == name {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// policyWitnesses are the keys a witness policy lists, by the name in the key.
+func policyWitnesses(policy []byte) map[string][]string {
+	out := map[string][]string{}
+	for _, ln := range strings.Split(string(policy), "\n") {
+		if f := strings.Fields(ln); len(f) >= 3 && f[0] == "witness" {
+			name, _, _ := strings.Cut(f[2], "+")
+			if !slices.Contains(out[name], f[2]) {
+				out[name] = append(out[name], f[2])
 			}
+		}
+	}
+	return out
+}
+
+func policyKeys(c *ctx) map[string][]string {
+	pol, _ := c.material(c.opts.WitnessPolicy, filePolicy)
+	return policyWitnesses(pol)
+}
+
+// oneKeyNames are the names that stand for exactly one key of the policy. An issuer declares a witness by name, and under a
+// name that two keys have, nobody can tell which of them signed.
+func oneKeyNames(names []string, listed map[string][]string) []string {
+	var out []string
+	for _, n := range names {
+		if len(listed[n]) == 1 {
+			out = append(out, n)
 		}
 	}
 	return out

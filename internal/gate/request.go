@@ -201,7 +201,7 @@ func unknownKey(m map[string]any, allowed map[string]bool) string {
 // ParseRequest is ChangeRequest.from_dict, with one deliberate tightening: an unknown field is refused (strict
 // decoding), where gate.py ignored it. A terraform-plan subject (G-TF-1) needs no cluster and no treeDigest (the
 // change's tree digest is the plan's digest; a treeDigest that is not it is refused), and has no objects or
-// definition. schemas/change-request.schema.json is the same shape.
+// definition. A definition release has no objects either. schemas/change-request.schema.json is the same shape.
 func ParseRequest(v any) (ChangeRequest, error) {
 	d, ok := v.(map[string]any)
 	if !ok {
@@ -484,6 +484,9 @@ func ParseRequest(v any) (ChangeRequest, error) {
 	}
 	if plan != nil && (len(r.Objects) > 0 || r.Definition != nil) {
 		return r, bad("a terraform-plan change lists its resources in subject.resources, not objects or definition")
+	}
+	if r.Definition != nil && len(r.Objects) > 0 {
+		return r, bad("a definition release is described by its old and new documents, not objects")
 	}
 	if desc != nil && (plan != nil || len(r.Objects) > 0 || r.Definition != nil) {
 		return r, bad("a described change lists its items in description.items, not subject, objects or definition")

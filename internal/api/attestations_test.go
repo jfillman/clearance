@@ -100,6 +100,32 @@ func attWorld(t *testing.T) (world, *AttestTrust) {
 
 func withTrust(tr *AttestTrust) option { return func(o *Options) { o.Attest = tr } }
 
+// A change registered again has more than one deploy.request, and so has one that a GitHub deployment asked about. The reference
+// stays the first: the record of the change's first registration.
+func TestTheRequestReferenceIsTheFirstRegistration(t *testing.T) {
+	w, _ := attWorld(t)
+	for _, principal := range []string{"app:1", "app-gate-api-cicd/pipeline-runner", "app:1"} {
+		e := deployEvent("deploy.request", w.changes[2], "hangar-prod", "holding")
+		e["principal"] = principal
+		w.events = append(w.events, e)
+	}
+	each(t, w, func(t *testing.T, h *harness) {
+		var requests []map[string]any
+		for _, it := range items(h.ok("/v1/clearances/c-3/records", "erin")) {
+			if it["tool"] == "deploy.request" {
+				requests = append(requests, it)
+			}
+		}
+		if len(requests) != 4 || requests[0]["principal"] != "policy" {
+			t.Fatalf("the change's requests: %v", requests)
+		}
+		got, _ := h.ok("/v1/clearances/c-3", "erin")["request"].(map[string]any)
+		if got["seq"] != requests[0]["seq"] || got["hash"] != requests[0]["hash"] {
+			t.Fatalf("request %v, first registration %v", got, requests[0])
+		}
+	})
+}
+
 func TestChangeRecordsAndTheRequestReference(t *testing.T) {
 	w, _ := attWorld(t)
 	each(t, w, func(t *testing.T, h *harness) {

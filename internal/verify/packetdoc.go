@@ -76,6 +76,7 @@ type packetDoc struct {
 				} `json:"source_integrity"`
 			} `json:"statement"`
 		} `json:"observation_health"`
+		WindowVerified bool `json:"window_verified"`
 	} `json:"coverage_statement"`
 	Changes []struct {
 		ID string `json:"id"`

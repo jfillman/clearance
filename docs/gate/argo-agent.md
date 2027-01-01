@@ -33,7 +33,7 @@ every request. Provider identity `argocd-agent/<version>` is in `source.provider
 
 | Loop | Every | Does |
 | --- | --- | --- |
-| **Grant sync** | 30 s | `GET /v1/keys` (cached 5 min, refetched on an unknown key id), `GET /v1/grant-feeds/<cluster>`; verifies the feed (signature, issuer, cluster, freshness, seq within its epoch), that the tokens beside it are exactly its entries, and each token (signature, expiry, cluster); then writes one `ClearanceGrant` (`clearance.hangar.io/v1`) per cleared change and namespace its objects name, whether or not the namespace is labelled protected yet; `spec.objects` is every object of the tree keyed `<group>/<kind>/<name>` (an empty group for core kinds) to `{rendered, changed}`; labels exactly the newest cleared grant of a namespace `clearance.hangar.io/active=true` and lists on it, in `spec.carried`, the namespace's other live cleared trees (the running tree stays admissible, [below](#the-running-tree-and-the-active-grant)); sets `status.valid` (with `reason`, `checkedAt`); and deletes the grants no entry names |
+| **Grant sync** | 30 s | `GET /v1/keys` (cached 5 min, refetched on an unknown key id), `GET /v1/grant-feeds/<cluster>`, and `GET /v1/clearances/<id>` once for a tier 0 clearance in a protected namespace; verifies the feed (signature, issuer, cluster, freshness, seq within its epoch), that the tokens beside it are exactly its entries, and each token (signature, expiry, cluster); then writes one `ClearanceGrant` (`clearance.hangar.io/v1`) per cleared change and namespace its objects name, whether or not the namespace is labelled protected yet (in a protected one only if the clearance [fits it](#a-clearance-must-fit-the-namespace)); `spec.objects` is every object of the tree keyed `<group>/<kind>/<name>` (an empty group for core kinds) to `{rendered, changed}`; labels exactly the newest cleared grant of a namespace `clearance.hangar.io/active=true` and lists on it, in `spec.carried`, the namespace's other live cleared trees (the running tree stays admissible, [below](#the-running-tree-and-the-active-grant)); sets `status.valid` (with `reason`, `checkedAt`); and deletes the grants no entry names |
 | **Outcomes** | a watch | Lists and watches Applications in the Argo CD namespace whose project is protected; for each finished operation (`Succeeded`, `Failed`, `Error`) posts one `deploy.outcome` (`source.operation` is `<Application UID>@<operation startedAt>`; "The outcome's key and the core" below has its `source.event_id`), carrying the sync phase, `observed_revision` and `revisions`, health and sync status, and the applied tree digest (`outcome.digests.sha256`, `change.tree`), `change.id` and `change.release.id` read from the `clearance.hangar.io/tree`, `/grant` stamps and the configured release annotation (`applicationAnnotations.releaseId`) of the live objects Argo tracks to the Application, without the gate's own wait Job (`mixed_stamps: true` and no digest when they disagree). For an operation that did not succeed, only the objects that it wrote count (`Synced` in Argo CD's result). If they do not name exactly one change, the outcome has no change id, tree or release. It never has a digest, because a part of a tree is not the tree. When the applied objects carry a tree and no change id, because Argo CD applied the render it had kept from the hold, the agent takes the id from the signed clearance for the same cluster, environment, app and tree that lists these objects at their hashes and was decided before the operation ended. If more than one fits, it takes the one whose commit was synced, else the one decided last. If none fits, the outcome has no change id; when one fits but was decided later, the log has both times, since the clocks of the core and of Argo CD can differ. While the grant feed cannot be read, such an outcome waits, for 10 minutes after the operation at most |
 | **Exceptions** | 60 s | For every object of the scanned kinds in a protected namespace, and with the opt-in on in every namespace an Application opts into before its first clear (below) (not those a controller owns, nor `kube-root-ca.crt` and the `default` service account, nor one of the gate's own two wait Jobs (the PreSync hook, and the one that is no hook) or the ConfigMap that the second one reads, when it is exactly what the plugin injects: the same field allowlist as admission's exemption, against the pinned image, core URL and host alias of the chart's `waitJob` values; with `waitJob.previousImage` set, the previous pinned image too, for the one release of a wait-image rollover; a Job that only copies its name is reported): no `clearance.hangar.io/rendered` stamp; a stamp no valid grant of the namespace lists for that object; or, when Argo CD's client-side apply left `last-applied-configuration`, content whose hash (without the tracking id and the gate's annotations) is not the stamp. Posts `deploy.exception` (`out-of-band`; `result` says which) once per finding, one record per namespace, reason and writer (the newest field manager); an object with no stamp whose newest write is by a field manager listed in `exceptions.ignoreManagers` (default none) is not an exception (a stamped object is still checked against its grant, whoever wrote it), and the scan's log line counts the objects it skipped for that reason; a finding that goes away is forgotten and reported again if it returns. A failed sync whose message is the admission policy's refusal (`ValidatingAdmissionPolicy` or `clearance.hangar.io` in the operation or a resource message) is reported once per operation with `result` "sync refused by the admission policy" |
 
@@ -86,10 +86,63 @@ agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotation
    valid, then per namespace deactivate the old and at once activate the new, two consecutive calls with nothing
    between. A namespace is under two active grants never, and under none only between those two calls (the policy
    refuses writes there and Argo CD retries). If the new grant cannot be written or validated, the old stays active.
-3. **Only revocation and expiry leave a namespace with none.** A grant whose token left the feed (revoked, superseded) is
+3. **Only revocation, expiry and a clearance that [does not fit](#a-clearance-must-fit-the-namespace) leave a namespace with none.** A grant whose token left the feed (revoked, superseded) is
    deleted and one past `spec.expiresAt` is marked invalid and deactivated: that is the gate closing, by design, and the
    namespace refuses until the next clearance. A replaced version that runs, or [may run](#is-a-replaced-version-in-use), is
    still in the feed and keeps its grant.
+
+### A clearance must fit the namespace
+
+The core decides over the environment that a change names. It does not know which namespaces belong to which environment, so the agent
+compares the two. In a namespace labelled `<domain>/protected=true` it writes no grant from a clearance that is
+
+- **for another environment than the namespace's `<domain>/environment` label says.** Upper and lower case do not matter;
+- **for an environment that the core does not protect.** There the core clears every change at tier 0. So for a tier 0 clearance the
+  agent reads what the core stored with the change, `protected` in `GET /v1/clearances/<id>` of clearance-api, once for each clearance.
+  The answer is not signed, as the feed is, but it can only leave a grant that the signed feed allows, or take it away.
+
+Such a clearance is in no grant of the namespace: not the active one, not as a carried tree, not in a merged grant, and not for the
+Namespace object. A grant that is there already goes on the next pass. The change's objects in other namespaces keep their grants.
+
+**The sync itself is not stopped here.** The change is cleared, so the plugin renders it, and the agent does not report it as granted:
+
+- a change that was cleared at once has no wait Job. Its sync begins as always;
+- a change that was held has one. After the approval it waits for the grant for `--granted-timeout` (2 minutes by default), then
+  [ends with exit 0 and a warning](plugin.md#the-presync-wait), and the sync goes on.
+
+With `gate.enforce: true` (`Deny`) admission then refuses the objects and the sync fails. Without it (`Warn` and `Audit`) the objects **are
+applied**, with a warning and an entry in the audit log, and the exception scan reports them as `out-of-band`.
+
+The agent logs the reason and posts one `deploy.exception` for the change: kind `attempted-refused`, `result` "no grant: the clearance
+does not fit the protected namespace", and the reason in `detail`. The change stays cleared.
+
+**When the agent gets no answer about a tier 0 clearance**, it writes no new grant from it in a protected namespace. A grant that the
+change has there stays and is renewed, and the next pass asks again. An answer "not found" counts as none. The agent logs once for a
+change `no new grant in a protected namespace from a change that was cleared at tier 0`, with the path and the error. An agent in
+another cluster needs a route to that path: [test it](../upgrade/notes-by-release.md#grant-fits-namespace). The reads of one pass take 10
+seconds at most, and the other grants do not depend on them.
+
+**When the agent cannot list the protected namespaces**, it cannot say what fits. It then writes no new grant and renews none, and a grant
+pass only takes away: a change that is no longer in the feed loses its grant, its carried entry, its Namespace entry and its part of
+a merged grant. When that change had the active grant, nothing takes its place, and with `Deny` the namespace refuses every write until
+the list works again. The other grants run out at their expiry, 15 minutes after the last renewal at most with the default token
+lifetime. What you see and do:
+
+- the agent logs once `no new grants until the protected namespaces can be listed, and the existing ones run out at their expiry`, with
+  the API server's error. The exception scan needs the same list and logs `listing the protected namespaces` on each of its passes.
+  The agent's [metrics](trust-model.md#the-agents-metrics) do not show it: the feed itself is read and verified;
+- if the error is `403`, the service account has no right to `list` namespaces. The chart's ClusterRole has given it in every mode since the
+  chart's first version, 0.33.0. Test it, and install the chart's role again or add the right to your own. This must say `yes`:
+  `kubectl auth can-i list namespaces --as=system:serviceaccount:<agent namespace>:<service account>`;
+- for any other error look at the API server, and at the way from the agent's pod to it;
+- it logs once `the protected namespaces can be listed again`, and the same pass writes the grants.
+
+**Label every protected namespace with its environment.** Without the label the agent compares no environment, because its own
+`environment` setting is only a default. It then refuses only a clearance for an environment that the core does not protect, and one for
+**another environment that the core protects** gets a grant. The agent logs one warning for each such namespace at its start, and again
+when a label goes away.
+
+**Not covered:** the app is not compared, and a namespace without the protected label takes every clearance, since no policy reads its grants.
 
 ### Is a replaced version in use?
 
@@ -103,6 +156,9 @@ change in its answer, in `asked` ([the rules](exceptions.md#the-state-machine)).
    count: a ReplicaSet can carry the stamps of an earlier version. A Namespace that the change renders counts,
 3. sends the report again with `in_use`: `true` or `false` for each change,
 4. after a `false`, reads the feed again and removes the grant.
+
+The answer is about what runs. It is given for a version whose clearance [does not fit](#a-clearance-must-fit-the-namespace) too, and a `true`
+gives that version no grant.
 
 Without a stamp the answer is `false`, except in three cases, where the agent gives no answer and tries again on the next pass:
 
@@ -149,7 +205,8 @@ A carried entry lives only as long as its change's clearance:
   reads the live objects there and carries the versions that their `<domain>/tree` stamps name first, for every Application there, and then the
   newest by decision time. It reads the kinds that the exception scan reads, so a version made only of other kinds, such as Secrets or
   custom resources, is not put first. When it cannot read them all, it logs the error. The versions that it did see still come first, then the trees
-  that the active grant already lists, then the others. In a namespace that is not protected it takes the newest. A stamp only changes the order: a tree without a live clearance is never carried. Up to 8 of the 16 can
+  that the active grant already lists, then the others. In a namespace that is not protected it takes the newest. A stamp only changes the order: a tree without a live clearance is never carried, and neither is one whose clearance
+  [does not fit the namespace](#a-clearance-must-fit-the-namespace), also when it runs: it takes none of the 16 places. Up to 8 of the 16 can
   be changes that are there only for their Namespace, so a running version can still be left out when more than 8 run. The merged
   grant puts each application's newest tree into its own objects, so there the limit applies only to older trees.
 
@@ -243,7 +300,7 @@ stamp literally).
 | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` |
 | `clearance-api` `api.feedReaders` | `{principal: workload/clearance-system/clearance-argocd-agent, cluster: workload}` |
 | `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]`, `protection: ["workload/clearance-system/clearance-argocd-agent=workload"]` (without the entry its reports [may not count](../upgrade/notes-by-release.md#reports-own-cluster)) |
-| HTTPRoute | `Exact /v1/records`, `/v1/breakglass` on the core's host; `/v1/keys` and `/v1/grant-feeds/*` on clearance-api's |
+| HTTPRoute | `Exact /v1/records`, `/v1/breakglass` on the core's host; `/v1/keys`, `/v1/grant-feeds/*` and, from 0.82.0, `/v1/clearances/*` on clearance-api's |
 
 The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL`, `argocd.namespace`,
 `argocd.projects`, `scope`, `protectedNamespaces`, `hostAliases`, `networkPolicy`; and, all off by default, `gate.enforce`, `grantExpiry`,

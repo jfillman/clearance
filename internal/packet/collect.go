@@ -40,7 +40,8 @@ const (
 // chain is the evidence chain after one pass over its source, verified from genesis. The source is read once, so it
 // cannot change between two reads. What is kept, and what bounds it:
 //
-//   - of every record: its hash (32 bytes), for the ledger's tree. Nothing else grows with the chain.
+//   - of every record: its hash (32 bytes), for the ledger's tree and the proofs. A build that is compared with a packet makes
+//     no proofs and keeps none of them (carriedRecords). Of every change: its state (state). Nothing else grows with the chain.
 //   - of every record from the window's first on, in seq order and so with the ones written after the window: its
 //     canonical bytes in a temporary file (lines), and 9 bytes in memory (index, flags).
 //   - of the records before that, which are read before it is known where the window starts, only what the packet may
@@ -65,7 +66,7 @@ type chain struct {
 
 	v      *evidence.Verifier
 	head   evidence.Checkpoint
-	hashes []byte // by seq, 32 bytes each
+	hashes []byte // by seq, 32 bytes each; none when p.against is set
 	lastTS string // the last record's time
 
 	lo, hi int64 // the first and last record of the window, -1 for none
@@ -148,6 +149,10 @@ func newChain(p Params) (*chain, error) {
 		waiting: map[string][]int64{}, recleared: map[int64]int64{}, state: map[[16]byte]byte{}, start: map[string]string{}, opens: map[string]bool{}, closes: map[string]breakglassClose{},
 		receiptSeen: map[string]bool{}, extra: map[int64]bool{}}
 	for _, t := range []**tempFile{&c.lines, &c.aside, &c.early} {
+		if p.against != nil {
+			*t = newMemTempFile()
+			continue
+		}
 		f, err := newTempFile()
 		if err != nil {
 			return nil, errors.Join(err, c.close())
@@ -222,7 +227,9 @@ func (c *chain) take(r Record) error {
 	if err != nil || len(h) != 32 {
 		return recordError{fmt.Errorf("packet: record %d has no 32-byte hash", seq)}
 	}
-	c.hashes = append(c.hashes, h...)
+	if c.p.against == nil {
+		c.hashes = append(c.hashes, h...)
+	}
 	tool, ts := str(r, "tool"), str(r, "ts")
 	c.lastTS = ts
 	c.mirrored.add(r)
@@ -230,6 +237,14 @@ func (c *chain) take(r Record) error {
 	raw, err := canon.Canonical(r)
 	if err != nil {
 		return recordError{fmt.Errorf("packet: record %d: %w", seq, err)}
+	}
+	// Of the records after the last one the compared packet has of its window, only those the packet needs are kept: need.
+	tail, need := false, false
+	if a := c.p.against; a != nil {
+		if err := a.take(seq, h, c.inWindow(ts), c.lo >= 0); err != nil {
+			return err
+		}
+		tail = seq > a.last
 	}
 	var flags byte
 	if c.inWindow(ts) {
@@ -256,6 +271,7 @@ func (c *chain) take(r Record) error {
 			}
 			if tool == evidence.KindHealth && ts < c.to {
 				c.healthRecord(r, seq, ts, raw)
+				need = true
 			}
 		}
 	}
@@ -268,12 +284,14 @@ func (c *chain) take(r Record) error {
 			look = true
 		} else if ok && c.isWindow(about) {
 			c.verdict(r, seq, about)
+			need = true
 		}
 	case "deploy.clear":
 		if evidence.ClearEndedWait(r) && str(obj(r, "change"), "id") != "" {
 			key := changeKey(r)
 			for _, s := range c.waiting[key] {
 				c.recleared[s] = seq
+				need = true
 			}
 			delete(c.waiting, key)
 		}
@@ -285,7 +303,7 @@ func (c *chain) take(r Record) error {
 		if rc, ok := receiptOf(r); ok && !c.receiptSeen[rc.PayloadSHA256] {
 			c.receiptSeen[rc.PayloadSHA256] = true
 			c.receipts = append(c.receipts, rc)
-			c.extra[seq] = true
+			c.extra[seq], need = true, true
 			if c.lo < 0 {
 				if err := c.keep(seq, raw, nil); err != nil {
 					return err
@@ -319,6 +337,12 @@ func (c *chain) take(r Record) error {
 	}
 	if look {
 		flags |= flagLook
+	}
+	if tail && !need && !look {
+		// An empty line in its place, so that the index has no gap.
+		s, err := c.lines.put(nil)
+		c.index, c.flags = append(c.index, s.off), append(c.flags, 0)
+		return err
 	}
 	s, err := c.lines.put(raw)
 	if err != nil {
@@ -725,7 +749,7 @@ type checkpointReader interface {
 type ledgerState struct {
 	Ledger
 	cp      *store.LedgerCheckpoint
-	tree    *ledger.Tree // over the checkpoint's records
+	tree    *ledger.Tree // over the checkpoint's records, for the proofs; nil when Params.against is set
 	logKeys string
 	policy  string
 	raw     []byte
@@ -749,8 +773,14 @@ func readLedger(ctx context.Context, r any, c *chain, p Params) (*ledgerState, e
 	if cp.Size > c.head.Count {
 		return nil, fmt.Errorf("packet: the ledger checkpoint covers %d records, the chain holds %d", cp.Size, c.head.Count)
 	}
-	tree := ledger.NewTreeOf(max(cp.Size, 0), c.hash)
-	root, err := tree.Root(cp.Size)
+	var tree *ledger.Tree
+	var root []byte
+	if a := p.against; a != nil {
+		root, err = a.root(cp.Size)
+	} else {
+		tree = ledger.NewTreeOf(max(cp.Size, 0), c.hash)
+		root, err = tree.Root(cp.Size)
+	}
 	if err != nil {
 		return nil, err
 	}

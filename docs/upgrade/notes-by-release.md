@@ -44,6 +44,119 @@ provider sends `auth_time`: the core cannot know that. The warning for each writ
 **If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
 accepts such a token again.
 
+## 0.82.0: some registrations are refused now {#registrations-refused}
+
+This is for CI jobs and tools that call `POST /v1/clearances` themselves or through a client. The Argo CD plugin and `clearance register`
+send manifest trees without a definition, so the first two rows are not about them.
+
+| What you see | When | What to do |
+| --- | --- | --- |
+| 400, `a definition release is described by its old and new documents, not objects` | a `definition` with a non-empty `objects` | Leave `objects` out or send an empty list. Register manifests as a change of their own |
+| 409 `DG-CHANGE-MISMATCH`, `of the same plan with other resources, or with another targeted` | a saved Terraform plan is registered again with other resources, actions, fields, action reasons or `targeted`, for example once with `--targeted` and once without | Send the same description each time. If the first one was wrong, make a new plan |
+| 409 `DG-CHANGE-MISMATCH`, `which is not protected` | a plan that was cleared for an environment that is not protected is registered for a protected one | Make a new plan and register it for its own environment |
+| 409 `DG-CHANGE-MISMATCH`, `is a … not a …` | a definition release and a manifest tree of one commit, for the same app, environment and cluster | Register the two from different commits, or for different environments |
+| 409 `DG-CHANGE-MISMATCH`, `releases the agent …` | the releases of two agents of one app from one commit to one environment | Release each agent from a pull request of its own |
+| 403 `DG-VERIFIER-APP` | a verifier named `app-<app>-cicd/<sa>` registers another app's definition release, or registers again a plan for another app that no verifier of `<app>` registered first | Register from that app's own pipeline. A plan can also be registered again from the pipeline that did it first |
+
+A refused registration stores nothing, and the change that is there stays as it is.
+
+**Before you upgrade**, look at the changes that the core has. This prints the definition releases with `objects`, and those that another
+app's verifier registered. It needs a signed-in CLI and `jq`:
+
+```sh
+clearance changes list --all -o json | jq -r '.items[] | select(.subject.kind == "definition")
+  | ((.registered_by | capture("^([^/]+/)?app-(?<app>[^/]+)-cicd/[^/]+$").app) // .app) as $by
+  | select(.objects_count > 0 or $by != .app)
+  | "\(.id) \(.app) objects=\(.objects_count) registered by \(.registered_by)"'
+```
+
+**It cannot show the other cases**: an older core wrote no record of a second registration. Look in your pipelines for a job that describes one
+saved plan in two ways, or that registers a release and a manifest tree, or two agents, from one commit.
+
+**If a pipeline of one app has to register for others**, `gate.verifierAppBinding: "off"` turns the 403 off for every verifier, and so also
+the check on manifest trees that older releases have. The other refusals have no setting.
+
+**Rollback** is open: an older core accepts such registrations again.
+
+## 0.82.0: a statement needs a packet that the core's chain gives {#statement-packet-from-chain}
+
+This is for an install that issues [verification statements](../statement.md) (`POST /v1/statements`), and for anyone who runs
+`clearance verify`. Without either there is nothing to do.
+
+- **A packet made by an older release can be refused** when you issue a statement over it. The core makes the packet again from its own
+  chain and compares the two, so a figure that a later release counts in another way is a difference. Packets made before 0.81.0 are the
+  likely ones: [0.81.0 reads in another way when a change was cleared](#packet-change-rows). You see a `422`
+  that says the packet is not the one this core's chain gives, and names the part. **Make the packet again with 0.82.0** for the same
+  window, publish it, and issue the statement over that one.
+- **A packet of a mirrored stream is refused** there, because its records are not in this core's chain.
+- **The answer can be `503` with `Retry-After`** on a long chain, while the core compares. Send the same request again until the answer is
+  another one ([the comparison](../verify.md#comparison-at-issue)).
+- **`clearance verify` checks more**: that no record is missing between the first and the last of the window, that the scopes agree, and
+  the log's and each witness's signature by its own key ([what is checked](../verify.md#what-it-checks)). If the witness policy has two
+  keys under one name, a witness that the issuer declares by that name does not count: give each key a name of its own.
+
+## 0.82.0: a protected namespace takes a grant only from a clearance that fits it {#grant-fits-namespace}
+
+This is for an install with the Argo CD agent and namespaces that carry `<domain>/protected=true`. The agent now writes no grant in such a
+namespace from a clearance
+
+- that the core gave at tier 0 because it does not protect the environment, or
+- for another environment than the namespace's `<domain>/environment` label says. Without the label no environment is compared.
+
+It also **removes a grant that is there already** from such a clearance. With `Deny`, admission then refuses every write of those objects.
+
+**First, if the agent reaches clearance-api through a gateway or a proxy**, as from another cluster: for a tier 0 change it now reads
+`/v1/clearances/<id>` there. Open that path before you upgrade. While it is closed, tier 0 changes get no new grant in a protected
+namespace. Test it from the agent's cluster, with a change id of that cluster:
+
+```sh
+curl -sS -H "Authorization: Bearer $(kubectl create token <service account> -n <agent namespace> --audience clearance)" \
+  <the agent's apiURL>/v1/clearances/<change id> | jq .protected
+```
+
+It must print `true` or `false`. Else the path is closed or the id is wrong.
+
+**Then find the protected namespaces whose environment the core does not protect.** If `gate.protectedEnvironments` is empty, the
+default, the core protects every environment: **skip this command** and check only the labels. Else put in the core's name for the cluster,
+and the entries of the setting with spaces between them, without those for another kind than `manifest-tree` (`manifest-tree:*/prod` is
+`*/prod`).
+
+```sh
+kubectl get namespaces -l '<domain>/protected=true,!<domain>/protected-by' -L '<domain>/environment' --no-headers |
+  CLUSTER='prod-1' LIST='prod-1/* */prod' sh -c 'set -f
+    while read -r ns status age env; do
+      env=$(echo "$env" | tr A-Z a-z); hit=
+      for entry in $LIST; do case "$CLUSTER/$env" in $entry) hit=yes ;; esac; done
+      if [ -z "$env" ]; then echo "$ns: no environment label"; elif [ -z "$hit" ]; then echo "$ns: $env is not protected"; fi
+    done'
+```
+
+For a namespace with no label, add the environment that its changes are registered under (the plugin's `env`
+parameter), and run it again. For one that is not protected, go in this order:
+
+1. **Correct the list**: add the environment to `gate.protectedEnvironments`, and let the core restart. New changes there are now checked,
+   and can be held for approval.
+2. **Make a commit that changes the rendered tree**, have it cleared, and let Argo CD sync it. The core does not judge a cleared change
+   again.
+3. **Upgrade the agent.**
+
+Check too that each label is the environment that the namespace's changes are registered under. Two environments cannot share a
+protected namespace: give each its own.
+
+**If the agent does not run with the chart's own ClusterRole**, check that it may list namespaces in the whole cluster. Without that it
+writes no new grant and the existing ones [run out](../gate/argo-agent.md#a-clearance-must-fit-the-namespace). It must print `yes`:
+
+```sh
+kubectl auth can-i list namespaces --as=system:serviceaccount:<agent namespace>:<service account>
+```
+
+**After the upgrade**, the agent logs `no grant from a clearance that does not fit the protected namespace` with the reason, and posts a
+`deploy.exception` (`attempted-refused`) that names the change. A corrected label works from the next grant pass (30 seconds). If you
+missed a namespace whose environment is not protected, do steps 1 and 2 now. If it cannot wait, a person can
+[take the protected label off it](../gate/argo-design.md) until the new change is cleared.
+
+**Rollback** is open: an older agent writes such grants again.
+
 ## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
 
 This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
@@ -169,8 +282,8 @@ clearance stood when it was recorded. A change that was applied while it still w
 - **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
   `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
   `exception` finds fewer rows; every exception still has its own row under Exceptions.
-- **Packets you already have** still verify with the same result. Build them again to get the new reading. A packet made before 0.64.0
-  fails with the `clearance verify` of 0.64.0 to 0.81.0, which says that `recorded-not-gated` is not listed: check it with 0.82.0 or later.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading. A packet or a statement made
+  before 0.64.0 fails with the `clearance verify` of 0.64.0 to 0.81.0, which says that `recorded-not-gated` is not listed: check it with 0.82.0 or later.
 - **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
   `approvers_statement` in the CSV, must allow words after it.
 

@@ -57,7 +57,7 @@ HTML, and verifies it offline. **The hosted proof on the production hostname is 
 
 - **Off by default, one value to enable, and a separate listener.** `CLEARANCE_VERIFY_LISTEN` (chart:
   `verifyPage.enabled`) starts a second `http.Server` with its own handler. The authenticated API's port does not serve
-  the page and the page's port does not serve the API (asserted in `internal/core`'s tests). Settings of the page without the
+  the page and the page's port does not serve the API. Settings of the page without the
   listen address are refused at start, so a half-configured core does not look enabled.
 - **Recipient detail is never on the public route.** The open route serves the public summary and two downloads (the signed
   statement, the signed status). The records, proofs, exception rows and the names of firms are the *recipient detail*:
@@ -93,14 +93,13 @@ HTML, and verifies it offline. **The hosted proof on the production hostname is 
   low names a proxy as the client (everyone behind it shares a budget); too high lets a client pick the entry itself by prepending addresses
   (it picks its own bucket, which defeats the per-client limit, though not the global budget for computed work), and shows as unattributed
   requests in the log.
-- **Anonymous traffic cannot grow the chain.** No request to the public listener writes a record, a cookie or a file
-  (asserted: the chain's head is unchanged after many reads, refusals and 429s). Only the authenticated issue and revoke write,
-  and both are idempotent.
+- **Anonymous traffic cannot grow the chain.** No request to the public listener writes a record, a cookie or a file.
+  Only the authenticated issue and revoke write, and both are idempotent.
 - **Nothing anonymous starts or drives the index.** One goroutine reads the chain's tail about once a second (one cheap `Head` read when nothing is
   new). It is started only by: the startup pass when the chain already holds a statement the core issued (one indexed `EXISTS` query: the server
   does not read the chain for it), an admin's issue, revoke or list, and the verify listener being enabled. It is **never** started by an anonymous
   request: on a core that has never issued a statement, `GET /v1/statement-keys` answers at once with the key in use (the whole set, since no statement
-  exists to need another) and touches neither the index nor the store (asserted: zero store calls, no goroutine). Once statements exist and the snapshot is
+  exists to need another) and touches neither the index nor the store. Once statements exist and the snapshot is
   cold or older than ten seconds, it is `503`, never an empty set. A long chain warms page by page, each page applied as it is read, so a read that times
   out resumes where it stopped. When the core stops, the loop stops for good: nothing restarts it. The index trusts only the records the core wrote as
   statement records (its own provider, boundary deployment, and the tool and the statement marked as fields the core verified): a record with a statement
@@ -138,6 +137,9 @@ HTML, and verifies it offline. **The hosted proof on the production hostname is 
 - **A statement the packet does not support is never signed.** The packet is the admin's to publish, so at issue the core runs checks 3
   to 6 on the statement it built, against the packet, with the same code the page runs, and refuses `422` if any **fails**. A check whose
   input is missing is not a refusal (the page shows it NOT CHECKED). Nothing is recorded for a refusal: no statement exists.
+- **A statement is signed only over what the chain gives.** At issue the core makes the packet again from its own chain and compares the
+  two. A difference is a `422` that names the part; on a long chain the answer can first be `503`
+  ([the comparison at issue](verify.md#comparison-at-issue)).
 - **A revoked statement is not answered as if it stood.** The same request as a revoked statement is `409` (naming the revoked statement),
   not `200 created: false`. To issue the same content again, send `reissue: <the revoked id>`: a new statement with a new id, whose record
   says which revoked one it replaces. A reissue must repeat the revoked statement's content (the same packet, scope label, policy version and profile), or
@@ -179,9 +181,9 @@ The page and `clearance verify --statement` run these, in this order. Each is re
 | 1 | Signed by the issuer's Clearance identity | The issuer's statement keys (`GET /v1/statement-keys`, or `/s/<id>/keys.json` for the one that signed it) you hold, and the issuer name you pin (`--statement-issuer`); on the page, this core's own keys and issuer | A key you hold for that issuer signed the statement. Without `--statement-issuer` the check is SELF-VOUCHED: the name is the statement's own claim | That the issuer is trustworthy |
 | 2 | The signature is valid and the signed document is the one read | The DSSE signature over the payload, and the payload equal to the canonical form of the document it carries | Nothing in the statement was changed after it was signed, and what you read is what was signed | Anything about the content |
 | 3 | Every cited record has an inclusion proof under a checkpoint | The packet the statement names (its manifest digest, its records' digest, its checkpoint), the packet's records and proofs, and **your** log keys and witness policy (`--log-keys`, `--witness-policy`) | The statement is cut from this packet; the records it cites are exactly the packet's; each one hashes to what it states, is linked in the chain, and proves into a checkpoint the log signed. A record recorded after the checkpoint is **not** a pass (NOT CHECKPOINTED): issue the statement for a period that ended before the newest checkpoint | That the records are complete before the log began |
-| 4 | The checkpoint is countersigned by a witness Clearance does not run | The checkpoint's countersignatures under your witness policy, and the witnesses **you** know the issuer does not run (`--independent-witness <name>=<the witness key as the policy lists it>`, which must be that key in the policy under that name; a bare name counts for nothing) | A witness the issuer does not run has seen this log, so it cannot be rewritten or shortened unnoticed. The hosted page is the issuer, so it can verify the countersignature but not who runs the witness: on the page this row reads **PASS, INDEPENDENCE DECLARED**, names the witness, and says in plain words that the independence is the issuer's declaration. The headline is then **VERIFIED, WITNESS INDEPENDENCE DECLARED** in the warning colour, with the declaration in the summary (not behind the click) and the command that confirms it. **The plain green VERIFIED is not reachable on the hosted page**; the all-green result is obtained offline, with the reader's own `--independent-witness <name>=<key>`. A bare name is refused by the command (exit 2): a name is a label until it is tied to a key the witness policy holds. With no independent witness the check prints **NOT INDEPENDENTLY WITNESSED** ("not yet independently witnessed") and is never a pass. Without `--independent-witness`, the statement's own declaration of its independent witnesses is used and the check is SELF-VOUCHED at best | That the witness is competent or honest |
+| 4 | The checkpoint is countersigned by a witness Clearance does not run | The checkpoint's countersignatures under your witness policy, and the witnesses **you** know the issuer does not run (`--independent-witness <name>=<the witness key as the policy lists it>`, which must be that key in the policy under that name; a bare name or another key's signature counts for nothing) | A witness the issuer does not run has seen this log, so it cannot be rewritten or shortened unnoticed. The hosted page is the issuer, so it can verify the countersignature but not who runs the witness: on the page this row reads **PASS, INDEPENDENCE DECLARED**, names the witness, and says in plain words that the independence is the issuer's declaration. The headline is then **VERIFIED, WITNESS INDEPENDENCE DECLARED** in the warning colour, with the declaration in the summary (not behind the click) and the command that confirms it. **The plain green VERIFIED is not reachable on the hosted page**; the all-green result is obtained offline, with the reader's own `--independent-witness <name>=<key>`. A bare name is refused (exit 2): a name is a label until it is tied to a key the witness policy holds. With no independent witness the check prints **NOT INDEPENDENTLY WITNESSED** ("not yet independently witnessed") and is never a pass. Without `--independent-witness`, the statement's own declaration of its independent witnesses is used and the check is SELF-VOUCHED at best | That the witness is competent or honest |
 | 5 | The counts recompute from the cited records | `packet.json` and the records, by `statement.Summarize` (the function the issuer built the statement with) after the packet verifier's own recount of the packet's figures from its records and, for receipts, each receipt's signature under the recipient keys you supply | Total records, every coverage-state count, the cited-records digest, the period, the ledger result, the receipts and the insurer figures equal what the records give | That the records describe every change in the organisation |
-| 6 | Exceptions and observation health are present and match | The same recomputation, and the scope statements rebuilt from the records (`observe.Build`, as the packet check does) | Every coverage state, every exception class and every observed scope is listed (a state left out would read as none); the exceptions by class and unresolved count and the health, blind windows included, equal the packet's; every exception row cites a record the packet carries | The exceptions' rows are presentation of the records (as the packet verifier already says): the class and resolution of a row are not recomputed from the records, only that they agree with the packet and cite carried records |
+| 6 | Exceptions and observation health are present and match | The same recomputation, and the scope statements rebuilt from the records (`observe.Build`, as the packet check does) | Every coverage state with records, every exception class and every observed scope is listed (a state left out is none); the exceptions by class and unresolved count and the health, blind windows included, equal the packet's; every exception row cites a record the packet carries | The exceptions' rows are presentation of the records (as the packet verifier already says): the class and resolution of a row are not recomputed from the records, only that they agree with the packet and cite carried records |
 | 7 | Not superseded or revoked | The issuer's current state: on the page, the core's own, read now; offline, the signed status (`GET /s/<id>/status.json`) fetched now (`--status`) and no older than `--status-max-age` (default **1h**: a status that said valid an hour ago may not be now; the report prints "CURRENT STATE AS OF") | At the time printed, the statement was neither revoked nor replaced by a correction | That it is not revoked a minute later |
 
 Exit codes of `clearance verify --statement` are those of the packet and sample verifiers: **0** only when every check was
@@ -206,6 +208,7 @@ curl -X POST $CORE/v1/statements -H "Authorization: Bearer $ADMIN" \
   superseded, and a statement can be superseded once.
 - `reissue`: the id of a **revoked** statement this one issues again with the same content (a new statement; its record says which revoked
   one it replaces). Without it a request matching a revoked statement is `409`.
+- A `503` with `Retry-After` is not a refusal: send the same request again. `curl --retry 20` does so and waits as `Retry-After` says.
 - The answer carries the id, the state, the digest and the page's paths. The same request again is the same statement
   (`created: false`) and writes nothing. To issue a new statement for the same packet, scope and policy version, supersede the old one.
 - Opening the recipient detail to a reviewer is the existing packet route: `POST /v1/packets/{id}/deliveries`, which mints a
@@ -316,16 +319,14 @@ statement: with one of the first kind listed, a statement that says 0 exceptions
 ## The security review pass
 
 Section 12 of the Clearance spec makes the public verify page a surface that gets a security-review pass before its route is rendered.
-This page is built to the findings of the P-1, P-2 and P-4 reviews: every path and query input is validated before it reaches a lookup,
-a log or a response; the route is no oracle; limits are per client and global with `429` and bounded memory; no anonymous request writes a
-record; the caching headers fit a revocable object; html/template with a strict CSP; no request makes the server fetch anything; and each
-has a negative test. **That is not the review.** Enable `verifyPage` only after the pass is signed off, and then only with the hostname
+This page is built to the findings of the P-1, P-2 and P-4 reviews: the [guardrails](#guardrails) above cover them, with negative tests.
+**That is not the review.** Enable `verifyPage` only after the pass is signed off, and then only with the hostname
 and DNS and certificate the production deployment owns.
 
 ## Known limits
 
 - **Single replica.** The core is one replica (the one writer of the chain). The index of statements is per replica, read from the chain: a
-  revocation by another replica would be seen within a second (the tail read), and issuing is serialised by one writer, as for the other packet routes.
+  revocation by another replica would be seen within a second (the tail read), and one writer issues.
 - **The public listener shares the core's process.** It is a separate listener with its own handler and limits, but a fault in it (a panic is
   recovered, a memory or CPU exhaustion is not) shares a blast radius with the core that holds the evidence chain's one writer lock. The page is
   bounded (2 concurrent verifications, fixed-memory limiter, size caps, a 10s handler timeout) and the recommendation is that the hosted deployment runs

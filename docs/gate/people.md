@@ -111,11 +111,15 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   placeholder tree) keeps its own set with the same bounds.
 - **A verifier is bound to its app.** A verifier whose principal matches `^(<cluster>/)?app-(.+)-cicd/<sa>$` (an
   in-cluster `<ns>/<sa>` or a foreign cluster's `<cluster>/<ns>/<sa>`, the two service-account forms `internal/authn`
-  produces) registers manifest-tree changes for `<app>` only (`DG-VERIFIER-APP`, 403), so the names it sends can only
-  reach its own app's trees. **Not narrowed:** a principal that is not named that way (the Argo CD plugin's, `infra-*`
+  produces) registers manifest-tree changes, definition releases and described changes for `<app>` only
+  (`DG-VERIFIER-APP`, 403), so the names it sends can only reach its own app's trees. A new head that it registers
+  supersedes that app's changes and those that app's verifiers registered, and no others that the pull request holds. **Not narrowed:** a principal that is not named that way (the Argo CD plugin's, `infra-*`
   namespaces, a global CI account, the HCP run task), a person (`user:`), GitHub Actions workflows (`github:`; an OIDC
-  workflow is bound to its repository by the `repository` claim instead), and terraform-plan and definition
-  registrations (they have no tree record). `CLEARANCE_VERIFIER_APP_BINDING=off` turns the whole check off.
+  workflow is bound to its repository by the `repository` claim instead), and the first registration of a
+  Terraform plan (a plan belongs to its workspace, and may name any app). A bound verifier registers a stored plan again only when
+  the plan is for its app or a verifier bound to the same app registered it first (`DG-VERIFIER-APP`, 403, in every state of the
+  change). Every service account of `app-<app>-cicd` counts, in this cluster or another. A registrar that is not narrowed is trusted with what
+  it sends again for a change that it did not register first: its owner group, paths, checks and `clearance.yaml`. `CLEARANCE_VERIFIER_APP_BINDING=off` turns the whole check off.
 - **Aliases.** The comparison goes through `CLEARANCE_APPROVER_ALIASES` as the tier 3 distinct-approver rule does, so a
   person with two aliased identities is excluded under both.
 - **The matching rule and its limit.** The exclusion matches the clearing person (`user:<name>`, the name from
@@ -137,9 +141,9 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   proposers it has. Past 64 such records in the window the clear is refused (`DG-PEOPLE-WINDOW`) and the message names
   break-glass; a registrar that can name people for the app (below) can cause that for that app's target, one record per
   distinct tree or placeholder head, until they age out of the window. The window is a conservative stand-in, not an identity: outside it, or for another
-  target, nothing is excluded. A placeholder tree has a people record of its own per head, and a held change never
-  rebinds its digest (its id is the repository, pull request and head, and a registration of a change that already holds
-  changes only its checks and tier), so a change that registered with a placeholder tree stays under that rule.
+  target, nothing is excluded. A placeholder tree has a people record of its own per head, so a change that registered with a placeholder tree
+  stays under that rule until it is registered again with a rendered tree, which it then takes
+  ([placeholders](subjects.md#the-manifest-tree-digest-built)).
 - **Earlier approvals are re-checked.** At the moment a clear is decided, every approval counted must be from a person the
   people record, as it stands then, does not exclude. An approval from a person a later registration added (an author,
   say) is set aside: it stays in the change's history (`set_aside` says why), is not counted, is not in the token or the

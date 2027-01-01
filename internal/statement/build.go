@@ -371,6 +371,69 @@ func insurerOf(p *view, unresolved []Unresolved, tele []TelemetryShare) *Insurer
 	return in
 }
 
+// Differs says which parts of two packets' packet.json are not the same, of the parts a statement is made of (view). Two
+// packets with no difference give the same statement, in either profile. It is an error when one is not readable.
+func Differs(a, b []byte) ([]string, error) {
+	var x, y view
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return nil, errors.New("packet.json is not readable")
+	}
+	x.normal()
+	y.normal()
+	var out []string
+	eq := func(what string, a, b any) error {
+		p, err := canonOf(a)
+		if err != nil {
+			return err
+		}
+		q, err := canonOf(b)
+		if err == nil && !bytes.Equal(p, q) {
+			out = append(out, what)
+		}
+		return err
+	}
+	err := errors.Join(
+		eq("period and observed scopes", x.Header, y.Header),
+		eq("coverage figures", x.Coverage, y.Coverage),
+		eq("changes", x.Changes, y.Changes),
+		eq("approvals", x.Human, y.Human),
+		eq("exceptions", x.Exceptions, y.Exceptions),
+		eq("receipts", x.Acceptances, y.Acceptances),
+		eq("ledger figures", x.Verification, y.Verification))
+	return out, err
+}
+
+// normal gives two documents that say the same one form: no list is null, and a count that is zero is not there, since a
+// release lists the states and classes it knows.
+func (v *view) normal() {
+	v.Header.Scopes = notNil(v.Header.Scopes)
+	v.Coverage.ByCoverage, v.Exceptions.ByClass = counted(v.Coverage.ByCoverage), counted(v.Exceptions.ByClass)
+	v.Coverage.Degraded, v.Coverage.Scopes = notNil(v.Coverage.Degraded), notNil(v.Coverage.Scopes)
+	v.Changes, v.Human = notNil(v.Changes), notNil(v.Human)
+	for i := range v.Human {
+		v.Human[i].Approvers = notNil(v.Human[i].Approvers)
+	}
+	v.Exceptions.Rows, v.Acceptances.Receipts = notNil(v.Exceptions.Rows), notNil(v.Acceptances.Receipts)
+}
+
+func notNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func counted(l []Count) []Count {
+	out := []Count{}
+	for _, c := range l {
+		if c.Count != 0 {
+			out = append(out, c)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Count) int { return strings.Compare(a.State, b.State) })
+	return out
+}
+
 // Input is what Build is given.
 type Input struct {
 	ID, Issuer, IssuedAt                           string
@@ -436,11 +499,23 @@ func SameDerived(d *Document, der *Derived) []string {
 	eq("checkpoint", d.Checkpoint, der.Checkpoint)
 	eq("cited records", d.Cited, der.Cited)
 	eq("total records", d.Summary.TotalRecords, der.Summary.TotalRecords)
-	eq("counts by coverage state", d.Summary.ByCoverage, der.Summary.ByCoverage)
+	eq("counts by coverage state", d.Summary.ByCoverage, listedOrCounted(der.Summary.ByCoverage, d.Summary.ByCoverage))
 	eq("exceptions by class and unresolved", d.Summary.Exceptions, der.Summary.Exceptions)
 	eq("observation health", d.Summary.Health, der.Summary.Health)
 	eq("the packet's verification result", d.Summary.Ledger, der.Summary.Ledger)
 	eq("receipts", d.Summary.Receipts, der.Summary.Receipts)
 	eq("insurer figures", d.Insurer, der.Insurer)
 	return bad
+}
+
+// listedOrCounted is der without the states that stated does not list and that have no record. A statement lists the
+// states its release knew, so one made before a state was added does not list it: that reads as none, and is none.
+func listedOrCounted(der, stated []Count) []Count {
+	out := []Count{}
+	for _, c := range der {
+		if c.Count != 0 || slices.ContainsFunc(stated, func(s Count) bool { return s.State == c.State }) {
+			out = append(out, c)
+		}
+	}
+	return out
 }

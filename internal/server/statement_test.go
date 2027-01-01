@@ -47,6 +47,8 @@ type p3opts struct {
 	issuer string
 	// noPage: the verify handler is not built (the listener is off).
 	noPage bool
+	// asked: GitHub asks about a deployment of one change after it was registered.
+	asked bool
 }
 
 type p3lab struct {
@@ -145,6 +147,10 @@ func p3Lab(t *testing.T, o p3opts) *p3lab {
 			clear["cleared_by"], clear["approvals"] = "approvals", []any{p3Person("alice-sentinel"), p3Person("bob-sentinel")}
 		}
 		f.p2add(t, p2event(at.Add(time.Minute).Format(time.RFC3339), "deploy.clear", "gate-api", clear))
+		if o.asked && i == 5 {
+			f.p2add(t, p2event(at.Add(2*time.Minute).Format(time.RFC3339), "deploy.request", "gate-api",
+				map[string]any{"change": p2change(id, "gate-api", tier, "cleared"), "subject": subj, "principal": "app:77"}))
+		}
 	}
 	// An out-of-band change in the scope that nobody resolved: an unresolved exception.
 	obs := f.p2add(t, store.Event{"ts": "2026-10-15T10:00:00Z", "tool": "observation", "boundary": "deployment", "coverage": "observed-not-attributed", "scope": p3Scope,

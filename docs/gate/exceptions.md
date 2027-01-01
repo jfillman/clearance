@@ -97,11 +97,17 @@ This is the deployment boundary's outage policy. The runtime gateway's (R-3: fai
 | `holding` | `cleared` | the requirement is met by people, or a re-registration clears by policy | issued |
 | `holding` | `denied` | a person or an admin denies it, or a re-registration denies by policy | none |
 | `holding` | `expired` | its TTL passes | none |
-| `holding` | `superseded` | a new head registers (same PR; for a push, same app, env and cluster) | none |
+| `holding` | `superseded` | a new head registers (same PR; for a push, same app, env and cluster; from a verifier bound to an app, only that app's changes and those its verifiers registered) | none |
 | `holding` | `degraded` | a provider reports it let the change land during an outage (`deploy.degraded`, `allow`) | none |
 | `holding` | `exception` | a `deploy.exception` names it | none |
-| `cleared` | `superseded` | a new head registers | **revoked** (`deploy.revoke`), unless the change was applied or may be in use (below) |
+| `cleared` | `superseded` | a new head registers (as above) | **revoked** (`deploy.revoke`), unless the change was applied or may be in use (below) |
 | `cleared` | `exception` | a `deploy.exception` names it (drift, a digest mismatch, out of band) | **revoked** (`deploy.revoke` "token revoked: exception: <kind>") |
+
+A pull request can hold the changes of several apps, each registered by a pipeline of its own. A
+[verifier bound to an app](people.md#the-people-behind-a-change-built) then replaces that app's changes and those that app's verifiers registered (a
+Terraform plan may name another app), and no other. So when a new
+head no longer changes an app, that app's older change stays as it is until it expires. Every other registrar (the Argo CD plugin,
+one CI account for all apps, a workflow) replaces every older change of the pull request.
 
 `denied`, `expired`, `superseded`, `degraded` and `exception` are final: nothing moves a change out of them, and a new
 head registers a new change. "Held" in the card is the state `holding`; a provider that held a change during an
@@ -161,7 +167,7 @@ A registered provider posts it through `POST /v1/records` (kind `deploy.exceptio
 | `drift` | `addresses` or `objects` (at least one) | `observed-not-attributed` | G-TF-5's scheduled `terraform plan -detailed-exitcode` (**Built**); live drift |
 | `untraced-apply` | `actor` (the principal behind the write) | `out-of-band-detected` | G-TF-5's state-backend watch: S3 object versions and CloudTrail (**Built**) |
 | `digest-mismatch` | `expected`, `observed` and `change.id` | `out-of-band-detected` | G-TF-2's outcome route; the CMP's applied-tree check |
-| `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | O-1: an operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception |
+| `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | O-1: an operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception. Also the Argo agent: a clearance that [fits no grant in a protected namespace](argo-agent.md#a-clearance-must-fit-the-namespace) |
 | `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | O-1: an operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
 | `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule (W-42): the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
 
@@ -283,8 +289,8 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
 | `DG-APPLY-PATH` | `POST /v1/clearances`, 403 | reserved: the target requires a verified apply path, the change is tier 2 or above and its apply path is not verified. The core does not start with that requirement set yet, so this is not seen today ([cli-gate.md](../cli-gate.md#the-apply-path)) |
-| `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
-| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](subjects.md#the-change-id)) |
+| `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree, a definition release or a described change for another app, or registering again a Terraform plan that is for another app and that no verifier of its own app registered |
+| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another kind (a definition release and a manifest tree of one commit and target have one id), of another agent's release, of another app, environment, cluster or repository (not compared for a Terraform plan), is decided for another tree, or is of the same Terraform plan described with other resources; nothing was registered ([the change id](subjects.md#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |
 | `DG-RESOLUTION` | `POST /v1/observations/{seq}/resolution`, 403 | not an admin |
 | `DG-BREAKGLASS-TTL` | `POST /v1/breakglass`, 400 | the TTL is not a Go duration from 1m to the deployment's maximum (at most 4h) |

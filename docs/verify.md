@@ -58,13 +58,16 @@ supplied is written to the note of checkpoints seen (below).
    SHA-256). A line whose content does not hash to the hash it states is named ("line 12 (seq 11): ALTERED"). Where
    two carried seqs are adjacent, the later record's `prev_hash` must be the earlier one's recomputed hash, so a record
    altered together with its own hash is named by the link after it. Seqs must be strictly ascending; the last record
-   of the chain must hash to the head the packet states.
+   of the chain must hash to the head the packet states. A packet carries every record from the first of its window to
+   the last, so a seq missing between those two is named and fails ("seq 11 is not in the packet").
 3. **The checkpoint.** `ledger/checkpoint.txt` must carry a signature by one of the log keys (a key list that lacks a
    retired key fails here, which is why `--log-keys` takes the retired keys after the one in use: **key rotation leaves
    old entries verifiable**), and its witness countersignatures must satisfy the witness policy. A checkpoint signed by
    the log alone is exactly what a truncated or re-signed log looks like (the log's own key can sign any tree; only a
-   witness that has seen the real one refuses), so it fails with "WITNESS POLICY NOT SATISFIED". The packet's own
-   description of its checkpoint (origin, size, root) must agree with the file.
+   witness that has seen the real one refuses), so it fails with "WITNESS POLICY NOT SATISFIED". The two are
+   looked for apart, and by key: a witness's signature never counts as the log's, whatever name its key has, nor the
+   log's as a witness's. The packet's own description of its checkpoint (origin, size, root) must agree with the file,
+   and the checkpoint cannot cover more records than the packet says the chain had.
 4. **Inclusion proofs.** Every carried record under the checkpoint must have an RFC 6962 audit path in
    `evidence/proofs.json` that proves its recomputed hash into the checkpoint's root. A record that was changed after
    it was logged is named; a record under the checkpoint with no proof is a failure, not a skip. Records after the
@@ -74,13 +77,16 @@ supplied is written to the note of checkpoints seen (below).
    state, and their cross; the verification section's counts under and after the checkpoint, proofs and attestations. A
    figure that no longer recomputes is named with the value the packet says and the value the records give. A state that a
    record has and the packet does not list is a failure. A packet made before a state was added does not list it: when no
-   record has it, the check passes and the report names the state. The tables and sentences of the packet (changes, assertions, exceptions) are not
+   record has it, that is no failure by itself, and the report names the state. The tables and sentences of the packet (changes, assertions, exceptions) are not
    recomputed; they present the records the earlier checks bind. (The packet header records `scopes_named`, so an observed record with no scope is recounted as the builder counted it: in when no scopes were named, out when some were.)
    **Coverage statements.** Each observed scope's statement is rebuilt from the carried records with the function the
    packet and `GET /v1/coverage` use (`observe.Build`), at the clock the packet was made at, and the packet's feed state,
    `clean`, cleared and seen counts, the seconds that could not be seen and the source-integrity counts must match. A
    scope the packet calls healthy and clean over a window whose health records show the collector stopped does not pass,
-   even when the file was edited and the manifest made to match.
+   even when the file was edited and the manifest made to match. The scopes with a statement must be those the header
+   lists, each scope the carried records observe must be one of them, and `window_verified` is worked out again. A packet
+   that was asked for named scopes (`--scope`) may leave others out: the report then says so and names the ones its
+   records also observe.
 6. **Attestations.** For each change attestation in `attestations/`: the DSSE signature; the Fulcio chain and the Rekor
    signed entry timestamp under your trust root, using the material in the bundle (nothing is fetched, so a
    pre-cutover Rekor entry that the current key could re-sign is checked as it was); the Rekor **inclusion proof** the
@@ -199,6 +205,30 @@ Make packets of shorter windows instead.
   counts follow from it. A record's claimed fields are what their writers said and are labelled so in the packet.
 - It cannot tell a log that never showed a witness a rewritten tree from one that did, if no witness policy it trusts
   is available: that is why a missing policy is NOT CHECKED, and a packet-supplied one SELF-VOUCHED.
+- It cannot show that no record was taken off the start or the end of the window. No seq is missing then, and only the
+  chain shows the record. The report says how many records the chain has before the first and after the last one of the
+  period; in a genuine packet those are of other times. To settle it, ask the install for its records of the period, or
+  for the packet by its id. When an install signs a [statement](statement.md) over a packet, it makes [this comparison](#comparison-at-issue).
+- It cannot show a scope that the packet leaves out and no carried record observes, such as one whose collector never
+  reported. Compare the scopes in the packet with the ones you expect.
 - It does not check the signature on Rekor's checkpoint, nor consistency between checkpoints (no proof is carried).
 - It does not recompute the packet's tables, assertions or sentences, nor read the PDF or the CSV files beyond their
   manifest hash.
+
+## The comparison at issue {#comparison-at-issue}
+
+`clearance verify` reads only the packet. The core that signs a [statement](statement.md) over a packet also holds the chain that the packet
+is read from. At `POST /v1/statements` it makes the packet again from that chain, as the chain was when the packet was made, and compares
+the two: the records (none of the period left out, each one the chain's), the scopes, and every figure, change, approval, exception and
+receipt that a statement is made of.
+
+- **A difference is a `422`** that names the part, and nothing is signed. The sentences of the packet are not compared, so a packet that an
+  older release made is accepted when its figures are the same. If a later release counts something in another way, make the packet again.
+- **`503` with `Retry-After`** means that the comparison takes longer than a request may: it reads the chain up to the packet's head. Wait
+  that many seconds and send the same request again, more than once if need be, until the answer is another one. The comparison goes on
+  meanwhile and is not started anew. No client does this for you: the route is called with `curl` or your own code.
+- **A packet of a mirrored stream is refused**, because its records are not in this core's chain.
+- **Memory:** beside the packet itself, which the core also holds, the comparison took about 2.2 kB for each record of the packet and at most
+  10 bytes for each record of the chain. For a packet of 59 MiB that was 35 MiB (a core takes packets of up to 64 MiB). This was measured
+  once, with generated records, on chains of up to 100,000. A core makes one comparison at a time.
+- The comparison is made once, when a statement is issued, and not again when one is read or verified.

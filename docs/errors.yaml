@@ -74,8 +74,8 @@ codes:
     component: gate
     where: HTTP 409 on registering a change
     meaning: "The change id already exists for something other than this registration."
-    cause: "The id belongs to a change of another app, environment, cluster or repository, or to a settled change for another tree."
-    fix: "Register the change under the id the deployment really has. Nothing was registered."
+    cause: "The id belongs to a change of another kind (a definition release and a manifest tree of one commit have one id), of another agent's release, of another app, environment, cluster or repository, to a settled change for another tree, or to the same Terraform plan described with other resources."
+    fix: "Register the change under the id the deployment really has. Release each agent from a pull request of its own. For a Terraform plan, describe it as it was described first or make a new plan. Nothing was registered."
     source: internal/gate/service.go
   - code: DG-CONSISTENCY
     component: gate
@@ -305,8 +305,8 @@ codes:
     component: gate
     where: HTTP 403 on registering a change
     meaning: "A verifier registered a change for an app that is not its own."
-    cause: "A verifier running as app-<app>-cicd may register manifest-tree changes for that app only."
-    fix: "Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off."
+    cause: "A verifier running as app-<app>-cicd may register manifest-tree changes, definition releases and described changes for that app only. It may register a Terraform plan for any app, but may not register again one for another app that no verifier of its own app registered."
+    fix: "Register from the app's own pipeline, or a plan from a pipeline of the app that registered it first. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off."
     source: internal/gate/service.go
   - code: DG-VIA
     component: gate

@@ -348,7 +348,8 @@ Built for a portal's change detail and attestation views. All reads; every one i
   auditor as stored.
 - `GET /v1/clearances/{id}` gains `request: {seq, hash}`, the change's first `deploy.request` (the record
   `POST /v1/clearances` wrote when it registered the change; the `request` the release log carries, [gate.md](../gate/release-records.md#the-release-record-join-g-argo-6-built)),
-  or `null`.
+  or `null`. A change that was registered again can have a newer one, which its decision rests on and which the evidence packet names
+  ([more than one request](../evidence/record.md#how-the-envelope-is-built)); `/records` lists them all.
 - `GET /v1/attestations[?app&env&since&until&limit&after]`: the attestations of the changes you may see, newest first,
   `since`/`until` bounding when they were signed, cursor `record_seq`. An item: `change_id, app, env, cluster, release_id`
   (the change's `outcome.release`), `tree_digest, signed_at, digest, backend, key_id, rekor_log_index, rekor_uuid,

@@ -195,9 +195,13 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) err
 		if b.ls.policy != "" {
 			res.WitnessPolicy, l.WitnessPolicyFile = []byte(b.ls.policy), FilePolicy
 		}
-		// Every proof is made and checked here, so a bad one makes no packet, and made again when it is written.
+		// Every proof is made and checked here, so a bad one makes no packet, and made again when it is written. A build that is
+		// compared with a packet is never written, and has no tree to make them from: it counts them.
 		root := rootBytes(b.ls.cp.Root)
 		for _, p := range res.parts {
+			if b.ls.tree == nil {
+				break
+			}
 			for seq := p.first; seq < p.first+b.ls.covered(p); seq++ {
 				if seq%pageSize == 0 && ctx.Err() != nil {
 					return ctx.Err()
