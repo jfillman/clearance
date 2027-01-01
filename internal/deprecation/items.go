@@ -64,11 +64,13 @@ var items = []Item{
 	{
 		// Chart values, as D-backstage-values: the install notes list them; the binaries never see them. Removed with the
 		// chart's next major version, and not before RemoveAfter. Out of use since 0.60.0; the 90 days count from the release
-		// that announces it, so the two dates are set when that release has a day (a test asks for them then).
+		// that announces it. That release had no day when this was written: RemoveAfter has a margin (90 days from
+		// 2027-01-05), and DeprecatedOn, which only the Deprecation header reads, is left unset.
 		ID:           "D-ledger-values",
 		What:         "the clearance chart's ledger.existingSecret and a string ledger.key",
 		Replacement:  "ledger.key.existingSecret and ledger.key.item (docs/core/ledger.md)",
 		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
 	},
 	{
 		// Out of use since 0.69.0; dated as D-ledger-values.
@@ -76,6 +78,7 @@ var items = []Item{
 		What:         "the clearance-observe-k8s chart's rules.argoControllerSubject",
 		Replacement:  "argocd.applicationControllerServiceAccount",
 		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
 	},
 	{
 		// A field of the Go client, which is Stable. The client ignores it, so nothing logs or counts a use. Out of use
@@ -84,6 +87,7 @@ var items = []Item{
 		What:         "the Go client's Options.AllowUnknownFields",
 		Replacement:  "nothing: unknown response fields are tolerated by default (Options.StrictResponses refuses them)",
 		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
 	},
 	chartValue("D-values-audience", "clearance", "audience", "auth.workload.audience"),
 	chartValue("D-values-signing", "clearance", "signing", "token.signingKey"),
