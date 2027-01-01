@@ -132,8 +132,8 @@ func TestAnOutcomeHasAStableEventID(t *testing.T) {
 		return req.Record.Source["event_id"]
 	}
 	first := id(w.a, app)
-	if first != "uid-app@2026-11-07T12:00:00Z" {
-		t.Errorf("a plain operation key is the id: %v", first)
+	if first != "uid-app@2026-11-07T12:00:00Z@2026-11-07T12:00:00Z@6ca13d52ca70c883" {
+		t.Errorf("a plain operation name is the id: %v", first)
 	}
 	if again, replica := id(w.a, app), id(w.agent(), app); again != first || replica != first {
 		t.Errorf("the same operation changed id: %v %v %v", first, again, replica)
@@ -141,12 +141,12 @@ func TestAnOutcomeHasAStableEventID(t *testing.T) {
 	if next := id(w.a, webApp(succeeded("2026-11-07T12:30:00Z"))); next == first {
 		t.Errorf("a new operation kept the id %v", next)
 	}
-	// A key the core would refuse (a space, a non-ASCII byte, over 256 bytes) becomes its SHA-256 hex.
+	// A name the core would refuse (a space, a non-ASCII byte, over 256 bytes) becomes its SHA-256 hex.
 	for _, uid := range []string{"uid with space", "uid-\u00e9", strings.Repeat("u", 300)} {
 		odd := webApp(succeeded("2026-11-07T12:00:00Z"))
 		odd.UID = uid
 		got, _ := id(w.a, odd).(string)
-		sum := sha256.Sum256([]byte(agent.OperationKey(odd)))
+		sum := sha256.Sum256([]byte(agent.OperationName(odd)))
 		if got != hexenc.EncodeToString(sum[:]) || id(w.a, odd) != got {
 			t.Errorf("uid %q: id %q", uid, got)
 		}
