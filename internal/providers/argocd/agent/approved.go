@@ -226,18 +226,18 @@ type waitingOutcome struct {
 // before. It goes first, because the core takes the outcomes of an application in their order. When the next operation has ended too, it
 // waits no longer for the feed. An error means that it is still to be posted, and the next outcome after it. Only an outcome that the core
 // refuses for what it says is given up, or it would hold back every later one.
-func (a *Agent) postWaiting(ctx context.Context, app Application, appKey, opKey string) error {
+func (a *Agent) postWaiting(ctx context.Context, app Application, appKey string) error {
 	a.mu.Lock()
 	w, ok := a.waiting[appKey]
 	a.mu.Unlock()
-	if !ok || OperationKey(w.app) == opKey {
+	if !ok || OperationName(w.app) == OperationName(app) {
 		return nil
 	}
 	req, err := a.outcomeOf(ctx, w.app, w.to, w.objs, Terminal(app.Op.Phase))
 	if err != nil {
 		return err
 	}
-	err = a.sendOutcome(ctx, w.app, appKey, OperationKey(w.app), req)
+	err = a.sendOutcome(ctx, w.app, appKey, req)
 	var ae *client.APIError
 	if err == nil || !errors.As(err, &ae) || (ae.Status != 400 && ae.Status != 413 && ae.Status != 422) {
 		return err
