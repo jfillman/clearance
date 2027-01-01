@@ -14,12 +14,7 @@ component: install
 
 # What a release publishes, and what you may depend on
 
-Status: Built. This page is for anyone who consumes a Clearance release: installs its charts, pulls its images, calls
-its API, imports its clients, uses its actions or checks its check runs. It lists every artifact a release publishes
-with where it lives and how to verify it, then says which parts are **stable**, **beta** or **internal**, how
-versions move, and how an item leaves.
-
-The artifact list is the release workflow, `.github/workflows/release.yaml`, which runs on a `vX.Y.Z` tag. Locations and
+Status: Built. The artifact list is the release workflow, `.github/workflows/release.yaml`, which runs on a `vX.Y.Z` tag. Locations and
 signing identities below are copied from it. Replace `vX.Y.Z` with the release tag, `X.Y.Z` with its version, and
 `<owner>` with the repository owner (`jfillman` for the upstream project).
 
@@ -70,9 +65,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 
 <!-- /consumers:artifacts -->
 
-`SHA256SUMS` is written by `tools/release-assets.sh` just before the release is created. It lists every regular file in the
-release's `dist/` directory by bare name (wheel, sdist, SBOM, `compat.json`, the contract documents, the schemas, the image
-manifest, the Sigstore bundles and `trusted_root.json`), sorted, and does not list itself.
+`SHA256SUMS` (written by `tools/release-assets.sh`) lists every other file of the release by its bare name, sorted.
 
 The Go module packages and the actions are not built or signed by the workflow: the tag itself is the publication.
 Every other Go package is under `internal/` and is not importable. `tools/publicapi/allowlist.txt` lists the importable ones, each
@@ -427,9 +420,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
   description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
-The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
-clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
-its parts and `Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
+The clients do not model this as a union: each shape is its own model. The foreign one is `ForeignRequest` in both clients,
+and the Go client sends it with `Client.EvaluateForeign`.
 
 ## Deprecation
 
