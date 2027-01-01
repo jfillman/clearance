@@ -158,7 +158,7 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 
 | Exit | When |
 | --- | --- |
-| 0 | `cleared`, and the agent has reported that an active grant lists the change (`granted: true`); or `cleared` for `--granted-timeout` (default 2 minutes) with no such report, with a warning on the last line |
+| 0 | `cleared`, and the agent has reported that an active grant lists the change (`granted: true`); or `cleared` for `--granted-timeout` (default 2 minutes) with no such report, with a warning on the last line (the second wait Job: 40 seconds at most when the change was cleared before its first read) |
 | 1 | `denied`, `expired`, `superseded` or any other state that will not clear; or the core refused the call (403, 404: not retried) |
 | 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait can read its `/readyz` (through `--status-url`, or directly), in which case it stops at once (below); with neither, a chain-suspect core is out of the core Service's endpoints and the wait times out without that reason |
 | 3 | a usage error |

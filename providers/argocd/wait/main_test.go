@@ -480,7 +480,7 @@ func TestTheSecondJobDoesNotWaitForTheGrantAllOverAgain(t *testing.T) {
 		want            time.Duration
 	}{
 		"the hook":                                    {bound: 2 * time.Minute, want: 2 * time.Minute},
-		"the second Job after the hook":               {afterHook: true, bound: 2 * time.Minute, want: 15 * time.Second},
+		"the second Job after the hook":               {afterHook: true, bound: 2 * time.Minute, want: 40 * time.Second},
 		"the second Job, held first":                  {afterHook: true, held: true, bound: 2 * time.Minute, want: 2 * time.Minute},
 		"the second Job, a shorter --granted-timeout": {afterHook: true, bound: 6 * time.Second, want: 6 * time.Second},
 		"the second Job, not to wait for the grant":   {afterHook: true, bound: -1, want: 0},
@@ -506,13 +506,14 @@ func TestTheSecondJobDoesNotWaitForTheGrantAllOverAgain(t *testing.T) {
 	}
 }
 
-// The second Job still waits for a grant that comes a moment after the change was cleared.
-func TestTheSecondJobTakesAGrantThatComesSoon(t *testing.T) {
+// In a sync without hooks the second Job can start just after the clear. The agent's next pass is then up to 30 s away (its default
+// --grant-interval): it goes faster only after a pass in which the core told it that a change waits.
+func TestTheSecondJobTakesAGrantOfTheAgentsNextPass(t *testing.T) {
 	f := newFake("cleared")
 	f.setGranted(ptr(false))
 	now := time.Unix(1000, 0)
 	code, msg, _ := run(t, f, Options{AfterHook: true, Now: func() time.Time { return now }, Sleep: func(_ context.Context, d time.Duration) {
-		if now = now.Add(d); now.Unix() >= 1010 {
+		if now = now.Add(d); now.Unix() >= 1030 {
 			f.setGranted(ptr(true))
 		}
 	}})
