@@ -490,7 +490,8 @@ var routeTable = []Route{
 		Responses: []Response{{200, "the tier and the rules that set it", gate.Explanation{}},
 			{400, "not a change description, or one the kind refuses to bind (DG-UNBOUND) or a consistency check refuses (DG-CONSISTENCY)", gate.ErrorBody{}},
 			errs(401)[0], {403, "the caller is neither a person nor a delegate naming one", ErrorResponse{}}, errs(413)[0], errs(412)[0],
-			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
+			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
+			{503, "descriptions over 64 KiB are explained one at a time, and this one waited 5 seconds for its turn (Retry-After)", ErrorResponse{}}},
 	},
 	{
 		Method: "POST", Path: "/v1/definitions/review", OperationID: "reviewDefinition", Auth: AuthBearer,

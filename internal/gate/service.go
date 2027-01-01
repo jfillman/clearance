@@ -324,6 +324,14 @@ func (s *Service) gateOn() error {
 	return nil
 }
 
+// verifier is *NotVerifier for a principal that may not register changes. The route asks it before it reads the body.
+func (s *Service) verifier(p authn.Principal) error {
+	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
+		return &NotVerifier{p.ID + " is not a verifier"}
+	}
+	return nil
+}
+
 // Registered is register_change's answer: the change's view.
 type Registered = Change
 
@@ -333,8 +341,8 @@ type Registered = Change
 // decided one of another bound tree, is refused DG-CHANGE-MISMATCH); a new head on the same PR supersedes the heads still holding (only
 // those of its own app and those its app's verifiers registered, when the verifier is bound to an app). body is the decoded JSON (numbers as json.Number). Errors: *NotVerifier, *BadChange, *Error.
 func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*Change, error) {
-	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
-		return nil, &NotVerifier{p.ID + " is not a verifier"}
+	if err := s.verifier(p); err != nil {
+		return nil, err
 	}
 	if err := s.gateOn(); err != nil {
 		return nil, err

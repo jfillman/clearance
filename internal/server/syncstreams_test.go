@@ -974,3 +974,19 @@ func TestSyncStreamEdges(t *testing.T) {
 		t.Fatalf("unauthenticated counts: %v", got)
 	}
 }
+
+// A caller that is a writer of no stream is refused on the two write routes before anything of its body is looked at.
+func TestSyncAWriterOfNoStreamIsRefusedBeforeTheBody(t *testing.T) {
+	onStores(t, func(t *testing.T, dsn string) {
+		l := newStreamLab(t, dsn, nil)
+		junk := []byte("not json")
+		for _, path := range []string{"/v1/sync/records", "/v1/sync/checkpoints"} {
+			l.postTo(path, writerA, junk).is(t, 403, "") // no stream is registered
+		}
+		l.register("a", newSender(t, "log-a"), store.SyncBindingCheckpoint, nil, writerA).is(t, 201, "")
+		for _, path := range []string{"/v1/sync/records", "/v1/sync/checkpoints"} {
+			l.postTo(path, writerB, junk).is(t, 403, "")
+			l.postTo(path, writerA, junk).is(t, 400, "invalid-request")
+		}
+	})
+}

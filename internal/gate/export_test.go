@@ -2,6 +2,7 @@ package gate
 
 import (
 	"context"
+	"time"
 
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
@@ -28,4 +29,18 @@ var PlanItemsForTest = planItems
 // AnswerForTest is the registration's answer for a change as recorded (withToken).
 func AnswerForTest(ctx context.Context, s *Service, c *Change) RegisteredChange {
 	return s.withToken(ctx, c)
+}
+
+// SetExplainWait sets how long a large description waits for its turn, and returns the call that restores it.
+func SetExplainWait(d time.Duration) (restore func()) {
+	old := explainWait
+	explainWait = d
+	return func() { explainWait = old }
+}
+
+// HoldExplain takes the turn of a large description, and returns the call that gives it back.
+func (h *Handler) HoldExplain() (release func()) {
+	_, explaining := h.explainTurns()
+	explaining <- struct{}{}
+	return func() { <-explaining }
 }

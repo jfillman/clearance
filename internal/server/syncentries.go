@@ -153,7 +153,7 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fallback := cands[0].Name // the provider a refusal is recorded under until the envelope names one
-	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxBody, func(ctx context.Context, now time.Time) {
+	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxBody, nil, func(ctx context.Context, now time.Time) {
 		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeTooLarge, 0, now)
 	})
 	if !ok {
@@ -229,7 +229,7 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 // that gives the queue place back. tooLarge records the refusal of an oversized body (a request over the limit is
 // refused whether the length was declared or only read).
 func (s *Server) syncIntake(w http.ResponseWriter, r *http.Request, p authn.Principal, st *syncrecv.RouteStats, maxBody int,
-	tooLarge func(ctx context.Context, now time.Time)) (body []byte, now time.Time, leave func(), ok bool) {
+	may func() bool, tooLarge func(ctx context.Context, now time.Time)) (body []byte, now time.Time, leave func(), ok bool) {
 	rcv := s.sync
 	now = s.opt.Clock()
 	if ok, wait := rcv.limiter.Request(p.ID, now); !ok {
@@ -244,6 +244,10 @@ func (s *Server) syncIntake(w http.ResponseWriter, r *http.Request, p authn.Prin
 	}
 	leave = rcv.stats.Leave
 	fail := func() { leave(); ok = false }
+	if may != nil && !may() { // it has answered
+		fail()
+		return nil, now, nil, false
+	}
 	ctx := r.Context()
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		st.Count(syncrecv.ResultUnsupported)

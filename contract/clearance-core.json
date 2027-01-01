@@ -7214,6 +7214,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "descriptions over 64 KiB are explained one at a time, and this one waited 5 seconds for its turn (Retry-After)"
           }
         },
         "security": [

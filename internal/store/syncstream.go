@@ -159,6 +159,12 @@ type SyncReader interface {
 	SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]SyncNote, error)
 }
 
+// SyncPrincipals is a store that can list the write principals of all registered streams: the globs, in no order, a repeat
+// included. The stores in this repository do.
+type SyncPrincipals interface {
+	SyncPrincipals(ctx context.Context) ([]string, error)
+}
+
 // The kinds of SyncNote.
 const (
 	SyncNoteCheckpoint  = "checkpoint"
