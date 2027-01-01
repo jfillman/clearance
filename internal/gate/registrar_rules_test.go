@@ -55,7 +55,7 @@ func TestARegistrationOfAnotherKindDoesNotAnswerAStoredChange(t *testing.T) {
 				if held.State != gate.StateHolding || held.Tier != 3 {
 					t.Fatal(held.State, held.Tier)
 				}
-				for _, over := range []map[string]any{{"pr": n}, {"pr": n, "treeDigest": zeros}, {"pr": n, "objects": secret}} {
+				for _, over := range []map[string]any{{"pr": n}, {"pr": n, "treeDigest": zeros}} {
 					f.refusedWhole(t, who, removed(over), "DG-CHANGE-MISMATCH", 409, held.ID)
 				}
 				if f.tokenLive(t, held.ID) {

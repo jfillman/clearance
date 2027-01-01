@@ -444,6 +444,9 @@ func TestTheChangeRequestSchemaMatchesTheParser(t *testing.T) {
 		"manifest, null protected":     change(map[string]any{"protected": false, "pr": -1}),
 		"definition":                   release(nil, map[string]any{"name": "gate-triage"}, nil),
 		"definition, neither":          release(nil, nil, nil),
+		"definition, no objects":       release(nil, map[string]any{"name": "gate-triage"}, map[string]any{"objects": []any{}}),
+		"definition, objects":          release(nil, map[string]any{"name": "gate-triage"}, map[string]any{"objects": replicas}),
+		"definition, null objects":     release(nil, map[string]any{"name": "gate-triage"}, map[string]any{"objects": nil}),
 		"plan":                         tfChange(ok, nil),
 		"plan with a tree and cluster": tfChange(ok, map[string]any{"treeDigest": planDigest, "cluster": "hangar-dev"}),
 		"plan, no workspace":           tfChange(func() map[string]any { s := plan(nil); delete(s, "workspace"); return s }(), nil),
@@ -480,8 +483,40 @@ func TestTheChangeRequestSchemaMatchesTheParser(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 11 {
-		t.Errorf("%d of %d bodies accepted, want 11 (the comparison would be vacuous)", accepted, len(bodies))
+	if accepted != 12 {
+		t.Errorf("%d of %d bodies accepted, want 12 (the comparison would be vacuous)", accepted, len(bodies))
+	}
+}
+
+// A definition release lists no objects, as a plan and a described change list none: each is described in its own way, and the
+// objects are registered as a change of their own. An empty list is no object; null is no list, for any kind.
+func TestADefinitionReleaseListsNoObjects(t *testing.T) {
+	doc := map[string]any{"name": "gate-triage"}
+	p := plan(nil, res("aws_vpc.lab", "aws_vpc", update, "/tags/Owner"))
+	for name, c := range map[string]struct {
+		body map[string]any
+		ok   bool
+	}{
+		"a new agent, no list":       {release(nil, doc, nil), true},
+		"a new agent, an empty list": {release(nil, doc, map[string]any{"objects": []any{}}), true},
+		"a new agent, objects":       {release(nil, doc, map[string]any{"objects": replicas}), false},
+		"a changed agent, objects":   {release(doc, doc, map[string]any{"objects": replicas}), false},
+		"a removed agent, objects":   {release(doc, nil, map[string]any{"objects": secret}), false},
+		"a new agent, null":          {release(nil, doc, map[string]any{"objects": nil}), false},
+		"a manifest tree, null":      {release(nil, nil, map[string]any{"objects": nil, "definition": nil}), false},
+		"a manifest tree, objects":   {release(nil, nil, map[string]any{"objects": replicas, "definition": nil}), true},
+		"a plan, no list":            {tfChange(p, nil), true},
+		"a plan, an empty list":      {tfChange(p, map[string]any{"objects": []any{}}), true},
+		"a plan, objects":            {tfChange(p, map[string]any{"objects": replicas}), false},
+	} {
+		_, err := gate.ParseRequest(c.body)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v, want accepted %v", name, err, c.ok)
+		}
+		var bc *gate.BadChange
+		if err != nil && !errors.As(err, &bc) {
+			t.Errorf("%s: %T, want a malformed request (400)", name, err)
+		}
 	}
 }
 

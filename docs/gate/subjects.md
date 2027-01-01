@@ -224,7 +224,8 @@ A change's **subject** is what it binds to. Beside the Kubernetes object diff (k
 `treeDigest` and `objects`) and an agent definition's release (kind `definition`), a change can now be a saved
 Terraform plan. The verifier sends it as the request's `subject` (`schemas/change-request.schema.json`, the whole
 request's schema; `POST /v1/clearances` from a verifier, `CLEARANCE_VERIFIERS`, or from a GitHub Actions workflow's
-OIDC token, which registers for its own repository only, `DG-REPO`):
+OIDC token, which registers for its own repository only, `DG-REPO`). A release of an agent's definition lists no objects:
+a request with a `definition` and a non-empty `objects` is refused (400), as one with a plan is:
 
 ```json
 "subject": {
