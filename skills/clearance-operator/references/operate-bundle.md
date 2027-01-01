@@ -79,7 +79,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    four minutes later the Application becomes `Synced` and `Healthy`. The Deployment carries the plugin's stamp (the `rendered` and
    `tree` annotations). The delay is the quickstart's own: a held change has two wait Jobs, one after the other, which give the Argo
    CD agent time to report the grant, and the quickstart installs no agent. With 0.81.0 each waits two minutes, and later releases need
-   about two and a half in all ([the second wait Job](https://docs.clearancehq.dev/gate/second-wait-job.md)). With the agent they end when it reports the grant.
+   about three in all ([the second wait Job](https://docs.clearancehq.dev/gate/second-wait-job.md)). With the agent they end when it reports the grant.
 8. **Evidence.** `helm test clearance` verifies the evidence chain from its first record.
 
 In a real install the person clears with the [CLI](https://docs.clearancehq.dev/cli.md) (`clearance changes clear <id>`) or the web UI, signed in
@@ -1627,7 +1627,7 @@ The `D-values-...` rows are setting names that changed before 1.0. They differ f
   A new name set to its default counts as not set, so then the old one wins: remove the old name.
 - The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
 
-[The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-by-release.md#setting-names) has the whole list.
+[The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-0-79.md#setting-names) has the whole list.
 
 ---
 
@@ -1875,9 +1875,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.80.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.79.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-79.md (depth 3)
+
+What the Clearance release 0.79.0 changes for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-79.md
 
 ---
 

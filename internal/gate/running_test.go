@@ -38,6 +38,17 @@ func treeOf(digit string) string { return canon.SHA256Hex([]byte("tree " + digit
 // syncedTree reports a sync that applied objects of tree ("" when they carry no stamp) and names change id ("" when none).
 func (f *fixture) syncedTree(t *testing.T, id, tree string, mixed bool) {
 	t.Helper()
+	f.outcomeIn(t, "prod", id, tree, mixed)
+}
+
+// syncedIn is syncedTree in another environment.
+func (f *fixture) syncedIn(t *testing.T, env, id, tree string) {
+	t.Helper()
+	f.outcomeIn(t, env, id, tree, false)
+}
+
+func (f *fixture) outcomeIn(t *testing.T, env, id, tree string, mixed bool) {
+	t.Helper()
 	ch, out := map[string]any{}, map[string]any{"applied": true}
 	if id != "" {
 		ch["id"] = id
@@ -49,7 +60,7 @@ func (f *fixture) syncedTree(t *testing.T, id, tree string, mixed bool) {
 		out["mixed_stamps"] = true
 	}
 	ev := map[string]any{"ts": "2026-11-10T14:30:00Z", "tool": "deploy.outcome", "boundary": "deployment", "app": "gate-api",
-		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"},
+		"destination": map[string]any{"cluster": "hangar-prod", "environment": env},
 		"target":      "t", "principal": "p", "result": "r", "change": ch, "outcome": out}
 	w := evidence.Writer{Provider: evidence.Provider{Name: "argocd-agent", Version: "1"}}
 	if _, err := f.svc.RecordOutcome(f.ctx, ev, w); err != nil {

@@ -34,8 +34,8 @@ const (
 // askUse keeps the token of c, which a new head supersedes, when the core does not know whether c is in use and the cluster's
 // agent can say so. False: it is revoked now. It runs before c's decided_at moves, which the horizon is counted from.
 //
-// A token that expired while the core was down, and that the next refresh would issue again, counts as live here and in
-// standingOf: a restart must not decide whether a version loses its grant.
+// A token that expired while the core was down, and that the next refresh would issue again, counts as live here, in
+// standingOf and in retireSuperseded: a restart must not decide whether a version loses its grant.
 func (w *writer) askUse(c *Change) bool {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil || !isTree(c) || c.Cluster == "" || applied(c) || !w.now.Before(horizon(c)) {
 		return false

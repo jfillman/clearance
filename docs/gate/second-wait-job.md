@@ -24,10 +24,14 @@ image, core URL or timeout gives another name. The hook has its values in its ar
 
 - **What you see.** The operation is Running with `waiting for healthy state of batch/Job/<name>`, and the Application is OutOfSync. Its
   health does not change. In a full sync the hook waits first. With the Argo CD agent the second Job then ends within seconds.
-- **Without the agent an approved change syncs about two and a half minutes after the approval.** Nothing reports a grant, so the hook waits
+- **Without the agent an approved change syncs about three minutes after the approval.** Nothing reports a grant, so the hook waits
   its whole `--granted-timeout`, two minutes, and ends with a warning. The second Job then finds the change cleared the first time it
-  reads it, and waits 15 seconds at most. When it sees the change held first, no hook ran before it, and it waits the two minutes. With the
+  reads it, and waits 40 seconds at most. When it sees the change held first, no hook ran before it, and it waits the two minutes. With the
   wait image of 0.81.0 each Job waited two minutes, about four together.
+- **In a sync without hooks the 40 seconds hold with the agent too.** There the second Job is the only one, and the approval can come just
+  before it starts. The agent writes the grant in its next pass, which starts 30 seconds later at most by default. With a `grantInterval` of more than
+  40 seconds in the agent's chart the Job can end before the grant is there. The policy in Deny then refuses the sync, and Argo CD has to
+  sync again.
 - **The finished Job and the ConfigMap stay** in the namespace until the next held change replaces them or a sync with pruning removes them.
   Each change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job, under the old name.
   Without pruning they add up, and they count in a quota on Jobs. Deleting the Application with its resources removes them too.

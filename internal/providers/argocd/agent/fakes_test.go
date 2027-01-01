@@ -56,6 +56,7 @@ type fakeKube struct {
 	workOps       int // anything that would touch a workload: must stay 0
 	failList      bool
 	failKind      string          // listing this kind fails, by its plural
+	failProtected error           // listing the protected namespaces fails
 	log           []string        // grant operations, in order
 	failName      map[string]bool // writes of these grant names fail
 	verbs         map[string]int  // create, update, delete, valid, put, app, ns: the writes the agent made
@@ -134,6 +135,9 @@ func (k *fakeKube) ProtectedNamespaces(context.Context) (map[string]map[string]s
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.nsLists++
+	if k.failProtected != nil {
+		return nil, k.failProtected
+	}
 	out := map[string]map[string]string{}
 	for ns, l := range k.ns {
 		if l[agent.LabelProtected] == "true" { // the API's label selector

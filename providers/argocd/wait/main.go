@@ -79,8 +79,9 @@ type Options struct {
 const DefaultGrantedTimeout = 2 * time.Minute
 
 // afterHookGrant bounds that wait when the change was cleared before the second Job first read it. In a sync without hooks the clear can
-// have come just before that, and the agent then writes the grant on its next pass (every 5 s while a cleared change has none).
-const afterHookGrant = 15 * time.Second
+// have come just before that, and the agent then writes the grant on its next pass. That can be a whole --grant-interval away, 30 s by
+// default: the agent goes faster only after a pass in which the core told it that a change waits. The rest is for the pass itself.
+const afterHookGrant = 40 * time.Second
 
 // suspectCheckEvery is the least time between two reads of /readyz.
 const suspectCheckEvery = 30 * time.Second
@@ -324,7 +325,7 @@ func main() {
 	statusURL := fs.String("status-url", os.Getenv("CLEARANCE_STATUS_URL"), "where to read /readyz from, when the core's own Service drops a not-ready core: the core's -status Service (CLEARANCE_STATUS_URL); empty: --url")
 	tokenFile := fs.String("token-file", orDefault(os.Getenv("CLEARANCE_TOKEN_FILE"), "/var/run/secrets/tokens/clearance"), "the projected service-account token, audience clearance")
 	caFile := fs.String("ca-file", orDefault(os.Getenv("CLEARANCE_CA_FILE"), defaultCA()), "extra root certificates (PEM) for an https core: a private in-cluster CA (CLEARANCE_CA_FILE; default /etc/clearance-ca/ca.crt when that file is mounted)")
-	grantedTimeout := fs.Duration("granted-timeout", orDefaultDur(os.Getenv("CLEARANCE_GRANTED_TIMEOUT"), DefaultGrantedTimeout), "how long a cleared change is waited for until the agent's active grant lists it (CLEARANCE_GRANTED_TIMEOUT); past it the wait exits 0 with a warning; negative: do not wait for the grant")
+	grantedTimeout := fs.Duration("granted-timeout", orDefaultDur(os.Getenv("CLEARANCE_GRANTED_TIMEOUT"), DefaultGrantedTimeout), "how long a cleared change is waited for until the agent's active grant lists it (CLEARANCE_GRANTED_TIMEOUT); past it the wait exits 0 with a warning; the second wait Job waits 40s at most when the change was cleared before its first read; negative: do not wait for the grant")
 	var want trust.Want
 	fs.StringVar(&want.Root, "tree", "", "the tree the change's token must be for; with a trusted key, --app, --env, --cluster and --repo too")
 	fs.StringVar(&want.App, "app", "", "the app the token must be for")

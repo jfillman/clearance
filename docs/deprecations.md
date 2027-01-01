@@ -94,4 +94,4 @@ The `D-values-...` rows are setting names that changed before 1.0. They differ f
   A new name set to its default counts as not set, so then the old one wins: remove the old name.
 - The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
 
-[The upgrade note for v0.79.0](upgrade/notes-by-release.md#setting-names) has the whole list.
+[The upgrade note for v0.79.0](upgrade/notes-0-79.md#setting-names) has the whole list.
