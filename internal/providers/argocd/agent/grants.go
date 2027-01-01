@@ -358,7 +358,11 @@ func (a *Agent) applyFeed(ctx context.Context) (unused bool, err error) {
 		return unused, errors.Join(rerr, err)
 	}
 	a.noteUnlabelled(v.protected)
-	v.fit, v.not = fitting(v.claims, v.protected)
+	core := a.coreProtects(ctx, v.claims, v.protected)
+	if ctx.Err() != nil {
+		return false, ctx.Err() // the agent stops
+	}
+	v.fit, v.not = fitting(v.claims, v.protected, core, have)
 	look := a.newLook(ctx, have, v.protected)
 	v.live = look.order
 	want := desiredGrants(v.fit, a.now(), v.live)

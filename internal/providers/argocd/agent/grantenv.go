@@ -35,35 +35,47 @@ type notFitting struct {
 // touches is whether o is the Namespace ns or is in it.
 func touches(o token.Object, ns string) bool { return o.Namespace == ns || namespaceOf(o) == ns }
 
-// fitting is claims without the objects that a protected namespace takes no grant for, and the clearances that lost some. The
-// claims themselves are not changed: what is said to the core is about all that a change has.
-func fitting(claims []*token.Claims, protected map[string]map[string]string) (fit []*token.Claims, not []notFitting) {
-	for _, c := range claims {
-		n := notFitting{c: c}
-		for _, o := range c.Objects {
-			for _, ns := range []string{o.Namespace, namespaceOf(o)} {
-				labels, ok := protected[ns]
-				if !ok || slices.Contains(n.namespaces, ns) {
-					continue
-				}
-				if unfit(c, labels) != "" {
-					n.namespaces = append(n.namespaces, ns)
-				}
+// protectedOf are the protected namespaces that an object of c is in, or is, sorted.
+func protectedOf(c *token.Claims, protected map[string]map[string]string) []string {
+	var out []string
+	for _, o := range c.Objects {
+		for _, ns := range []string{o.Namespace, namespaceOf(o)} {
+			if _, ok := protected[ns]; ok && !slices.Contains(out, ns) {
+				out = append(out, ns)
 			}
 		}
-		if len(n.namespaces) == 0 {
+	}
+	slices.Sort(out)
+	return out
+}
+
+// fitting is claims without the objects that a protected namespace takes no grant for, and the clearances that lost some because they do
+// not fit. core is what coreProtects read: a clearance that it has no answer for keeps the grants that it has in have, and gets no new
+// one. The claims themselves are not changed: what is said to the core is about all that a change has.
+func fitting(claims []*token.Claims, protected map[string]map[string]string, core map[string]bool, have []Grant) (fit []*token.Claims, not []notFitting) {
+	for _, c := range claims {
+		n := notFitting{c: c}
+		var without []string // the namespaces that take no grant from c
+		for _, ns := range protectedOf(c, protected) {
+			why, open := unfit(c, protected[ns], core)
+			if why != "" {
+				n.namespaces, n.why = append(n.namespaces, ns), append(n.why, "namespace "+ns+": "+why)
+			}
+			if why != "" || open && !grantedIn(have, c, ns) {
+				without = append(without, ns)
+			}
+		}
+		if len(n.namespaces) > 0 {
+			not = append(not, n)
+		}
+		if len(without) == 0 {
 			fit = append(fit, c)
 			continue
 		}
-		slices.Sort(n.namespaces)
-		for _, ns := range n.namespaces {
-			n.why = append(n.why, "namespace "+ns+": "+unfit(c, protected[ns]))
-		}
-		not = append(not, n)
 		rest := *c
 		rest.Objects = nil
 		for _, o := range c.Objects {
-			if !slices.ContainsFunc(n.namespaces, func(ns string) bool { return touches(o, ns) }) {
+			if !slices.ContainsFunc(without, func(ns string) bool { return touches(o, ns) }) {
 				rest.Objects = append(rest.Objects, o)
 			}
 		}
@@ -74,28 +86,23 @@ func fitting(claims []*token.Claims, protected map[string]map[string]string) (fi
 	return fit, not
 }
 
-// unfit is why a protected namespace with these labels takes no grant from c ("" when it does). Without an
-// environment label no environment is compared: the agent's own is only a default, and nobody said that it is this namespace's
-// (noteUnlabelled warns). The core takes only lower case for an environment and a label can have either, so the case does not count.
-func unfit(c *token.Claims, labels map[string]string) string {
+// unfit is why a protected namespace with these labels takes no grant from c ("" when it does), and open is whether that depends on an
+// answer that core does not have. Without an environment label no environment is compared: the agent's own is only a default, and nobody
+// said that it is this namespace's (noteUnlabelled warns). The core takes only lower case for an environment and a label can have either,
+// so the case does not count.
+func unfit(c *token.Claims, labels map[string]string, core map[string]bool) (why string, open bool) {
 	if env := labels[LabelEnvironment]; env != "" && !strings.EqualFold(c.Target.Env, env) {
-		return fmt.Sprintf("the clearance is for environment %q and the namespace's label says %q", c.Target.Env, env)
+		return fmt.Sprintf("the clearance is for environment %q and the namespace's label says %q", c.Target.Env, env), false
 	}
-	if clearedUnprotected(c) {
+	if c.Tier != 0 {
+		return "", false
+	}
+	protects, known := core[c.Subject]
+	if known && !protects {
 		return fmt.Sprintf("the core cleared the change without a check, because it does not protect %s/%s for app %s",
-			c.Target.Cluster, c.Target.Env, c.Target.App)
+			c.Target.Cluster, c.Target.Env, c.Target.App), false
 	}
-	return ""
-}
-
-// clearedUnprotected is whether c can only be the clearance of a change to an environment that the core does not protect. The token
-// does not say so itself, but it has the tier and what the change does to each object: in a protected environment a manifest tree that
-// adds or removes an object is tier 2 or more (gate.Classify), and everywhere else each change is tier 0. The Argo CD plugin
-// registers every object as added. A tier 0 change that only changes objects can be either (labels and annotations alone are tier 0),
-// and so can one of another kind: it does not count.
-func clearedUnprotected(c *token.Claims) bool {
-	return c.Tier == 0 && c.Subjects.Kind == "manifest-tree" &&
-		slices.ContainsFunc(c.Objects, func(o token.Object) bool { return o.Op == "added" || o.Op == "removed" })
+	return "", !known
 }
 
 // noteUnlabelled warns about each protected namespace that does not say its environment: once, and again when a label that was there has
@@ -117,7 +124,7 @@ func (a *Agent) noteUnlabelled(protected map[string]map[string]string) {
 
 // reportNotFitting logs each clearance of not and tells the core, once for as long as it lasts: a deploy.exception that names the
 // change. Its kind is attempted-refused, which leaves the change's state as it is: nothing landed through this. What runs already and
-// is now in no grant is the exception scan's to report.
+// is now in no grant is the exception scan's to report. What was said about a change that has no answer now (coreProtects) stays said.
 func (a *Agent) reportNotFitting(ctx context.Context, not []notFitting) error {
 	var errs []error
 	now := map[string]bool{}
@@ -147,7 +154,8 @@ func (a *Agent) reportNotFitting(ctx context.Context, not []notFitting) error {
 	defer a.mu.Unlock()
 	gone := false
 	for fp := range a.st.Once {
-		if strings.HasPrefix(fp, onceNotFitting) && !now[fp] {
+		change, _, _ := strings.Cut(strings.TrimPrefix(fp, onceNotFitting), "|")
+		if _, open := a.unanswered[change]; strings.HasPrefix(fp, onceNotFitting) && !now[fp] && !open {
 			delete(a.st.Once, fp)
 			gone = true
 		}

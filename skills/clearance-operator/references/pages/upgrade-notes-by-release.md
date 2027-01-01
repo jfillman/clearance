@@ -101,14 +101,23 @@ namespace from a clearance
 - that the core gave at tier 0 because it does not protect the environment, or
 - for another environment than the namespace's `<domain>/environment` label says. Without the label no environment is compared.
 
-It also **removes a grant that is there already** from such a clearance. With `Deny`, admission then refuses every write of those
-objects, also Argo CD's corrections of what runs.
+It also **removes a grant that is there already** from such a clearance. With `Deny`, admission then refuses every write of those objects.
 
-**If `gate.protectedEnvironments` is empty, the default, the core protects every environment**, and the first point does not concern you.
+**First, if the agent reaches clearance-api through a gateway or a proxy**, as from another cluster: for a tier 0 change it now reads
+`/v1/clearances/<id>` there. Open that path before you upgrade. While it is closed, tier 0 changes get no new grant in a protected
+namespace. Test it from the agent's cluster, with a change id of that cluster:
 
-**Before you upgrade**, find the namespaces that somebody labelled as protected and whose environment the core does not protect. Put in the
-core's name for the cluster, and the entries of `gate.protectedEnvironments` with spaces between them. Leave out entries for another kind
-than `manifest-tree`, and write `manifest-tree:*/prod` as `*/prod`.
+```sh
+curl -sS -H "Authorization: Bearer $(kubectl create token <service account> -n <agent namespace> --audience clearance)" \
+  <the agent's apiURL>/v1/clearances/<change id> | jq .protected
+```
+
+It must print `true` or `false`. Else the path is closed or the id is wrong.
+
+**Then find the protected namespaces whose environment the core does not protect.** If `gate.protectedEnvironments` is empty, the
+default, the core protects every environment: **skip this command** and check only the labels. Else put in the core's name for the cluster,
+and the entries of the setting with spaces between them, without those for another kind than `manifest-tree` (`manifest-tree:*/prod` is
+`*/prod`).
 
 ```sh
 kubectl get namespaces -l '<domain>/protected=true,!<domain>/protected-by' -L '<domain>/environment' --no-headers |
@@ -120,30 +129,28 @@ kubectl get namespaces -l '<domain>/protected=true,!<domain>/protected-by' -L '<
     done'
 ```
 
-It prints nothing when there is nothing to do. For a namespace with no label, add the label with the environment that its changes are
-registered under (the plugin's `env` parameter), and run it again. For one that is not protected, go in this order:
+For a namespace with no label, add the environment that its changes are registered under (the plugin's `env`
+parameter), and run it again. For one that is not protected, go in this order:
 
 1. **Correct the list**: add the environment to `gate.protectedEnvironments`, and let the core restart. New changes there are now checked,
    and can be held for approval.
-2. **Make a commit that changes the rendered tree**, have it cleared, and let Argo CD sync it. This is needed because the core does not
-   judge a cleared change again: for the same tree it answers with the clearance that it gave without a check.
+2. **Make a commit that changes the rendered tree**, have it cleared, and let Argo CD sync it. The core does not judge a cleared change
+   again.
 3. **Upgrade the agent.**
 
-Check too that the label of each namespace is the environment that its changes are registered under. Two environments that share one
-protected namespace cannot both fit: give each its own.
+Check too that each label is the environment that the namespace's changes are registered under. Two environments cannot share a
+protected namespace: give each its own.
 
-**If the agent does not run with the chart's own ClusterRole**, check that its service account may list namespaces in the whole cluster. Each
-grant pass now needs it, with the opt-in off too. Without it the agent writes no new grant and the existing ones
-[run out](https://docs.clearancehq.dev/gate/argo-agent.md#a-clearance-must-fit-the-namespace). The chart's role has had it since 0.33.0, its first version, in every
-mode, so with that role there is nothing to do, also with an older chart. It must print `yes`:
+**If the agent does not run with the chart's own ClusterRole**, check that it may list namespaces in the whole cluster. Without that it
+writes no new grant and the existing ones [run out](https://docs.clearancehq.dev/gate/argo-agent.md#a-clearance-must-fit-the-namespace). It must print `yes`:
 
 ```sh
 kubectl auth can-i list namespaces --as=system:serviceaccount:<agent namespace>:<service account>
 ```
 
 **After the upgrade**, the agent logs `no grant from a clearance that does not fit the protected namespace` with the reason, and posts a
-`deploy.exception` of kind `attempted-refused` that names the change. A corrected namespace label works from the next grant pass (30
-seconds). If you missed a namespace whose environment is not protected, do steps 1 and 2 now. If it cannot wait for that, a person can
+`deploy.exception` (`attempted-refused`) that names the change. A corrected label works from the next grant pass (30 seconds). If you
+missed a namespace whose environment is not protected, do steps 1 and 2 now. If it cannot wait, a person can
 [take the protected label off it](https://docs.clearancehq.dev/gate/argo-design.md) until the new change is cleared.
 
 **Rollback** is open: an older agent writes such grants again.

@@ -38,10 +38,12 @@ type Window struct {
 	App     *string `json:"app"`
 }
 
-// Feeds is clearance-api as the agent reads it: the verification keys and the cluster's signed grant feed.
+// Feeds is clearance-api as the agent reads it: the verification keys, the cluster's signed grant feed, and a change as the core stored it
+// (coreprotects.go).
 type Feeds interface {
 	Keys(ctx context.Context) (jwks []byte, err error)
 	Feed(ctx context.Context, cluster string) (body []byte, err error)
+	Clearance(ctx context.Context, change string) (body []byte, err error)
 }
 
 // Config is the agent's settings.
@@ -185,6 +187,10 @@ type Agent struct {
 	unlabelled map[string]bool // the protected namespaces without an environment label that were warned about (grantenv.go)
 	unlisted   bool            // the last grant pass could not list the protected namespaces (withdraw.go)
 
+	protects   map[protectsKey]bool // what clearance-api said about the clearances of the feed (coreprotects.go)
+	unanswered map[string]bool      // the changes that it has not answered for; true: a read failed, and the log says so
+	reads      protectsReads
+
 	feedStats feedStats      // metrics.go
 	unadopted unadoptedStats // adopt.go
 
@@ -238,7 +244,7 @@ func New(cfg Config, kube Kube, feeds Feeds, core Core, now func() time.Time, lo
 	if !cfg.Wait.Product.Active() {
 		cfg.Wait.Product = cfg.Product // SEP-18: the wait Job's label follows the agent's step
 	}
-	a := &Agent{cfg: cfg, kube: kube, feeds: feeds, now: now, log: log}
+	a := &Agent{cfg: cfg, kube: kube, feeds: feeds, now: now, log: log, reads: defaultProtectsReads}
 	a.core = &answerTracker{Core: core, a: a}
 	return a, nil
 }

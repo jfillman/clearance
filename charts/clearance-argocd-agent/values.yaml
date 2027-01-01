@@ -50,7 +50,7 @@ applicationLabels:
 applicationAnnotations:
   releaseId: ""   # the annotation a chart renders its release id under
 
-# clearance-api (the keys, the grant feed) and the core (records, break-glass), reached from this cluster.
+# clearance-api (the keys, the grant feed, a change: /v1/clearances/<id>) and the core (records, break-glass), reached from this cluster.
 apiURL: ""
 coreURL: ""
 # CLEARANCE_TOKEN_ISSUER of the core (empty: clearance).

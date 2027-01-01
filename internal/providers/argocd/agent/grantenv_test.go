@@ -125,33 +125,37 @@ func TestANamespaceOfAnotherEnvironmentsChangeIsInNoGrant(t *testing.T) {
 	}
 }
 
-// Tier 0 for a tree that adds or removes an object is only given where the core protects nothing. The same change at the tier
-// that a protected environment gives it, and a tier 0 change that only changes objects, are as good as before.
+// At tier 0 the core's stored answer decides, whatever the change does to its objects and whatever its kind is: a change that a pipeline
+// registered again without its objects can be tier 0 in a protected environment and say "added". Above tier 0 nobody is asked.
 func TestAClearanceForAnUnprotectedEnvironmentGivesNoGrantInAProtectedNamespace(t *testing.T) {
-	kind := func(c token.Claims, k string) token.Claims { c.Subjects.Kind = k; return c }
-	for _, tc := range []struct {
-		name  string
-		claim func(c token.Claims) token.Claims
-		grant bool
-	}{
-		{"tier 0, added", func(c token.Claims) token.Claims { return byPolicy(c, "added") }, false},
-		{"tier 0, removed", func(c token.Claims) token.Claims { return byPolicy(c, "removed") }, false},
-		{"tier 0, changed", func(c token.Claims) token.Claims { return byPolicy(c, "changed") }, true},
-		{"tier 0, unchanged", func(c token.Claims) token.Claims { return byPolicy(c, "unchanged") }, true},
-		{"tier 0, added, of another kind", func(c token.Claims) token.Claims { return kind(byPolicy(c, "added"), "com.example.app") }, true},
-		{"tier 2, added", func(c token.Claims) token.Claims { c = byPolicy(c, "added"); c.Tier = 2; return c }, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newWorld(t)
-			w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
-			w.passes(tc.claim(claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a")))))
-			if _, ok := w.kube.grants["app-a/"+ch1]; ok != tc.grant {
-				t.Errorf("a grant: %t, want %t", ok, tc.grant)
+	for _, tier := range []int{0, 2} {
+		for _, kind := range []string{"manifest-tree", "com.example.app"} {
+			for _, op := range []string{"added", "removed", "changed", "unchanged"} {
+				for _, protects := range []bool{true, false} {
+					t.Run(fmt.Sprintf("tier %d, %s, %s, protected %t", tier, kind, op, protects), func(t *testing.T) {
+						w := newWorld(t)
+						w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+						w.feeds.unprotected = map[string]bool{ch1: !protects}
+						c := byPolicy(claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a"))), op)
+						c.Tier, c.Subjects.Kind = tier, kind
+						w.passes(c)
+						want, reads := protects || tier > 0, 1
+						if tier > 0 {
+							reads = 0
+						}
+						if ok := w.hasGrant("app-a", ch1); ok != want {
+							t.Errorf("a grant: %t, want %t", ok, want)
+						}
+						if n := len(w.notFitting()); (n == 0) != want {
+							t.Errorf("%d records", n)
+						}
+						if n := w.feeds.reads[ch1]; n != reads {
+							t.Errorf("%d reads, want %d", n, reads)
+						}
+					})
+				}
 			}
-			if n := len(w.notFitting()); (n == 0) != tc.grant {
-				t.Errorf("%d records", n)
-			}
-		})
+		}
 	}
 }
 
@@ -163,6 +167,7 @@ func TestANamespaceWithoutAnEnvironmentLabelTakesEveryCheckedClearance(t *testin
 	checked := in(byPolicy(claim(w.feeds, ch1, "app-a", t0.Add(-2*time.Minute), deploy("web", hex("a"))), "added"), "web", "staging")
 	checked.Tier, checked.Clearance.ClearedBy = 2, "people"
 	unchecked := in(byPolicy(claim(w.feeds, ch2, "app-a", t0.Add(-time.Minute), deploy("web", hex("b"))), "added"), "web", "dev")
+	w.feeds.unprotected = map[string]bool{ch2: true}
 	w.passes(checked, unchecked)
 	if g := w.active("app-a"); g.Name != ch1 || len(g.Spec.Carried) != 0 {
 		t.Errorf("the active grant is %s carrying %v", g.Name, g.Spec.Carried)
@@ -302,6 +307,7 @@ func TestARunningVersionThatDoesNotFitTakesNoPlaceInTheActiveGrant(t *testing.T)
 			claims, runs := crowd(w)
 			w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
 			claims[0], claims[20] = unfit(claims[0]), unfit(claims[20])
+			w.feeds.unprotected = map[string]bool{claims[0].Subject: true, claims[20].Subject: true}
 			want := []string{runs[1].Subject}
 			for i := 19; len(want) < agent.MaxCarried; i-- { // 21 is the active one
 				want = append(want, claims[i].Subject)
@@ -361,6 +367,7 @@ func TestAMergedGrantCarriesNoRunningVersionThatDoesNotFit(t *testing.T) {
 	claims, runs := crowd(w.world)
 	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
 	claims[0] = byPolicy(claims[0], "added")
+	w.feeds.unprotected = map[string]bool{claims[0].Subject: true}
 	w.feeds.claims = claims
 	w.publishSync() // labels the namespace
 	w.publishSync()

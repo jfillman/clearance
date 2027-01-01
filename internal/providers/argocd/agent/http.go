@@ -68,6 +68,13 @@ func (f *HTTPFeeds) Feed(ctx context.Context, cluster string) ([]byte, error) {
 	return f.get(ctx, f.Base, "/v1/grant-feeds/"+url.PathEscape(cluster))
 }
 
+func clearancePath(change string) string { return "/v1/clearances/" + url.PathEscape(change) }
+
+// Clearance is GET /v1/clearances/{id}: the change as the core stored it.
+func (f *HTTPFeeds) Clearance(ctx context.Context, change string) ([]byte, error) {
+	return f.get(ctx, f.Base, clearancePath(change))
+}
+
 // HTTPCore is the core: records through the Go client (POST /v1/records, retried only when nothing was sent), and
 // the open break-glass windows (GET /v1/breakglass).
 type HTTPCore struct {
