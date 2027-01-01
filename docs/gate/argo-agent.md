@@ -109,10 +109,11 @@ Without a stamp the answer is `false`, except in three cases, where the agent gi
 - one kind in one of those namespaces, such a Namespace, or the Applications cannot be read. The agent logs the error;
 - a sync wrote objects of that change, and all of them are of kinds that the agent does not look at, such as a Secret, a ClusterRole or
   a custom resource. That sync can be this version's, and it may have only begun;
-- a sync of that Application still runs and names no object of the change that the agent looks at, and the change has objects of the
-  other kinds. Argo CD says what a step wrote only after the step.
+- a sync of that Application still runs and names no object of the change that the agent looks at. It can be this version's, before its
+  first write or in the middle of a step: Argo CD says what a step wrote only after the step. It can also be a later version's that
+  waits for its own grant.
 
-The grant stays meanwhile, for at most 15 minutes of reports. An agent that answers sends `in_use` in every report, empty when nothing is asked. A
+The grant stays meanwhile, for at most 15 minutes of reports and not past the change's horizon. An agent that answers sends `in_use` in every report, empty when nothing is asked. A
 core before 0.82.0 does not know the field and refuses the report; the agent then sends it without.
 
 ### The running tree and the active grant
