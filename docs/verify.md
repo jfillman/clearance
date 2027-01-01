@@ -77,7 +77,7 @@ supplied is written to the note of checkpoints seen (below).
    state, and their cross; the verification section's counts under and after the checkpoint, proofs and attestations. A
    figure that no longer recomputes is named with the value the packet says and the value the records give. A state that a
    record has and the packet does not list is a failure. A packet made before a state was added does not list it: when no
-   record has it, the check passes and the report names the state. The tables and sentences of the packet (changes, assertions, exceptions) are not
+   record has it, that is no failure by itself, and the report names the state. The tables and sentences of the packet (changes, assertions, exceptions) are not
    recomputed; they present the records the earlier checks bind. (The packet header records `scopes_named`, so an observed record with no scope is recounted as the builder counted it: in when no scopes were named, out when some were.)
    **Coverage statements.** Each observed scope's statement is rebuilt from the carried records with the function the
    packet and `GET /v1/coverage` use (`observe.Build`), at the clock the packet was made at, and the packet's feed state,

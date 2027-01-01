@@ -1,3 +1,3 @@
 - `clearance verify` no longer fails a packet made before 0.64.0 because it does not list the coverage state `recorded-not-gated`, which
-  that release added. When no record has a state that the packet does not list, the check passes and the report names the state. When a
+  that release added. A state that the packet does not list, and that no record has, is no failure by itself: the report names it. When a
   record has it, the packet fails as before.
