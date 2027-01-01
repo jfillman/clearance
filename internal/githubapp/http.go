@@ -1,7 +1,7 @@
 package githubapp
 
 import (
-	"io"
+	"errors"
 	"net/http"
 
 	"github.com/jfillman/clearance/internal/httpjson"
@@ -26,15 +26,24 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		httpjson.Write(w, http.StatusNotFound, map[string]any{"error": "this Clearance runs no GitHub App"})
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxWebhookBody+1))
-	if err != nil {
+	signature := r.Header.Get("X-Hub-Signature-256")
+	if !wellFormed(signature) {
+		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"result": "bad signature"})
+		return
+	}
+	parts, done, err := h.App.bodies.read(r.Body)
+	defer done()
+	switch {
+	case errors.Is(err, errBusy):
+		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"result": "busy"})
+		return
+	case errors.Is(err, errTooLarge):
+		httpjson.Write(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "body too large"})
+		return
+	case err != nil:
 		httpjson.Write(w, http.StatusBadRequest, map[string]any{"result": "not JSON"})
 		return
 	}
-	if len(raw) > MaxWebhookBody {
-		httpjson.Write(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "body too large"})
-		return
-	}
-	status, word := h.App.Accept(r.Header.Get("X-GitHub-Event"), raw, r.Header.Get("X-Hub-Signature-256"))
+	status, word := h.App.accept(r.Header.Get("X-GitHub-Event"), parts, signature)
 	httpjson.Write(w, status, map[string]any{"result": word})
 }

@@ -8457,7 +8457,7 @@
                 }
               }
             },
-            "description": "the queue is full"
+            "description": "busy: the queue is full, or the bodies being read at once are at their limit"
           }
         },
         "security": [],
