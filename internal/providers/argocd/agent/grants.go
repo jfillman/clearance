@@ -74,7 +74,12 @@ type feedBody struct {
 type verified struct {
 	feed   *token.Feed
 	claims []*token.Claims
-	live   liveIn
+	// Set by the grant pass (applyFeed): its one listing of the protected namespaces, what of the claims the grants are built
+	// from, and the clearances that fit no grant in some protected namespace (grantenv.go).
+	protected map[string]map[string]string
+	fit       []*token.Claims
+	not       []notFitting
+	live      liveIn
 }
 
 // verifyFeed does steps 1 to 4 of docs/gate.md (The signed grant feed): the feed's signature, cluster, freshness
@@ -267,16 +272,22 @@ func (a *Agent) reportGranted(ctx context.Context, v *verified) (unused bool, er
 	if err != nil {
 		return false, fmt.Errorf("listing the grants to report them granted: %w", err)
 	}
-	ids := grantedIDs(v.claims, grants, a.now())
-	asked, err := a.reportGrants(ctx, ids, map[string]bool{})
+	// A change that gets no grant in a protected namespace is not granted, whatever is listed there, and there is nothing to hurry for.
+	never := map[string]bool{}
+	for _, n := range v.not {
+		never[n.c.Subject] = true
+	}
+	ids := slices.DeleteFunc(grantedIDs(v.claims, grants, a.now()), func(id string) bool { return never[id] })
+	asked, err := a.reportGrants(ctx, ids, map[string]bool{}, never)
 	if err != nil || len(asked) == 0 {
 		return false, err
 	}
+	// All the clearances, also those that fit no grant: the core asks what runs, and the answer gives no grant.
 	inUse, err := a.usesOf(ctx, v.claims, asked)
 	if len(inUse) == 0 {
 		return false, err
 	}
-	if _, serr := a.reportGrants(ctx, ids, inUse); serr != nil {
+	if _, serr := a.reportGrants(ctx, ids, inUse, never); serr != nil {
 		return false, errors.Join(err, serr)
 	}
 	for id, used := range inUse {
@@ -287,8 +298,8 @@ func (a *Agent) reportGranted(ctx context.Context, v *verified) (unused bool, er
 }
 
 // reportGrants is one granted report, with what the agent says about the changes it was asked for. It returns the changes that the
-// core asks for.
-func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse map[string]bool) (asked []string, err error) {
+// core asks for. never are the changes that the agent does not grant: one that is pending does not shorten the wait for the next pass.
+func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse, never map[string]bool) (asked []string, err error) {
 	res, err := a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids, InUse: inUse})
 	if refusesInUse(err) {
 		res, err = a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids})
@@ -301,7 +312,7 @@ func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse map[string
 		return nil, fmt.Errorf("reporting the granted changes: %w", err)
 	}
 	a.grantWarn.Store(false)
-	a.hurry.Store(len(res.Pending) > 0 || res.Holding > 0)
+	a.hurry.Store(res.Holding > 0 || slices.ContainsFunc(res.Pending, func(id string) bool { return !never[id] }))
 	return res.Asked, nil
 }
 
@@ -335,20 +346,34 @@ func (a *Agent) applyFeed(ctx context.Context) (unused bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("listing the grants: %w", err)
 	}
-	look := a.newLook(ctx, have)
+	v.protected, err = a.kube.ProtectedNamespaces(ctx)
+	if err != nil && ctx.Err() != nil {
+		return false, err // the agent stops
+	}
+	a.noteUnlisted(err)
+	if err != nil {
+		// Said once, by noteUnlisted, and so not returned: the loop logs an error on every pass.
+		rerr := a.withdrawGone(ctx, v.claims, have)
+		unused, err = a.reportGranted(ctx, v)
+		return unused, errors.Join(rerr, err)
+	}
+	a.noteUnlabelled(v.protected)
+	v.fit, v.not = fitting(v.claims, v.protected)
+	look := a.newLook(ctx, have, v.protected)
 	v.live = look.order
+	want := desiredGrants(v.fit, a.now(), v.live)
 	var rerr error
 	switch {
 	case a.cfg.OptIn.Enabled && a.optInSchemaOK(ctx, suspectPruned(have)):
-		rerr = a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now(), v.live), have)
+		rerr = a.reconcileMerged(ctx, v, want, have)
 	case a.cfg.OptIn.Enabled:
-		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now(), v.live), have)
+		rerr = a.reconcileFrozen(ctx, v, want, have)
 	default:
-		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now(), v.live), have)
+		rerr = a.reconcileAll(ctx, v, want, have)
 	}
 	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
 	unused, err = a.reportGranted(ctx, v)
-	return unused, errors.Join(rerr, errors.Join(look.errs...), err)
+	return unused, errors.Join(rerr, errors.Join(look.errs...), err, a.reportNotFitting(ctx, v.not))
 }
 
 // desiredGrants is one grant per cleared change and protected namespace it names, listing the change's objects in
@@ -436,13 +461,11 @@ type look struct {
 	seen map[string]func(CarriedTree) int
 	errs []error
 
-	asked     bool // for the protected namespaces
-	protected map[string]map[string]string
-	protErr   error
+	protected map[string]map[string]string // the pass's one listing (applyFeed)
 }
 
-func (a *Agent) newLook(ctx context.Context, have []Grant) *look {
-	return &look{a: a, ctx: ctx, have: have, seen: map[string]func(CarriedTree) int{}}
+func (a *Agent) newLook(ctx context.Context, have []Grant, protected map[string]map[string]string) *look {
+	return &look{a: a, ctx: ctx, have: have, protected: protected, seen: map[string]func(CarriedTree) int{}}
 }
 
 // order is a liveIn: the trees that live objects carry, then all others alike.
@@ -452,20 +475,16 @@ func (a *Agent) newLook(ctx context.Context, have []Grant) *look {
 // so that no clearance and no revocation waits for it.
 //
 // A namespace that is not protected is not read: no policy asks for its grant, and the agent may have no right to list objects there.
+//
+// Only trees of clearances that fit the namespace come here (fitting). A version that runs on one that does not fit takes no place, and a
+// namespace that is over the limit only with such clearances is not read.
 func (l *look) order(ns string) func(CarriedTree) int {
 	if f, ok := l.seen[ns]; ok {
 		return f
 	}
-	if !l.asked {
-		l.asked = true
-		if l.protected, l.protErr = l.a.kube.ProtectedNamespaces(l.ctx); l.protErr != nil {
-			l.errs = append(l.errs, fmt.Errorf("listing the protected namespaces, to carry the versions that run first: %w", l.protErr))
-		}
-	}
-	_, protected := l.protected[ns]
 	var found live
-	err := l.protErr
-	if err == nil && protected {
+	var err error
+	if _, protected := l.protected[ns]; protected {
 		if found, err = l.a.liveTrees(l.ctx, ns); err != nil {
 			l.errs = append(l.errs, fmt.Errorf("looking for the versions that run, which the active grant carries first: %w", err))
 		}

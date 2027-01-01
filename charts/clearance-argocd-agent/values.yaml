@@ -34,7 +34,8 @@ serviceAccount:
 cluster: ""
 # The environment of a protected namespace that carries no clearance.hangar.io/environment label. `prod` suits the cluster that is
 # protected; on any other cluster (a rehearsal, a lower zone) set it, or an unlabelled namespace is cleared as prod. With optIn.enabled it is
-# the environment of every opted-in Application whose namespace has no label.
+# the environment of every opted-in Application whose namespace has no label. It is not used to decide
+# whether a clearance fits a protected namespace: for that, label the namespace with its environment.
 environment: prod
 
 # The names the platform gives the Argo CD Applications it labels, so a change is registered under the platform's own

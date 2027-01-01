@@ -182,6 +182,9 @@ type Agent struct {
 
 	waiting map[string]waitingOutcome // the outcomes that wait for the feed, by application (approved.go)
 
+	unlabelled map[string]bool // the protected namespaces without an environment label that were warned about (grantenv.go)
+	unlisted   bool            // the last grant pass could not list the protected namespaces (withdraw.go)
+
 	feedStats feedStats      // metrics.go
 	unadopted unadoptedStats // adopt.go
 

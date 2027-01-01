@@ -56,6 +56,61 @@ it, or just after, the older version now keeps its grant if the cluster uses it.
   `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
 - **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
 
+## 0.82.0: a protected namespace takes a grant only from a clearance that fits it {#grant-fits-namespace}
+
+This is for an install with the Argo CD agent and namespaces that carry `<domain>/protected=true`. The agent now writes no grant in such a
+namespace from a clearance
+
+- that the core gave at tier 0 because it does not protect the environment, or
+- for another environment than the namespace's `<domain>/environment` label says. Without the label no environment is compared.
+
+It also **removes a grant that is there already** from such a clearance. With `Deny`, admission then refuses every write of those
+objects, also Argo CD's corrections of what runs.
+
+**If `gate.protectedEnvironments` is empty, the default, the core protects every environment**, and the first point does not concern you.
+
+**Before you upgrade**, find the namespaces that somebody labelled as protected and whose environment the core does not protect. Put in the
+core's name for the cluster, and the entries of `gate.protectedEnvironments` with spaces between them. Leave out entries for another kind
+than `manifest-tree`, and write `manifest-tree:*/prod` as `*/prod`.
+
+```sh
+kubectl get namespaces -l '<domain>/protected=true,!<domain>/protected-by' -L '<domain>/environment' --no-headers |
+  CLUSTER='prod-1' LIST='prod-1/* */prod' sh -c 'set -f
+    while read -r ns status age env; do
+      env=$(echo "$env" | tr A-Z a-z); hit=
+      for entry in $LIST; do case "$CLUSTER/$env" in $entry) hit=yes ;; esac; done
+      if [ -z "$env" ]; then echo "$ns: no environment label"; elif [ -z "$hit" ]; then echo "$ns: $env is not protected"; fi
+    done'
+```
+
+It prints nothing when there is nothing to do. For a namespace with no label, add the label with the environment that its changes are
+registered under (the plugin's `env` parameter), and run it again. For one that is not protected, go in this order:
+
+1. **Correct the list**: add the environment to `gate.protectedEnvironments`, and let the core restart. New changes there are now checked,
+   and can be held for approval.
+2. **Make a commit that changes the rendered tree**, have it cleared, and let Argo CD sync it. This is needed because the core does not
+   judge a cleared change again: for the same tree it answers with the clearance that it gave without a check.
+3. **Upgrade the agent.**
+
+Check too that the label of each namespace is the environment that its changes are registered under. Two environments that share one
+protected namespace cannot both fit: give each its own.
+
+**If the agent does not run with the chart's own ClusterRole**, check that its service account may list namespaces in the whole cluster. Each
+grant pass now needs it, with the opt-in off too. Without it the agent writes no new grant and the existing ones
+[run out](https://docs.clearancehq.dev/gate/argo-agent.md#a-clearance-must-fit-the-namespace). The chart's role has had it since 0.33.0, its first version, in every
+mode, so with that role there is nothing to do, also with an older chart. It must print `yes`:
+
+```sh
+kubectl auth can-i list namespaces --as=system:serviceaccount:<agent namespace>:<service account>
+```
+
+**After the upgrade**, the agent logs `no grant from a clearance that does not fit the protected namespace` with the reason, and posts a
+`deploy.exception` of kind `attempted-refused` that names the change. A corrected namespace label works from the next grant pass (30
+seconds). If you missed a namespace whose environment is not protected, do steps 1 and 2 now. If it cannot wait for that, a person can
+[take the protected label off it](https://docs.clearancehq.dev/gate/argo-design.md) until the new change is cleared.
+
+**Rollback** is open: an older agent writes such grants again.
+
 ## 0.82.0: three smaller things to know {#smaller-things-0-82}
 
 - **Do not start the Argo CD agent with `--repost-on-start` right after the upgrade.** Wait until each Application has synced again. Until

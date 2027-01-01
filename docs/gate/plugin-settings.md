@@ -24,6 +24,12 @@ environment: `CLEARANCE_URL`, `CLEARANCE_TOKEN_FILE` (default `/var/run/secrets/
 `CLEARANCE_CMP_NETNS`, `CLEARANCE_CMP_CACHE_DIR`, `CLEARANCE_CMP_CACHE_TTL`, `CLEARANCE_CHART_REPOS` and the cache
 settings [below](#caches). The install guide has every setting in one table: [install-argocd-plugin.md](../install-argocd-plugin/settings.md#every-setting).
 
+**`app`, `env` and `cluster` are trusted input.** The plugin registers the change under exactly these values, and the core decides from
+them whether the change needs a check at all. Nothing in the rendered tree can set them, but whoever can write the Application's
+`spec` can: in an app-of-apps, that is everybody who can merge to the parent's repository. Review those edits as you review a change
+to production, and limit who may update an Application in the cluster. The agent is a second check: in a protected namespace it writes
+no grant from a clearance that [does not fit the namespace](argo-agent.md#a-clearance-must-fit-the-namespace).
+
 ### Caches
 
 Three caches, and the last-known-good store, live under `CLEARANCE_CMP_CACHE_DIR` (default `/tmp/clearance-cmp-cache`; the sidecar's root is read-only

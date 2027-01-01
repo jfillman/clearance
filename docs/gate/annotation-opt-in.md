@@ -404,8 +404,14 @@ and when that namespace has none, **the agent's `--environment`** (the chart's `
 namespaces they protect** with `clearance.hangar.io/environment`; an unlabelled one is the agent's default environment. If the namespace's labels
 cannot be read (not "not found": a namespace Argo CD has not created yet has none) the environment is **unknown**, never the default: that
 Application is skipped for the pass (no parameter rewritten, no pair removed, no opt-out acted on), and **only its namespace** is left as it is in
-the grant pass; every other namespace's grant is reconciled in the same pass (`TestAnUnreadableNamespaceHoldsOnlyItself`). Nothing changes
-with the opt-in off: outcomes still read the Application's own label.
+the grant pass; every other namespace's grant is reconciled in the same pass (`TestAnUnreadableNamespaceHoldsOnlyItself`). With the
+opt-in off, outcomes still read the Application's own label.
+
+**An Application that the agent did not switch** names its own app, environment and cluster, in the plugin's parameters. They are
+[trusted input](plugin-settings.md#parameters-and-settings): whoever can write the Application's `spec` chooses them. In a protected
+namespace the agent checks the environment, with the opt-in on or off: a clearance that
+[does not fit the namespace](argo-agent.md#a-clearance-must-fit-the-namespace) gives no grant. For this check an unlabelled namespace
+is in no environment, and not in the agent's default one.
 
 **An opt-out that cannot be undone changes nothing.** Before an opt-out unlabels a namespace or the pair is reported removed, the agent checks
 that the original sources in the plugin's `sources` parameter are present and well formed in the shape the marker names. If not, the
