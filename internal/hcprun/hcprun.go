@@ -105,6 +105,7 @@ type Service struct {
 	base     context.Context
 	inflight map[string]bool
 	wg       sync.WaitGroup
+	plans    chan struct{} // holds one: the run whose plan is read and computed (planTurn)
 }
 
 func (s *Service) log() *slog.Logger {
@@ -340,6 +341,12 @@ func (s *Service) work(ctx context.Context, in *Installation, p Payload) {
 		log.Error("hcp run task: could not report running", "error", err.Error())
 		return
 	}
+	done, waited, why := s.planTurn(ctx, cb, log)
+	if why != "" {
+		final("failed", why)
+		return
+	}
+	defer done()
 	planJSON, err := s.fetchPlan(ctx, in, p)
 	if err != nil {
 		log.Error("hcp run task: the plan could not be read", "error", err.Error())
@@ -347,6 +354,7 @@ func (s *Service) work(ctx context.Context, in *Installation, p Payload) {
 		return
 	}
 	body, err := s.registration(in, p, planJSON)
+	done()
 	if err != nil {
 		log.Warn("hcp run task: the plan is not one the gate takes", "error", err.Error())
 		final("failed", "Clearance cannot judge this plan: "+err.Error())
@@ -360,12 +368,59 @@ func (s *Service) work(ctx context.Context, in *Installation, p Payload) {
 		return
 	}
 	log.Info("hcp run task: registered", "change", ch.ID, "state", ch.State, "tier", ch.Tier)
-	status, msg := s.await(ctx, cb, ch, log)
+	status, msg := s.await(ctx, cb, ch, log, waited)
 	final(status, msg)
 }
 
-// await returns the final status and message once the change is decided, reporting progress while it holds.
-func (s *Service) await(ctx context.Context, cb *callback, ch *gate.Change, log *slog.Logger) (string, string) {
+// planTurn waits until no other run's plan is being read and computed, one at a time. It reports progress while it waits. done gives the turn back and may be called again. why is the run's final message when
+// it got no turn.
+func (s *Service) planTurn(ctx context.Context, cb *callback, log *slog.Logger) (done func(), waited time.Duration, why string) {
+	s.mu.Lock()
+	if s.plans == nil {
+		s.plans = make(chan struct{}, 1)
+	}
+	plans := s.plans
+	s.mu.Unlock()
+	done = sync.OnceFunc(func() { <-plans })
+	select {
+	case plans <- struct{}{}:
+		return done, 0, ""
+	default:
+	}
+	maxWait, keep := s.MaxWait, s.KeepAlive
+	if maxWait <= 0 {
+		maxWait = DefaultMaxWait
+	}
+	if keep <= 0 {
+		keep = DefaultKeepAlive
+	}
+	start := time.Now()
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	keepAlive := time.NewTicker(keep)
+	defer keepAlive.Stop()
+	log.Info("hcp run task: waits: another run's plan is being read")
+	for {
+		select {
+		case plans <- struct{}{}:
+			waited = time.Since(start)
+			log.Info("hcp run task: reads the plan now", "waited", waited.Round(time.Millisecond).String())
+			return done, waited, ""
+		case <-keepAlive.C:
+			if err := cb.patch(ctx, "running", "Clearance reads the plans of other runs first"); err != nil {
+				log.Warn("hcp run task: progress could not be reported", "error", err.Error())
+			}
+		case <-deadline.C:
+			return nil, 0, "Clearance was busy with the plans of other runs and did not read this one in time; apply nothing. Start a new run."
+		case <-ctx.Done():
+			return nil, 0, "Clearance is shutting down; the plan was not read. Start a new run."
+		}
+	}
+}
+
+// await returns the final status and message once the change is decided, reporting progress while it holds. waited is what the run has used
+// of its time already (planTurn).
+func (s *Service) await(ctx context.Context, cb *callback, ch *gate.Change, log *slog.Logger, waited time.Duration) (string, string) {
 	maxWait, keep, poll := s.MaxWait, s.KeepAlive, s.Poll
 	if maxWait <= 0 {
 		maxWait = DefaultMaxWait
@@ -376,7 +431,7 @@ func (s *Service) await(ctx context.Context, cb *callback, ch *gate.Change, log 
 	if poll <= 0 {
 		poll = 15 * time.Second
 	}
-	deadline := time.NewTimer(maxWait)
+	deadline := time.NewTimer(maxWait - waited)
 	defer deadline.Stop()
 	keepAlive := time.NewTicker(keep)
 	defer keepAlive.Stop()
