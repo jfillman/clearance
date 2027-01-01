@@ -345,8 +345,8 @@ a holding one is re-evaluated with the new checks, a decided one returned as it 
 `deploy.request` unless the decision changes ([the change id](#the-change-id)). One plan does one thing, so each registration
 must list the same resources (in any order, with the same actions, fields and action reasons) and the same `targeted`. One that
 does not is refused `DG-CHANGE-MISMATCH` (409), which names the verifier that registered the plan first, and the stored change stays as it is: make a new plan. The
-change keeps the app, environment and cluster it was registered for first. A registration for others is judged for those, with
-their protection and their owner group. A plan that was cleared because its environment is not protected does not answer a
+change keeps the app, environment and cluster it was registered for first. A registration for others
+keeps the change's owner group, and is judged as protected when either of the two environments is. A plan that was cleared because its environment is not protected does not answer a
 registration for a protected one (`DG-CHANGE-MISMATCH` too). A [verifier bound to an app](people.md#the-people-behind-a-change-built)
 may register the plan again only when the plan is for its app or a verifier of its app registered it first (`DG-VERIFIER-APP`, 403).
 Another workspace, state key or plan is another change, so two workspaces planned at one commit no longer collide.

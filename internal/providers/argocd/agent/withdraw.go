@@ -91,8 +91,8 @@ func (w *withdrawal) from(ctx context.Context, k GrantStore, have []Grant) error
 
 // mergedObjects are the objects of the merged grant g that a clearance in the feed still has. An object there names the Application that
 // owns it and not the change, so it stays while a clearance for that Application and its environment lists it (liveHeld). When that is not
-// known for an owner (the Applications or the environment cannot be read, or the Application is gone), any clearance that lists the
-// object in this namespace at this hash keeps it.
+// known for an owner (the Applications or the environment cannot be read, or the Application is gone; for an object without an owner: of any
+// Application), any clearance that lists the object in this namespace at this hash keeps it.
 func (w *withdrawal) mergedObjects(ctx context.Context, g Grant) map[string]GrantObject {
 	if !w.looked && w.a.cfg.OptIn.Enabled {
 		w.looked = true
@@ -102,10 +102,12 @@ func (w *withdrawal) mergedObjects(ctx context.Context, g Grant) map[string]Gran
 			w.classes = view.classes
 		}
 	}
-	known := map[string]bool{"": true} // liveHeld decides over an object without an owner by itself
+	known, all := map[string]bool{}, len(w.classes) > 0
 	for _, c := range w.classes {
 		known[c.key()] = c.envErr == nil && c.env != ""
+		all = all && known[c.key()]
 	}
+	known[""] = all // an object without an owner can be any Application's
 	byOwner := w.a.liveHeld(g, g.Namespace, w.claims, w.classes).Spec.Objects
 	type at struct{ key, rendered string }
 	listed := map[at]bool{}
@@ -117,7 +119,7 @@ func (w *withdrawal) mergedObjects(ctx context.Context, g Grant) map[string]Gran
 	out := map[string]GrantObject{}
 	for k, o := range g.Spec.Objects {
 		_, keep := byOwner[k]
-		if !known[o.App] || o.App == "" && len(w.classes) == 0 {
+		if !known[o.App] {
 			keep = listed[at{k, o.Rendered}]
 		}
 		if keep {

@@ -181,6 +181,32 @@ func TestWithoutTheProtectedNamespacesAnotherAppsChangeKeepsNoObjectInAMergedGra
 	}
 }
 
+// A merged grant from before the owners were recorded: whose an object is, nobody knows, so it stays while the feed lists it, also when the
+// environment of an Application cannot be read.
+func TestWithoutTheProtectedNamespacesAnObjectWithoutAnOwnerStaysWhileTheFeedListsIt(t *testing.T) {
+	for name, fail := range map[string]func(k *fakeKube){
+		"the Applications can be read":    func(*fakeKube) {},
+		"the Applications cannot be read": func(k *fakeKube) { k.listAppErr = errors.New("not now") },
+		"the environment cannot be read":  func(k *fakeKube) { k.nsReadErr = map[string]error{"app-a": errors.New("not now")} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mergedOfThree(t)
+			key := "app-a/" + agent.MergedGrantName
+			g := cp(w.kube.grants[key])
+			for k, o := range g.Spec.Objects {
+				o.App = ""
+				g.Spec.Objects[k] = o
+			}
+			w.kube.grants[key] = g
+			fail(w.kube)
+			w.unlisted(without(w.feeds.claims, ch2))
+			if got, _ := w.merged("app-a"); objKeys(got) != "apps/Deployment/web=a" {
+				t.Errorf("the merged grant lists %s", objKeys(got))
+			}
+		})
+	}
+}
+
 // Only a feed that was read and verified in the pass says that a change is gone.
 func TestWithoutTheProtectedNamespacesAFailedFeedTakesNothingAway(t *testing.T) {
 	for name, fail := range map[string]func(w *world){

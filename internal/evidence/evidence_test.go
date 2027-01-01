@@ -477,6 +477,8 @@ func TestRegisters(t *testing.T) {
 		"a pipeline registers":       {map[string]any{"tool": "deploy.request", "principal": "app-gate-api-cicd/pipeline-runner"}, true},
 		"a workflow registers":       {map[string]any{"tool": "deploy.request", "principal": "github:repo:o/r:pull_request"}, true},
 		"a GitHub deployment asks":   {map[string]any{"tool": "deploy.request", "principal": "app:1"}, false},
+		"a CI issuer named app":      {map[string]any{"tool": "deploy.request", "principal": "app:repo:ci.example.com/o/r"}, true},
+		"no installation":            {map[string]any{"tool": "deploy.request", "principal": "app:"}, true},
 		"another record of the gate": {map[string]any{"tool": "deploy.clear", "principal": "policy"}, false},
 		"a record that says nothing": {map[string]any{}, false},
 	} {

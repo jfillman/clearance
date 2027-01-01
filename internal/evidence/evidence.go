@@ -633,12 +633,15 @@ func ClearEndedWait(r map[string]any) bool {
 }
 
 // Registers is whether r is a deploy.request that a registration of its change wrote. The gate writes a deploy.request for a
-// GitHub deployment that asks about the change too, by the App's installation (app:<id>), which registers nothing. A change can
-// have more than one registration record, each written while it waits. So the newest is the one that its decision rests on.
+// GitHub deployment that asks about the change too, by the App's installation (app:<id>, GitHub's number), which registers nothing. A
+// CI issuer can be named app too: its callers are app:repo:<host>/<path>, and they register. A change can have more than one
+// registration record, each written while it waits. So the newest is the one that its decision rests on.
 func Registers(r map[string]any) bool {
 	tool, _ := r["tool"].(string)
 	by, _ := r["principal"].(string)
-	return tool == "deploy.request" && !strings.HasPrefix(by, "app:")
+	installation, app := strings.CutPrefix(by, "app:")
+	app = app && installation != "" && strings.Trim(installation, "0123456789") == ""
+	return tool == "deploy.request" && !app
 }
 
 // changeHolding is gate.StateHolding, which this package cannot import.
