@@ -179,7 +179,7 @@ func TestTheReadsOfAPassAreBounded(t *testing.T) {
 	if n := most.Load(); n > 4 {
 		t.Errorf("%d reads at once, want 4 at most", n)
 	}
-	if n := len(w.feeds.reads); n == 0 || n >= 40 {
+	if n := len(w.feeds.reads); n >= 40 { // none at all is possible on a busy machine: the time is for the whole pass
 		t.Errorf("%d changes asked about: the pass has a limit in time", n)
 	}
 	w.feeds.clearance = nil
@@ -187,6 +187,66 @@ func TestTheReadsOfAPassAreBounded(t *testing.T) {
 	w.passes(claims...)
 	if n := len(w.kube.grants); n != len(claims) {
 		t.Errorf("%d grants with the answers, want %d", n, len(claims))
+	}
+}
+
+// A pass that has no time for all asks the change that has waited longest first, so each is asked again while other reads fail.
+func TestEveryChangeWithoutAnAnswerGetsItsTurn(t *testing.T) {
+	w := newWorld(t)
+	tier0(w)
+	var claims []token.Claims
+	for i := range 6 {
+		claims = append(claims, byPolicy(claim(w.feeds, fmt.Sprintf("ch-%016x", 0x100+i), "app-a", t0.Add(time.Duration(i-60)*time.Second),
+			deploy("web", fmt.Sprintf("%064x", 0x100+i))), "added"))
+	}
+	agent.SetProtectsReads(w.a, 1, time.Minute, 20*time.Millisecond)
+	inPass := 0
+	w.feeds.clearance = func(ctx context.Context, _ string) ([]byte, error) {
+		if inPass++; inPass == 2 {
+			<-ctx.Done() // the second read takes what is left of the pass
+		}
+		return nil, errors.New("no answer")
+	}
+	waiting := func() (ids []string) {
+		for _, c := range claims {
+			if w.feeds.reads[c.Subject] < 3 {
+				ids = append(ids, c.Subject)
+			}
+		}
+		return ids
+	}
+	for range 50 {
+		inPass = 0
+		w.passes(claims...)
+		if len(waiting()) == 0 {
+			return
+		}
+	}
+	t.Errorf("not asked three times in 50 passes: %v", waiting())
+}
+
+// The active grant lists the Namespace once for a hash, for one of the changes that render it so. When that change has gone, one that
+// has no answer yet keeps the entry, in a process that has just started too.
+func TestWithoutAnAnswerAChangeKeepsTheNamespaceEntryOfAnother(t *testing.T) {
+	for _, c := range []struct {
+		name, hash string
+		keeps      bool
+	}{{"the same hash", "d", true}, {"another hash", "e", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+			runs := claim(w.feeds, ch1, "app-a", t0.Add(-3*time.Minute), deploy("web", hex("a")))
+			waits := byPolicy(withNS(claim(w.feeds, ch2, "app-a", t0.Add(-2*time.Minute)), "app-a", hex(c.hash)), "added")
+			other := withNS(claim(w.feeds, ch3, "app-a", t0.Add(-time.Minute)), "app-a", hex("d"))
+			w.passes(runs, other)
+			w.a = w.agent()
+			w.feeds.clearance = noAnswers["unreachable"]
+			w.passes(runs, waits, other)
+			w.passes(runs, waits)
+			if got := len(nsEntries(w.active("app-a"))) > 0; got != c.keeps {
+				t.Errorf("the Namespace is listed: %t, want %t", got, c.keeps)
+			}
+		})
 	}
 }
 

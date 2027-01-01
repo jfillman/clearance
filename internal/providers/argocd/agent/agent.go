@@ -188,7 +188,8 @@ type Agent struct {
 	unlisted   bool            // the last grant pass could not list the protected namespaces (withdraw.go)
 
 	protects   map[protectsKey]bool // what clearance-api said about the clearances of the feed (coreprotects.go)
-	unanswered map[string]bool      // the changes that it has not answered for; true: a read failed, and the log says so
+	unanswered map[string]int       // the changes that it has not answered for: the asking at which a read last failed, 0 when none has
+	askings    int                  // how many grant passes have asked it
 	reads      protectsReads
 
 	feedStats feedStats      // metrics.go

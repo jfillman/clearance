@@ -117,7 +117,7 @@ The agent logs the reason and posts one `deploy.exception` for the change: kind 
 does not fit the protected namespace", and the reason in `detail`. The change stays cleared.
 
 **When the agent gets no answer about a tier 0 clearance**, it writes no new grant from it in a protected namespace. A grant that the
-change has there stays and is renewed, and the next pass asks again. An answer "not found" counts as none. The agent logs once for a
+change has there stays and is renewed, and the next passes ask again, in turn when there are many. An answer "not found" counts as none. The agent logs once for a
 change `no new grant in a protected namespace from a change that was cleared at tier 0`, with the path and the error. An agent in
 another cluster needs a route to that path: [test it](../upgrade/notes-by-release.md#grant-fits-namespace). The reads of one pass take 10
 seconds at most, and the other grants do not depend on them.
