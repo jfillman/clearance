@@ -1027,6 +1027,7 @@ for a in $moving_apps; do in_double --post-data= "http://127.0.0.1:8080/release/
 for a in $moving_apps; do cleared "$a" "$a-config" from-the-chart-parameters held; done
 
 self_heal() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "$1: cannot turn self-heal on"; }
+no_auto_sync() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}' > /dev/null || bad "$1: cannot turn automated sync off"; }
 version() { kubectl -n "conf-$1" get configmap "$1-config" -o jsonpath='{.data.version}' 2>/dev/null; }
 partial() { [ -n "$(field "$1" '{.status.operationState.operation.sync.resources}')" ]; } # the running or last sync is of chosen objects
 move() { # APP VERSION: its chart's branch moves, and the next change is held
@@ -1066,6 +1067,7 @@ healing="heal heal-ssa heal-ssd"
 held_heal() { # VERSION [JOBS]: each of them waits for VERSION in a sync without hooks, and has it after the clear
   local a
   for a in $healing; do move "$a" "$1"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+  for a in $healing; do self_heal "$a"; done # it is on already, but for the part that turned it off
   for a in $healing; do
     holds "$a" "$1" || continue
     partial "$a" && ok "$a: it is a sync of chosen objects" || bad "$a: it is a full sync, so this is not the sync that the part is about"
@@ -1138,7 +1140,7 @@ unapproved() { # APP: what is live was rendered while its change was held. A cle
 
 if [ "${UNWAITED:-yes}" != no ]; then
 # docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
-# Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
+# Not here: a controller whose view of Jobs is behind, and a held version that comes while a sync runs. A test cannot bring them about at will.
 step "what still does not wait, as the page says"
 unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
   local end=$((SECONDS + 200))
@@ -1195,6 +1197,12 @@ holds heal-flush two && lets_go heal-flush two
 # With another timeout the Job is another one, under another name. The finished Job of the old name stays beside it, and the Application is
 # Synced all the same. Late in the script: every other Application has a Job of the old name too, from its first sync.
 step "the wait's own settings change while the finished Job is there"
+# No automated sync until version four is held: any refresh in between would start one of version three, for the Job's new name, and
+# a sync that runs goes on with version four (docs/gate/second-wait-job.md, "What still does not wait").
+for a in $healing; do
+  no_auto_sync "$a"
+  until_done "$a" 60 || bad "$a: the sync of version three did not end"
+done
 set_plugin CLEARANCE_WAIT_TIMEOUT=23h
 held_heal four 2
 
