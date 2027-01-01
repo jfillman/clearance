@@ -148,8 +148,8 @@ A carried entry lives only as long as its change's clearance:
 - The agent carries at most 16 changes; another namespace's trees are never carried. When there are more and the namespace is protected, it
   reads the live objects there and carries the versions that their `<domain>/tree` stamps name first, for every Application there, and then the
   newest by decision time. It reads the kinds that the exception scan reads, so a version made only of other kinds, such as Secrets or
-  custom resources, is not put first. When it cannot read them all, it logs the error, and the trees that the active grant already lists
-  come before the others. In a namespace that is not protected it takes the newest. A stamp only changes the order: a tree without a live clearance is never carried. Up to 8 of the 16 can
+  custom resources, is not put first. When it cannot read them all, it logs the error. The versions that it did see still come first, then the trees
+  that the active grant already lists, then the others. In a namespace that is not protected it takes the newest. A stamp only changes the order: a tree without a live clearance is never carried. Up to 8 of the 16 can
   be changes that are there only for their Namespace, so a running version can still be left out when more than 8 run. The merged
   grant puts each application's newest tree into its own objects, so there the limit applies only to older trees.
 

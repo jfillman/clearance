@@ -29,7 +29,7 @@ image, core URL or timeout gives another name. The hook has its values in its ar
   reads it, and waits 40 seconds at most. When it sees the change held first, no hook ran before it, and it waits the two minutes. With the
   wait image of 0.81.0 each Job waited two minutes, about four together.
 - **In a sync without hooks the 40 seconds hold with the agent too.** There the second Job is the only one, and the approval can come just
-  before it starts. The agent writes the grant on its next pass, by default 30 seconds later at most. With a `grantInterval` of more than
+  before it starts. The agent writes the grant in its next pass, which starts 30 seconds later at most by default. With a `grantInterval` of more than
   40 seconds in the agent's chart the Job can end before the grant is there. The policy in Deny then refuses the sync, and Argo CD has to
   sync again.
 - **The finished Job and the ConfigMap stay** in the namespace until the next held change replaces them or a sync with pruning removes them.

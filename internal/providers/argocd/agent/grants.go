@@ -447,8 +447,8 @@ func (a *Agent) newLook(ctx context.Context, have []Grant) *look {
 
 // order is a liveIn: the trees that live objects carry, then all others alike.
 //
-// Without all of the live objects, what runs is not known. Then the trees that the active grant lists now come before the others, in its
-// own order, which an earlier pass made with the running versions first. The pass reports the error and writes the grants all the same,
+// Without all of the live objects, not all of what runs is known. The trees that were seen still come first, because they do run. Then come
+// those that the active grant lists now, in its own order, which an earlier pass made with the running versions first, and then the others. The pass reports the error and writes the grants all the same,
 // so that no clearance and no revocation waits for it.
 //
 // A namespace that is not protected is not read: no policy asks for its grant, and the agent may have no right to list objects there.
