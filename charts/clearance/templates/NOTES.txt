@@ -31,14 +31,15 @@ NOTE: no directory.backstage.url and no directory file, so the gate has no group
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}
 {{- if or (kindIs "string" .Values.ledger.key) .Values.ledger.existingSecret }}
 DEPRECATED: ledger.existingSecret is now ledger.key.existingSecret, and a string ledger.key is now ledger.key.item. The old
-            forms still work: they are not removed before the date in docs/deprecations.md.
+            forms still work until the next major version of the chart, and at least
+            until the date in docs/deprecations.md.
 {{- end }}
 {{- if and .Values.ledger.enabled (eq $lk.source "minted") }}
 NOTE: the core makes the ledger's log key and keeps its private half as a Secret in {{ .Release.Namespace }} (a namespaced Role lets it).
       The cluster must encrypt Secrets at rest. The public keys are served at GET /v1/ledger/keys.
 {{- end }}
 {{- with include "clearance.renamed" . }}
-DEPRECATED: these setting names changed. The old names still work: none is not removed before the date in docs/deprecations.md.{{ . }}
+DEPRECATED: these setting names changed. The old names still work until the next major version of the chart, and at least until the date in docs/deprecations.md.{{ . }}
 {{- end }}
 Product domain: {{ include "clearance.productDomain" . }}{{ if eq (include "clearance.productDomain" .) (include "clearance.legacyDomain" .) }} (the legacy names){{ end }}. Set the same value on the agent and observe-k8s charts.
 

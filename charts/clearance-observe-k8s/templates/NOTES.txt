@@ -1,6 +1,6 @@
 {{ include "observe-k8s.values" . -}}
 {{- if .Values.rules.argoControllerSubject }}
-WARNING: rules.argoControllerSubject is deprecated (0.69.0). It is not removed before the date in docs/deprecations.md. It is read now and wins over
+WARNING: rules.argoControllerSubject is deprecated (0.69.0). It is read until the next major version of the chart, and at least until the date in docs/deprecations.md. It is read now and wins over
 argocd.applicationControllerServiceAccount. Set argocd.applicationControllerServiceAccount to {{ regexReplaceAll "^system:serviceaccount:([^:]+):([^:]+)$" .Values.rules.argoControllerSubject "${1}/${2}" }} and remove it.
 {{- end }}
 Product domain: {{ include "observe.domain" . }}{{ if not (trim (toString (.Values.productDomain | default ""))) }} (none named: grantAPI keeps the install's own group){{ else if eq (include "observe.domain" .) (include "observe.legacyDomain" .) }} (the legacy names){{ end }}; the collector reads its grants at {{ include "observe.grantAPI" . }}.
@@ -13,5 +13,5 @@ WARNING: networkPolicy.kubeAPIServer.ciliumEntity is set. If Cilium runs in tunn
 are dropped until you add a CiliumNetworkPolicy of your own for the control-plane nodes: docs/install/values-workloads.md, "Audit events on Cilium".
 {{- end }}
 {{- with include "observe-k8s.renamed" . }}
-DEPRECATED: these setting names changed. The old names still work: none is not removed before the date in docs/deprecations.md.{{ . }}
+DEPRECATED: these setting names changed. The old names still work until the next major version of the chart, and at least until the date in docs/deprecations.md.{{ . }}
 {{- end }}

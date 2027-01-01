@@ -438,9 +438,9 @@ working.
 
 Deprecated now ([dates](deprecations.md)):
 
-- `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount` (unused since 0.69.0; announced 0.82.0).
-- `ledger.existingSecret` and a string `ledger.key` of the `clearance` chart: use `ledger.key.existingSecret` and `.item` (unused since 0.60.0; announced 0.82.0).
-- The Go client's `Options.AllowUnknownFields`: drop it (ignored since 0.64.0; announced 0.82.0).
+- `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount` (replaced in 0.69.0, announced in 0.82.0).
+- `ledger.existingSecret` and a string `ledger.key` of the `clearance` chart: use `ledger.key.existingSecret` and `.item` (replaced in 0.60.0, announced in 0.82.0).
+- The Go client's `Options.AllowUnknownFields`: drop it (ignored since 0.64.0, announced in 0.82.0).
 - `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the `clearance` chart's `backstage.url` and `backstage.tokenAudience`: use the directory names (0.72.0).
 
 ## Names that depend on the product domain
