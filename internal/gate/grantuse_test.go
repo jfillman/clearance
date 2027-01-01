@@ -170,33 +170,76 @@ func TestAnAppliedVersionWithAnExpiredTokenEndsWithARecord(t *testing.T) {
 	}
 }
 
+// ofAnotherKind seeds a change of a pack's kind on the target of c, which is a manifest tree.
+func (f *fixture) ofAnotherKind(t *testing.T, c *gate.Change, id, state string, outcome *gate.Outcome) *gate.Change {
+	t.Helper()
+	n := *f.get(t, c.ID)
+	n.ID, n.State, n.PR, n.Outcome = id, state, 99, outcome
+	n.Subject, n.Description = nil, &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: treeOf("other")}}
+	f.seed(t, &n)
+	return &n
+}
+
 // A change of another kind with the same cluster, environment and app replaces no tree: the version that runs, applied or in use by the
-// agent's answer, gets its expired token again.
-func TestAnAppliedChangeOfAnotherKindLeavesAnExpiredToken(t *testing.T) {
+// agent's answer, keeps its live token and gets an expired one again. The next tree that is applied ends it.
+func TestAnAppliedChangeOfAnotherKindLeavesTheRunningTree(t *testing.T) {
 	for _, known := range []string{"applied", "in use"} {
-		t.Run(known, func(t *testing.T) {
-			f, ks := withTokens(t)
-			f.says(t, map[string]bool{})
-			a := f.pushed(t, "1", imageBump)
-			if known == "applied" {
-				f.syncedTree(t, a.ID, treeOf("1"), false)
-			}
-			f.pushed(t, "2", secret)
-			if known == "in use" {
-				f.says(t, map[string]bool{a.ID: true})
-			}
-			f.clock.advance(20 * time.Minute)
-			n := *f.get(t, a.ID)
-			n.ID, n.State, n.PR, n.Outcome = "ch-00000000000000ab", "cleared", 99, nil
-			n.Subject, n.Description = nil, &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: treeOf("other")}}
-			f.seed(t, &n)
-			f.syncedTree(t, n.ID, treeOf("other"), false)
-			if got := f.get(t, n.ID).Outcome; got == nil || !got.Applied {
-				t.Fatalf("setup: the other kind's outcome: %+v", got)
-			}
-			f.refresh(t)
-			f.inFeed(t, ks, "another kind applied", a.ID)
-		})
+		for _, expired := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, expired %t", known, expired), func(t *testing.T) {
+				f, ks := withTokens(t)
+				f.says(t, map[string]bool{})
+				a := f.pushed(t, "1", imageBump)
+				if known == "applied" {
+					f.syncedTree(t, a.ID, treeOf("1"), false)
+				}
+				b := f.pushed(t, "2", secret)
+				if known == "in use" {
+					f.says(t, map[string]bool{a.ID: true})
+				}
+				if expired {
+					f.clock.advance(20 * time.Minute)
+				}
+				n := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
+				f.syncedTree(t, n.ID, treeOf("other"), false)
+				if got := f.get(t, n.ID).Outcome; got == nil || !got.Applied {
+					t.Fatalf("setup: the other kind's outcome: %+v", got)
+				}
+				if n := f.revokes(t, a.ID); n != 0 {
+					t.Fatalf("%d revokes of A by a change of another kind", n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "another kind applied", a.ID)
+				f.clearedBy(t, b.ID, "root", "erin")
+				f.syncedTree(t, b.ID, treeOf("2"), false)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A after a tree was applied, want one", n)
+				}
+			})
+		}
+	}
+}
+
+// A superseded change of another kind that was applied keeps its token when a tree is applied, and loses it to its own successor.
+func TestAChangeOfAnotherKindEndsWithItsOwnSuccessor(t *testing.T) {
+	f, _ := withTokens(t)
+	a := f.pushed(t, "1", imageBump)
+	old := f.ofAnotherKind(t, a, "ch-00000000000000aa", "superseded", &gate.Outcome{Seq: 1, Applied: true})
+	tk := f.token(t, a.ID)
+	tk.ChangeID, tk.Nonce = old.ID, "nonce-of-another-kind"
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutToken(f.ctx, tk) }); err != nil {
+		t.Fatal(err)
+	}
+	f.syncedTree(t, a.ID, treeOf("1"), false)
+	if n := f.revokes(t, old.ID); n != 0 || !f.tokenLive(t, old.ID) {
+		t.Fatalf("a tree ended a change of another kind: %d revokes", n)
+	}
+	next := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
+	f.syncedTree(t, next.ID, treeOf("other"), false)
+	if n := f.revokes(t, old.ID); n != 1 || f.tokenLive(t, old.ID) {
+		t.Fatalf("%d revokes by its own successor, want one", n)
+	}
+	if !f.tokenLive(t, a.ID) {
+		t.Fatal("the tree lost its token")
 	}
 }
 
