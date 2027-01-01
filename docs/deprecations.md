@@ -95,4 +95,4 @@ The `D-values-...` rows are setting names that changed before 1.0. They differ f
 - The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does, because the
   programs never see a chart value's name. **With Argo CD you do not see these notes**: compare your values with the table above.
 
-[The upgrade note for v0.79.0](upgrade/notes-by-release.md#setting-names) has the whole list.
+[The upgrade note for v0.79.0](upgrade/notes-0-79.md#setting-names) has the whole list.

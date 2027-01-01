@@ -184,9 +184,10 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		c.UpdatedAt = PyTime{w.now}
 		w.put(c)
 		if applied {
-			w.nowRuns(c, seq)
-			// The objects this change applied replace those of the older applied change that was kept live.
+			// The objects this change applied replace those of the older applied change that was kept live. Before nowRuns, which
+			// overwrites the row that names that change.
 			w.retireSuperseded(c)
+			w.nowRuns(c, seq)
 		}
 		return nil
 	})

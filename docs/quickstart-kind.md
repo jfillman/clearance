@@ -91,7 +91,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    four minutes later the Application becomes `Synced` and `Healthy`. The Deployment carries the plugin's stamp (the `rendered` and
    `tree` annotations). The delay is the quickstart's own: a held change has two wait Jobs, one after the other, which give the Argo
    CD agent time to report the grant, and the quickstart installs no agent. With 0.81.0 each waits two minutes, and later releases need
-   about two and a half in all ([the second wait Job](gate/second-wait-job.md)). With the agent they end when it reports the grant.
+   about three in all ([the second wait Job](gate/second-wait-job.md)). With the agent they end when it reports the grant.
 8. **Evidence.** `helm test clearance` verifies the evidence chain from its first record.
 
 In a real install the person clears with the [CLI](cli.md) (`clearance changes clear <id>`) or the web UI, signed in

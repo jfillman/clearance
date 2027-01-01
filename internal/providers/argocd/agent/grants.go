@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -73,6 +74,7 @@ type feedBody struct {
 type verified struct {
 	feed   *token.Feed
 	claims []*token.Claims
+	live   liveIn
 }
 
 // verifyFeed does steps 1 to 4 of docs/gate.md (The signed grant feed): the feed's signature, cluster, freshness
@@ -333,23 +335,25 @@ func (a *Agent) applyFeed(ctx context.Context) (unused bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("listing the grants: %w", err)
 	}
+	look := a.newLook(ctx, have)
+	v.live = look.order
 	var rerr error
 	switch {
 	case a.cfg.OptIn.Enabled && a.optInSchemaOK(ctx, suspectPruned(have)):
-		rerr = a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now(), v.live), have)
 	case a.cfg.OptIn.Enabled:
-		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now(), v.live), have)
 	default:
-		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now(), v.live), have)
 	}
 	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
 	unused, err = a.reportGranted(ctx, v)
-	return unused, errors.Join(rerr, err)
+	return unused, errors.Join(rerr, errors.Join(look.errs...), err)
 }
 
 // desiredGrants is one grant per cleared change and protected namespace it names, listing the change's objects in
 // that namespace; the newest cleared grant of a namespace is the active one (the admission policy reads exactly one).
-func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
+func desiredGrants(claims []*token.Claims, now time.Time, live liveIn) []Grant {
 	type cand struct {
 		g       Grant
 		decided string
@@ -398,7 +402,7 @@ func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
 					others = append(others, carryCand{o.g, o.decided, o.iat})
 				}
 			}
-			c.g.Spec.Carried = carriedTrees(c.g, others, now)
+			c.g.Spec.Carried = carriedTrees(c.g, others, now, live)
 		}
 		out = append(out, c.g)
 	}
@@ -421,6 +425,86 @@ func newGrant(c *token.Claims, ns string) Grant {
 	return g
 }
 
+// liveIn is the order in which the active grant of a namespace carries trees when it cannot carry all: a lower number goes first.
+type liveIn func(ns string) func(CarriedTree) int
+
+// look gives that order. It reads the cluster once in a grant pass, and only when something asks.
+type look struct {
+	a    *Agent
+	ctx  context.Context
+	have []Grant // the grants in the cluster before the pass
+	seen map[string]func(CarriedTree) int
+	errs []error
+
+	asked     bool // for the protected namespaces
+	protected map[string]map[string]string
+	protErr   error
+}
+
+func (a *Agent) newLook(ctx context.Context, have []Grant) *look {
+	return &look{a: a, ctx: ctx, have: have, seen: map[string]func(CarriedTree) int{}}
+}
+
+// order is a liveIn: the trees that live objects carry, then all others alike.
+//
+// Without all of the live objects, not all of what runs is known. The trees that were seen still come first, because they do run. Then come
+// those that the active grant lists now, in its own order, which an earlier pass made with the running versions first, and then the others. The pass reports the error and writes the grants all the same,
+// so that no clearance and no revocation waits for it.
+//
+// A namespace that is not protected is not read: no policy asks for its grant, and the agent may have no right to list objects there.
+func (l *look) order(ns string) func(CarriedTree) int {
+	if f, ok := l.seen[ns]; ok {
+		return f
+	}
+	if !l.asked {
+		l.asked = true
+		if l.protected, l.protErr = l.a.kube.ProtectedNamespaces(l.ctx); l.protErr != nil {
+			l.errs = append(l.errs, fmt.Errorf("listing the protected namespaces, to carry the versions that run first: %w", l.protErr))
+		}
+	}
+	_, protected := l.protected[ns]
+	var found live
+	err := l.protErr
+	if err == nil && protected {
+		if found, err = l.a.liveTrees(l.ctx, ns); err != nil {
+			l.errs = append(l.errs, fmt.Errorf("looking for the versions that run, which the active grant carries first: %w", err))
+		}
+	}
+	f := func(t CarriedTree) int {
+		switch {
+		case found.trees[trimSHA(t.Tree)]:
+			return 0
+		case err != nil:
+			return 1 + heldOrder(l.have, ns, t)
+		}
+		return 1
+	}
+	l.seen[ns] = f
+	return f
+}
+
+// heldOrder is t's place in the active grant of ns in have: first when the grant's own objects are t's, then as it is carried, and last
+// when the grant does not list it. A merged grant's own objects are several changes', so the objects decide and not the grant's name.
+func heldOrder(have []Grant, ns string, t CarriedTree) int {
+	last := MaxCarried + 1
+	for _, g := range have {
+		if g.Namespace != ns || !g.Active() {
+			continue
+		}
+		own := true
+		for k, o := range t.Objects {
+			own = own && g.Spec.Objects[k].Rendered == o.Rendered
+		}
+		if own {
+			return 0
+		}
+		if i := slices.IndexFunc(g.Spec.Carried, func(c CarriedTree) bool { return c.Change == t.Change }); i >= 0 {
+			last = min(last, 1+i)
+		}
+	}
+	return last
+}
+
 type carryCand struct {
 	g       Grant
 	decided string
@@ -434,7 +518,12 @@ type carryCand struct {
 // for it, so the tree that is still running (or was cleared and has not merged) is not refused while a newer change
 // is the active one. This is no "any cleared tree": an entry exists only while its change's token is in the signed
 // feed (revoked, superseded, exception and expired changes are not), and the agent drops it at its own expiresAt.
-func carriedTrees(active Grant, others []carryCand, now time.Time) []CarriedTree {
+//
+// When there are more than MaxCarried, those that the namespace runs come first (live, look.order): the running version is often the oldest, and
+// without its entry the policy refuses every correction of it. The namespace can have several Applications, each with a version that
+// runs and newer changes, so no limit per application keeps the sum under MaxCarried. A live tree gains no entry by being live: only
+// the order depends on it.
+func carriedTrees(active Grant, others []carryCand, now time.Time, live liveIn) []CarriedTree {
 	sort.Slice(others, func(i, j int) bool {
 		a, b := others[i], others[j]
 		if a.decided != b.decided {
@@ -460,9 +549,14 @@ func carriedTrees(active Grant, others []carryCand, now time.Time) []CarriedTree
 			continue
 		}
 		out = append(out, CarriedTree{Change: o.g.Name, Tree: o.g.Spec.Subject.Tree, ExpiresAt: o.g.Spec.ExpiresAt, Objects: extra})
-		if len(out) == MaxCarried {
-			break
+	}
+	if len(out) > MaxCarried {
+		order, at := live(active.Namespace), make(map[string]int, len(out))
+		for _, t := range out {
+			at[t.Change] = order(t)
 		}
+		sort.SliceStable(out, func(i, j int) bool { return at[out[i].Change] < at[out[j].Change] })
+		out = out[:MaxCarried]
 	}
 	return out
 }

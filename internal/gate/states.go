@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -122,6 +123,14 @@ func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 // their stamps stop being valid. Recorded as deploy.revoke. A change registered after by whose use the agent was asked about
 // stays: its sync can be the one that runs now, and by's outcome a late one. When the agent had said that it is in use, it is asked
 // again, since by can also be a version that people went back to. After the change's horizon that is what by's outcome means.
+//
+// A token that expired while no refresh ran is not among the live ones. The next refresh would issue it again for a change that has a
+// row of the question (standingOf), and would end that of the last applied change without a record. So the changes that the target's
+// rows name are walked too.
+//
+// A manifest tree and a change of another kind can have the same cluster, environment and app. The other kind's change does not replace
+// the tree's objects, so it does not end the tree. An applied tree does end a superseded change of another kind: that one has no
+// horizon and no row (runs, standingOf), so without a successor of its own nothing else would end its token.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -131,16 +140,38 @@ func (w *writer) retireSuperseded(by *Change) {
 		w.err = err
 		return
 	}
+	ids := make([]string, 0, len(live)+1)
 	for _, tk := range live {
-		if tk.ChangeID == by.ID {
+		ids = append(ids, tk.ChangeID)
+	}
+	uses, err := w.tx.GrantUsesOf(w.ctx, by.Cluster, by.Env, by.App)
+	if err != nil {
+		w.err = fmt.Errorf("gate: %w", err)
+		return
+	}
+	for _, u := range uses {
+		ids = append(ids, u.ChangeID)
+	}
+	last, err := w.tx.LastApplied(w.ctx, by.Cluster, by.Env, by.App)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		w.err = fmt.Errorf("gate: %w", err)
+		return
+	}
+	if err == nil {
+		ids = append(ids, last.ChangeID)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	for _, id := range ids {
+		if id == by.ID {
 			continue
 		}
-		old, err := load(w.ctx, w.tx, tk.ChangeID)
+		old, err := load(w.ctx, w.tx, id)
 		if err != nil {
 			w.err = err
 			return
 		}
-		if old == nil || old.State != StateSuperseded || old.App != by.App || old.Env != by.Env || old.Cluster != by.Cluster {
+		if old == nil || old.State != StateSuperseded || old.App != by.App || old.Env != by.Env || old.Cluster != by.Cluster || (isTree(old) && !isTree(by)) {
 			continue
 		}
 		if old.CreatedAt.After(by.CreatedAt.Time) {

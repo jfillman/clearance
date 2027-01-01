@@ -225,7 +225,7 @@ func TestTheStartWarningAboutTheSignInTime(t *testing.T) {
 			cfg := Config{Memory: true, Version: "test", Auth: DevAuthenticator(), MaxClockSkew: -1}
 			cfg.Gate.Fresh = fresh
 			for start := range 2 {
-				var logs bytes.Buffer
+				var logs lockedBuffer
 				core, err := Build(context.Background(), cfg, nil, slog.New(slog.NewTextHandler(&logs, nil)))
 				if err != nil {
 					t.Fatalf("%q %+v: the start stopped: %v", setting, c, err)

@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds/kindstest"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -100,6 +102,213 @@ func TestAVersionInUseEndsWhenTheHeldSuccessorIsClearedAndApplied(t *testing.T) 
 			t.Fatalf("answered %t: %d revokes of A, want one", answered, n)
 		}
 	}
+}
+
+// The core's refresh fails for longer than A's token lives, and B is applied before the next one. That refresh must not issue A
+// again: nothing would end A after it. The control is a token that is still live.
+func TestAnExpiredTokenOfAReplacedVersionIsNotIssuedAgain(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		for _, expired := range []bool{true, false} {
+			t.Run(fmt.Sprintf("answered %t, expired %t", answered, expired), func(t *testing.T) {
+				f, ks, a, b := question(t)
+				if answered {
+					f.says(t, map[string]bool{a.ID: true})
+				}
+				if expired {
+					f.clock.advance(20 * time.Minute)
+				}
+				if got := !f.token(t, a.ID).ExpiresAt.After(f.clock.now()); got != expired {
+					t.Fatalf("setup: A's token is expired: %t", got)
+				}
+				f.clearedBy(t, b.ID, "root", "erin")
+				f.syncedTree(t, b.ID, treeOf("2"), false)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A, want one", n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "B is applied", b.ID)
+				f.says(t, map[string]bool{a.ID: true})
+				f.clock.advance(10 * time.Minute)
+				f.refresh(t)
+				f.inFeed(t, ks, "a later refresh", b.ID)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A, want one", n)
+				}
+			})
+		}
+	}
+}
+
+// A was applied and then superseded, and its token expired because no refresh ran. B's outcome ends it with one record, as it does for
+// a live token, and the next refresh has nothing to end.
+func TestAnAppliedVersionWithAnExpiredTokenEndsWithARecord(t *testing.T) {
+	for _, expired := range []bool{true, false} {
+		t.Run(fmt.Sprintf("expired %t", expired), func(t *testing.T) {
+			f, ks := withTokens(t)
+			a := f.pushed(t, "1", imageBump)
+			f.syncedTree(t, a.ID, treeOf("1"), false)
+			b := f.pushed(t, "2", secret)
+			if expired {
+				f.clock.advance(20 * time.Minute)
+			}
+			if got := !f.token(t, a.ID).ExpiresAt.After(f.clock.now()); got != expired || !f.tokenLive(t, a.ID) {
+				t.Fatalf("setup: A's token is expired: %t", got)
+			}
+			f.clearedBy(t, b.ID, "root", "erin")
+			f.syncedTree(t, b.ID, treeOf("2"), false)
+			for _, when := range []string{"B is applied", "a later refresh"} {
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%s: %d revokes of A, want one", when, n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, when, b.ID)
+			}
+			if l, err := f.st.LastApplied(f.ctx, "hangar-prod", "prod", "gate-api"); err != nil || l.ChangeID != b.ID {
+				t.Fatalf("the target's last applied change: %+v %v", l, err)
+			}
+		})
+	}
+}
+
+// ofAnotherKind seeds a change of a pack's kind on the target of c, which is a manifest tree.
+func (f *fixture) ofAnotherKind(t *testing.T, c *gate.Change, id, state string, outcome *gate.Outcome) *gate.Change {
+	t.Helper()
+	n := *f.get(t, c.ID)
+	n.ID, n.State, n.PR, n.Outcome = id, state, 99, outcome
+	n.Subject, n.Description = nil, &describe.Description{Subject: describe.Subject{Kind: kindstest.KindName, Root: treeOf("other")}}
+	f.seed(t, &n)
+	return &n
+}
+
+// A change of another kind with the same cluster, environment and app replaces no tree: the version that runs, applied or in use by the
+// agent's answer, keeps its live token and gets an expired one again. The next tree that is applied ends it.
+func TestAnAppliedChangeOfAnotherKindLeavesTheRunningTree(t *testing.T) {
+	for _, known := range []string{"applied", "in use"} {
+		for _, expired := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, expired %t", known, expired), func(t *testing.T) {
+				f, ks := withTokens(t)
+				f.says(t, map[string]bool{})
+				a := f.pushed(t, "1", imageBump)
+				if known == "applied" {
+					f.syncedTree(t, a.ID, treeOf("1"), false)
+				}
+				b := f.pushed(t, "2", secret)
+				if known == "in use" {
+					f.says(t, map[string]bool{a.ID: true})
+				}
+				if expired {
+					f.clock.advance(20 * time.Minute)
+				}
+				n := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
+				f.syncedTree(t, n.ID, treeOf("other"), false)
+				if got := f.get(t, n.ID).Outcome; got == nil || !got.Applied {
+					t.Fatalf("setup: the other kind's outcome: %+v", got)
+				}
+				if n := f.revokes(t, a.ID); n != 0 {
+					t.Fatalf("%d revokes of A by a change of another kind", n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "another kind applied", a.ID)
+				f.clearedBy(t, b.ID, "root", "erin")
+				f.syncedTree(t, b.ID, treeOf("2"), false)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A after a tree was applied, want one", n)
+				}
+			})
+		}
+	}
+}
+
+// A superseded change of another kind that was applied has no horizon, so the next change that is applied on its target ends it: a
+// tree, or one of its own kind.
+func TestASupersededChangeOfAnotherKindEndsWithTheNextApply(t *testing.T) {
+	for _, tree := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a tree is applied %t", tree), func(t *testing.T) { endsAnotherKind(t, tree) })
+	}
+}
+
+func endsAnotherKind(t *testing.T, tree bool) {
+	t.Helper()
+	f, _ := withTokens(t)
+	a := f.pushed(t, "1", imageBump)
+	old := f.ofAnotherKind(t, a, "ch-00000000000000aa", "superseded", &gate.Outcome{Seq: 1, Applied: true})
+	tk := f.token(t, a.ID)
+	tk.ChangeID, tk.Nonce = old.ID, "nonce-of-another-kind"
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutToken(f.ctx, tk) }); err != nil {
+		t.Fatal(err)
+	}
+	if tree {
+		f.syncedTree(t, a.ID, treeOf("1"), false)
+	} else {
+		next := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
+		f.syncedTree(t, next.ID, treeOf("other"), false)
+	}
+	if n := f.revokes(t, old.ID); n != 1 || f.tokenLive(t, old.ID) {
+		t.Fatalf("%d revokes of the superseded change, want one", n)
+	}
+	if !f.tokenLive(t, a.ID) {
+		t.Fatal("the tree lost its token")
+	}
+}
+
+// With the same expired tokens, the late outcome of the older Z takes nothing from A, which the agent is asked about (again).
+// Another target's outcome takes nothing either. Past A's horizon Z was applied again, and A ends.
+func TestAnExpiredTokenOfANewerVersionOutlivesALateOutcome(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		for _, past := range []bool{false, true} {
+			t.Run(fmt.Sprintf("answered %t, past the horizon %t", answered, past), func(t *testing.T) {
+				f, ks := withTokens(t)
+				f.says(t, map[string]bool{})
+				z := f.pushed(t, "a", imageBump)
+				a := f.pushed(t, "1", imageBump)
+				f.pushed(t, "2", secret)
+				if answered {
+					f.says(t, map[string]bool{a.ID: true, z.ID: true})
+				}
+				if past {
+					f.clock.advance(week + time.Hour)
+				} else {
+					f.clock.advance(20 * time.Minute)
+				}
+				f.syncedTree(t, z.ID, treeOf("a"), false)
+				switch {
+				case past && answered:
+					if n := f.revokes(t, a.ID); n != 1 {
+						t.Fatalf("%d revokes of A, want one", n)
+					}
+					f.refresh(t)
+					f.inFeed(t, ks, "Z again", z.ID)
+				case past: // both lapsed without an answer
+					f.refresh(t)
+					f.inFeed(t, ks, "after the horizon")
+				default:
+					f.refresh(t)
+					f.inFeed(t, ks, "Z's late outcome", a.ID, z.ID)
+					f.says(t, map[string]bool{}, a.ID)
+					f.says(t, map[string]bool{a.ID: true})
+					f.inFeed(t, ks, "A runs", a.ID, z.ID)
+					if n := f.revokes(t, a.ID); n != 0 {
+						t.Fatalf("%d revokes of A, want none", n)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Only the same target's changes are replaced: one of another environment keeps its expired token's question.
+func TestAnAppliedChangeLeavesAnotherTargetsExpiredToken(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.says(t, map[string]bool{a.ID: true})
+	f.clock.advance(20 * time.Minute)
+	other := f.register(t, "ci", change(map[string]any{"objects": imageBump, "cluster": "hangar-prod", "env": "staging", "pr": json.Number("0"),
+		"head": strings.Repeat("e", 40), "treeDigest": treeOf("e")}))
+	f.syncedIn(t, "staging", other.ID, treeOf("e"))
+	if got := f.get(t, other.ID).Outcome; got == nil || !got.Applied {
+		t.Fatalf("setup: the other target's outcome: %+v", got)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "another target's outcome", a.ID, other.ID)
 }
 
 // Z ran and was reported. A is applied, B is registered, and only then A's outcome arrives: it is A's, and Z ends, not A.

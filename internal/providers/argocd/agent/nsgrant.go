@@ -165,7 +165,7 @@ func withNamespace(g Grant, cs []nsClaim) Grant {
 		}
 		listed[n.o.Rendered] = true
 	}
-	// First, so that the limit takes the oldest of the others and never these.
+	// First, so that the limit takes the last of the others (the oldest that do not run) and never these.
 	trees = append(alone, trees...)
 	if len(trees) > MaxCarried {
 		trees = trees[:MaxCarried]

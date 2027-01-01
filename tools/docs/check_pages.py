@@ -73,7 +73,7 @@ PLACEHOLDER = re.compile(r"\{\{.*?\}\}")
 YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
 # What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
 EXAMPLE_VERSION = "CLEARANCE_VERSION"
-VERSION_NOTES = ("upgrade/notes-by-release.md", "upgrade/notes-0-78.md", "upgrade/notes-0-76-to-0-77.md", "upgrade/notes-0-69-to-0-75.md")
+VERSION_NOTES = ("upgrade/notes-by-release.md", "upgrade/notes-0-79.md", "upgrade/notes-0-78.md", "upgrade/notes-0-76-to-0-77.md", "upgrade/notes-0-69-to-0-75.md")
 # Words that stop being true with the next release, also across a line break, and a release named as the first with an item.
 THIS_RELEASE = re.compile(r"\b(?:(?:new|added)\s+(?:in|with)|from|since|before)\s+this\s+release\b", re.I)
 NEW_IN = re.compile(r"\bnew\s+in\s+v?(\d+)\.(\d+)\.(\d+)\b", re.I)

@@ -87,7 +87,7 @@ type GrantSpec struct {
 	Carried []CarriedTree `json:"carried,omitempty"`
 }
 
-// MaxCarried bounds Grant.Carried (the CRD's maxItems): the newest cleared trees; older ones are not carried.
+// MaxCarried bounds Grant.Carried (the CRD's maxItems): the trees that run, then the newest cleared ones; the rest are not carried.
 const MaxCarried = 16
 
 // CarriedTree is one other cleared change's objects on the active grant: only the objects whose hash differs from
