@@ -205,6 +205,17 @@ manifests() { # APP REVISION...: what the repo-server gives for it. More than on
   KUBECONFIG="$work/kubeconfig" "$work/argocd" --core app manifests "$app" --source git "${args[@]}" < /dev/null
 }
 
+# argocd --core picks a free local port and then listens on it. Another program can take the port in between: only then it runs again.
+manifests_to() { # OUT ERR APP REVISION...: manifests into the file OUT, its errors into ERR, at most three tries
+  local out="$1" err="$2" try; shift 2
+  for try in 1 2 3; do
+    manifests "$@" > "$out" 2> "$err" && return 0
+    grep -q "address already in use" "$err" || return 1
+    echo "     $1: the argocd command found its local port in use (try $try of 3)"
+  done
+  return 1
+}
+
 ordinary() { # CASE: the same source as an ordinary Application that is never synced, with the gated one's release name and namespace
   case_sources "$1" | jq -c --arg name "$1" --arg ns "$ns_argo" 'map(if .helm then .helm.releaseName = $name else . end) as $s
     | {apiVersion: "argoproj.io/v1alpha1", kind: "Application", metadata: {name: ("argo-" + $name), namespace: $ns},
@@ -220,8 +231,8 @@ compare_renders() {
   for a in $compared; do
     revisions="$(case_sources "$a" | jq -r '.[].targetRevision')"
     # shellcheck disable=SC2086 # one word for each source
-    manifests "argo-$a" $revisions > "$work/$a.argo.yaml" 2> "$work/$a.err" || { bad "$a: Argo CD does not render the ordinary Application"; tail -n 3 "$work/$a.err"; continue; }
-    manifests "$a" main > "$work/$a.plugin.yaml" 2> "$work/$a.err" || { bad "$a: no manifests from the plugin"; tail -n 3 "$work/$a.err"; continue; }
+    manifests_to "$work/$a.argo.yaml" "$work/$a.err" "argo-$a" $revisions || { bad "$a: Argo CD does not render the ordinary Application"; tail -n 3 "$work/$a.err"; continue; }
+    manifests_to "$work/$a.plugin.yaml" "$work/$a.err" "$a" main || { bad "$a: no manifests from the plugin"; tail -n 3 "$work/$a.err"; continue; }
     out="$(python3 "$root/tools/cmp-compare.py" "$work/$a.argo.yaml" "$work/$a.plugin.yaml" "$domain" "conf-$a")"; code=$?
     echo "$out" | sed "s/^/     $a: /"
     # Without Argo CD's programs, `versions` must differ where Argo CD's Helm is another one: the comparison can fail.
