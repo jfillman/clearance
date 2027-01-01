@@ -97,6 +97,15 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
   subject is claimed (the verifier described the change). The packet carries it as `changes[].subject`, and the
   offline verifier checks that each change's signed attestation names the same commit and tree or plan digest
   ([verify.md](../verify.md), step 6).
+- A change can have more than one `deploy.request`. The gate writes one when the change is first registered, and one more for each
+  registration sent again that changes the decision on it while it waits: its state, its tier or who must clear it (the result then
+  begins `registered again:`, and `principal` is the verifier that sent it). The decision rests on **the newest
+  of these**, and once the change is decided no other follows. `request_seq` in a [packet](../packet.md) names that one. `request` in
+  [`GET /v1/clearances/{id}`](../clearance-api/reference.md#change-history-and-attestations) names the first: the record of when the
+  change came to be. So the two differ for a change that was registered again with another decision, and are the same record for every other
+  one that was registered in the packet's window. A registration that changes only the tree writes none, so read the tree that was
+  cleared from the `deploy.clear`. A GitHub deployment that asks about the change writes a `deploy.request` too, with the
+  principal `app:<installation>`. That one registers nothing and does not count.
 - `verified` and `claimed` together name every field outside the chain's own (`seq`, `schema`, `boundary`,
   `coverage`, `verified`, `claimed`, `prev_hash`, `hash`).
 

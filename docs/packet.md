@@ -274,7 +274,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 **Changes.** One row per change from its `deploy.*` records: app, environment, cluster or Terraform workspace, the
 subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's variable-set hash), tier, the I-1
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
-`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
+`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs (the request is the change's newest registration in the window: [more than one request](evidence/record.md#how-the-envelope-is-built); a GitHub deployment that asked is named only when the window has none), the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or

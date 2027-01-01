@@ -316,7 +316,7 @@ type Change struct {
 	ClassMapping string       `json:"class_mapping,omitempty"`
 	State        string       `json:"state"`
 	FirstTS      string       `json:"first_ts"`
-	Request      *int64       `json:"request_seq"`
+	Request      *int64       `json:"request_seq"` // the newest registration's deploy.request (evidence.Registers)
 	Clear        *int64       `json:"clear_seq"`
 	ClearedBy    string       `json:"cleared_by,omitempty"`
 	Outcome      *Outcome     `json:"outcome"`
