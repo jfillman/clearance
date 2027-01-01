@@ -217,7 +217,7 @@ failing to with it, and CI's image smoke test shows the same in the built image 
 does not hide what every step may read (the system directories, `HOME`, the source directory: nothing secret is kept
 there), and it does not restrict network access (the network namespace, `CLEARANCE_CMP_NETNS`, does that). With
 `fs-sandbox=unavailable` (a kernel without Landlock, or a seccomp profile that refuses it) there is no filesystem
-isolation at all: the token is readable by every step, as it was before this release. Run `doctor` to see which you have,
+isolation at all: the token is readable by every step, as it was before 0.55.0. Run `doctor` to see which you have,
 and set `CLEARANCE_CMP_FS_SANDBOX=require` once it says `on`, so a node that loses it fails renders instead of silently
 losing the protection.
 

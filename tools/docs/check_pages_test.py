@@ -477,5 +477,57 @@ class Components(unittest.TestCase):
             self.assertIn("docs is listed but is not a directory",
                           " ".join(check_pages.check_placement(comps, {"internal/core", "internal/decide"}, "c.yaml")))
 
+
+class NewInTest(unittest.TestCase):
+    def found(self, text, version="0.80.0", name="page.md"):
+        return check_pages.check_new_in("docs/" + name, name, text, version)
+
+    def test_this_release_is_refused_and_the_number_is_given(self):
+        for text in ("x\nIt is new in this release.", "x\nNew in\n  this release; more", "x\nadded in this release",
+                     "x\nregistered from this release on", "x\nsince this\nrelease", "x\nas before this release"):
+            got = self.found(text)
+            self.assertEqual(len(got), 1, text)
+            self.assertTrue(got[0].startswith("docs/page.md:2: "), got[0])
+            self.assertIn("0.81.0 (or 1.0.0", got[0])
+
+    def test_the_helm_release_is_no_finding(self):
+        self.assertEqual(self.found("Only this release's series, and nothing outside this release. Not in this release."), [])
+
+    def test_a_number_may_be_released_or_the_next_minor_or_major(self):
+        for v in ("0.40.1", "0.80.0", "v0.79.0", "0.81.0", "1.0.0"):
+            self.assertEqual(self.found("new in %s" % v), [], v)
+        for v in ("0.80.1", "0.81.1", "0.82.0", "1.1.0", "2.0.0"):
+            got = self.found("new in %s" % v)
+            self.assertEqual(len(got), 1, v)
+            self.assertIn("VERSION is 0.80.0", got[0])
+
+    def test_after_a_patch_release_the_next_minor_is_right(self):
+        self.assertEqual(self.found("new in 0.81.0", "0.80.1\n"), [])
+        self.assertEqual(len(self.found("new in 0.80.2", "0.80.1\n")), 1)
+
+    def test_a_pre_release_or_build_version_is_read_without_its_suffix(self):
+        self.assertEqual(self.found("new in 1.0.0, new in 1.1.0", "1.0.0-rc.1\n"), [])
+        self.assertIn("name the release: 1.0.0 for", self.found("new in this release", "1.0.0-rc.1\n")[0])
+        self.assertEqual(len(self.found("new in 1.2.0", "1.0.0-rc.1\n")), 1)
+        self.assertEqual(self.found("new in 0.81.0", "0.80.0+build.5\n"), [])
+        self.assertIn("name the release: 0.81.0 (or 1.0.0", self.found("new in this release", "0.80.0+build-5\n")[0])
+
+    def test_the_upgrade_notes_keep_their_text(self):
+        self.assertEqual(self.found("holds from this release.", name="upgrade/notes-0-76-to-0-77.md"), [])
+
+    def test_the_whole_check_reads_the_pages(self):
+        with tempfile.TemporaryDirectory() as d:
+            docs = Path(d) / "docs"
+            docs.mkdir()
+            (docs / "a.md").write_text(GOOD + "\nNew in\nthis release.\n")
+            (Path(d) / "VERSION").write_text("3.4.0\n")
+            (Path(d) / "mkdocs.yml").write_text("nav:\n  - A page: a.md\n")
+            out = io.StringIO()
+            with redirect_stdout(out), mock.patch("sys.stderr", new=io.StringIO()):
+                code = check_pages.main(["--docs", str(docs), "--mkdocs", str(Path(d) / "mkdocs.yml")])
+            self.assertEqual(code, 1)
+            self.assertIn("name the release: 3.5.0", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

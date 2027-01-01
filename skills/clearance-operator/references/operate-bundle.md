@@ -1625,7 +1625,8 @@ The `D-values-...` rows are setting names that changed before 1.0. They differ f
 - Each old name works until the next major version of its chart, and at least as long as the policy above says.
 - When both names are set, the new one wins. `signing` and `foreignCluster` are the two exceptions, as their rows say.
   A new name set to its default counts as not set, so then the old one wins: remove the old name.
-- The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does.
+- The chart's notes after `helm install` and `helm upgrade` list the old names in use. No log line or counter does, because the
+  programs never see a chart value's name. **With Argo CD you do not see these notes**: compare your values with the table above.
 
 [The upgrade note for v0.79.0](https://docs.clearancehq.dev/upgrade/notes-by-release.md#setting-names) has the whole list.
 
