@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/verify"
 )
 
@@ -440,6 +441,50 @@ func TestFiguresThatDoNotRecountFail(t *testing.T) {
 				t.Fatalf("want %q in %v", tc.want, c.Findings)
 			}
 		})
+	}
+}
+
+// A packet made before a state was added does not list it. That is no failure while no record has the state, and the report says so.
+func TestAStateThatThePacketDoesNotListFailsOnlyWhenARecordHasIt(t *testing.T) {
+	const figures = "packet.json: counted figures"
+	without := func(list, state string) func(p map[string]any) {
+		return func(p map[string]any) {
+			cs := p["coverage_statement"].(map[string]any)
+			kept := []any{}
+			for _, e := range cs[list].([]any) {
+				if e.(map[string]any)["state"] != state {
+					kept = append(kept, e)
+				}
+			}
+			cs[list] = kept
+		}
+	}
+	for _, tc := range []struct{ list, state string }{{"by_coverage", evidence.CoverageRecordedNotGated}, {"by_assurance", "not-recorded"}} {
+		l := newLab(t, labOpts{cosign: true, mutPacket: without(tc.list, tc.state)})
+		rep := verify.Verify(l.dir, l.opts())
+		c := wantStatus(t, rep, figures, verify.Pass)
+		if want := "the packet does not list " + tc.state + ", and no record has it"; !strings.Contains(c.Detail, want) {
+			t.Errorf("no %q in %q", want, c.Detail)
+		}
+		if rep.Failed() {
+			t.Errorf("the packet fails without %s: %s", tc.state, rep.Verdict())
+		}
+	}
+	// The same packet with one record of that state. Its other figures are right, so this is all that fails.
+	l := newLab(t, labOpts{cosign: true,
+		mutRecords: func(rs []map[string]any) { rs[2]["coverage"] = evidence.CoverageRecordedNotGated },
+		mutPacket: func(p map[string]any) {
+			without("by_coverage", evidence.CoverageRecordedNotGated)(p)
+			cs := p["coverage_statement"].(map[string]any)
+			cs["by_coverage"].([]any)[0].(map[string]any)["count"] = 3
+		}})
+	c := wantStatus(t, verify.Verify(l.dir, l.opts()), figures, verify.Fail)
+	if !anyFinding(c, "the state recorded-not-gated is not listed, and 1 record(s) have it") || strings.Contains(c.Detail, "no record has it") {
+		t.Errorf("%s %v", c.Detail, c.Findings)
+	}
+	l = newLab(t, labOpts{cosign: true, mutPacket: without("by_assurance", "checkpointed")})
+	if c := wantStatus(t, verify.Verify(l.dir, l.opts()), figures, verify.Fail); !anyFinding(c, "the assurance state checkpointed is not listed, and 4 record(s) have it") {
+		t.Errorf("%v", c.Findings)
 	}
 }
 
