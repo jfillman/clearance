@@ -40,14 +40,19 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-func usage(w io.Writer) {
+// Names returns the registered subcommands, sorted.
+func Names() []string {
 	names := make([]string, 0, len(commands))
 	for n := range commands {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	return names
+}
+
+func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: clearance <command> [flags]")
-	for _, n := range names {
+	for _, n := range Names() {
 		fmt.Fprintf(w, "  %-22s %s\n", n, commands[n].Summary)
 	}
 }

@@ -25,7 +25,8 @@ when both are set. A values file on the old names renders what the release befor
 core's and the api's env (`internal/tools/charttest` holds that render as a golden file). Moving to the new values changes the env
 names the chart renders and nothing else, so the pods restart once.
 
-The chart accepts the old form of a renamed value until the next MAJOR chart version, and says so in its NOTES.
+The chart accepts the old form of a renamed value until the next major version of the chart, and at least until the date in
+[docs/deprecations.md](../deprecations.md), and says so in its NOTES.
 `ledger.existingSecret` is now `ledger.key.existingSecret`, and a string `ledger.key` (the file name inside that Secret) is
 now `ledger.key.item`; `ledger.key` is a map with `source` (`file` by default, or `minted`), `existingSecret`, `item`,
 `store` and `origin` ([core.md](../core/ledger.md#keys)). A values file that sets neither renders the same manifests as the release

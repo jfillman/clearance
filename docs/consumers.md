@@ -430,13 +430,12 @@ removed; [deprecations.md](deprecations.md) holds the full policy (the longer pe
 minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
 working.
 
-Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
-`argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade/settings-and-names.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
-`BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
-`CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
-(`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is
-in [deprecations.md](deprecations.md).
+Deprecated now ([dates](deprecations.md)):
+
+- `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount` (replaced in 0.69.0, announced in 0.82.0).
+- `ledger.existingSecret` and a string `ledger.key` of the `clearance` chart: use `ledger.key.existingSecret` and `.item` (replaced in 0.60.0, announced in 0.82.0).
+- The Go client's `Options.AllowUnknownFields`: drop it (ignored since 0.64.0, announced in 0.82.0).
+- `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the `clearance` chart's `backstage.url` and `backstage.tokenAudience`: use the directory names (0.72.0).
 
 ## Names that depend on the product domain
 
