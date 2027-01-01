@@ -3,7 +3,7 @@ summary: "What the Clearance release 0.78.0 changes for an upgrader, and what to
 brief: >-
   One section for each change in behaviour in release 0.78.0 that an upgrader has to know about. Among them: the chart
   refuses a name it does not know, and an uninstall leaves the database in place. The notes from 0.79.0 onward are on
-  their own page.
+  two other pages.
 audience: [operate]
 depth: 3
 component: install
@@ -11,7 +11,7 @@ component: install
 
 # Upgrading: notes for 0.78.0
 
-Newer releases: [notes for each release](notes-by-release.md). Older ones: [notes for 0.76.0 to 0.77.0](notes-0-76-to-0-77.md).
+Newer releases: [notes for 0.79.0](notes-0-79.md), then [notes for each release](notes-by-release.md). Older ones: [notes for 0.76.0 to 0.77.0](notes-0-76-to-0-77.md).
 
 ## 0.78.0: the chart's database outlives the release
 

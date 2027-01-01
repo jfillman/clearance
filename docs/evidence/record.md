@@ -130,7 +130,8 @@ func Stored(r map[string]any) map[string]any
   `duplicate: true`. At-least-once adapters can therefore post again after a restart. The check and the write are one
   step (one writer, one lock), and `clearance_evidence_event` indexes it. A record with no `source.event_id` is never a
   duplicate. A report that the core did not act on because its sender may not speak for the cluster (`unattached` begins with
-  `not the sender's cluster`) is a duplicate only of another such report, never of one that counts. The Argo agent and the Traefik Hub adapter key their own state and send no event id.
+  `not the sender's cluster`) is a duplicate only of another such report, never of one that counts. The Argo CD agent sends an event id with each
+  `deploy.outcome`, made from the sync that it reports ("The outcome's key and the core" on [the agent's page](../gate/argo-agent.md)). The Traefik Hub adapter keys its own state and sends none.
 - A registered provider's own records (POST /v1/records: session.open, run.launch, run.finish, deploy.outcome,
   ...): that provider's name and version, and `evidence.ProviderVerified` (only `provider` is verified; everything
   the provider says is claimed). Pass the provider's `subject` in the event. A `tool.call` record from a provider is

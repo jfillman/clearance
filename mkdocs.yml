@@ -46,6 +46,7 @@ nav:
           - Renamed values and vocabulary settings: upgrade/settings-and-names.md
           - Restore and chain-suspect recovery: upgrade/restore-and-recover.md
           - Upgrade notes for each release: upgrade/notes-by-release.md
+          - Upgrade notes for 0.79.0: upgrade/notes-0-79.md
           - Upgrade notes for 0.78.0: upgrade/notes-0-78.md
           - Upgrade notes for 0.76.0 to 0.77.0: upgrade/notes-0-76-to-0-77.md
           - Upgrade notes for 0.69.1 to 0.75.0: upgrade/notes-0-69-to-0-75.md
