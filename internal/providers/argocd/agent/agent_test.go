@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -447,6 +448,97 @@ func TestTheLiveObjectsAreReadOnlyOverTheLimit(t *testing.T) {
 	}
 	if got := carriedIDs(w.active("app-a")); len(got) != agent.MaxCarried || got[0] != runs[0].Subject {
 		t.Errorf("over the limit: %v", got)
+	}
+}
+
+// newer is a change of web in app-a after all of the crowd.
+func newer(w *world) token.Claims {
+	c := claim(w.feeds, "ch-00000000000000ff", "app-a", t0.Add(-time.Second), deploy("web", hex("e")))
+	c.Subjects.TreeRoot = hex("f")
+	return c
+}
+
+// A running version whose only stamp is on a kind that cannot be listed, or in a namespace of which the agent cannot read the label,
+// stays carried: what the active grant listed before comes first. A version that lost its clearance does not stay.
+func TestAFailedReadLeavesTheRunningVersionCarried(t *testing.T) {
+	for name, c := range map[string]struct {
+		fail func(k *fakeKube)
+		says string
+	}{
+		"its kind":                 {func(k *fakeKube) { k.failKind = "deployments" }, "deployments in app-a"},
+		"the protected namespaces": {func(k *fakeKube) { k.failProtected = errors.New("the API server is away") }, "listing the protected namespaces"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", nil)
+			claims, runs := crowd(w)
+			w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+			w.passes(claims...)
+			if got := carriedIDs(w.active("app-a")); got[0] != runs[0].Subject {
+				t.Fatalf("setup: %v", got)
+			}
+			c.fail(w.kube)
+			failing := func(claims ...token.Claims) []string {
+				t.Helper()
+				w.feeds.claims = claims
+				w.feeds.publish()
+				if err := w.sync(); err == nil || !strings.Contains(err.Error(), c.says) {
+					t.Errorf("the pass does not say what it could not read: %v", err)
+				}
+				g := w.active("app-a")
+				if g.Name != newer(w).Subject || len(g.Spec.Carried) != agent.MaxCarried {
+					t.Fatalf("%s is active with %d carried trees", g.Name, len(g.Spec.Carried))
+				}
+				return carriedIDs(g)
+			}
+			// The change that was active can be the one that runs too: it comes first, and the order of the rest stays.
+			if got := failing(append(slices.Clone(claims), newer(w))...); got[0] != claims[21].Subject || got[1] != runs[0].Subject {
+				t.Errorf("carried after a failed read: %v", got)
+			}
+			if got := failing(append(slices.Clone(claims[1:]), newer(w))...); slices.Contains(got, runs[0].Subject) {
+				t.Errorf("a version without a clearance is carried: %v", got)
+			}
+			w.kube.failKind, w.kube.failProtected = "", nil
+			w.passes(append(slices.Clone(claims), newer(w))...)
+			if got := carriedIDs(w.active("app-a")); got[0] != runs[0].Subject || got[1] != claims[21].Subject {
+				t.Errorf("after the read works again: %v", got)
+			}
+		})
+	}
+}
+
+// No policy reads the grant of a namespace that is not protected, and the agent may have no right to list objects there: the order is
+// the newest first, without a read.
+func TestANamespaceThatIsNotProtectedIsNotRead(t *testing.T) {
+	w := newWorld(t)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+	w.kube.failList = true
+	w.passes(claims...) // no error
+	got := carriedIDs(w.active("app-a"))
+	if len(got) != agent.MaxCarried || got[0] != claims[20].Subject || slices.Contains(got, runs[0].Subject) {
+		t.Errorf("carried: %v", got)
+	}
+}
+
+// The protected namespaces are listed once in a pass, for all the namespaces over the limit, and not below it.
+func TestTheProtectedNamespacesAreListedOnceAndOnlyOverTheLimit(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	w.kube.protect("app-b", nil)
+	claims, _ := crowd(w)
+	for i := range claims {
+		o := claims[i].Objects[0]
+		o.Namespace = "app-b"
+		claims[i].Objects = append(claims[i].Objects, o)
+	}
+	lists := func(claims ...token.Claims) int {
+		before := w.kube.nsLists
+		w.passes(claims...)
+		return w.kube.nsLists - before
+	}
+	if at, over := lists(claims[21-agent.MaxCarried:]...), lists(claims...); over != at+1 {
+		t.Errorf("%d lists at the limit and %d over it, want one more", at, over)
 	}
 }
 

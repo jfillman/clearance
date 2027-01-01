@@ -3,6 +3,7 @@ package agent_test
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,10 +145,22 @@ func TestAMergedGrantCarriesTheVersionsThatRunFirst(t *testing.T) {
 	claims, runs := crowd(w.world)
 	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
 	w.feeds.claims = claims
+	w.publishSync() // labels the namespace
 	w.publishSync()
 	g, ok := w.merged("app-a")
 	if got := carriedIDs(g); !ok || len(got) != agent.MaxCarried || got[0] != runs[1].Subject || got[1] != runs[0].Subject || got[2] != claims[19].Subject {
 		t.Fatalf("carried: %v", got)
+	}
+	// A failed read keeps them. Web's newest change was in the grant's own objects, and a newer one takes its place there.
+	w.kube.failKind = "deployments"
+	w.feeds.claims = append(slices.Clone(claims), newer(w.world))
+	w.feeds.publish()
+	if err := w.sync(); err == nil || !strings.Contains(err.Error(), "deployments in app-a") {
+		t.Errorf("the pass does not say what it could not list: %v", err)
+	}
+	g, _ = w.merged("app-a")
+	if got := carriedIDs(g); len(got) != agent.MaxCarried || got[0] != claims[20].Subject || got[1] != runs[1].Subject || got[2] != runs[0].Subject {
+		t.Errorf("carried after a failed read: %v", got)
 	}
 }
 
