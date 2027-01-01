@@ -219,8 +219,16 @@ func TestAnAppliedChangeOfAnotherKindLeavesTheRunningTree(t *testing.T) {
 	}
 }
 
-// A superseded change of another kind that was applied keeps its token when a tree is applied, and loses it to its own successor.
-func TestAChangeOfAnotherKindEndsWithItsOwnSuccessor(t *testing.T) {
+// A superseded change of another kind that was applied has no horizon, so the next change that is applied on its target ends it: a
+// tree, or one of its own kind.
+func TestASupersededChangeOfAnotherKindEndsWithTheNextApply(t *testing.T) {
+	for _, tree := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a tree is applied %t", tree), func(t *testing.T) { endsAnotherKind(t, tree) })
+	}
+}
+
+func endsAnotherKind(t *testing.T, tree bool) {
+	t.Helper()
 	f, _ := withTokens(t)
 	a := f.pushed(t, "1", imageBump)
 	old := f.ofAnotherKind(t, a, "ch-00000000000000aa", "superseded", &gate.Outcome{Seq: 1, Applied: true})
@@ -229,14 +237,14 @@ func TestAChangeOfAnotherKindEndsWithItsOwnSuccessor(t *testing.T) {
 	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error { return tx.PutToken(f.ctx, tk) }); err != nil {
 		t.Fatal(err)
 	}
-	f.syncedTree(t, a.ID, treeOf("1"), false)
-	if n := f.revokes(t, old.ID); n != 0 || !f.tokenLive(t, old.ID) {
-		t.Fatalf("a tree ended a change of another kind: %d revokes", n)
+	if tree {
+		f.syncedTree(t, a.ID, treeOf("1"), false)
+	} else {
+		next := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
+		f.syncedTree(t, next.ID, treeOf("other"), false)
 	}
-	next := f.ofAnotherKind(t, a, "ch-00000000000000ab", "cleared", nil)
-	f.syncedTree(t, next.ID, treeOf("other"), false)
 	if n := f.revokes(t, old.ID); n != 1 || f.tokenLive(t, old.ID) {
-		t.Fatalf("%d revokes by its own successor, want one", n)
+		t.Fatalf("%d revokes of the superseded change, want one", n)
 	}
 	if !f.tokenLive(t, a.ID) {
 		t.Fatal("the tree lost its token")

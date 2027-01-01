@@ -117,7 +117,7 @@ nonce check refuses it as a replay, so the old head cannot re-sync or render as 
 yet: it stays in the signed grant feed, re-issued like any live token and past the change's horizon, so the agent's
 `ClearanceGrant` for it stays and its stamps stay listed by a valid grant. The Argo CD agent therefore raises no
 `deploy.exception` for live objects while the newer head still holds. When a later change for the same app,
-environment and cluster (a manifest tree for a manifest tree; a change of another kind replaces none) records an applied `deploy.outcome`, the older change's token is revoked (`deploy.revoke`,
+environment and cluster (an applied change of another kind does not end a manifest tree) records an applied `deploy.outcome`, the older change's token is revoked (`deploy.revoke`,
 "successor <id> applied") and its stamps stop being valid. A change superseded without an applied outcome is revoked
 at once, unless it may be in use (next). Everything that reads the feed's grants (the Argo CD agent, the observe-k8s collector's
 `ClearanceGrant` lookups) follows this with no change of its own: the feed's shape and signature are unchanged.

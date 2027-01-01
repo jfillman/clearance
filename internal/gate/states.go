@@ -128,7 +128,9 @@ func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 // row of the question (standingOf), and would end that of the last applied change without a record. So the changes that the target's
 // rows name are walked too.
 //
-// A manifest tree and a change of another kind can have the same cluster, environment and app. Neither replaces the other's objects.
+// A manifest tree and a change of another kind can have the same cluster, environment and app. The other kind's change does not replace
+// the tree's objects, so it does not end the tree. An applied tree does end a superseded change of another kind: that one has no
+// horizon and no row (runs, standingOf), so without a successor of its own nothing else would end its token.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -169,7 +171,7 @@ func (w *writer) retireSuperseded(by *Change) {
 			w.err = err
 			return
 		}
-		if old == nil || old.State != StateSuperseded || old.App != by.App || old.Env != by.Env || old.Cluster != by.Cluster || isTree(old) != isTree(by) {
+		if old == nil || old.State != StateSuperseded || old.App != by.App || old.Env != by.Env || old.Cluster != by.Cluster || (isTree(old) && !isTree(by)) {
 			continue
 		}
 		if old.CreatedAt.After(by.CreatedAt.Time) {
