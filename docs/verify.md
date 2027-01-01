@@ -64,8 +64,10 @@ supplied is written to the note of checkpoints seen (below).
    retired key fails here, which is why `--log-keys` takes the retired keys after the one in use: **key rotation leaves
    old entries verifiable**), and its witness countersignatures must satisfy the witness policy. A checkpoint signed by
    the log alone is exactly what a truncated or re-signed log looks like (the log's own key can sign any tree; only a
-   witness that has seen the real one refuses), so it fails with "WITNESS POLICY NOT SATISFIED". The packet's own
-   description of its checkpoint (origin, size, root) must agree with the file.
+   witness that has seen the real one refuses), so it fails with "WITNESS POLICY NOT SATISFIED". The two are
+   looked for apart, and by key: a witness's signature never counts as the log's, whatever name its key has, nor the
+   log's as a witness's. The packet's own description of its checkpoint (origin, size, root) must agree with the file,
+   and the checkpoint cannot cover more records than the packet says the chain had.
 4. **Inclusion proofs.** Every carried record under the checkpoint must have an RFC 6962 audit path in
    `evidence/proofs.json` that proves its recomputed hash into the checkpoint's root. A record that was changed after
    it was logged is named; a record under the checkpoint with no proof is a failure, not a skip. Records after the
