@@ -51,7 +51,8 @@ func docCommand(s string) string {
 // docUses reads one page. command is the command the page is about ("" when it is about several).
 func docUses(page, text, command string) []docUse {
 	var uses []docUse
-	var spans []docUse // command: a span of prose that may start with a command's name
+	var spans []docUse  // command: a span of prose that may start with a command's name
+	var shared []docUse // a flag of prose, and a span before it on the line that may be a command which takes it
 	section, skip, code := command, 0, false
 	var table, pending, last string
 	var rows []string // the commands of the command tables since the last heading
@@ -154,15 +155,24 @@ func docUses(page, text, command string) []docUse {
 			every = line
 			continue
 		}
+		var before []string // the line's spans up to here that may be commands
 		for i, s := range docSpan.FindAllStringSubmatch(line, -1) {
+			if cmd := docCommand(s[1]); cmd != "" && cmd == s[1] {
+				before = append(before, cmd)
+			}
 			switch {
 			case i == 0 && strings.HasPrefix(line, "`clearance "):
 				uses = append(uses, docUse{docCommand(s[1]), "", false, where})
 				spans = append(spans, docUse{command: s[1], where: where})
 			case !strings.HasPrefix(s[1], "-"):
 				spans = append(spans, docUse{command: s[1], where: where})
-			case section != "" && !strings.Contains(line, "takes no "):
+			case strings.Contains(line, "takes no "):
+			case section != "":
 				add(section, s[1], true, where)
+			default:
+				for _, cmd := range before {
+					shared = append(shared, docUse{cmd, s[1], false, where})
+				}
 			}
 		}
 	}
@@ -177,7 +187,31 @@ func docUses(page, text, command string) []docUse {
 			add(cmd, s.command, false, s.where)
 		}
 	}
+	// Prose such as "`changes clear` and `breakglass` send to the core (`--url`)": the flag of each command the line names
+	// before it. `breakglass` is the first word of several commands, and stands for each of them.
+	for _, s := range shared {
+		for cmd := range named {
+			if cmd == s.command || !named[s.command] && strings.HasPrefix(cmd, s.command+" ") {
+				add(cmd, s.flag, false, s.where)
+			}
+		}
+	}
 	return uses
+}
+
+// The section "Writes" of docs/cli/commands.md names --url once, in a line of prose, for all the commands it is about.
+func TestDocUsesReadsAFlagThatCommandsShare(t *testing.T) {
+	page := "cli/commands.md"
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", filepath.FromSlash(page)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := docUses(page, string(b), "")
+	for _, command := range []string{"changes clear", "changes deny", "exceptions resolve", "breakglass open", "breakglass close", "breakglass list"} {
+		if !slices.ContainsFunc(uses, func(u docUse) bool { return u.command == command && u.flag == "--url" }) {
+			t.Errorf("%s: --url is not read as a flag of %q", page, command)
+		}
+	}
 }
 
 // flagRun runs `clearance <command> <args> <flag>=1 -h` and reports whether the flag parser refused the flag as
