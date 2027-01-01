@@ -118,7 +118,7 @@ output:
 
 ```
   [PASS] manifest: 18 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 4 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 4 records, every hash recomputes from the original, adjacent seqs are linked, ...
   [PASS] ledger: checkpoint signed by the log: ...
   [PASS] ledger: witness countersignatures: witness policy satisfied by quickstart.clearance.example/witness
   [PASS] ledger: inclusion proofs: 4 records under the checkpoint (4 records) each prove into its root

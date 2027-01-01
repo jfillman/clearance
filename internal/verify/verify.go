@@ -107,6 +107,7 @@ func Verify(dir string, opts Options) *Report {
 	c.streamTailCheck()
 	c.figuresCheck()
 	c.statementsCheck()
+	c.beyondWindow()
 	c.acceptancesCheck()
 	c.attestationsCheck()
 	c.seenCheck()

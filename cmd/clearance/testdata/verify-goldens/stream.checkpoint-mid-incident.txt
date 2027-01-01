@@ -9,7 +9,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 18 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 4, the first of the window, to 40, the last
   [SELF-VOUCHED] ledger: checkpoint signed by the sender's log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
       trust: TAKEN FROM THE PACKET ITSELF: a packet vouching for its own keys proves nothing
   [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
@@ -26,6 +26,8 @@ Note: MANIFEST.json is not signed: it catches a changed file, not a changed file
 
 Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
 
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
+
 NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger: checkpoint signed by the sender's log (self-vouched); ledger: witness countersignatures (not checked); ledger: inclusion proofs (self-vouched); stream: records after the sender's last checkpoint (not checkpointed); attestations (not checked).
 exit code 2
 
@@ -40,7 +42,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 18 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 4, the first of the window, to 40, the last
   [PASS] ledger: checkpoint signed by the sender's log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
       trust: keys you supplied
   [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
@@ -56,6 +58,8 @@ Checks:
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
 
 Note: This packet is of the mirrored stream "site-a", not of the chain of the install that made it: its records are registered there as "made-up-log"'s. That label is not signed; a checkpoint that verifies under keys you got from the sender is what shows whose records it covers.
+
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 NOT FULLY VERIFIED: nothing failed, but these could not be established: ledger: witness countersignatures (not checked); stream: records after the sender's last checkpoint (not checkpointed); attestations (not checked).
 exit code 2

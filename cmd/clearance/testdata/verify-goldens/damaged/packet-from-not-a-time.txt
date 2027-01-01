@@ -53,5 +53,7 @@ Checks:
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
 
+Note: The packet carries no record of the period. The chain it was read from has 41 records, and the packet does not show that none of them is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
+
 FAILED: the packet does not verify. Do not rely on it.
 exit code 1

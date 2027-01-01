@@ -22,6 +22,8 @@ type facts struct {
 	// health makes the statements statementsCheck compares; nil when it cannot (statementsCheck then says or finds out why).
 	health *observe.Accumulator
 	stated map[string]bool // the scopes with a statement
+	// seenScopes are the scopes the packet must or may speak for: those of the observed records dated before the window's end.
+	seenScopes map[string]bool
 
 	// receipts are, in the order of the records, the ones acceptancesCheck reads: those the section names, and every
 	// revocation of a key. Of the body only receiptFields are kept.
@@ -45,6 +47,7 @@ func (c *ctx) newFacts() facts {
 		return f
 	}
 	f.coverageAt, f.scopes, f.observed = map[string]int32{}, map[string]bool{}, map[string]bool{}
+	f.seenScopes = map[string]bool{}
 	for _, s := range p.Header.Scopes {
 		f.scopes[s] = true
 	}
@@ -81,6 +84,9 @@ func (f *facts) take(r rec) int32 {
 		return -1
 	}
 	tool := str(r.m, "tool")
+	if sc := str(r.m, "scope"); sc != "" && f.observed[tool] && str(r.m, "ts") < f.pk.Header.To {
+		f.seenScopes[sc] = true
+	}
 	if f.health != nil && f.stated[str(r.m, "scope")] {
 		if f.health.Add(r.m) != nil { // out of order: what it holds is of no use
 			f.health = nil

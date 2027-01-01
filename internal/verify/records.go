@@ -87,6 +87,7 @@ func (c *ctx) recordsCheck() {
 	}
 	c.recs, c.facts = recs, known
 	bad = append(bad, links...)
+	bad = append(bad, c.missingFromWindow()...)
 	if p := c.pk; p != nil && len(recs) > 0 {
 		if p.Header.Chain.Count > 0 && a.seq == p.Header.Chain.Count-1 && a.computed != p.Header.Chain.Head {
 			bad = append(bad, fmt.Sprintf("seq %d is the last record of the chain and does not hash to the head the packet states (%s)", a.seq, short8(p.Header.Chain.Head)))
@@ -100,8 +101,61 @@ func (c *ctx) recordsCheck() {
 		chk.Status, chk.Detail = Fail, fmt.Sprintf("%d problem(s) in %d records", len(bad), len(recs))
 	} else {
 		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d records, every hash recomputes from the original, adjacent seqs are linked", len(recs))
+		if known.first >= 0 {
+			chk.Detail += fmt.Sprintf(", and no seq is left out from %d, the first of the window, to %d, the last", known.first, known.last)
+		}
 	}
 	c.rep.add(chk)
+}
+
+// missingFromWindow names the seqs that are not carried between the first and the last record of the window. The packet
+// carries that range whole, the records of it that are dated outside the window too (docs/packet.md), and every release
+// has written it so. A seq that is not there was taken out.
+func (c *ctx) missingFromWindow() []string {
+	var out []string
+	next := c.facts.first
+	if next < 0 {
+		return nil
+	}
+	gap := func(to int64) { // next..to-1 are missing
+		switch {
+		case to-next == 1:
+			out = append(out, fmt.Sprintf("seq %d is not in the packet: it carries every record from the first of its window (seq %d) to the last (seq %d), so this one was taken out", next, c.facts.first, c.facts.last))
+		case to > next:
+			out = append(out, fmt.Sprintf("seq %d to %d are not in the packet: it carries every record from the first of its window (seq %d) to the last (seq %d), so these %d were taken out", next, to-1, c.facts.first, c.facts.last, to-next))
+		}
+	}
+	for _, r := range c.recs {
+		if r.seq < next || r.seq > c.facts.last {
+			continue // context from outside the range, or a seq that is out of order or repeated, which is told already
+		}
+		gap(r.seq)
+		next = r.seq + 1
+	}
+	return out
+}
+
+// beyondWindow says what the packet cannot show by itself: that no record of the period is missing before its first one or
+// after its last one. Those records are in the chain and not in the packet, so the reader is told how many there are. The
+// chain is as long as the packet says, or as the checkpoint says when that is more.
+func (c *ctx) beyondWindow() {
+	if c.pk == nil || len(c.recs) == 0 {
+		return
+	}
+	count := c.pk.Header.Chain.Count
+	if c.cp != nil {
+		count = max(count, c.cp.size)
+	}
+	const settle = "To settle that, ask the install for its records of the period, or for the packet by its id."
+	first, last := c.facts.first, c.facts.last
+	if first < 0 {
+		c.rep.note("The packet carries no record of the period. The chain it was read from has %d records, and the packet does not show that none of them is of the period. "+settle, count)
+		return
+	}
+	if before, after := first, max(count-1-last, 0); before > 0 || after > 0 {
+		c.rep.note("The packet's records of the period run from seq %d to seq %d. The chain has %d records before the first and %d after the last, "+
+			"and the packet does not show that none of those is of the period. "+settle, first, last, before, after)
+	}
 }
 
 // parseRecordLine reads one carried record and recomputes its hash. A line that is not a record gives a zero rec and the

@@ -378,6 +378,9 @@ func (c *ctx) crossCheckLedger(cp checkpoint) {
 	if l.Size != cp.size {
 		bad = append(bad, fmt.Sprintf("packet.json says the checkpoint covers %d records, the checkpoint says %d", l.Size, cp.size))
 	}
+	if n := p.Header.Chain.Count; cp.size > n {
+		bad = append(bad, fmt.Sprintf("packet.json says the chain had %d records, the checkpoint covers %d", n, cp.size))
+	}
 	if l.Root != hex.EncodeToString(cp.root) {
 		bad = append(bad, "packet.json states a different checkpoint root than the checkpoint file")
 	}

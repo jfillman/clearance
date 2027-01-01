@@ -58,7 +58,8 @@ supplied is written to the note of checkpoints seen (below).
    SHA-256). A line whose content does not hash to the hash it states is named ("line 12 (seq 11): ALTERED"). Where
    two carried seqs are adjacent, the later record's `prev_hash` must be the earlier one's recomputed hash, so a record
    altered together with its own hash is named by the link after it. Seqs must be strictly ascending; the last record
-   of the chain must hash to the head the packet states.
+   of the chain must hash to the head the packet states. A packet carries every record from the first of its window to
+   the last, so a seq missing between those two is named and fails ("seq 11 is not in the packet").
 3. **The checkpoint.** `ledger/checkpoint.txt` must carry a signature by one of the log keys (a key list that lacks a
    retired key fails here, which is why `--log-keys` takes the retired keys after the one in use: **key rotation leaves
    old entries verifiable**), and its witness countersignatures must satisfy the witness policy. A checkpoint signed by
@@ -80,7 +81,10 @@ supplied is written to the note of checkpoints seen (below).
    packet and `GET /v1/coverage` use (`observe.Build`), at the clock the packet was made at, and the packet's feed state,
    `clean`, cleared and seen counts, the seconds that could not be seen and the source-integrity counts must match. A
    scope the packet calls healthy and clean over a window whose health records show the collector stopped does not pass,
-   even when the file was edited and the manifest made to match.
+   even when the file was edited and the manifest made to match. The scopes with a statement must be those the header
+   lists, each scope the carried records observe must be one of them, and `window_verified` is worked out again. A packet
+   that was asked for named scopes (`--scope`) may leave others out: the report then says so and names the ones its
+   records also observe.
 6. **Attestations.** For each change attestation in `attestations/`: the DSSE signature; the Fulcio chain and the Rekor
    signed entry timestamp under your trust root, using the material in the bundle (nothing is fetched, so a
    pre-cutover Rekor entry that the current key could re-sign is checked as it was); the Rekor **inclusion proof** the
@@ -199,6 +203,12 @@ Make packets of shorter windows instead.
   counts follow from it. A record's claimed fields are what their writers said and are labelled so in the packet.
 - It cannot tell a log that never showed a witness a rewritten tree from one that did, if no witness policy it trusts
   is available: that is why a missing policy is NOT CHECKED, and a packet-supplied one SELF-VOUCHED.
+- It cannot show that no record was taken off the start or the end of the window. No seq is missing then, and only the
+  chain shows the record. The report says how many records the chain has before the first and after the last one of the
+  period; in a genuine packet those are of other times. To settle it, ask the install for its records of the period, or
+  for the packet by its id.
+- It cannot show a scope that the packet leaves out and no carried record observes, such as one whose collector never
+  reported. Compare the scopes in the packet with the ones you expect.
 - It does not check the signature on Rekor's checkpoint, nor consistency between checkpoints (no proof is carried).
 - It does not recompute the packet's tables, assertions or sentences, nor read the PDF or the CSV files beyond their
   manifest hash.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/evidence"
@@ -74,6 +75,10 @@ func (c *ctx) statementsCheck() {
 		eq(s.Scope, "observations verified by a later record", s.Statement.Integrity.Later, st.Integrity.Later)
 		checked++
 	}
+	bad = append(bad, c.scopesLeftOut()...)
+	if got := c.windowVerified(build); p.Coverage.WindowVerified != got {
+		bad = append(bad, fmt.Sprintf("window_verified: the packet says %v, the records give %v", p.Coverage.WindowVerified, got))
+	}
 	sort.Strings(bad)
 	chk.Findings = bad
 	switch {
@@ -85,6 +90,60 @@ func (c *ctx) statementsCheck() {
 		chk.Status, chk.Detail = Pass, fmt.Sprintf("%d scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records", checked)
 	}
 	c.rep.add(chk)
+}
+
+// scopesLeftOut compares three lists of scopes: those with a statement, the header's, and those of the carried records. The
+// builder writes one statement for each scope of the header, in the header's order, and the header names every scope the
+// records do unless the packet was asked for named scopes. Then the records can hold others, and the report says which.
+func (c *ctx) scopesLeftOut() (bad []string) {
+	p := c.pk
+	listed, stated := map[string]int{}, map[string]int{} // a scope asked for twice is in both lists twice
+	for _, s := range p.Header.Scopes {
+		listed[s]++
+	}
+	for _, s := range p.Coverage.Scopes {
+		stated[s.Scope]++
+	}
+	for s, n := range stated {
+		if listed[s] < n {
+			bad = append(bad, fmt.Sprintf("scope %s: the packet has %d statement(s) for it and the header lists it %d time(s)", s, n, listed[s]))
+		}
+	}
+	for s, n := range listed {
+		if stated[s] < n {
+			bad = append(bad, fmt.Sprintf("scope %s: the header lists it %d time(s) and the packet has %d statement(s) for it: one was taken out", s, n, stated[s]))
+		}
+	}
+	var others []string
+	for s := range c.facts.seenScopes {
+		switch {
+		case listed[s] > 0:
+		case p.Header.Named:
+			others = append(others, s)
+		default:
+			bad = append(bad, fmt.Sprintf("scope %s: the carried records observe it, and neither the header nor a statement names it", s))
+		}
+	}
+	if p.Header.Named {
+		note := "This packet was asked for named scopes: it speaks for those alone."
+		if sort.Strings(others); len(others) > 0 {
+			note += " Its records also observe " + strings.Join(others, ", ") + ", and it says nothing about what was or was not seen there."
+		}
+		c.rep.note("%s", note)
+	}
+	return bad
+}
+
+// windowVerified is the packet's one-word answer for its coverage: at least one scope, and each with a collector and a
+// healthy feed for the whole window.
+func (c *ctx) windowVerified(build func(string) observe.Statement) bool {
+	for s := range c.pk.statedScopes() {
+		st := build(s)
+		if len(st.Health.Sources) == 0 || st.State != observe.Healthy || st.Truncated {
+			return false
+		}
+	}
+	return len(c.pk.Coverage.Scopes) > 0
 }
 
 // window is the header's window and the clock the packet was made at. ok is false when one is not an RFC 3339 time.
