@@ -228,8 +228,7 @@ deployment names who cleared it, or says `policy`.
   change does the same when its objects carry one tree and that is not the running version's. An apply of objects
   without any stamp ends nothing, because it does not say what runs. A change first applied after its horizon gains no
   token, and when an exception ends the running version, no older one comes back. This holds for manifest trees. A
-  Terraform plan keeps its 24 hours, and a kind loaded from a pack keeps its horizon. One of these that was applied and
-  then superseded keeps its token until another change is applied to its application, environment and cluster.
+  Terraform plan keeps its 24 hours, and a kind loaded from a pack keeps its horizon.
 - **A new head invalidates it.** Registering a new head on the same pull request (for a pushed commit, `pr` 0: the
   same app, environment and cluster) revokes the older head's token, recorded as `deploy.revoke` (`token`: the
   nonce, result `token revoked: superseded by <head>`). The grant feed stops listing it at once. Two cases differ: the
