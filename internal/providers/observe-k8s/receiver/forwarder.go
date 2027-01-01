@@ -83,7 +83,7 @@ func unwrap(r json.RawMessage) (json.RawMessage, error) {
 	return msg, nil
 }
 
-// seenIDs is a bounded set of audit ids: the oldest is forgotten first. It is memory only; after a restart the core's
+// seenIDs is a bounded set of event ids (EventID): the oldest is forgotten first. It is memory only; after a restart the core's
 // de-duplication on source.event_id is the backstop.
 type seenIDs struct {
 	max   int
@@ -108,12 +108,4 @@ func (s *seenIDs) add(id string) {
 		s.head = (s.head + 1) % s.max
 	}
 	s.set[id] = struct{}{}
-}
-
-func auditIDOf(item []byte) string {
-	var m struct {
-		AuditID string `json:"auditID"`
-	}
-	_ = json.Unmarshal(item, &m)
-	return m.AuditID
 }

@@ -78,7 +78,7 @@ type Cursors interface {
 // Poll fetches once: it parses every entry, cuts every Secret body out of the events (receiver.SanitizeItems: a
 // managed cluster's own policy is not ours to set, so the cut is the only guard), appends them to the queue and then
 // moves the cursor. The cursor moves only after the append returned, so a crash re-reads (at-least-once); the core
-// de-duplicates on the audit id. It returns how many events it queued.
+// de-duplicates on the event id (receiver.EventID). It returns how many events it queued.
 func Poll(ctx context.Context, src Source, f Fetcher, sink Sink, cur Cursors) (int, error) {
 	cursor, err := cur.Load()
 	if err != nil {

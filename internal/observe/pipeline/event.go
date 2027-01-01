@@ -26,6 +26,9 @@ type RawEvent struct {
 	Delta *Delta `json:"delta,omitempty"`
 	// Final: decide now. A Pipeline that holds events whose grant is not known yet (HoldUnknownGrants) does not hold this one.
 	Final bool `json:"-"`
+	// ID is the event's id when the collector has its own (the Kubernetes audit id can be the same for two events).
+	// "": the provider's own id, the auditID or the eventID.
+	ID string `json:"-"`
 }
 
 // Delta is a change as a pair of property maps (see RawEvent.Delta).
@@ -231,6 +234,9 @@ func (rs *RuleSet) normalizeKube(a map[string]any, r RawEvent) (*Event, error) {
 	e.Time = parseTime(str(a["stageTimestamp"]), str(a["requestReceivedTimestamp"]))
 	if e.ID == "" || e.Subject == "" {
 		return nil, errors.New("kubernetes audit event: auditID and user.username are required")
+	}
+	if r.ID != "" {
+		e.ID = r.ID
 	}
 	for _, g := range asList(user["groups"]) {
 		e.Groups = append(e.Groups, str(g))

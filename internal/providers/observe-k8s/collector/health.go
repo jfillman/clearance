@@ -166,6 +166,7 @@ func (c *Collector) checks(ctx context.Context, now time.Time) []HealthCheck {
 	hb, lastAlert, lastGap, lastBody := c.hb, c.lastAlert, c.lastGap, c.lastBody
 	postErrs, lastPost, hbErr, lkErr := c.postErrs, c.lastPost, c.hbErr, c.lkErr
 	watchOK, want := copyTimes(c.watchOK), c.watchWant
+	refusedAll, gapsUnrecorded := c.refusedAll, c.gapsUnrecorded
 	c.mu.Unlock()
 	var out []HealthCheck
 	add := func(name string, ok bool, detail string) { out = append(out, HealthCheck{name, ok, detail}) }
@@ -219,7 +220,12 @@ func (c *Collector) checks(ctx context.Context, now time.Time) []HealthCheck {
 	add(CheckQueue, st.OldestAge <= cfg.MaxQueueAge,
 		fmt.Sprintf("%d events waiting, the oldest %s (the most allowed is %s)", st.Pending, st.OldestAge.Round(time.Second), cfg.MaxQueueAge))
 	postOK := postErrs == 0 || (!lastPost.IsZero() && now.Sub(lastPost) < 2*cfg.HealthInterval && postErrs < 3)
-	add(CheckPosting, postOK, fmt.Sprintf("%d consecutive failures posting records to the core; the last success %s", postErrs, ago(now, lastPost)))
+	postDetail := fmt.Sprintf("%d consecutive failures posting records to the core; the last success %s", postErrs, ago(now, lastPost))
+	if refusedAll {
+		postOK = false
+		postDetail += "; the core refuses even a record with nothing from an event in it: check the cluster name, the source name and the core's version (the collector's log has the refusal)"
+	}
+	add(CheckPosting, postOK, postDetail)
 	if len(cfg.Watches) > 0 {
 		stale := 0
 		for _, t := range watchOK {
@@ -229,9 +235,13 @@ func (c *Collector) checks(ctx context.Context, now time.Time) []HealthCheck {
 		}
 		ok := len(watchOK) >= want && stale == 0
 		add(CheckWatch, ok, fmt.Sprintf("%d of %d watches current", len(watchOK)-stale, want))
-		gapOK := lastGap.IsZero() || now.Sub(lastGap) > cfg.GapHold
+		gapOK := gapsUnrecorded == 0 && (lastGap.IsZero() || now.Sub(lastGap) > cfg.GapHold)
 		m, r, p := c.gaps.Counts()
-		add(CheckGap, gapOK, fmt.Sprintf("%d watch changes matched to audit events, %d reported as gaps (the last %s), %d waiting", m, r, ago(now, lastGap), p))
+		d := fmt.Sprintf("%d watch changes matched to audit events, %d reported as gaps (the last %s), %d waiting", m, r, ago(now, lastGap), p)
+		if gapsUnrecorded > 0 {
+			d += fmt.Sprintf("; %d gaps could not be recorded and are tried again", gapsUnrecorded)
+		}
+		add(CheckGap, gapOK, d)
 	}
 	if c.d.Lookups != nil {
 		age := c.d.Lookups.Age()
@@ -357,13 +367,16 @@ func (c *Collector) mirrorOK(ctx context.Context) (bool, string) {
 }
 
 // reportGaps posts an observation and a not-attributed assessment for each watch change the audit feed never reported.
+// One that could not be posted is tried again at the next pass, and the audit-gap check fails until it is.
 func (c *Collector) reportGaps(ctx context.Context, now time.Time) error {
 	lag := c.d.Queue.Stats().OldestAge
 	var errs []error
 	for _, ch := range c.gaps.Expired(now, lag) {
-		ref, err := c.d.Core.Record(ctx, gapObservation(c.cfg.Cluster, c.cfg.Source, ch, c.pipe.CanonicalHash, now))
+		object := ch.Kind + "/" + ch.Namespace + "/" + ch.Name
+		ref, err := c.recordObservation(ctx, object, gapObservation(c.cfg.Cluster, c.cfg.Source, ch, c.pipe.CanonicalHash, now),
+			hashOf(c.pipe.CanonicalHash, ch.Before), hashOf(c.pipe.CanonicalHash, ch.After))
 		if err == nil {
-			_, err = c.d.Core.Record(ctx, gapAssessment(c.cfg.Cluster, ref.Seq, ch, c.pipe.RuleSet(), c.cfg.GapGrace))
+			_, err = c.recordAssessment(ctx, object, gapAssessment(c.cfg.Cluster, ref.Seq, ch, c.pipe.RuleSet(), c.cfg.GapGrace), "high")
 		}
 		if err != nil {
 			c.gaps.Requeue(ch)
@@ -375,6 +388,9 @@ func (c *Collector) reportGaps(ctx context.Context, now time.Time) error {
 		c.mu.Unlock()
 		c.cfg.Log.Warn("audit gap: a change was seen on the watch stream and never audited", "kind", ch.Kind, "namespace", ch.Namespace, "name", ch.Name)
 	}
+	c.mu.Lock()
+	c.gapsUnrecorded = len(errs)
+	c.mu.Unlock()
 	return errors.Join(errs...)
 }
 

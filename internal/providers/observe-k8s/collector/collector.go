@@ -177,7 +177,7 @@ type meta struct {
 
 // heldEvent is an audit event whose write names a grant the lookups did not know when it arrived.
 type heldEvent struct {
-	ID    string `json:"id"`
+	ID    string `json:"id"` // receiver.EventID of Payload
 	Grant string `json:"grant,omitempty"`
 	// Reason is why it waits: "" (the grant is not known yet: due after the settle window) or heldArgoIndex (a platform Argo
 	// CD controller's write, and the Application index has not synced: due when it has, or at the timeout).
@@ -217,16 +217,21 @@ type Collector struct {
 	lastGap   time.Time
 	lastBody  time.Time // the last time an event showed a Secret recorded above Metadata
 	postErrs  int
-	lastPost  time.Time
-	watchOK   map[string]time.Time
-	watchWant int
-	hbErr     error
-	lkErr     error
-	appSynced map[string]bool // the Application watches (resource/namespace) that have listed at least once
-	idxLate   int             // writes decided at the timeout with the Application index still not synced
-	lastLate  time.Time
-	detail    detailState // the audit detail: the mirror's last answer, and what is logged
-	held      []heldEvent // events waiting out the settle window; the committed copy is meta.Held
+	// refusedAll: the core's last answer to a record with nothing from an event in it was a refusal (refused)
+	refusedAll bool
+	// gapsUnrecorded is how many gaps the last pass found and could not record
+	gapsUnrecorded int
+	shared         sharedIDs // the audit ids of recent writes, used by the processor only
+	lastPost       time.Time
+	watchOK        map[string]time.Time
+	watchWant      int
+	hbErr          error
+	lkErr          error
+	appSynced      map[string]bool // the Application watches (resource/namespace) that have listed at least once
+	idxLate        int             // writes decided at the timeout with the Application index still not synced
+	lastLate       time.Time
+	detail         detailState // the audit detail: the mirror's last answer, and what is logged
+	held           []heldEvent // events waiting out the settle window; the committed copy is meta.Held
 }
 
 type heartbeatState struct {
@@ -262,7 +267,11 @@ func New(cfg Config, d Deps) (*Collector, error) {
 			return nil, fmt.Errorf("collector: the queue's meta: %w", err)
 		}
 	}
+	for i := range c.meta.Held { // an older version kept the audit id alone here
+		c.meta.Held[i].ID = receiver.EventID(c.meta.Held[i].Payload)
+	}
 	c.held = append(c.held, c.meta.Held...)
+	c.shared.max = 10000
 	d.Pipeline.HoldUnknownGrants(cfg.GrantSettle > 0)
 	d.Pipeline.HoldUnsyncedApplications(cfg.ArgoIndexTimeout > 0)
 	if d.Lookups != nil {
@@ -494,7 +503,12 @@ func (c *Collector) handle(payload []byte, at time.Time, b *batch) {
 			c.gaps.AuditedWrite(kind, ev.ObjectRef.Namespace, ev.ObjectRef.Name, ev.ResponseObject.Metadata.ResourceVersion, ev.Verb, ev.marked(), when, c.cfg.Now())
 		}
 	}
-	raw := pipeline.RawEvent{Provider: pipeline.Kubernetes, Scope: c.cfg.Cluster, Raw: payload}
+	raw := pipeline.RawEvent{Provider: pipeline.Kubernetes, Scope: c.cfg.Cluster, Raw: payload, ID: receiver.EventID(payload)}
+	if ev.write() && c.shared.other(ev.AuditID, raw.ID) {
+		c.metrics.sharedID()
+		c.cfg.Log.Info("one audit id is on two events: the client chose it, or an aggregated API server reported the same request; each is observed",
+			"event_id", raw.ID, "user", cut(ev.User.Username, 200))
+	}
 	if kind != "" && ev.ObjectRef.Resource != "secrets" {
 		deleted := ev.Verb == "delete"
 		raw.Before = JSON(c.cache.Before(kind, ev.ObjectRef.Namespace, ev.ObjectRef.Name, ev.ResponseObject.Metadata.ResourceVersion, when, deleted))
@@ -508,7 +522,7 @@ func (c *Collector) decide(ev *auditEvent, raw pipeline.RawEvent, at time.Time, 
 	a, disp, detail, err := c.pipe.Process(raw)
 	if err != nil {
 		b.delta.Malformed++
-		c.cfg.Log.Warn("an audit event could not be normalized; skipped", "audit_id", ev.AuditID, "err", err)
+		c.cfg.Log.Warn("an audit event could not be normalized; skipped", "event_id", raw.ID, "err", err)
 		return
 	}
 	if (disp == pipeline.Assessed || disp == pipeline.Filtered) && c.undetailed(ev) {
@@ -538,7 +552,7 @@ func (c *Collector) decide(ev *auditEvent, raw pipeline.RawEvent, at time.Time, 
 			c.decide(ev, raw, at, b)
 			return
 		}
-		h := heldEvent{ID: ev.AuditID, Grant: detail, Payload: raw.Raw, At: at, Due: c.cfg.Now().Add(c.cfg.GrantSettle)}
+		h := heldEvent{ID: raw.ID, Grant: detail, Payload: raw.Raw, At: at, Due: c.cfg.Now().Add(c.cfg.GrantSettle)}
 		if disp == pipeline.HeldIndex {
 			h.Grant, h.Reason, h.Due = "", heldArgoIndex, c.cfg.Now().Add(c.cfg.ArgoIndexTimeout)
 		}
@@ -546,7 +560,7 @@ func (c *Collector) decide(ev *auditEvent, raw pipeline.RawEvent, at time.Time, 
 			h.Before = raw.Before
 		}
 		b.newHeld = append(b.newHeld, h)
-		c.cfg.Log.Debug("held", "audit_id", ev.AuditID, "grant", detail, "reason", h.Reason, "due", h.Due)
+		c.cfg.Log.Debug("held", "event_id", raw.ID, "grant", detail, "reason", h.Reason, "due", h.Due)
 	case pipeline.Filtered:
 		b.delta.Filtered[detail]++
 	case pipeline.OutOfScope:
@@ -581,14 +595,14 @@ func (c *Collector) release(h heldEvent, b *batch) {
 		b.delta.Malformed++
 		return
 	}
-	raw := pipeline.RawEvent{Provider: pipeline.Kubernetes, Scope: c.cfg.Cluster, Raw: h.Payload, Before: h.Before, Final: true}
+	raw := pipeline.RawEvent{Provider: pipeline.Kubernetes, Scope: c.cfg.Cluster, Raw: h.Payload, Before: h.Before, Final: true, ID: h.ID}
 	if h.Reason == heldArgoIndex && !c.applicationsSynced() {
 		// the timeout: decided as it stands (the index is empty, so out-of-band), and the check says why
 		c.mu.Lock()
 		c.idxLate++
 		c.lastLate = c.cfg.Now()
 		c.mu.Unlock()
-		c.cfg.Log.Warn("a platform Argo CD write was decided with the Application index still not synced", "audit_id", h.ID, "held_for", c.cfg.Now().Sub(h.At).Round(time.Second))
+		c.cfg.Log.Warn("a platform Argo CD write was decided with the Application index still not synced", "event_id", h.ID, "held_for", c.cfg.Now().Sub(h.At).Round(time.Second))
 	}
 	c.decide(&ev, raw, h.At, b)
 }
@@ -670,16 +684,19 @@ func (c *Collector) noteCredentialLevel(ev *auditEvent, when time.Time) {
 
 // post writes each item's observation and assessment. The core de-duplicates the observation on source.event_id, so a
 // retry (or a replay of a queue after a crash) does not write it twice; a repeated assessment is harmless (the latest
-// wins), and it is always posted so a crash between the two never leaves an observation unassessed.
+// wins), and it is always posted so a crash between the two never leaves an observation unassessed. A record the core
+// refuses is posted shorter (shorten.go), so no event holds the ones behind it.
 func (c *Collector) post(ctx context.Context, b *batch) error {
 	for i := range b.items {
 		it := &b.items[i]
 		e := it.a.Event()
-		ref, err := c.d.Core.Record(ctx, observation(c.cfg.Source, it.level, c.cfg.CompletenessClaimed, !c.cfg.Relayed, c.cfg.Method, it.a, c.cfg.Now()))
+		object := e.Key()
+		ref, err := c.recordObservation(ctx, object, observation(c.cfg.Source, it.level, c.cfg.CompletenessClaimed, !c.cfg.Relayed, c.cfg.Method, it.a, c.cfg.Now()),
+			e.BeforeHash, e.AfterHash)
 		if err != nil {
 			return fmt.Errorf("posting the observation of %s: %w", e.ID, err)
 		}
-		if _, err := c.d.Core.Record(ctx, assessment(it.a, ref.Seq)); err != nil {
+		if _, err := c.recordAssessment(ctx, object, assessment(it.a, ref.Seq), it.a.Severity); err != nil {
 			return fmt.Errorf("posting the assessment of %s: %w", e.ID, err)
 		}
 		c.mu.Lock()
