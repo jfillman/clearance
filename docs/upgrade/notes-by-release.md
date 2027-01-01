@@ -44,6 +44,40 @@ provider sends `auth_time`: the core cannot know that. The warning for each writ
 **If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
 accepts such a token again.
 
+## 0.82.0: some registrations are refused now {#registrations-refused}
+
+This is for CI jobs and tools that call `POST /v1/clearances` themselves or through a client. The Argo CD plugin and `clearance register`
+send manifest trees without a definition, so the first two rows are not about them.
+
+| What you see | When | What to do |
+| --- | --- | --- |
+| 400, `a definition release is described by its old and new documents, not objects` | a `definition` with a non-empty `objects` | Leave `objects` out or send an empty list. Register manifests as a change of their own |
+| 409 `DG-CHANGE-MISMATCH`, `of the same plan with other resources, or with another targeted` | a saved Terraform plan is registered again with other resources, actions, fields, action reasons or `targeted`, for example once with `--targeted` and once without | Send the same description each time. If the first one was wrong, make a new plan |
+| 409 `DG-CHANGE-MISMATCH`, `which is not protected` | a plan that was cleared for an environment that is not protected is registered for a protected one | Make a new plan and register it for its own environment |
+| 409 `DG-CHANGE-MISMATCH`, `is a … not a …` | a definition release and a manifest tree of one commit, for the same app, environment and cluster | Register the two from different commits, or for different environments |
+| 409 `DG-CHANGE-MISMATCH`, `releases the agent …` | the releases of two agents of one app from one commit to one environment | Release each agent from a pull request of its own |
+| 403 `DG-VERIFIER-APP` | a verifier named `app-<app>-cicd/<sa>` registers another app's definition release, or registers again a plan for another app that no verifier of `<app>` registered first | Register from that app's own pipeline. A plan can also be registered again from the pipeline that did it first |
+
+A refused registration stores nothing, and the change that is there stays as it is.
+
+**Before you upgrade**, look at the changes that the core has. This prints the definition releases with `objects`, and those that another
+app's verifier registered. It needs a signed-in CLI and `jq`:
+
+```sh
+clearance changes list --all -o json | jq -r '.items[] | select(.subject.kind == "definition")
+  | ((.registered_by | capture("^([^/]+/)?app-(?<app>[^/]+)-cicd/[^/]+$").app) // .app) as $by
+  | select(.objects_count > 0 or $by != .app)
+  | "\(.id) \(.app) objects=\(.objects_count) registered by \(.registered_by)"'
+```
+
+**It cannot show the other cases**: an older core wrote no record of a second registration. Look in your pipelines for a job that describes one
+saved plan in two ways, or that registers a release and a manifest tree, or two agents, from one commit.
+
+**If a pipeline of one app has to register for others**, `gate.verifierAppBinding: "off"` turns the 403 off for every verifier, and so also
+the check on manifest trees that older releases have. The other refusals have no setting.
+
+**Rollback** is open: an older core accepts such registrations again.
+
 ## 0.82.0: a statement needs a packet that the core's chain gives {#statement-packet-from-chain}
 
 This is for an install that issues [verification statements](../statement.md) (`POST /v1/statements`), and for anyone who runs
@@ -60,20 +94,6 @@ This is for an install that issues [verification statements](../statement.md) (`
 - **`clearance verify` checks more**: that no record is missing between the first and the last of the window, that the scopes agree, and
   the log's and each witness's signature by its own key ([what is checked](../verify.md#what-it-checks)). If the witness policy has two
   keys under one name, a witness that the issuer declares by that name does not count: give each key a name of its own.
-
-## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
-
-This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
-it, or just after, the older version now keeps its grant if the cluster uses it. Before, it lost the grant at once, and with
-`Deny` admission refused the rest of its sync.
-
-- **Upgrade the core and the agent**, in any order. Until both are on 0.82.0, it works as before.
-- **What you can see.** A `superseded` change can keep its grant for a while. If the version is not in use, its grant goes and the
-  record is `deploy.revoke`, `not in use on the cluster` ([the rules](../gate/exceptions.md#the-state-machine)).
-- **A tool of yours that reads the grant feed** can see such changes too: [what the feed says](../gate-sdk.md#tokens-and-the-grant-feed).
-- **If you manage the database grants yourself**, the core's role needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
-  `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
-- **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
 
 ## 0.82.0: a protected namespace takes a grant only from a clearance that fits it {#grant-fits-namespace}
 
@@ -129,6 +149,20 @@ seconds). If you missed a namespace whose environment is not protected, do steps
 [take the protected label off it](../gate/argo-design.md) until the new change is cleared.
 
 **Rollback** is open: an older agent writes such grants again.
+
+## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
+
+This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
+it, or just after, the older version now keeps its grant if the cluster uses it. Before, it lost the grant at once, and with
+`Deny` admission refused the rest of its sync.
+
+- **Upgrade the core and the agent**, in any order. Until both are on 0.82.0, it works as before.
+- **What you can see.** A `superseded` change can keep its grant for a while. If the version is not in use, its grant goes and the
+  record is `deploy.revoke`, `not in use on the cluster` ([the rules](../gate/exceptions.md#the-state-machine)).
+- **A tool of yours that reads the grant feed** can see such changes too: [what the feed says](../gate-sdk.md#tokens-and-the-grant-feed).
+- **If you manage the database grants yourself**, the core's role needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
+  `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
+- **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
 
 ## 0.82.0: three smaller things to know {#smaller-things-0-82}
 
