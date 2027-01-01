@@ -102,6 +102,101 @@ func TestAVersionInUseEndsWhenTheHeldSuccessorIsClearedAndApplied(t *testing.T) 
 	}
 }
 
+// The core's refresh fails for longer than A's token lives, and B is applied before the next one. That refresh must not issue A
+// again: nothing would end A after it. The control is a token that is still live.
+func TestAnExpiredTokenOfAReplacedVersionIsNotIssuedAgain(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		for _, expired := range []bool{true, false} {
+			t.Run(fmt.Sprintf("answered %t, expired %t", answered, expired), func(t *testing.T) {
+				f, ks, a, b := question(t)
+				if answered {
+					f.says(t, map[string]bool{a.ID: true})
+				}
+				if expired {
+					f.clock.advance(20 * time.Minute)
+				}
+				if got := !f.token(t, a.ID).ExpiresAt.After(f.clock.now()); got != expired {
+					t.Fatalf("setup: A's token is expired: %t", got)
+				}
+				f.clearedBy(t, b.ID, "root", "erin")
+				f.syncedTree(t, b.ID, treeOf("2"), false)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A, want one", n)
+				}
+				f.refresh(t)
+				f.inFeed(t, ks, "B is applied", b.ID)
+				f.says(t, map[string]bool{a.ID: true})
+				f.clock.advance(10 * time.Minute)
+				f.refresh(t)
+				f.inFeed(t, ks, "a later refresh", b.ID)
+				if n := f.revokes(t, a.ID); n != 1 {
+					t.Fatalf("%d revokes of A, want one", n)
+				}
+			})
+		}
+	}
+}
+
+// With the same expired tokens, the late outcome of the older Z takes nothing from A, which the agent is asked about (again).
+// Another target's outcome takes nothing either. Past A's horizon Z was applied again, and A ends.
+func TestAnExpiredTokenOfANewerVersionOutlivesALateOutcome(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		for _, past := range []bool{false, true} {
+			t.Run(fmt.Sprintf("answered %t, past the horizon %t", answered, past), func(t *testing.T) {
+				f, ks := withTokens(t)
+				f.says(t, map[string]bool{})
+				z := f.pushed(t, "a", imageBump)
+				a := f.pushed(t, "1", imageBump)
+				f.pushed(t, "2", secret)
+				if answered {
+					f.says(t, map[string]bool{a.ID: true, z.ID: true})
+				}
+				if past {
+					f.clock.advance(week + time.Hour)
+				} else {
+					f.clock.advance(20 * time.Minute)
+				}
+				f.syncedTree(t, z.ID, treeOf("a"), false)
+				switch {
+				case past && answered:
+					if n := f.revokes(t, a.ID); n != 1 {
+						t.Fatalf("%d revokes of A, want one", n)
+					}
+					f.refresh(t)
+					f.inFeed(t, ks, "Z again", z.ID)
+				case past: // both lapsed without an answer
+					f.refresh(t)
+					f.inFeed(t, ks, "after the horizon")
+				default:
+					f.refresh(t)
+					f.inFeed(t, ks, "Z's late outcome", a.ID, z.ID)
+					f.says(t, map[string]bool{}, a.ID)
+					f.says(t, map[string]bool{a.ID: true})
+					f.inFeed(t, ks, "A runs", a.ID, z.ID)
+					if n := f.revokes(t, a.ID); n != 0 {
+						t.Fatalf("%d revokes of A, want none", n)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Only the same target's changes are replaced: one of another environment keeps its expired token's question.
+func TestAnAppliedChangeLeavesAnotherTargetsExpiredToken(t *testing.T) {
+	f, ks, a, _ := question(t)
+	f.says(t, map[string]bool{a.ID: true})
+	f.clock.advance(20 * time.Minute)
+	other := f.register(t, "ci", change(map[string]any{"objects": imageBump, "cluster": "hangar-prod", "env": "staging", "pr": json.Number("0"),
+		"head": strings.Repeat("e", 40), "treeDigest": treeOf("e")}))
+	f.syncedIn(t, "staging", other.ID, treeOf("e"))
+	if got := f.get(t, other.ID).Outcome; got == nil || !got.Applied {
+		t.Fatalf("setup: the other target's outcome: %+v", got)
+	}
+	f.refresh(t)
+	f.inFeed(t, ks, "another target's outcome", a.ID, other.ID)
+}
+
 // Z ran and was reported. A is applied, B is registered, and only then A's outcome arrives: it is A's, and Z ends, not A.
 func TestALateOutcomeIsAttachedAndEndsTheOlderVersion(t *testing.T) {
 	for _, answered := range []bool{false, true} {

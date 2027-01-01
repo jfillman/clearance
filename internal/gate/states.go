@@ -122,6 +122,9 @@ func applied(c *Change) bool { return c.Outcome != nil && c.Outcome.Applied }
 // their stamps stop being valid. Recorded as deploy.revoke. A change registered after by whose use the agent was asked about
 // stays: its sync can be the one that runs now, and by's outcome a late one. When the agent had said that it is in use, it is asked
 // again, since by can also be a version that people went back to. After the change's horizon that is what by's outcome means.
+//
+// A token that expired while no refresh ran is not among the live ones, and the next refresh would issue it again for a change
+// that has a row of the question (standingOf). So the target's rows are walked too.
 func (w *writer) retireSuperseded(by *Change) {
 	if w.err != nil || w.svc == nil || w.svc.Tokens == nil {
 		return
@@ -131,11 +134,25 @@ func (w *writer) retireSuperseded(by *Change) {
 		w.err = err
 		return
 	}
+	uses, err := w.tx.GrantUsesOf(w.ctx, by.Cluster, by.Env, by.App)
+	if err != nil {
+		w.err = fmt.Errorf("gate: %w", err)
+		return
+	}
+	ids := make([]string, 0, len(live)+len(uses))
 	for _, tk := range live {
-		if tk.ChangeID == by.ID {
+		ids = append(ids, tk.ChangeID)
+	}
+	for _, u := range uses {
+		if !slices.Contains(ids, u.ChangeID) {
+			ids = append(ids, u.ChangeID)
+		}
+	}
+	for _, id := range ids {
+		if id == by.ID {
 			continue
 		}
-		old, err := load(w.ctx, w.tx, tk.ChangeID)
+		old, err := load(w.ctx, w.tx, id)
 		if err != nil {
 			w.err = err
 			return
