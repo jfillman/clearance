@@ -437,8 +437,10 @@ minor releases, is the one that applies) and the list of deprecated items. The m
 working.
 
 Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
-`argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade/settings-and-names.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
+`argocd.applicationControllerServiceAccount`, `D-argo-controller-subject`). As a renamed chart value it is read until the next
+major chart version ([upgrade.md](upgrade/settings-and-names.md#chart-value-renames)). The `clearance` chart's
+`ledger.existingSecret` and a string `ledger.key` (0.60.0, `D-ledger-values`; replaced by `ledger.key.existingSecret` and
+`ledger.key.item`), read until the next major chart version too. The group directory's Backstage names (0.72.0): the core's and the api's
 `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
 `CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
 (`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is

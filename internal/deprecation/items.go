@@ -61,6 +61,24 @@ var items = []Item{
 		// The first minor release after v1.0.0 (D-1), and not before the policy's 90 days.
 		RemoveAfter: time.Date(2027, 3, 22, 0, 0, 0, 0, time.UTC),
 	},
+	{
+		// Chart values, as D-backstage-values: the install notes list them; the binaries never see them. Removed with the
+		// chart's next major version, and not before RemoveAfter.
+		ID:           "D-ledger-values",
+		What:         "the clearance chart's ledger.existingSecret and a string ledger.key",
+		Replacement:  "ledger.key.existingSecret and ledger.key.item (docs/core/ledger.md)",
+		DeprecatedIn: "v0.60.0",
+		DeprecatedOn: time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 2, 27, 0, 0, 0, 0, time.UTC),
+	},
+	{
+		ID:           "D-argo-controller-subject",
+		What:         "the clearance-observe-k8s chart's rules.argoControllerSubject",
+		Replacement:  "argocd.applicationControllerServiceAccount",
+		DeprecatedIn: "v0.69.0",
+		DeprecatedOn: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 3, 13, 0, 0, 0, 0, time.UTC),
+	},
 	chartValue("D-values-audience", "clearance", "audience", "auth.workload.audience"),
 	chartValue("D-values-signing", "clearance", "signing", "token.signingKey"),
 	chartValue("D-values-agents", "clearance", "agents", "agentDefinitions"),
