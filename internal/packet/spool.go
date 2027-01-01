@@ -18,11 +18,41 @@ type span struct{ off, n int64 }
 // loses its name at once, so nothing is left of it whatever ends the process, a kill included. Bytes are appended and
 // read back by place. It is not safe for concurrent use.
 type tempFile struct {
-	f       *os.File
+	f       backing
 	w       *bufio.Writer
 	n       int64  // the bytes appended
 	flushed int64  // how many of them are in f
 	path    string // set where the system cannot remove an open file: close removes it
+}
+
+// backing is where a tempFile's bytes are: a file, or memory (memFile).
+type backing interface {
+	io.Writer
+	io.ReaderAt
+	io.Closer
+}
+
+// memFile is the backing of a build that may not use a disk (Params.against): a core has none it can write to.
+type memFile struct{ b []byte }
+
+func (m *memFile) Write(p []byte) (int, error) { m.b = append(m.b, p...); return len(p), nil }
+
+func (m *memFile) ReadAt(p []byte, off int64) (int, error) {
+	if off >= int64(len(m.b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, m.b[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (m *memFile) Close() error { m.b = nil; return nil }
+
+func newMemTempFile() *tempFile {
+	m := &memFile{}
+	return &tempFile{f: m, w: bufio.NewWriterSize(m, 4<<10)}
 }
 
 func newTempFile() (*tempFile, error) {

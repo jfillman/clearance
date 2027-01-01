@@ -42,6 +42,23 @@ provider sends `auth_time`: the core cannot know that. The warning for each writ
 **If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
 accepts such a token again.
 
+## 0.82.0: a statement needs a packet that the core's chain gives {#statement-packet-from-chain}
+
+This is for an install that issues [verification statements](https://docs.clearancehq.dev/statement.md) (`POST /v1/statements`), and for anyone who runs
+`clearance verify`. Without either there is nothing to do.
+
+- **A packet made by an older release can be refused** when you issue a statement over it. The core makes the packet again from its own
+  chain and compares the two, so a figure that a later release counts in another way is a difference. Packets made before 0.81.0 are the
+  likely ones: [0.81.0 reads in another way when a change was cleared](#packet-change-rows). You see a `422`
+  that says the packet is not the one this core's chain gives, and names the part. **Make the packet again with 0.82.0** for the same
+  window, publish it, and issue the statement over that one.
+- **A packet of a mirrored stream is refused** there, because its records are not in this core's chain.
+- **The answer can be `503` with `Retry-After`** on a long chain, while the core compares. Send the same request again until the answer is
+  another one ([the comparison](https://docs.clearancehq.dev/verify.md#comparison-at-issue)).
+- **`clearance verify` checks more**: that no record is missing between the first and the last of the window, that the scopes agree, and
+  the log's and each witness's signature by its own key ([what is checked](https://docs.clearancehq.dev/verify.md#what-it-checks)). If the witness policy has two
+  keys under one name, a witness that the issuer declares by that name does not count: give each key a name of its own.
+
 ## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
 
 This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before

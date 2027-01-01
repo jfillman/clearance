@@ -210,6 +210,8 @@ type Server struct {
 	// mutex serializes issue and revoke.
 	stmts   stmtIndex
 	stmtRes stmtResults
+	// compares are the comparisons of published packets with the chain, which come before a statement is signed.
+	compares chainCompares
 	// life ends for good when StopStatements is called (the core is closing): nothing starts the statement loop after it. stmtSeen
 	// is true once the chain is known to hold a statement.issue record of the core's own (read in the startup pass, or set by an
 	// issue): until then GET /v1/statement-keys touches no index and no store, and no goroutine runs for statements.

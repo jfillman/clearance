@@ -53,6 +53,9 @@ type Params struct {
 	// checkpoint's signatures are checked with them and they are copied into the packet for the offline verifier.
 	LogKeys       []string // vkeys, the key in use first
 	WitnessPolicy []byte
+
+	// against is the packet this build is compared with (Differs); nil for a build that makes a packet.
+	against *carriedRecords
 }
 
 // Count is one counted state.

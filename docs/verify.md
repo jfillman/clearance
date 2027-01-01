@@ -208,9 +208,27 @@ Make packets of shorter windows instead.
 - It cannot show that no record was taken off the start or the end of the window. No seq is missing then, and only the
   chain shows the record. The report says how many records the chain has before the first and after the last one of the
   period; in a genuine packet those are of other times. To settle it, ask the install for its records of the period, or
-  for the packet by its id.
+  for the packet by its id. When an install signs a [statement](statement.md) over a packet, it makes [this comparison](#comparison-at-issue).
 - It cannot show a scope that the packet leaves out and no carried record observes, such as one whose collector never
   reported. Compare the scopes in the packet with the ones you expect.
 - It does not check the signature on Rekor's checkpoint, nor consistency between checkpoints (no proof is carried).
 - It does not recompute the packet's tables, assertions or sentences, nor read the PDF or the CSV files beyond their
   manifest hash.
+
+## The comparison at issue {#comparison-at-issue}
+
+`clearance verify` reads only the packet. The core that signs a [statement](statement.md) over a packet also holds the chain that the packet
+is read from. At `POST /v1/statements` it makes the packet again from that chain, as the chain was when the packet was made, and compares
+the two: the records (none of the period left out, each one the chain's), the scopes, and every figure, change, approval, exception and
+receipt that a statement is made of.
+
+- **A difference is a `422`** that names the part, and nothing is signed. The sentences of the packet are not compared, so a packet that an
+  older release made is accepted when its figures are the same. If a later release counts something in another way, make the packet again.
+- **`503` with `Retry-After`** means that the comparison takes longer than a request may: it reads the chain up to the packet's head. Wait
+  that many seconds and send the same request again, more than once if need be, until the answer is another one. The comparison goes on
+  meanwhile and is not started anew. No client does this for you: the route is called with `curl` or your own code.
+- **A packet of a mirrored stream is refused**, because its records are not in this core's chain.
+- **Memory:** beside the packet itself, which the core also holds, the comparison took about 2.2 kB for each record of the packet and at most
+  10 bytes for each record of the chain. For a packet of 59 MiB that was 35 MiB (a core takes packets of up to 64 MiB). This was measured
+  once, with generated records, on chains of up to 100,000. A core makes one comparison at a time.
+- The comparison is made once, when a statement is issued, and not again when one is read or verified.

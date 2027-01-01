@@ -247,7 +247,8 @@ A packet cut before the revocation does not carry it, so it verifies as it did: 
 **What it cannot catch.** A packet whose `key_revocations` row AND carried record were both removed fails the figures check (`packet.json: counted figures
 recompute from the records`: the revocation record is one of the records the packet counts), but whoever rewrites `packet.json` and the manifest can rewrite those
 figures too, and nothing else the verifier holds catches it: the manifest and the packet id change with any edit and only help a reader who has the original id from elsewhere; inclusion
-proofs cover the records a packet carries, not the ones it left out. A reader who needs to know every revocation holds the chain (`GET /v1/evidence`), not a packet.
+proofs cover the records a packet carries, not the ones it left out. A record taken out from between the first and the last of the period is named by the
+verifier, and a statement is signed only over a packet that the chain itself gives; one taken off an end is for the reader to ask about ([what the verifier cannot do](verify.md#what-it-cannot-do)). A reader who needs to know every revocation holds the chain (`GET /v1/evidence`), not a packet.
 
 ### One of the core's token keys
 
