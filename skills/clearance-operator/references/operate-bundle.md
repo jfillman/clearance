@@ -185,7 +185,7 @@ When you move from the quickstart to a cluster you keep.
 ## Preflight: what must be there first
 
 - [ ] Kubernetes 1.27 or newer, with Argo CD (or `helm` 3), and a namespace.
-- [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
+- [ ] A Postgres database of your own (PostgreSQL 15 to 18 are supported; CI tests 15, 17 and 18), and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
       Git. Or let the chart make the database with `cnpg.enabled: true`, if the CloudNativePG operator is installed: it
       [stays when the release is removed](https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its

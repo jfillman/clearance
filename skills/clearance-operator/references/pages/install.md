@@ -16,6 +16,7 @@ the release workflow reruns it on the published chart and image.
 
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no
 Autopilot, no Backstage, no other platform. Those are integrations you can turn on with values.
+PostgreSQL 15 to 18 are supported; CI tests 15, 17 and 18.
 
 Want to see it work first? [The ten-minute quickstart](https://docs.clearancehq.dev/quickstart-kind.md) installs this chart and the Argo CD plugin on a
 throwaway kind cluster and walks one change from held to cleared.

@@ -36,7 +36,7 @@ the runbook, which says what to see after each step and how to go back.
 Before you start, have ready:
 
 - a Git repository that Argo CD reads, cloned on your machine (or a folder for the files, if you use Helm);
-- a Postgres database of your own, or the person who can give you one;
+- a Postgres database of your own (PostgreSQL 15 to 18), or the person who can give you one;
 - the address of your identity provider, and the names of the people who may approve.
 
 You need no access to the cluster while the assistant works. Do not give it any: it needs none, and a login it does not

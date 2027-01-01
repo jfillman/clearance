@@ -56,7 +56,7 @@ files name Argo CD's namespace as `argocd`; change it if yours differs.
   kubectl create namespace clearance
   ```
 
-- **A Postgres database** the cluster can reach.
+- **A Postgres database** the cluster can reach. PostgreSQL 15 to 18 are supported; CI tests 15, 17 and 18.
 - **The database Secret**, `clearance-db`, with the connection string under the key `uri`. No secret goes into Git. Make it
   in one of two ways:
 

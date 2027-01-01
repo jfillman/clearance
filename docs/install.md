@@ -12,7 +12,8 @@ component: install
 
 # Installing Clearance
 
-Clearance installs from its image and Helm chart on Kubernetes 1.27 or newer, with a Postgres database. Argo CD is the main way
+Clearance installs from its image and Helm chart on Kubernetes 1.27 or newer, with a Postgres database
+(PostgreSQL 15 to 18 are supported; CI tests 15, 17 and 18). Argo CD is the main way
 to install the chart; Helm is the second. The guide is split into the pages below.
 
 ## The pages

@@ -145,6 +145,49 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+  # The same database tests on the oldest and the newest PostgreSQL that docs/install/chart.md says is supported; the job `go`
+  # runs them on 17. These report as "postgres (15)" and "postgres (18)". Not required checks.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "18"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env: {POSTGRES_PASSWORD: test, POSTGRES_DB: clearance}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - name: The server is the version this job is for
+        env:
+          WANT: ${{ matrix.postgres }}
+        run: |
+          set -euo pipefail
+          got=$(psql "$CLEARANCE_TEST_DSN" -Atc 'SHOW server_version')
+          echo "PostgreSQL $got"
+          [[ "$got" == "$WANT".* ]]
+      # Every package with a test that reads CLEARANCE_TEST_DSN, found here so that a new one is not missed. A test that
+      # skips because it is not set fails the job. Without the race detector: the job `go` has it.
+      - name: The database tests
+        run: |
+          set -euo pipefail
+          mapfile -t pkgs < <(grep -rl --include='*_test.go' CLEARANCE_TEST_DSN cmd internal | xargs -n1 dirname | sort -u | sed 's|^|./|')
+          printf '%s\n' "${pkgs[@]}"
+          [[ " ${pkgs[*]} " == *" ./internal/store/pg "* ]]
+          go test -count=1 -v "${pkgs[@]}" > "$RUNNER_TEMP/postgres.log" 2>&1 || { grep -vE '^ *(=== |--- (PASS|SKIP))' "$RUNNER_TEMP/postgres.log"; exit 1; }
+          grep -E '^ok ' "$RUNNER_TEMP/postgres.log"
+          ! grep -nE 'CLEARANCE_TEST_DSN (is )?not set' "$RUNNER_TEMP/postgres.log"
   # The plugin's image smoke test, upgrade test, fuzzing, soak and HA checks are .github/workflows/cmp.yaml, which the
   # release workflow also calls before it builds an image.
 
