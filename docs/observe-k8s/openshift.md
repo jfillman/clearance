@@ -46,9 +46,10 @@ rest of the collector is unchanged.
   and names an entry of `webhook.allowedClients` (its common name or a DNS SAN). A client with no certificate fails the handshake; one
   with a certificate that chains but names another identity gets 403.
 - **Acknowledged after durable.** 200 only after the fsynced append, 503 and `Retry-After` otherwise, as for the webhook.
-- **De-duplicated by `auditID`.** The last `webhook.dedupWindow` ids (100000) are remembered; an event already queued is
+- **De-duplicated by event.** The last `webhook.dedupWindow` [event ids](design.md#event-id) (100000) are remembered; an event already queued is
   acknowledged and not queued again. An id is remembered only after its append returned, so a failed batch is retried in full. The
   memory is lost on restart, and the core's de-duplication on `source.event_id` (the same id) is the backstop.
+- **A request to an aggregated API is two observations**, and one of them can be [a false exception](#aggregated-apis).
 - **The Secret rule holds.** Secret bodies are cut before the queue, whatever the forwarder sent (`webhook`'s layers 2 to 4).
 - **`sourceVerified` is `false`.** With the webhook the sender is the API server, authenticated by its own certificate. Here the
   sender is the log collector, which relays a file it read; the hop is authenticated but the API server does not vouch for the event,
@@ -167,6 +168,25 @@ openssl x509 -req -in client.csr -CA client-ca.crt -CAkey client-ca.key -CAcreat
 
 The audit input at `WriteRequestBodies` is every write on the cluster; the pipeline's noise rules, scopes and the policy filter
 what is assessed, as for any source. The input's field names above are from the Logging 6 documentation and **to confirm**.
+
+### A request to an aggregated API is reported twice {#aggregated-apis}
+
+OpenShift serves some kinds, such as `Route` and `DeploymentConfig`, from an API server of its own. The kube-apiserver passes such a request on. With
+the sources `kubeAPI` and `openshiftAPI`, both report it, and from 0.82.0 on each report is an observation.
+
+**Known, and to be corrected:** the kube-apiserver does not see the object it passes on, so its observation has none, and no grant can be found for
+it. Each write of Argo CD that a grant covers, in a protected namespace, then gives:
+
+- an observation with the object, cleared by the grant;
+- an observation without an object, with an `out-of-band` exception of severity high. The [surge alert](collector.md#metrics) counts it.
+
+**How to recognise the pair.** Both observations have the same audit id at the start of `source.event_id`, and the same user, verb and
+object name. In the audit log of the two servers, the request URI is the same too. If one of the two is cleared and the other one
+shows no object after the change (`state_change.after`), the exception is this one.
+
+**Do not silence `out-of-band` exceptions for it**, neither for Argo CD's account nor for these kinds: that hides the real ones. An
+exception without such a partner is real. Two observations with one audit id are no proof by themselves:
+compare the other fields too.
 
 ### Limits
 

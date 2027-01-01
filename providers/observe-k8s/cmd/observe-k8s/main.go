@@ -269,7 +269,7 @@ func runUntil(ctx context.Context, args []string) error {
 		allowed   = fs.String("allowed-client", env("OBSERVE_ALLOWED_CLIENT", ""), "the names (CN or DNS SAN) the API server's client certificate may carry, comma-separated (required)")
 		source    = fs.String("source", env("OBSERVE_SOURCE", ""), "source.name (default k8s-audit-webhook; with --reader, the reader's)")
 		format    = fs.String("receiver-format", env("OBSERVE_RECEIVER_FORMAT", receiver.FormatEventList), "the body POST /audit takes: eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output: JSON lines or an array)")
-		dedup     = fs.Int("dedup-window", 100000, "with --receiver-format forwarder: how many recent audit ids are remembered so a re-delivered event is acknowledged and not queued twice")
+		dedup     = fs.Int("dedup-window", 100000, "with --receiver-format forwarder: how many recent event ids are remembered so a re-delivered event is acknowledged and not queued twice")
 		reader    = fs.String("reader", env("OBSERVE_READER", ""), "read a managed cluster's export instead of serving the webhook: eks, gke or aks")
 		readFile  = fs.String("reader-file", env("OBSERVE_READER_FILE", ""), "with --reader: the JSON-lines file the cloud's audit export is appended to")
 		latency   = fs.Duration("latency", 0, "with --reader: how far behind the cluster the source is (default the reader's own)")
