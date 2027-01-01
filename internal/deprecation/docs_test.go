@@ -4,8 +4,45 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 )
+
+// An entry's release may have had no day when the entry was written. Once CHANGELOG.md has the release's section, the
+// entry has its removal date, and that date is at least 90 days after the section's, so that a late release is noticed.
+func TestAReleasedItemHasItsDates(t *testing.T) {
+	b, err := os.ReadFile("../../CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated := 0
+	for _, it := range Default.All() {
+		version := regexp.QuoteMeta(strings.TrimPrefix(it.DeprecatedIn, "v"))
+		section := regexp.MustCompile(`(?m)^## \[` + version + `\](?: - (\d{4}-\d{2}-\d{2}))?`).FindStringSubmatch(string(b))
+		if section == nil {
+			continue // not released yet
+		}
+		if it.RemoveAfter.IsZero() {
+			t.Errorf("%s: %s is released: set RemoveAfter, here and in docs/deprecations.md", it.ID, it.DeprecatedIn)
+		}
+		if section[1] == "" {
+			continue
+		}
+		day, err := time.Parse(time.DateOnly, section[1])
+		if err != nil {
+			t.Fatalf("CHANGELOG.md: the date of %s: %v", it.DeprecatedIn, err)
+		}
+		dated++
+		if earliest := day.AddDate(0, 0, 90); it.RemoveAfter.Before(earliest) {
+			t.Errorf("%s: %s was released on %s: RemoveAfter %s is under 90 days later; make it %s or later, here and in docs/deprecations.md",
+				it.ID, it.DeprecatedIn, section[1], it.RemoveAfter.Format(time.DateOnly), earliest.Format(time.DateOnly))
+		}
+	}
+	if dated == 0 {
+		t.Fatal("no item's release has a dated section in CHANGELOG.md: the parser is out of date")
+	}
+}
 
 // TestDocsTableMatchesRegistry holds docs/deprecations.md and the registry to the same set of ids.
 func TestDocsTableMatchesRegistry(t *testing.T) {

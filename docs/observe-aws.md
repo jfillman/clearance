@@ -108,8 +108,8 @@ result, which `source` says. Secret-bearing parameters keep their key and lose t
 second-wave and not evaluated, and its parameters are on the list so that nothing has to be remembered the day it is. A
 request over 48 KiB keeps only its parameter names. A Config diff, when one joins, replaces the request. When the response
 names the resource the call created (`groupId`, `instanceId`, `vpcId`, ...), that is `resource.id` and the name the request
-used stays in `resource.name` (`sg-...` and `test-sg`). The core accepts the `source` key in `state_change` from this
-release: update the core before the collector.
+used stays in `resource.name` (`sg-...` and `test-sg`). The core accepts the `source` key in `state_change` from
+0.40.1 on: update the core before the collector.
 
 **Config's first discovery is a baseline, not a change.** When the recorder starts, Config emits an item for every resource
 that already exists. AWS Config uses `configurationItemStatus: ResourceDiscovered` for both such a first discovery and a

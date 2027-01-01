@@ -103,5 +103,5 @@ The full file, with the metrics container and the PreSync wait image, is docs/ex
 Then run `clearance-cmp doctor` in the sidecar (docs/install-argocd-plugin.md, "Run doctor first").
 {{- end }}
 {{- with include "agent.renamed" . }}
-DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
+DEPRECATED: these setting names changed. The old names still work until the next major version of the chart, and at least until the date in docs/deprecations.md.{{ . }}
 {{- end }}

@@ -21,8 +21,8 @@ Checks:
   [FAIL] packet.json: counted figures recompute from the records: 4 figure(s) no longer recompute
       - coverage x assurance: authorized-and-verified checkpointed: the packet says 13, the records give 12
       - coverage x assurance: authorized-and-verified total: the packet says 19, the records give 18
-      - coverage: 1 record(s) are made-up-state and the packet does not list that state
       - coverage: records authorized-and-verified: the packet says 19, the records give 18
+      - coverage: the state made-up-state is not listed, and 1 record(s) have it
   [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
   [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
   [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2

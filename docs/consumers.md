@@ -14,12 +14,7 @@ component: install
 
 # What a release publishes, and what you may depend on
 
-Status: Built. This page is for anyone who consumes a Clearance release: installs its charts, pulls its images, calls
-its API, imports its clients, uses its actions or checks its check runs. It lists every artifact a release publishes
-with where it lives and how to verify it, then says which parts are **stable**, **beta** or **internal**, how
-versions move, and how an item leaves.
-
-The artifact list is the release workflow, `.github/workflows/release.yaml`, which runs on a `vX.Y.Z` tag. Locations and
+Status: Built. The artifact list is the release workflow, `.github/workflows/release.yaml`, which runs on a `vX.Y.Z` tag. Locations and
 signing identities below are copied from it. Replace `vX.Y.Z` with the release tag, `X.Y.Z` with its version, and
 `<owner>` with the repository owner (`jfillman` for the upstream project).
 
@@ -70,9 +65,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 
 <!-- /consumers:artifacts -->
 
-`SHA256SUMS` is written by `tools/release-assets.sh` just before the release is created. It lists every regular file in the
-release's `dist/` directory by bare name (wheel, sdist, SBOM, `compat.json`, the contract documents, the schemas, the image
-manifest, the Sigstore bundles and `trusted_root.json`), sorted, and does not list itself.
+`SHA256SUMS` (written by `tools/release-assets.sh`) lists every other file of the release by its bare name, sorted.
 
 The Go module packages and the actions are not built or signed by the workflow: the tag itself is the publication.
 Every other Go package is under `internal/` and is not importable. `tools/publicapi/allowlist.txt` lists the importable ones, each
@@ -87,6 +80,8 @@ Three words. They say what a release will not change under you.
 - **Beta**: usable and kept working in practice, but it may change in a minor release with a CHANGELOG entry and no
   deprecation period.
 - **Internal**: not a surface. It can change or disappear in any release without notice.
+
+"New in" names an item's first release. 0.77.0 has no GitHub release: use 0.78.0 or later.
 
 **Stable**
 
@@ -117,20 +112,20 @@ Three words. They say what a release will not change under you.
 - The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
   `trusted_thumbprints`, `require_token`; off by default).
 - Search and coverage over a mirrored stream: `GET /v1/sync/streams/{id}/evidence` and
-  `GET /v1/sync/streams/{id}/coverage` ([sync/search.md](sync/search.md)), new in this release.
+  `GET /v1/sync/streams/{id}/coverage` ([sync/search.md](sync/search.md)), new in 0.77.0.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
-- The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
+- The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in 0.76.0. It imports the
   module's internal packages; those stay Internal.
 - The gate SDK's test kit, `sdk/gate/gatetest` ([gate-sdk.md](gate-sdk.md#the-test-kit-gatetest)), and the
   conformance suite's gate role, `clearance conformance --role gate --kind <kind> [--level L1|L2]`
   ([provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4)): the kit's exported API, the role's flags, its assertion
-  ids and levels, and the report's `kind`, `level` and `want`. New in this release.
-- The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
+  ids and levels, and the report's `kind`, `level` and `want`. New in 0.76.0.
+- The generic CLI gate ([cli-gate.md](cli-gate.md), new in 0.76.0): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
 - The command `clearance policy check` ([cli/commands.md](cli/commands.md#clearance-policy-check-beta), new in 0.81.0): its
   flags, its exit codes (0 accepted, 1 refused or a source is missing, 2 usage) and its output.
-- A gate's trust in the clearance token (SDK-19, new in this release, off by default;
+- A gate's trust in the clearance token (SDK-19, new in 0.77.0, off by default;
   [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
   `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
   `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
@@ -141,65 +136,65 @@ Three words. They say what a release will not change under you.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
-  this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
+  0.69.0; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
 - The adoption form of an Argo CD Application (new in 0.81.0;
   [annotation-opt-in.md](gate/annotation-opt-in.md#a-new-application-held-from-its-first-version)): the plugin parameter `adopt`, the
   plugin's error code `CMP-REFUSED-NOT-ADOPTED`, the agent's metric `clearance_agent_unadopted_applications{reason}`
   (`waiting_for_core`, `blocked`) and the agent chart's alert `ClearanceApplicationNotAdopted`. The code keeps its meaning, like every
   code of the plugin; the rest may change in a minor release with a CHANGELOG entry until it is promoted to Stable. The text of the agent's status is for people.
-- The `record-reader` role (new in this release; [clearance-api/record-reader.md](clearance-api/record-reader.md)):
+- The `record-reader` role (new in 0.77.0; [clearance-api/record-reader.md](clearance-api/record-reader.md)):
   `CLEARANCE_API_RECORD_READERS`, the chart value `api.recordReaders` (Beta, unlike the chart values above) and the
   `id: <seq>` line a record stream begins with.
 - The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`). The agent
   chart's `argocd.globEngine`, which renders it into the sidecar patch, is a new values key and follows the Stable
   chart-values rule above like every other key; only the sidecar setting is Beta
   ([install-argocd-plugin.md](install-argocd-plugin.md)).
-- `observe-k8s policy check --namespaces a,b <file>` (new in this release): its exit status (non-zero when the policy records writes in one of the namespaces without their content). The text it prints is for people.
+- `observe-k8s policy check --namespaces a,b <file>` (new in 0.75.0): its exit status (non-zero when the policy records writes in one of the namespaces without their content). The text it prints is for people.
 - The core's opt-in `/metrics` endpoint (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`): a separate listener, off by default, in the Prometheus text format. The Go runtime names (`go_goroutines`, `go_memstats_*`, `go_gc_*`) and the core's gauges (`clearance_core_verify_records`, `clearance_core_verify_total_records`) may gain or lose series in a minor release with a CHANGELOG entry. The api's endpoint (`CLEARANCE_API_METRICS_LISTEN`) is Beta on the same terms.
-- The core's ledger and gate metrics on the same listener (new in this release): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on) and `clearance_gate_holding{reason}`; from 0.78.0 also `clearance_gate_clears_total{names}`, `clearance_grant_feed_entries{cluster}` and `clearance_grant_feed_max_entries`, with the alert `ClearanceGrantFeedNearLimit`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
-- The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in this release). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s/collector.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
-- The Argo CD agent's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`, chart `metricsListen`; new in this release): `clearance_agent_trusted_keys`, `clearance_agent_feed_reads_total{result}` (`verified`, `untrusted_key`, `refused`, `unavailable`) and `clearance_agent_feed_verified_timestamp_seconds` ([docs/gate/trust-model.md](gate/trust-model.md#the-agents-metrics)).
-- The core's records rate per sender (new in this release): the 429 with `Retry-After` on `POST /v1/records`, the settings
+- The core's ledger and gate metrics on the same listener (new in 0.71.0): `clearance_ledger_state{state}`, `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`, `clearance_ledger_tier3_wait`, `clearance_ledger_checkpoint_failures_total{reason}` (written only while the ledger is on) and `clearance_gate_holding{reason}`; from 0.78.0 also `clearance_gate_clears_total{names}`, `clearance_grant_feed_entries{cluster}` and `clearance_grant_feed_max_entries`, with the alert `ClearanceGrantFeedNearLimit`. Their names, label names and label values are listed in [core.md](core/configuration.md#metrics); they are never renamed (a replacement is added and the old one deprecated), and they may gain series in a minor release with a CHANGELOG entry.
+- The core's `clearance_records_written_total{kind,source}` on the same listener and the observe-k8s collector's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`): `clearance_observe_events_received_total`, `clearance_observe_events_filtered_total{rule}`, `clearance_observe_exceptions_total{exception,kind,actor}`, `clearance_observe_undetailed_writes_total{object_namespace}`, `clearance_observe_audit_detail_missing{object_namespace}`, `clearance_observe_queue_bytes` and `clearance_observe_queue_oldest_seconds` (new in 0.74.0; `clearance_observe_undetailed_writes_total` and `clearance_observe_audit_detail_missing` in 0.75.0). The names and label names are listed in [core.md](core/configuration.md#metrics) and [observe-k8s.md](observe-k8s/collector.md#metrics) and are never renamed (a replacement is added and the old one deprecated); label values follow the deployment's providers, rules and actors, and series may be added in a minor release with a CHANGELOG entry.
+- The Argo CD agent's opt-in `/metrics` endpoint (`--metrics-listen`, `CLEARANCE_AGENT_METRICS_LISTEN`, chart `metricsListen`; new in 0.77.0): `clearance_agent_trusted_keys`, `clearance_agent_feed_reads_total{result}` (`verified`, `untrusted_key`, `refused`, `unavailable`) and `clearance_agent_feed_verified_timestamp_seconds` ([docs/gate/trust-model.md](gate/trust-model.md#the-agents-metrics)).
+- The core's records rate per sender (new in 0.76.0): the 429 with `Retry-After` on `POST /v1/records`, the settings
   `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`, the chart values `core.recordsRateLimit.perSecond` and `.burst`,
   and the counter `clearance_records_rejected_total{source,reason}` (reason `sender-rate`) on the core's metrics listener.
   The defaults (50 a second, burst 500) may change in a minor release with a CHANGELOG entry; the metric's names and label
   names are never renamed, and new `reason` values may be added in a minor release. The Go client's `ErrRateLimited` and
   `APIError.RetryAfter`, and the Python client's `CoreRequestError.retry_after`, follow their packages' rules
   ([core.md](core/binary-api.md#decisions-outcomes-and-records), [provider-protocol.md](provider-protocol/protocol.md#the-records-rate)).
-- The core's bound on writes in flight (new in this release): the 503 with `Retry-After` on `POST /v1/records`, the settings
+- The core's bound on writes in flight (new in 0.76.0): the 503 with `Retry-After` on `POST /v1/records`, the settings
   `CLEARANCE_RECORDS_INFLIGHT` and `CLEARANCE_RECORDS_INFLIGHT_WAIT`, the chart values `core.recordsInflight.max` and
   `.wait`, the `busy` value of `clearance_records_rejected_total`'s `reason`, and the gauge `clearance_records_inflight`.
   The defaults (64 slots, a 2 s wait) may change in a minor release with a CHANGELOG entry; the metric names and label
   names are never renamed. The Go client's `UnavailableError.RetryAfter` and the Python client's
   `CoreUnavailable.retry_after` follow their packages' rules ([core.md](core/binary-api.md#decisions-outcomes-and-records),
   [provider-protocol.md](provider-protocol/protocol.md#a-busy-core)).
-- The core's measure of evidence size (new in this release): the settings `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES` and
+- The core's measure of evidence size (new in 0.80.0): the settings `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES` and
   `CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES`, the chart values `core.evidenceWarn.recordBytes` and `.senderHourBytes`, and
   the metrics `clearance_record_size_bytes{sender}`, `clearance_sender_hour_size_bytes`,
   `clearance_sender_hour_untracked_total` and `clearance_change_size_bytes`. The defaults (1 MiB, 64 MiB) and the buckets may
   change in a minor release with a CHANGELOG entry; the metric names, the label name and its values are never renamed. The
   text of the log line is for people ([core.md](core/configuration.md#evidence-size)).
-- The core's exception surge alert (new in this release; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core/configuration.md#exception-surge).
-- The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s/collector.md#exception-surge).
-- The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s/collector.md#audit-detail).
-- The core's ledger alerts (new in this release), in the `clearance-ledger` group of the same opt-in `PrometheusRule`: `ClearanceLedgerStalled` (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off) and `ClearanceLedgerCheckpointFailing` (warning). Their names, severities, expressions and durations may change in a minor release with a CHANGELOG entry; the runbook is [Ledger alerts](core/ledger.md#ledger-alerts).
-- The AWS collector's reader roles and rule regions (new in this release; observe-aws chart `aws.reader.roleARN` and `.externalId`,
+- The core's exception surge alert (new in 0.74.0; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core/configuration.md#exception-surge).
+- The collector's exception surge alert (new in 0.75.0; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s/collector.md#exception-surge).
+- The collector's audit detail alert (new in 0.75.0; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s/collector.md#audit-detail).
+- The core's ledger alerts (new in 0.71.0), in the `clearance-ledger` group of the same opt-in `PrometheusRule`: `ClearanceLedgerStalled` (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off) and `ClearanceLedgerCheckpointFailing` (warning). Their names, severities, expressions and durations may change in a minor release with a CHANGELOG entry; the runbook is [Ledger alerts](core/ledger.md#ledger-alerts).
+- The AWS collector's reader roles and rule regions (new in 0.77.0, the chart value `eventRuleRegions` in 0.79.0; observe-aws chart `aws.reader.roleARN` and `.externalId`,
   `aws.trailReader.roleARN` and `.externalId`, and `eventRuleRegions`, all empty by default; the members `reader`, `trailReader` and
   `ruleRegions` of the collector's `--config`), and the health check `role-assumed`. They may change in a minor release with a
   CHANGELOG entry; see [Onboarding an account](observe-aws.md#onboarding-an-account).
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli/chain-and-support.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli/chain-and-support.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
-- The comparison with the witnesses at a start (new in this release;
+- The comparison with the witnesses at a start (new in 0.78.0;
   [core.md](core/ledger.md#the-witnesses-are-asked-at-every-start)): `ledger.comparison` in `/readyz`,
   `ledger.requireWitnessAtStart` and `CLEARANCE_LEDGER_REQUIRE_WITNESS_AT_START`. A chain-suspect state can now come
   from a start, with a reason that begins with `core start:`.
-- Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
+- Evidence packets of mirrored streams (new in 0.77.0): `clearance packet --stream`, and the packet fields
   `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
 - `clearance packet --reason-file` and its codes (new in 0.81.0; [packet.md](packet.md#why-no-packet-was-made-in-one-word)). A
   release can add a code: take one you do not know as `failed`.
 
 **Experimental**
 
-- The `gate` action (`gate/action.yml`, new in this release; the generic CLI gate's action, [cli-gate.md](cli-gate.md)):
+- The `gate` action (`gate/action.yml`, new in 0.76.0; the generic CLI gate's action, [cli-gate.md](cli-gate.md)):
   its inputs and outputs (table below) may change in any release, with a CHANGELOG entry. Docs write its reference as
   `<owner>/clearance/gate@<ref>`.
 
@@ -344,6 +339,8 @@ release: its copy is in the `contract/` folder at the tag `v0.77.0`.
 | `clearance-core.json` | 1.5.0 | v0.77.0 |
 | `clearance-core.json` | 1.7.0 | v0.78.0 |
 | `clearance-core.json` | 1.8.0 | v0.79.0 |
+| `clearance-core.json` | 1.9.0 | v0.81.0 |
+| `clearance-core.json` | 1.10.0 | v0.82.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.8.0 | v0.77.0 |
@@ -425,9 +422,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
   description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
-The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
-clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
-its parts and `Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
+The clients do not model this as a union: each shape is its own model. The foreign one is `ForeignRequest` in both clients,
+and the Go client sends it with `Client.EvaluateForeign`.
 
 ## Deprecation
 
@@ -436,13 +432,12 @@ removed; [deprecations.md](deprecations.md) holds the full policy (the longer pe
 minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
 working.
 
-Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
-`argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade/settings-and-names.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
-`BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
-`CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
-(`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is
-in [deprecations.md](deprecations.md).
+Deprecated now ([dates](deprecations.md)):
+
+- `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount` (replaced in 0.69.0, announced in 0.82.0).
+- `ledger.existingSecret` and a string `ledger.key` of the `clearance` chart: use `ledger.key.existingSecret` and `.item` (replaced in 0.60.0, announced in 0.82.0).
+- The Go client's `Options.AllowUnknownFields`: drop it (ignored since 0.64.0, announced in 0.82.0).
+- `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the `clearance` chart's `backstage.url` and `backstage.tokenAudience`: use the directory names (0.72.0).
 
 ## Names that depend on the product domain
 

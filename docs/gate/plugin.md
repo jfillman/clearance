@@ -68,6 +68,12 @@ with its own clock; a change that was cleared as it was registered never has the
 reached. Argo CD keeps a render for up to 24 hours by default, so a later full sync of the same revision can start the Job again. It ends
 at once, but it needs the core. A hard refresh after the 10 minutes takes the Job out of the kept render. Self-heal runs no hooks.
 
+**OutOfSync after an approved sync.** An approved change can be applied from the render that Argo CD kept from the hold. Its objects
+then have no `grant` annotation. When Argo CD renders again, it shows the Application as `OutOfSync` for that
+annotation alone. With automated sync and without `selfHeal`, it stays so until the next change or a sync by hand. This does no harm:
+admission and the agent go by the object's hash, and the outcome is recorded. `argocd app sync <app>` clears it. If the render still has
+the wait Job, the Job runs again and ends at once.
+
 **Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
 message starts with one short line `<code>: <summary>`, then `hold: <link to the change>` for a refused or held change,
 then the detail: a **fault** (`CMP-FAULT-*`, the plugin failed: a panic, a tool that cannot start or was killed, its own

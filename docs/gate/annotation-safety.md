@@ -48,7 +48,7 @@ nobody's annotation behaves as before, and the variable keeps working as an addi
   (409, recorded once as `protection.refused`; the "once" is memory, so a restart records a repeated refusal once more, inside the bound
   below). After a state loss the agent starts from the core's last number (`GET /v1/protection` returns it). The core also bounds how often
   a removal or an explained report is recorded: 30 per cluster per hour (429 beyond), so a compromised agent cannot flood the ledger. A heartbeat is not a
-  record. **A report must carry `seq` of 1 or more (400 otherwise)**: this route is new in this release, so there is no older client to keep. The
+  record. **A report must carry `seq` of 1 or more (400 otherwise)**: this route came with this rule in 0.49.0, so there is no older client to keep. The
   refused-report memory is bounded (1000 entries, oldest forgotten). **Two agents for one cluster are not supported**: they number their reports
   independently, the one with the lower numbers gets 409s on every change, resets from the core's number and then races the other, and their
   sets overwrite each other. Run one agent per cluster (the chart runs one replica with the Recreate strategy).

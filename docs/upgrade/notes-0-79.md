@@ -15,7 +15,7 @@ Newer releases: [notes for each release](notes-by-release.md). Older ones: [note
 ## 0.79.0: chart settings have new names {#setting-names}
 
 This is for an install whose values use one of the names below. **You do not have to change anything to upgrade.** Each old
-name still works until the next major version of its chart, and renders what it rendered before. After `helm install` or
+name still works until the next major version of its chart, and at least until the date in [deprecations.md](../deprecations.md), and renders what it rendered before. After `helm install` or
 `helm upgrade`, the chart's notes list the old names you use, so you do not have to search for them.
 
 **Upgrade first, rename afterwards.** The chart before 0.79.0 refuses the new names. When you rename, do not leave the old
