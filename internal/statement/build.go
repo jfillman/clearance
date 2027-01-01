@@ -499,11 +499,23 @@ func SameDerived(d *Document, der *Derived) []string {
 	eq("checkpoint", d.Checkpoint, der.Checkpoint)
 	eq("cited records", d.Cited, der.Cited)
 	eq("total records", d.Summary.TotalRecords, der.Summary.TotalRecords)
-	eq("counts by coverage state", d.Summary.ByCoverage, der.Summary.ByCoverage)
+	eq("counts by coverage state", d.Summary.ByCoverage, listedOrCounted(der.Summary.ByCoverage, d.Summary.ByCoverage))
 	eq("exceptions by class and unresolved", d.Summary.Exceptions, der.Summary.Exceptions)
 	eq("observation health", d.Summary.Health, der.Summary.Health)
 	eq("the packet's verification result", d.Summary.Ledger, der.Summary.Ledger)
 	eq("receipts", d.Summary.Receipts, der.Summary.Receipts)
 	eq("insurer figures", d.Insurer, der.Insurer)
 	return bad
+}
+
+// listedOrCounted is der without the states that stated does not list and that have no record. A statement lists the
+// states its release knew, so one made before a state was added does not list it: that reads as none, and is none.
+func listedOrCounted(der, stated []Count) []Count {
+	out := []Count{}
+	for _, c := range der {
+		if c.Count != 0 || slices.ContainsFunc(stated, func(s Count) bool { return s.State == c.State }) {
+			out = append(out, c)
+		}
+	}
+	return out
 }

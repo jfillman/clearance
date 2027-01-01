@@ -239,8 +239,8 @@ clearance stood when it was recorded. A change that was applied while it still w
 - **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
   `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
   `exception` finds fewer rows; every exception still has its own row under Exceptions.
-- **Packets you already have** still verify with the same result. Build them again to get the new reading. A packet made before 0.64.0
-  fails with the `clearance verify` of 0.64.0 to 0.81.0, which says that `recorded-not-gated` is not listed: check it with 0.82.0 or later.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading. A packet or a statement made
+  before 0.64.0 fails with the `clearance verify` of 0.64.0 to 0.81.0, which says that `recorded-not-gated` is not listed: check it with 0.82.0 or later.
 - **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
   `approvers_statement` in the CSV, must allow words after it.
 
