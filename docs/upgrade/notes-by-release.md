@@ -58,6 +58,17 @@ it, or just after, the older version now keeps its grant if the cluster uses it.
   `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
 - **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
 
+## 0.82.0: three smaller things to know {#smaller-things-0-82}
+
+- **Do not start the Argo CD agent with `--repost-on-start` right after the upgrade.** Wait until each Application has synced again. Until
+  then it records the last outcome of an Application a second time, because outcomes have a longer name now
+  ([the details](../gate/argo-agent.md)). Without this flag there is nothing to do.
+- **Three more items are in [the list of deprecations](../deprecations.md)**: `ledger.existingSecret` with a string `ledger.key`,
+  `rules.argoControllerSubject`, and the Go client's `Options.AllowUnknownFields`. All of them still work, and none is removed before
+  2027-04-05.
+- **Evidence packets made before 0.64.0** verify again. The `clearance verify` of 0.64.0 to 0.81.0 fails them, because they do not list a
+  state that came with 0.64.0.
+
 ## 0.81.0: the Argo CD plugin has kustomize 5.8.3 and Helm 4.3.3 {#plugin-kustomize}
 
 This is for an install with the Argo CD plugin. Two rare kinds of Application render differently with the new image. For every
