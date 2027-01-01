@@ -215,8 +215,10 @@ jobs:
   # and plain directory sources and the chart-parameter mode sync and are Healthy; a denied change, a core answer the
   # plugin cannot read and an unlisted chart repository each show their own error code in the Application's
   # ComparisonError; doctor passes; /metrics counts the runs. Then the sidecar trusts the double's signing key, and only changes
-  # with that key's token sync, a held one through its real wait Job. One leg per Argo CD version the install guide lists as
-  # tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step. A leg may take up to 45 minutes; still
+  # with that key's token sync, a held one through its real wait Job. Last, the real core and agent of the checkout,
+  # with the admission policy in Deny: a new change does not take the grant of the version that runs. One leg per Argo
+  # CD version the install guide lists as tested (docs/install-argocd-plugin.md, Prerequisites): keep the two in step.
+  # The images of the core and the agent are built in the leg. A leg may take up to 45 minutes; still
   # it runs on every push and pull request like the other gates, not only on paths under providers/argocd/. The
   # current minor also runs on the hosted arm64 runner (I-74): kind, its node image and Argo CD's images are multi-arch.
   # The sidecar renders with the helm and kustomize of the Argo CD beside it, and each leg compares its renders with that Argo CD's

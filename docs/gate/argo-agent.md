@@ -88,7 +88,32 @@ agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotation
    refuses writes there and Argo CD retries). If the new grant cannot be written or validated, the old stays active.
 3. **Only revocation and expiry leave a namespace with none.** A grant whose token left the feed (revoked, superseded) is
    deleted and one past `spec.expiresAt` is marked invalid and deactivated: that is the gate closing, by design, and the
-   namespace refuses until the next clearance.
+   namespace refuses until the next clearance. A replaced version that runs, or [may run](#is-a-replaced-version-in-use), is
+   still in the feed and keeps its grant.
+
+### Is a replaced version in use?
+
+After each grant pass the agent sends the core the changes that its grants list (`PUT /v1/grant-reports/{cluster}`). A new head can
+replace a version before the core knows whether that version was applied. The core then keeps the older version's token and names the
+change in its answer, in `asked` ([the rules](exceptions.md#the-state-machine)). In the same pass the agent:
+
+1. reads what the last sync of each Application wrote, and lists the live objects in each namespace of that change's token, of every
+   kind that the exception scan reads,
+2. looks for the change's tree in their `<domain>/tree` stamps. Objects that a controller made and the gate's own wait Job do not
+   count: a ReplicaSet can carry the stamps of an earlier version. A Namespace that the change renders counts,
+3. sends the report again with `in_use`: `true` or `false` for each change,
+4. after a `false`, reads the feed again and removes the grant.
+
+Without a stamp the answer is `false`, except in three cases, where the agent gives no answer and tries again on the next pass:
+
+- one kind in one of those namespaces, such a Namespace, or the Applications cannot be read. The agent logs the error;
+- a sync wrote objects of that change, and all of them are of kinds that the agent does not look at, such as a Secret, a ClusterRole or
+  a custom resource. That sync can be this version's, and it may have only begun;
+- a sync of that Application still runs and names no object of the change that the agent looks at, and the change has objects of the
+  other kinds. Argo CD says what a step wrote only after the step.
+
+The grant stays meanwhile, for at most 15 minutes of reports. An agent that answers sends `in_use` in every report, empty when nothing is asked. A
+core before 0.82.0 does not know the field and refuses the report; the agent then sends it without.
 
 ### The running tree and the active grant
 

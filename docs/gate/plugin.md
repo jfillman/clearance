@@ -175,7 +175,8 @@ interval exits 1). A core that answers no `granted` field (one
 older than this) is not waited on. While the core holds a change for people or has a cleared change not yet granted, the agent runs
 its grant pass every `--grant-fast-interval` (default 5 s) instead of every `--grant-interval` (30 s), so a clear becomes a grant
 within seconds. The flag is the agent's only new setting; the chart needs no value for it. Upgrade the core and the agent before the
-wait image: a new wait image with an agent that does not report waits out `--granted-timeout` on every held change.
+wait image: a new wait image with no agent, or with one that does not report, waits out `--granted-timeout` on every held change. The
+second wait Job does not wait that long again ([how long](second-wait-job.md)).
 
 While it waits, at most once every 30 s, it also reads the same core's `GET /readyz`. If the core answers 503 with
 `"state":"chain-suspect"`, it records no decision and none can follow until an operator clears it, so the wait stops at once

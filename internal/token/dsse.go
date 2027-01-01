@@ -54,7 +54,8 @@ func VerifyDSSE(raw []byte, payloadType string, keys KeySet) ([]byte, string, er
 const MaxPublicKeyBytes = 64 << 10
 
 // ParsePublicKeys reads ECDSA P-256 public keys: one or more PKIX "PUBLIC KEY" PEM blocks (as `openssl ec -pubout`
-// writes them), or a JWKS (as GET /v1/keys serves one). The result is by key id (the RFC 7638 thumbprint).
+// writes them), or a JWKS (as GET /v1/keys serves one). The result is by key id (the RFC 7638 thumbprint). A JWKS entry of
+// a kind this release does not know is skipped (NoteSkipped tells the operator), and no usable key is an error.
 func ParsePublicKeys(raw []byte) (KeySet, error) {
 	if len(raw) > MaxPublicKeyBytes {
 		return nil, fmt.Errorf("%w: public keys over %d bytes", ErrMalformed, MaxPublicKeyBytes)
@@ -87,9 +88,12 @@ func ParsePublicKeys(raw []byte) (KeySet, error) {
 	if len(ks) > 0 {
 		return ks, nil
 	}
-	ks, err := ParseJWKS(raw)
+	ks, skip, err := ReadJWKS(raw)
 	if err != nil {
 		return nil, errors.New("token: the public keys are neither PEM nor a JWKS")
+	}
+	if why := OnlyUnknownKinds(ks, skip); why != "" {
+		return nil, errors.New("token: no public key in the input: " + why)
 	}
 	if len(ks) == 0 {
 		return nil, errors.New("token: no public key in the input")

@@ -73,6 +73,17 @@ func keySet(t *testing.T, ks ...*token.KeySigner) func(context.Context) (*client
 	return func(context.Context) (*client.JWKS, error) { return out, nil }
 }
 
+// withKey is keys with one more entry, before the others.
+func withKey(keys func(context.Context) (*client.JWKS, error), k client.JWK) func(context.Context) (*client.JWKS, error) {
+	return func(ctx context.Context) (*client.JWKS, error) {
+		set, err := keys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &client.JWKS{Keys: append([]client.JWK{k}, set.Keys...)}, nil
+	}
+}
+
 // clearedCore answers one state for every call.
 type clearedCore struct{ a client.ClearanceAnswer }
 
@@ -105,7 +116,12 @@ func TestWithATrustedKeyOnlyASignedClearanceOfThisChangeEndsTheWait(t *testing.T
 	}{
 		"the change's own token": {view(t, key, claims()), keySet(t, key), ExitCleared},
 		"no token":               {nil, keySet(t, key), ExitFailed},
-		"a render statement":     {statement(t, key, want), keySet(t, key), ExitFailed},
+		"the change's own token, beside a key of a kind the Job does not know": {view(t, key, claims()),
+			withKey(keySet(t, key), client.JWK{Kty: "AKP", X: "7", Kid: key.KeyID()}), ExitCleared},
+		"only a key of a kind the Job does not know": {view(t, key, claims()), withKey(keySet(t), client.JWK{Kty: "AKP", Kid: key.KeyID()}), ExitFailed},
+		"the change's own token, beside a bad key": {view(t, key, claims()),
+			withKey(keySet(t, key), client.JWK{Kty: "EC", Crv: "P-256", Alg: "ES256", Use: "sig", Kid: "bad"}), ExitFailed},
+		"a render statement": {statement(t, key, want), keySet(t, key), ExitFailed},
 		"a key that is not trusted, which the core serves too": {view(t, other, claims()), keySet(t, key, other), ExitFailed},
 		"a genuine token of another tree": {view(t, key, func() token.Claims {
 			c := claims()
@@ -130,6 +146,9 @@ func TestWithATrustedKeyOnlyASignedClearanceOfThisChangeEndsTheWait(t *testing.T
 				Verify: verifier(tr, want, tc.keys, time.Now)})
 			if code != tc.code {
 				t.Fatalf("exit %d, want %d: %s", code, tc.code, msg)
+			}
+			if strings.HasPrefix(name, "only a key") && !strings.Contains(msg, "kty AKP") {
+				t.Error(msg)
 			}
 			if code == ExitFailed && !strings.Contains(msg, "nothing was applied") {
 				t.Fatal(msg)

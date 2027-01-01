@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -58,6 +59,7 @@ func Run(t *testing.T, open Opener) {
 		{"ChangesApplied", testChangesApplied},
 		{"LastApplied", testLastApplied},
 		{"CommitChanges", testCommitChanges},
+		{"GrantUses", testGrantUses},
 		{"HoldingLinkedTo", testHoldingLinkedTo},
 		{"DeploymentRequests", testDeploymentRequests},
 		{"Definitions", testDefinitions},
@@ -1063,6 +1065,94 @@ func testCommitChanges(t *testing.T, open Opener) {
 		t.Fatalf("%+v", got)
 	}
 	if got := ids(s.CommitChanges(bg, "o/other", "h1")); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// testGrantUses: one row per change with every field, read by change, by target and, while it has no answer, by cluster; a delete
+// takes it away; whether a cluster's agent answers is a flag of its own.
+func testGrantUses(t *testing.T, open Opener) {
+	s := open(t, nil)
+	t0 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	at := t0.Add(time.Minute)
+	row := func(id, cluster, app string, inUse bool) store.GrantUse {
+		return store.GrantUse{ChangeID: id, Cluster: cluster, Env: "prod", App: app, Horizon: t0, InUse: inUse}
+	}
+	ids := func(us []store.GrantUse, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, u := range us {
+			out = append(out, u.ChangeID)
+		}
+		return strings.Join(out, " ")
+	}
+	if _, err := s.GrantUse(bg, "c1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if yes, err := s.GrantAnswers(bg, "k1"); err != nil || yes {
+		t.Fatal(yes, err)
+	}
+	full := row("c1", "k1", "web", false)
+	full.Waited, full.ReportedAt = 90*time.Second+250*time.Millisecond, &at
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		for _, u := range []store.GrantUse{row("c1", "k1", "web", true), full, row("c3", "k1", "web", true), row("c2", "k1", "web", false), row("c4", "k1", "api", false), row("c5", "k2", "web", false)} {
+			if err := tx.PutGrantUse(bg, u); err != nil {
+				return err
+			}
+		}
+		if got := ids(tx.GrantUsesOpen(bg, "k1")); got != "c1 c2 c4" {
+			return fmt.Errorf("in the transaction: %q", got)
+		}
+		return tx.PutGrantAnswers(bg, "k1", true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GrantUse(bg, "c1"); err != nil || !reflect.DeepEqual(got, full) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got := ids(s.GrantUsesOpen(bg, "k1")); got != "c1 c2 c4" {
+		t.Fatal(got)
+	}
+	if got := ids(s.GrantUsesOf(bg, "k1", "prod", "web")); got != "c1 c2 c3" {
+		t.Fatal(got)
+	}
+	if got := ids(s.GrantUsesOf(bg, "k1", "dev", "web")); got != "" {
+		t.Fatal(got)
+	}
+	drop := func(fail error) {
+		t.Helper()
+		if err := s.Atomic(bg, func(tx store.Tx) error {
+			for _, id := range []string{"c1", "none"} {
+				if err := tx.DeleteGrantUse(bg, id); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.GrantUse(bg, "c1"); !errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("deleted in the transaction: %v", err)
+			}
+			if err := tx.PutGrantAnswers(bg, "k1", false); err != nil {
+				return err
+			}
+			return fail
+		}); !errors.Is(err, fail) {
+			t.Fatal(err)
+		}
+	}
+	drop(errors.New("rolled back"))
+	if yes, err := s.GrantAnswers(bg, "k1"); err != nil || !yes {
+		t.Fatal(yes, err)
+	}
+	if got := ids(s.GrantUsesOpen(bg, "k1")); got != "c1 c2 c4" {
+		t.Fatal(got)
+	}
+	drop(nil)
+	if yes, err := s.GrantAnswers(bg, "k1"); err != nil || yes {
+		t.Fatal(yes, err)
+	}
+	if got := ids(s.GrantUsesOpen(bg, "k1")); got != "c2 c4" {
 		t.Fatal(got)
 	}
 }

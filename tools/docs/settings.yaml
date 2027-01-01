@@ -440,7 +440,7 @@ pages:
             empty: {default: exempt, from: 'internal/gate/fresh.go: FreshDelegatesExempt = "exempt"'}
           - set: gate.freshAuthTokenTime
             text: "`accept` or `refuse` a person whose identity provider does not say when they signed in."
-            empty: {means: "accepted, with a warning in the log each time"}
+            empty: {means: "refused, when a limit is set"}
           - set: gate.delegatePersonAllowed
             text: "The people a delegate may name: `user:<login>`, with `*` allowed."
             empty: {means: "a delegate may name anyone"}

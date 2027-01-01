@@ -42,6 +42,10 @@
 # with this test in the agent's place, for one Application that Argo CD applies and compares on the server's side: while its change is held,
 # and after a denial, Argo CD must still compare it.
 #
+# Last, the real core and the real agent of this checkout take the double's place (built here, installed with their charts, the
+# admission policy in Deny), and two Applications show that a new change does not take the grant of the version that runs: one
+# whose sync still runs when the next commit is registered, and one whose namespace gets the protected label just after its sync.
+#
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
 # default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs), TOOLS (argocd, the
@@ -70,6 +74,10 @@ double_image=clearance-cmp-double:conformance
 wait_image=registry.example.test/clearance-wait:conformance # built here and kind-loaded, never pulled
 ns_double=clearance-conformance
 ns_argo=argocd
+core_image=clearance:conformance                  # the real core and agent, built here and kind-loaded
+agent_image=clearance-argocd-agent:conformance
+ns_core=clearance
+ns_agent=clearance-system
 base_url="http://cmp-double.$ns_double.svc.cluster.local"
 gitops_url="$base_url/git/acme/gitops.git"
 charts_url="$base_url/git/platform/charts.git"
@@ -104,6 +112,12 @@ collect() { # the cluster's state and every log, for the workflow's artifact
     done
   done
   kubectl -n "$ns_double" logs deploy/cmp-double > "$artifacts/double.log" 2>&1
+  if kubectl get namespace "$ns_core" > /dev/null 2>&1; then
+    kubectl -n "$ns_core" logs deploy/clearance-core > "$artifacts/core.log" 2>&1
+    kubectl -n "$ns_core" logs deploy/clearance-api > "$artifacts/api.log" 2>&1
+    kubectl -n "$ns_agent" logs deploy/clearance-argocd-agent > "$artifacts/agent.log" 2>&1
+    kubectl get clearancegrants.clearancehq.dev -A -o yaml > "$artifacts/grants.yaml" 2>&1
+  fi
   kubectl -n "$ns_double" exec deploy/cmp-double -c double -- cat /tmp/register.log > "$artifacts/register.log" 2>&1
   cp "$work/argocd-values.yaml" "$work"/*.argo.yaml "$work"/*.plugin.yaml "$work"/recipe*.out "$artifacts/" 2>/dev/null
 }
@@ -115,6 +129,7 @@ finish() {
     collect
     echo "cmp-conformance: FAIL"
   fi
+  [ -z "${forward:-}" ] || kill "$forward" 2>/dev/null
   rm -rf "$work"
   exit "$fail"
 }
@@ -190,6 +205,53 @@ Y
 write "$src/gitops/cluster-a/ci/second.yaml" <<'Y'
 greeting: from-the-second-change
 Y
+# A chart whose sync takes as long as the test wants: a ConfigMap, a Deployment that becomes ready when the test says so, and
+# a ConfigMap after it. The branch `next` of the gitops repository is the next commit of what it renders. The last part of this test uses both.
+write "$src/charts/charts/waves/Chart.yaml" <<'Y'
+apiVersion: v2
+name: waves
+version: 0.0.1
+Y
+write "$src/charts/charts/waves/values.yaml" <<'Y'
+greeting: unset
+Y
+for w in first:0 last:2; do
+  write "$src/charts/charts/waves/templates/${w%:*}.yaml" <<Y
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${w%:*}
+  annotations: {argocd.argoproj.io/sync-wave: "${w#*:}"}
+data:
+  greeting: {{ .Values.greeting | quote }}
+Y
+done
+write "$src/charts/charts/waves/templates/pause.yaml" <<Y
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pause
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: pause}}
+  template:
+    metadata: {labels: {app: pause}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: pause
+          image: $double_image
+          imagePullPolicy: Never
+          command: [sh, -c, "while :; do sleep 1; done"]
+          readinessProbe: {exec: {command: [test, -e, /tmp/go]}, periodSeconds: 2}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+Y
+write "$src/gitops/cluster-a/waves.yaml" <<'Y'
+greeting: one
+Y
 double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
 tools_fixtures "$src" "$double/repos" || die "cannot build the sources of the tools' cases"
@@ -214,6 +276,14 @@ moving_apps="heal heal-ssa heal-ssd apply tree-moves superseded by-hand comes-ba
 for a in $moving_apps late-hold; do git -C "$double/repos/platform/charts.git" branch "b-$a" main || die "cannot make the chart's branch of $a"; done
 mkrepo "$src/gitops" "$double/repos/acme/gitops.git" || die "cannot build the gitops repository"
 mkrepo "$src/linked" "$double/repos/acme/linked.git" || die "cannot build the linked chart's repository"
+head_one="$(git -C "$src/gitops" rev-parse HEAD)"
+git -C "$src/gitops" checkout -q -b next || die "cannot make the branch next"
+write "$src/gitops/cluster-a/waves.yaml" <<'Y'
+greeting: two
+Y
+git -C "$src/gitops" "${git_id[@]}" commit -q -a -m "the next commit" && git -C "$src/gitops" push -q "$double/repos/acme/gitops.git" next &&
+  git -C "$double/repos/acme/gitops.git" update-server-info || die "cannot commit to the branch next"
+head_two="$(git -C "$src/gitops" rev-parse HEAD)"
 cp -R "$double/repos/platform/charts.git" "$double/repos/other/charts.git" # the same chart, from a repository not listed
 chmod -R a+rX "$double/repos"
 
@@ -957,6 +1027,7 @@ for a in $moving_apps; do in_double --post-data= "http://127.0.0.1:8080/release/
 for a in $moving_apps; do cleared "$a" "$a-config" from-the-chart-parameters held; done
 
 self_heal() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || bad "$1: cannot turn self-heal on"; }
+no_auto_sync() { kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}' > /dev/null || bad "$1: cannot turn automated sync off"; }
 version() { kubectl -n "conf-$1" get configmap "$1-config" -o jsonpath='{.data.version}' 2>/dev/null; }
 partial() { [ -n "$(field "$1" '{.status.operationState.operation.sync.resources}')" ]; } # the running or last sync is of chosen objects
 move() { # APP VERSION: its chart's branch moves, and the next change is held
@@ -996,14 +1067,15 @@ healing="heal heal-ssa heal-ssd"
 held_heal() { # VERSION [JOBS]: each of them waits for VERSION in a sync without hooks, and has it after the clear
   local a
   for a in $healing; do move "$a" "$1"; refresh "$a" hard || bad "$a: Argo CD did not do the hard refresh in 90s"; done
+  for a in $healing; do self_heal "$a"; done # it is on already, but for the part that turned it off
   for a in $healing; do
     holds "$a" "$1" || continue
     partial "$a" && ok "$a: it is a sync of chosen objects" || bad "$a: it is a full sync, so this is not the sync that the part is about"
   done
   for a in $healing; do lets_go "$a" "$1" "" "${2:-1}"; done
 }
-set_plugin() { # NAME=VALUE: a setting of the sidecar, until only the new pod is there
-  kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$1" > /dev/null || die "cannot set $1"
+set_plugin() { # NAME=VALUE...: settings of the sidecar (NAME-: without it), until only the new pod is there
+  kubectl -n "$ns_argo" set env deploy/argocd-repo-server -c clearance-cmp "$@" > /dev/null || die "cannot set $*"
   kubectl -n "$ns_argo" rollout status deploy/argocd-repo-server --timeout=180s > /dev/null || die "the repo-server did not become ready"
   for _ in $(seq 1 60); do
     [ "$(kubectl -n "$ns_argo" get pod -l app.kubernetes.io/name=argocd-repo-server -o name | wc -l)" -eq 1 ] && return
@@ -1068,7 +1140,7 @@ unapproved() { # APP: what is live was rendered while its change was held. A cle
 
 if [ "${UNWAITED:-yes}" != no ]; then
 # docs/gate/second-wait-job.md, "What still does not wait". If one of these fails, Argo CD has changed: look at it, and correct the page.
-# Not here: a controller whose view of Jobs is behind, which a test cannot bring about at will.
+# Not here: a controller whose view of Jobs is behind, and a held version that comes while a sync runs. A test cannot bring them about at will.
 step "what still does not wait, as the page says"
 unwaited() { # APP VERSION WHAT: VERSION is applied while the change is held
   local end=$((SECONDS + 200))
@@ -1125,6 +1197,12 @@ holds heal-flush two && lets_go heal-flush two
 # With another timeout the Job is another one, under another name. The finished Job of the old name stays beside it, and the Application is
 # Synced all the same. Late in the script: every other Application has a Job of the old name too, from its first sync.
 step "the wait's own settings change while the finished Job is there"
+# No automated sync until version four is held: any refresh in between would start one of version three, for the Job's new name, and
+# a sync that runs goes on with version four (docs/gate/second-wait-job.md, "What still does not wait").
+for a in $healing; do
+  no_auto_sync "$a"
+  until_done "$a" 60 || bad "$a: the sync of version three did not end"
+done
 set_plugin CLEARANCE_WAIT_TIMEOUT=23h
 held_heal four 2
 
@@ -1153,6 +1231,295 @@ while [ "$(version heal-off)" != two ] && [ "$SECONDS" -lt "$end" ]; do sleep 1;
 echo "== clearance#801: what was seen, Argo CD ${want_argocd:-$chart_version}"
 cat "$found"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo "### clearance#801, Argo CD ${want_argocd:-$chart_version}"; sed 's/^/- /' "$found"; } >> "$GITHUB_STEP_SUMMARY"
+
+# ---- a new change does not take the grant of the version that runs, with the real core and agent -----------------------
+# Every check below is one of `want_proved`: at the end each must have passed, so a step that did not run fails the test.
+step "the real core and agent, with the admission policy in Deny"
+[ -z "$artifacts" ] || { artifacts="$artifacts/double"; collect; artifacts="${artifacts%/double}"; } # the parts above
+# Without their finalizer the Applications go alone. They would otherwise ask the real core about changes of the double.
+kubectl -n "$ns_argo" delete applications --all --timeout=120s > /dev/null || die "cannot delete the Applications of the parts above"
+# What the server-side part put in the agent's place goes too: the CRD, which the agent's chart brings itself, the rights of the
+# agent's name, which would hide one that the chart does not give, and the label of the namespaces that the agent is not told about.
+kubectl delete crd "clearancegrants.$domain" --ignore-not-found --timeout=60s > /dev/null || die "cannot remove the grants' CRD of the parts above"
+kubectl delete clusterrolebinding conformance-agent --ignore-not-found > /dev/null || die "cannot take the rights off the agent's name"
+kubectl label namespace -l "$domain/protected=true" "$domain/protected-" > /dev/null || die "cannot take the label off the namespaces of the parts above"
+
+core_url="http://clearance-core.$ns_core.svc:8080"
+docker build -q -f "$root/Dockerfile" --build-arg VERSION=conformance -t "$core_image" "$root" > /dev/null || die "cannot build the core's image"
+docker build -q -f "$root/providers/argocd/agent/Dockerfile" --build-arg VERSION=conformance -t "$agent_image" "$root" > /dev/null || die "cannot build the agent's image"
+kind load docker-image "$core_image" "$agent_image" --name "$cluster" > /dev/null || die "kind load failed"
+
+for ns in "$ns_core" "$ns_agent" conf-running conf-labelled; do kubectl create namespace "$ns" > /dev/null || die "cannot create the namespace $ns"; done
+kubectl -n "$ns_double" create serviceaccount reviewer > /dev/null || die "cannot create the service account that clears changes"
+# Throwaway: a database with no disk and a signing key, both of this cluster only.
+pw="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+openssl ecparam -name prime256v1 -genkey -noout -out "$work/signing-key.pem" 2> /dev/null &&
+  kubectl -n "$ns_core" create secret generic clearance-db-password --from-literal=password="$pw" > /dev/null &&
+  kubectl -n "$ns_core" create secret generic clearance-db --from-literal=uri="postgres://clearance:$pw@postgres.$ns_core.svc:5432/clearance?sslmode=disable" > /dev/null &&
+  kubectl -n "$ns_core" create secret generic clearance-signing-key --from-file=signing-key.pem="$work/signing-key.pem" > /dev/null || die "cannot create the core's Secrets"
+NODE_PULL_DEADLINE=$((SECONDS + 300))
+node_manifest "$root/tools/chart-install-test/postgres.yaml" > "$work/postgres.yaml" || die "cannot pull the database's image"
+kubectl -n "$ns_core" apply -f "$work/postgres.yaml" > /dev/null || die "cannot create the database"
+kubectl -n "$ns_core" rollout status deploy/postgres --timeout=180s > /dev/null || die "the database did not become ready"
+
+write "$work/core-values.yaml" <<Y
+productDomain: $domain
+image: {repository: "${core_image%:*}", tag: "${core_image#*:}", pullPolicy: Never}
+database: {existingSecret: clearance-db}
+token: {signingKey: {existingSecret: clearance-signing-key}}
+verifiers: ["$ns_argo/argocd-repo-server", "$ns_double/reviewer"]
+providers:
+  - {name: argocd-cmp, version: conformance, principals: ["$ns_argo/argocd-repo-server"]}
+  - {name: argocd-wait, version: conformance, principals: ["conf-running/default", "conf-labelled/default"]}
+  - {name: reviewer, version: conformance, principals: ["$ns_double/reviewer"]}
+  - name: argocd-agent
+    version: conformance
+    principals: ["$ns_agent/clearance-argocd-agent"]
+    kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+    protection: ["$ns_agent/clearance-argocd-agent=cluster-a"]
+api:
+  enabled: true
+  feedReaders: [{principal: $ns_agent/clearance-argocd-agent, cluster: cluster-a}]
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: $ns_argo}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: $ns_agent}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: $ns_agent}}
+  postgres:
+    to:
+      - podSelector: {matchLabels: {app: postgres}}
+Y
+write "$work/agent-values.yaml" <<Y
+productDomain: $domain
+domainMigration: {step: 3}
+image: {repository: "${agent_image%:*}", tag: "${agent_image#*:}", pullPolicy: Never}
+cluster: cluster-a
+apiURL: http://clearance-api.$ns_core.svc:8080
+coreURL: $core_url
+argocd:
+  namespace: $ns_argo
+  projects: [default]
+  applicationControllerServiceAccount: $ns_argo/argocd-application-controller
+protectedNamespaces: [conf-running, conf-labelled]
+waitJob: {image: "$wait_image", url: "$core_url"}
+admission: {enabled: true}
+gate: {enforce: true}
+grantExpiry: {acceptResidualRisk: true} # no webhook: it needs cert-manager, and nothing here waits for an expiry
+grantInterval: 10s
+Y
+helm install clearance "$root/charts/clearance" -n "$ns_core" -f "$work/core-values.yaml" --wait --timeout 5m > /dev/null || die "helm install of the core failed"
+helm install clearance-argocd-agent "$root/charts/clearance-argocd-agent" -n "$ns_agent" -f "$work/agent-values.yaml" --wait --timeout 3m > /dev/null || die "helm install of the agent failed"
+set_plugin "CLEARANCE_URL=$core_url" CLEARANCE_TRUSTED_KEY_THUMBPRINTS- CLEARANCE_WAIT_SYNC_JOB- # at the core, and as an install has it
+kubectl -n "$ns_core" port-forward svc/clearance-core 18080:8080 > /dev/null 2>&1 &
+forward=$!
+
+proved=" "
+want_proved=""
+prove() { proved="$proved$1 "; ok "$2"; }        # NAME TEXT
+check() { # NAME SECONDS TEXT COMMAND...: the command succeeds within that time
+  local name="$1" end=$((SECONDS + $2)) text="$3"
+  shift 3
+  until "$@"; do
+    [ "$SECONDS" -lt "$end" ] || { bad "$name: not in time: $text"; return 1; }
+    sleep 2
+  done
+  prove "$name" "$name: $text"
+}
+db() { kubectl -n "$ns_core" exec deploy/postgres -- psql -U clearance -d clearance -At -c "$1" 2> /dev/null; }
+change_id() { db "SELECT id FROM clearance_changes WHERE app = '$1' AND head = '$2' AND pr = 0"; }              # APP HEAD
+in_state() { [ "$(db "SELECT state FROM clearance_changes WHERE app = '$1' AND head = '$2' AND pr = 0")" = "$3" ]; } # APP HEAD STATE
+phase_is() { [ "$(field "$1" '{.status.operationState.phase}')" = "$2" ]; }                                        # APPLICATION PHASE
+greeting_is() { [ "$(kubectl -n "$1" get configmap "$2" -o jsonpath='{.data.greeting}' 2> /dev/null)" = "$3" ]; } # NAMESPACE CONFIGMAP TEXT
+pause_runs() { [ -n "$(kubectl -n "$1" get pods -l app=pause --field-selector=status.phase=Running -o name 2> /dev/null)" ]; } # NAMESPACE
+end_pause() { kubectl -n "$1" exec deploy/pause -- touch /tmp/go; }                                                   # NAMESPACE
+has_grant() { # NAMESPACE CHANGE: the namespace's active, valid grant is the change's or carries it
+  kubectl -n "$1" get "clearancegrants.$domain" -o json 2> /dev/null | python3 -c '
+import json, sys
+domain, change = sys.argv[1:]
+sys.exit(not any(g["metadata"].get("labels", {}).get(domain + "/active") == "true" and g.get("status", {}).get("valid") and
+                 (g["metadata"]["name"] == change or any(c["change"] == change for c in g["spec"].get("carried") or []))
+                 for g in json.load(sys.stdin)["items"]))' "$domain" "$2"
+}
+gone() { # NAMESPACE CHANGE: the namespace can be read, and no grant in it is the change's or carries it
+  kubectl -n "$1" get "clearancegrants.$domain" -o json 2> /dev/null | python3 -c '
+import json, sys
+sys.exit(any(g["metadata"]["name"] == sys.argv[1] or any(c["change"] == sys.argv[1] for c in g["spec"].get("carried") or [])
+             for g in json.load(sys.stdin)["items"]))' "$2"
+}
+said_in_use() { # CHANGE: the agent told the core that the change is in use
+  kubectl -n "$ns_agent" logs deploy/clearance-argocd-agent 2> /dev/null | python3 -c '
+import json, sys
+found = False
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    found = found or (r.get("change") == sys.argv[1] and r.get("in_use") is True)
+sys.exit(not found)' "$1"
+}
+refuses_unlisted() { # NAMESPACE: the policy refuses Argo CD's controller a write that no grant lists. A real write: it lets a dry run through
+  local out
+  if out="$(kubectl -n "$1" create configmap unlisted --from-literal=a=b --as="system:serviceaccount:$ns_argo:argocd-application-controller" 2>&1)"; then
+    kubectl -n "$1" delete configmap unlisted > /dev/null # not yet refused: the next try must be able to create it
+    return 1
+  fi
+  grep -F "clearance-protected-writes" <<< "$out" | grep -qF "denied request"
+}
+records_of() { db "SELECT count(*) FROM clearance_evidence WHERE record->>'tool' = '$1' AND record->'change'->>'id' = '$2'"; } # TOOL CHANGE
+late_outcome() { # CHANGE: its applied outcome came after the record that superseded it, and is attached
+  [ "$(db "SELECT count(*) FROM clearance_evidence o WHERE o.record->>'tool' = 'deploy.outcome' AND o.record->'change'->>'id' = '$1'
+    AND o.record->'outcome'->>'applied' = 'true' AND NOT o.record ? 'unattached' AND o.seq >
+    (SELECT min(e.seq) FROM clearance_evidence e WHERE e.record->>'tool' = 'deploy.expire' AND e.record->'change'->>'id' = '$1')")" -gt 0 ] 2> /dev/null
+}
+revoked_once() { [ "$(records_of deploy.revoke "$1")" = 1 ]; }
+waits_for() { # APPLICATION NAMESPACE CHANGE: the sync runs and waits in the wait Job of that change
+  phase_is "$1" Running && kubectl -n "$2" get jobs -o jsonpath='{range .items[?(@.status.active==1)]}{.spec.template.spec.containers[0].args}{"\n"}{end}' 2> /dev/null | grep -qF -- "\"$3\""
+}
+clear_change() { # APP HEAD: a CI check registers the plugin's held change again, as a change of metadata alone with every check passed
+  db "SELECT record FROM clearance_changes WHERE app = '$1' AND head = '$2' AND pr = 0" | python3 -c '
+import json, sys
+c = json.load(sys.stdin)
+body = {"app": c["app"], "env": c["env"], "cluster": c["cluster"], "repo": c["repo"], "pr": c["pr"], "head": c["head"],
+        "proposer": c["proposer"], "proposerKind": c["proposer_kind"], "protected": True, "treeDigest": c["tree_digest"], "paths": c["paths"],
+        "linesChanged": 1, "checks": {"ci": "pass", "provenance": "not-agent", "render": "ok"},
+        "objects": [{**o, "op": "changed", "fields": ["/metadata/labels/release"]} for o in c["objects"]]}
+print(json.dumps(body))' > "$work/clear.json" || return 1
+  curl -sS -H "Authorization: Bearer $(kubectl -n "$ns_double" create token reviewer --audience clearance --duration 10m)" \
+    -H 'Content-Type: application/json' -d @"$work/clear.json" http://127.0.0.1:18080/v1/clearances > "$work/cleared.json" || return 1
+  python3 -c 'import json, sys; c = json.load(sys.stdin); print("    ", c.get("id"), c.get("state"), c.get("error", "")); sys.exit(c.get("state") != "cleared")' < "$work/cleared.json"
+}
+versioned() { # NAME APP REVISION: an Application of the chart `waves`, for the app APP in conf-APP, that syncs only when it is told to
+  cat <<Y
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: $1, namespace: $ns_argo}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: conf-$2}
+  source:
+    repoURL: $gitops_url
+    targetRevision: $3
+    path: .
+    plugin:
+      name: clearance
+      parameters:
+        - {name: app, string: $2}
+        - {name: env, string: prod}
+        - {name: cluster, string: cluster-a}
+        - {name: chartRepo, string: "$charts_url"}
+        - {name: chartRevision, string: v0.0.1}
+        - {name: chartPath, string: charts/waves}
+        - {name: valueFiles, string: cluster-a/waves.yaml}
+Y
+}
+# next_commit APP: Argo CD renders the next commit of the app, which registers it. A second Application does that, so that the
+# app's own stays on the first commit and goes on correcting drift.
+next_commit() { versioned "$1-next" "$1" next | kubectl apply -f - > /dev/null; }
+# first_sync APP: the first commit is cleared, and its sync has come as far as the Deployment that waits for the test.
+first_sync() {
+  local a="$1"
+  check "$a-sync-runs" 300 "the first commit's sync has written its first object and waits in its second wave" pause_runs "conf-$a" || return 1
+  phase_is "$a" Running && greeting_is "conf-$a" first one && ! kubectl -n "conf-$a" get configmap last > /dev/null 2>&1 &&
+    prove "$a-half-applied" "$a: the sync is half done" || { bad "$a: the sync is not half done"; return 1; }
+}
+start() { # APP: register and clear the first commit
+  local a="$1"
+  versioned "$a" "$a" main | kubectl apply -f - > /dev/null || { bad "$a: cannot create the Application"; return 1; }
+  check "$a-registered" 180 "the first commit is registered and held" in_state "$a" "$head_one" holding || return 1
+  check "$a-cleared" 60 "the first commit is cleared" clear_change "$a" "$head_one" || return 1
+}
+sync_on() { # APP: take the cleared render, and sync by itself from now on, also to correct drift
+  refresh "$1" hard || { bad "$1: Argo CD did not do the refresh in 90s"; return 1; }
+  kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}' > /dev/null || { bad "$1: cannot turn on its automated sync"; return 1; }
+}
+drift() { # APP: a change by hand of an object of the first commit is put back while the second commit is held
+  local a="$1" was
+  in_state "$a" "$head_two" holding || { bad "$a: the second commit is not held"; return 1; }
+  was="$(kubectl -n "conf-$a" patch configmap last --type=merge -p '{"data":{"greeting":"by-hand"}}' -o jsonpath='{.data.greeting}')"
+  [ "$was" = by-hand ] || { bad "$a: cannot change the ConfigMap by hand"; return 1; }
+  check "$a-drift" 180 "Argo CD corrected a change by hand" greeting_is "conf-$a" last one || return 1
+  in_state "$a" "$head_two" holding && prove "$a-drift-held" "$a: the second commit was held all that time" || bad "$a: the second commit is not held any more"
+}
+to_next() { # APP CHANGE: the app follows the second commit, whose wait Job runs
+  kubectl -n "$ns_argo" patch application "$1" --type=merge -p '{"spec":{"source":{"targetRevision":"next"}}}' > /dev/null || { bad "$1: cannot move it to the next commit"; return 1; }
+  check "$1-wait-job" 180 "the wait Job of the second commit runs" waits_for "$1" "conf-$1" "$2" || return 1
+  greeting_is "conf-$1" last one && prove "$1-held" "$1: nothing of the held commit is applied" || bad "$1: the held commit was applied"
+}
+
+# The first way: the next commit is registered while the sync of the version before it still runs.
+running_case() {
+  local a=running one two
+  want_proved="$want_proved $a-refuses $a-registered $a-cleared $a-granted $a-sync-runs $a-half-applied $a-superseded $a-still-runs $a-in-use $a-kept
+    $a-sync-ends $a-last $a-late-outcome $a-drift $a-drift-held $a-still-refuses $a-wait-job $a-held $a-second-cleared $a-second-applied $a-ends $a-revoked-once"
+  kubectl label namespace "conf-$a" "$domain/protected=true" > /dev/null || { bad "$a: cannot label the namespace"; return 1; }
+  check "$a-refuses" 90 "the admission policy refuses Argo CD a write with no grant" refuses_unlisted "conf-$a" || return 1
+  start "$a" || return 1
+  one="$(change_id "$a" "$head_one")"
+  check "$a-granted" 90 "the first commit has its grant" has_grant "conf-$a" "$one" || return 1
+  sync_on "$a" && first_sync "$a" || return 1
+
+  next_commit "$a" || { bad "$a: cannot create the second Application"; return 1; }
+  check "$a-superseded" 180 "the next commit is registered, and the first one is superseded" in_state "$a" "$head_one" superseded || return 1
+  two="$(change_id "$a" "$head_two")"
+  kubectl -n "$ns_argo" delete application "$a-next" --timeout=60s > /dev/null || bad "$a: cannot delete the second Application"
+  phase_is "$a" Running && pause_runs "conf-$a" && prove "$a-still-runs" "$a: the first commit's sync still runs" || { bad "$a: the first commit's sync does not run any more"; return 1; }
+  check "$a-in-use" 90 "the agent said that the first commit is in use" said_in_use "$one"
+  sleep 20 # two more grant passes: a grant that goes is gone by now
+  has_grant "conf-$a" "$one" && prove "$a-kept" "$a: the first commit keeps its grant" || bad "$a: the first commit lost its grant"
+
+  end_pause "conf-$a" || { bad "$a: cannot make the Deployment ready"; return 1; }
+  check "$a-sync-ends" 120 "the first commit's sync succeeded" phase_is "$a" Succeeded || { field "$a" '{.status.operationState.message}'; return 1; }
+  greeting_is "conf-$a" last one && prove "$a-last" "$a: its last object is applied" || bad "$a: its last object is not applied"
+  check "$a-late-outcome" 180 "the outcome of the superseded commit is attached to it" late_outcome "$one"
+  drift "$a" || return 1
+  check "$a-still-refuses" 10 "the policy still refuses a write that the grant does not list" refuses_unlisted "conf-$a"
+  to_next "$a" "$two" || return 1
+
+  check "$a-second-cleared" 60 "the second commit is cleared" clear_change "$a" "$head_two" || return 1
+  check "$a-second-applied" 240 "the second commit is applied" greeting_is "conf-$a" last two || return 1
+  check "$a-ends" 180 "the first commit's grant is gone" gone "conf-$a" "$one"
+  check "$a-revoked-once" 30 "one deploy.revoke names the first commit" revoked_once "$one"
+}
+
+# The second way: the namespace gets the protected label just after the sync, and the agent reported no outcome, as it does not
+# for a namespace without the label. The next commit is registered before the label here: the agent could otherwise report the
+# outcome first, and the test would then show nothing.
+labelled_case() {
+  local a=labelled one two
+  want_proved="$want_proved $a-registered $a-cleared $a-sync-runs $a-half-applied $a-sync-ends $a-superseded $a-no-outcome $a-in-use $a-kept $a-refuses
+    $a-drift $a-drift-held $a-wait-job $a-held"
+  start "$a" && sync_on "$a" && first_sync "$a" || return 1
+  one="$(change_id "$a" "$head_one")"
+  end_pause "conf-$a" || { bad "$a: cannot make the Deployment ready"; return 1; }
+  check "$a-sync-ends" 120 "the first commit's sync succeeded" phase_is "$a" Succeeded || return 1
+  next_commit "$a" || { bad "$a: cannot create the second Application"; return 1; }
+  check "$a-superseded" 180 "the next commit is registered, and the first one is superseded" in_state "$a" "$head_one" superseded || return 1
+  [ "$(records_of deploy.outcome "$one")" = 0 ] && prove "$a-no-outcome" "$a: the core has no outcome of the first commit" || bad "$a: the core has an outcome already, so this case shows nothing"
+  kubectl label namespace "conf-$a" "$domain/protected=true" > /dev/null || { bad "$a: cannot label the namespace"; return 1; }
+  two="$(change_id "$a" "$head_two")"
+  kubectl -n "$ns_argo" delete application "$a-next" --timeout=60s > /dev/null || bad "$a: cannot delete the second Application"
+  check "$a-in-use" 90 "the agent said that the first commit is in use" said_in_use "$one"
+  check "$a-kept" 120 "the first commit has its grant, after the label" has_grant "conf-$a" "$one" || return 1
+  check "$a-refuses" 90 "the admission policy holds in the namespace" refuses_unlisted "conf-$a" || return 1
+  drift "$a" && to_next "$a" "$two"
+}
+
+step "the next commit is registered while the first one's sync still runs"
+running_case
+step "the next commit is registered, and the namespace labelled, just after the first one's sync"
+labelled_case
+for name in $want_proved; do
+  case "$proved" in *" $name "*) ;; *) bad "$name was not shown" ;; esac
+done
+
 collect
 
 finish

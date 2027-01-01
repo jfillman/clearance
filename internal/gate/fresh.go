@@ -3,7 +3,6 @@ package gate
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -36,8 +35,7 @@ type Freshness struct {
 	// the same maximum; trusted exactly as far as the delegate is, which already names the person).
 	Delegates string `json:"delegates"`
 	// TokenTime is what a person's token without auth_time is worth (CLEARANCE_FRESH_AUTH_TOKEN_TIME): "accept" takes the
-	// time the token was made (iat) for the sign-in, "refuse" refuses the write. "" accepts too, and logs a warning each
-	// time: a later release refuses.
+	// time the token was made (iat) for the sign-in, "refuse" and "" refuse the write.
 	TokenTime string `json:"tokenTime"`
 }
 
@@ -55,6 +53,23 @@ func CheckFreshTokenTime(v string) error {
 	}
 	return fmt.Errorf("CLEARANCE_FRESH_AUTH_TOKEN_TIME is accept or refuse, not %q", v)
 }
+
+// StartWarning is what the core logs at every start while a limit is set and a person's token without auth_time is refused,
+// and "" otherwise. Whether the identity provider sends auth_time cannot be known here: its discovery document does not say
+// it reliably. Only a real sign-in shows it.
+func (f Freshness) StartWarning() string {
+	if f.TokenTime == FreshTokenTimeAccept || f.Tier2 <= 0 && f.Tier3Breakglass <= 0 {
+		return ""
+	}
+	glass := ""
+	if f.Tier3Breakglass > 0 {
+		glass = ", and nobody can open or close break-glass with their own token"
+	}
+	return "gate: a sign-in limit is set, and a person's token without auth_time is refused. If your identity provider does not send it, " +
+		"nobody can clear a change that the limit applies to with their own token" + glass + ". Check it with one real sign-in: " + signInTimeCheck
+}
+
+const signInTimeCheck = "https://docs.clearancehq.dev/core/tokens/#sign-in-time-check"
 
 // Where the sign-in time of a write came from: the record's sign_in_source. The first two are the claims of the person's
 // token, SignInDelegate is the delegate's word, SignInDev a token of `core --insecure-dev-auth`.
@@ -123,7 +138,7 @@ type FreshAuthError struct {
 	// Missing is a write that carried no sign-in time while the deployment requires one: a delegate-named write with no
 	// X-Clearance-Auth-Time (Delegate), or a person token with neither auth_time nor iat.
 	Missing, Delegate bool
-	// TokenTime is a person token without auth_time, refused because the deployment does not take its iat (TokenTime refuse).
+	// TokenTime is a person token without auth_time, refused because the deployment does not take its iat (TokenTime is not accept).
 	TokenTime bool
 }
 
@@ -190,7 +205,7 @@ func (s *Service) checkFresh(ctx context.Context, p authn.Principal, onBehalfOf 
 		}
 		at = time.Unix(sec, 0)
 		source, _ = p.Claims[authn.ClaimAuthTimeSource].(string)
-		if source == SignInIat && s.Config.Fresh.TokenTime == FreshTokenTimeRefuse {
+		if source == SignInIat && s.Config.Fresh.TokenTime != FreshTokenTimeAccept {
 			return "", &FreshAuthError{MaxAge: max, TokenTime: true}
 		}
 	}
@@ -210,16 +225,6 @@ func signedIn(ev map[string]any, source string) {
 }
 
 const signInSource = "sign_in_source"
-
-// warnTokenTime is called after a write was recorded: it passed the limit on the time the token was made, and nobody has
-// said that this is meant.
-func (s *Service) warnTokenTime(ctx context.Context, tool, about, source string) {
-	if source != SignInIat || s.Config.Fresh.TokenTime != "" {
-		return
-	}
-	slog.WarnContext(ctx, "gate: the identity provider does not say when the person signed in (no auth_time), so the time the token was made was "+
-		"taken for it; a later release refuses this; set CLEARANCE_FRESH_AUTH_TOKEN_TIME to accept or refuse", "tool", tool, "about", about)
-}
 
 // CallMeta is what a person's write says about itself beside the body: the surface it came from (claimed, never
 // verified) and, from a delegate, the person's sign-in time.

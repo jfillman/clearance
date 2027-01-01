@@ -75,9 +75,11 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    `waiting for completion of hook batch/Job/clearance-awaiting-approval-<10 hex>` (the hash is of the Application's
    app, environment and cluster, so each Application in a namespace has its own wait Job), the Application stays `OutOfSync` and
    `Missing`, and **no workload exists** in its namespace.
-7. **Cleared.** `alice@example.test` approves the change (`POST /v1/clearances/<id>/clear`, with her token). The wait
-   Job ends, the next render carries the grant, and the Application becomes `Synced` and `Healthy`. The Deployment
-   carries the plugin's stamp (the `rendered` and `tree` annotations).
+7. **Cleared.** `alice@example.test` approves the change (`POST /v1/clearances/<id>/clear`, with her token). Two to
+   four minutes later the Application becomes `Synced` and `Healthy`. The Deployment carries the plugin's stamp (the `rendered` and
+   `tree` annotations). The delay is the quickstart's own: a held change has two wait Jobs, one after the other, which give the Argo
+   CD agent time to report the grant, and the quickstart installs no agent. With 0.81.0 each waits two minutes, and later releases need
+   about two and a half in all ([the second wait Job](https://docs.clearancehq.dev/gate/second-wait-job.md)). With the agent they end when it reports the grant.
 8. **Evidence.** `helm test clearance` verifies the evidence chain from its first record.
 
 In a real install the person clears with the [CLI](https://docs.clearancehq.dev/cli.md) (`clearance changes clear <id>`) or the web UI, signed in
@@ -476,9 +478,9 @@ A limit makes the core refuse an older sign-in with [`DG-AUTH-NOT-FRESH`](https:
 in again. Both limits are off until you set them.
 
 **First check that your identity provider puts `auth_time` in the ID token.** It says when the person really signed in. Without it the
-core uses `iat`, the time the token was issued. Many providers issue a new token without asking the person anything, so the
-limit then says little about the person. The [web UI](https://docs.clearancehq.dev/web.md#step-up-a-fresh-login) also needs `auth_time`: without it, its
-request for a new sign-in fails.
+core refuses every action that a limit applies to, break-glass too, and a new sign-in does not help
+([how to check](https://docs.clearancehq.dev/core/tokens.md#sign-in-time-check)). `gate.freshAuthTokenTime: accept` takes `iat` instead, the time the token was
+issued. Many providers issue a new token without asking the person anything, so the limit then says little about the person.
 
 - **`gate.freshAuthTier2: 8h`** is for everybody whose provider sends `auth_time`. Alone, it also holds for tier 3 changes. Break-glass
   then has no limit.

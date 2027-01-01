@@ -23,7 +23,11 @@ dry run, which would refuse a Job with the old name and another template. Everyt
 image, core URL or timeout gives another name. The hook has its values in its arguments, as before: Argo CD does not compare hooks.
 
 - **What you see.** The operation is Running with `waiting for healthy state of batch/Job/<name>`, and the Application is OutOfSync. Its
-  health does not change. In a full sync the hook waits first, and the second Job then ends within seconds.
+  health does not change. In a full sync the hook waits first. With the Argo CD agent the second Job then ends within seconds.
+- **Without the agent an approved change syncs about two and a half minutes after the approval.** Nothing reports a grant, so the hook waits
+  its whole `--granted-timeout`, two minutes, and ends with a warning. The second Job then finds the change cleared the first time it
+  reads it, and waits 15 seconds at most. When it sees the change held first, no hook ran before it, and it waits the two minutes. With the
+  wait image of 0.81.0 each Job waited two minutes, about four together.
 - **The finished Job and the ConfigMap stay** in the namespace until the next held change replaces them or a sync with pruning removes them.
   Each change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job, under the old name.
   Without pruning they add up, and they count in a quota on Jobs. Deleting the Application with its resources removes them too.
@@ -53,6 +57,9 @@ Only the admission policy in Deny refuses these:
 - A sync of chosen objects, started by hand, that leaves the Job out.
 - The retry of a self-heal sync that began before the change was held. Argo CD keeps the list of objects that it began with. If the
   finished Job of an earlier hold is still in the namespace, it is on that list, and the retry waits.
+- A self-heal sync of an approved version that still runs when a held version comes at the same gitops revision. Argo CD renders again and
+  goes on with the held version's objects, but the wait has ended by then, or reads the approved change. A change of the wait's settings
+  can start such a sync too, because the Job gets another name.
 - A held version that comes back after two other approved versions at the same gitops revision, when its first wait never succeeded. The
   old Job then counts as already there.
 - A controller whose view of Jobs is behind just when the old Job is replaced. It can take the old, completed Job for the new one. Argo CD

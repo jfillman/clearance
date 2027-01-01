@@ -471,6 +471,56 @@ func TestNeverGrantedExitsZeroWithAWarningAtTheBound(t *testing.T) {
 	}
 }
 
+// Without an agent nothing reports a grant. The hook waits for its whole bound; the second Job, which finds the change cleared, must not
+// wait for that long again. Where it saw the change held there was no hook, and it waits as the hook does.
+func TestTheSecondJobDoesNotWaitForTheGrantAllOverAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		afterHook, held bool
+		bound           time.Duration // --granted-timeout
+		want            time.Duration
+	}{
+		"the hook":                                    {bound: 2 * time.Minute, want: 2 * time.Minute},
+		"the second Job after the hook":               {afterHook: true, bound: 2 * time.Minute, want: 15 * time.Second},
+		"the second Job, held first":                  {afterHook: true, held: true, bound: 2 * time.Minute, want: 2 * time.Minute},
+		"the second Job, a shorter --granted-timeout": {afterHook: true, bound: 6 * time.Second, want: 6 * time.Second},
+		"the second Job, not to wait for the grant":   {afterHook: true, bound: -1, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake("cleared")
+			if c.held {
+				f = newFake("holding")
+				time.AfterFunc(50*time.Millisecond, func() { f.set("cleared", "user:erin") })
+			}
+			f.setGranted(ptr(false))
+			start := time.Unix(1000, 0)
+			now := start
+			code, msg, _ := run(t, f, Options{Timeout: time.Hour, AfterHook: c.afterHook, GrantedTimeout: c.bound,
+				Now: func() time.Time { return now }, Sleep: func(_ context.Context, d time.Duration) { now = now.Add(d) }})
+			if code != ExitCleared || strings.Contains(msg, "WARNING") != (c.want > 0) {
+				t.Fatal(code, msg)
+			}
+			if got := now.Sub(start); got < c.want || got > c.want+2*time.Second {
+				t.Errorf("waited %v for the grant, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// The second Job still waits for a grant that comes a moment after the change was cleared.
+func TestTheSecondJobTakesAGrantThatComesSoon(t *testing.T) {
+	f := newFake("cleared")
+	f.setGranted(ptr(false))
+	now := time.Unix(1000, 0)
+	code, msg, _ := run(t, f, Options{AfterHook: true, Now: func() time.Time { return now }, Sleep: func(_ context.Context, d time.Duration) {
+		if now = now.Add(d); now.Unix() >= 1010 {
+			f.setGranted(ptr(true))
+		}
+	}})
+	if code != ExitCleared || strings.Contains(msg, "WARNING") {
+		t.Fatal(code, msg)
+	}
+}
+
 // A change that leaves cleared while waiting for the grant (revoked, expired) is not applied.
 func TestAChangeThatLeavesClearedWhileAwaitingTheGrantExitsNonZero(t *testing.T) {
 	f := newFake("cleared")

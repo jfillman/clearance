@@ -100,8 +100,9 @@ core served with the token (`token_view.nonce`), and the subject's kind and root
 **Pins** (`trusted_key_file`, `trusted_thumbprints`; the same meaning as the gates' `--trusted-key-file` and
 `--trusted-key-thumbprint`). Without a pin the keys the core serves at `/v1/keys` are trusted, so a substituted core can
 serve its own key and a token signed by it. With a pin, a token verifies only against a pinned key: a key from the file
-is used directly, and a key from `keys()` is used only when its recomputed RFC 7638 thumbprint is pinned. A token from
-any other key is `unpinned_key`. **`require_token`**: a missing token (`None`) is `missing`; without it `verify_token`
+is used directly, and a key that the core serves is used only when its recomputed RFC 7638 thumbprint is pinned. A token from
+any other key is `unpinned_key`. A key of a kind that the client does not know is skipped, in the served set and, with a warning, in the
+file. **`require_token`**: a missing token (`None`) is `missing`; without it `verify_token`
 returns `None` for no token and the caller proceeds. Off by default (beta): a client with neither option behaves as before.
 When `get_clearance` returns no token, compare the answer's `app`, `env`, `cluster` and `repo` with your own target before you
 act on `cleared`, and stop if any differs.

@@ -96,9 +96,9 @@ A limit makes the core refuse an older sign-in with [`DG-AUTH-NOT-FRESH`](https:
 in again. Both limits are off until you set them.
 
 **First check that your identity provider puts `auth_time` in the ID token.** It says when the person really signed in. Without it the
-core uses `iat`, the time the token was issued. Many providers issue a new token without asking the person anything, so the
-limit then says little about the person. The [web UI](https://docs.clearancehq.dev/web.md#step-up-a-fresh-login) also needs `auth_time`: without it, its
-request for a new sign-in fails.
+core refuses every action that a limit applies to, break-glass too, and a new sign-in does not help
+([how to check](https://docs.clearancehq.dev/core/tokens.md#sign-in-time-check)). `gate.freshAuthTokenTime: accept` takes `iat` instead, the time the token was
+issued. Many providers issue a new token without asking the person anything, so the limit then says little about the person.
 
 - **`gate.freshAuthTier2: 8h`** is for everybody whose provider sends `auth_time`. Alone, it also holds for tier 3 changes. Break-glass
   then has no limit.

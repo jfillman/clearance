@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,35 @@ func TestATrustedKeyDecidesWhichFeedWritesGrants(t *testing.T) {
 		w.feeds.publish()
 		if err := w.sync(); err != nil {
 			t.Fatalf("file=%v: both keys trusted: %v", byFile, err)
+		}
+	}
+}
+
+// A key of a kind the agent does not know, beside the core's or alone, with the core's own kid.
+func TestTheAgentSkipsAKeyOfAnotherKind(t *testing.T) {
+	for _, pinned := range []bool{false, true} {
+		w := newWorld(t)
+		w.kube.protect("app-a", nil)
+		w.feeds.claims = []token.Claims{claim(w.feeds, ch2, "app-a", t0, deploy("web", hex("c")))}
+		if pinned {
+			w.a = w.pinned(false, w.feeds.signer)
+		}
+		unknown := `{"kty":"AKP","x":7,"kid":"` + w.feeds.signer.KeyID() + `"}`
+		w.feeds.keys = func(string) string { return unknown }
+		w.feeds.publish()
+		if err := w.sync(); !errors.Is(err, token.ErrUnknownKey) || !strings.Contains(err.Error(), "kty AKP") || errors.Is(err, token.ErrUnpinnedKey) != pinned {
+			t.Fatalf("pinned=%v: only an unknown kind: %v", pinned, err)
+		}
+		if n := len(w.kube.grants); n != 0 {
+			t.Fatalf("pinned=%v: %d grants", pinned, n)
+		}
+		w.feeds.keys = func(ours string) string { return unknown + "," + ours }
+		w.feeds.publish()
+		if err := w.sync(); err != nil {
+			t.Fatalf("pinned=%v: beside ours: %v", pinned, err)
+		}
+		if n := len(w.kube.grants); n != 1 {
+			t.Fatalf("pinned=%v: %d grants, want 1", pinned, n)
 		}
 	}
 }

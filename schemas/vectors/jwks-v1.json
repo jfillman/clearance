@@ -1,0 +1,2046 @@
+{
+  "suite": "clearance.jwks/v1",
+  "cases": [
+    {
+      "name": "our key alone",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "two of our keys",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "our key without alg and use",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "an unknown kind before ours",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "an unknown kind after ours",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "an unknown kind between two of ours",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "a P-384 key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES384",
+            "crv": "P-384",
+            "kid": "p384",
+            "kty": "EC",
+            "use": "sig",
+            "x": "AA",
+            "y": "AA"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "an RSA key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "RS256",
+            "e": "AQAB",
+            "kid": "rsa",
+            "kty": "RSA",
+            "n": "AQAB",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "RSA"
+      ]
+    },
+    {
+      "name": "an unknown kind whose x is a number",
+      "jwks": {
+        "keys": [
+          {
+            "kid": "new",
+            "kty": "NEW",
+            "x": 7
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "NEW"
+      ]
+    },
+    {
+      "name": "an unknown kind whose other members are no text",
+      "jwks": {
+        "keys": [
+          {
+            "alg": [],
+            "crv": 1,
+            "kid": 5,
+            "kty": "NEW",
+            "use": {},
+            "x": true,
+            "y": null
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "NEW"
+      ]
+    },
+    {
+      "name": "an unknown kind with nothing but a kty",
+      "jwks": {
+        "keys": [
+          {
+            "kty": "NEW"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "NEW"
+      ]
+    },
+    {
+      "name": "an unknown kind with our kid before ours",
+      "jwks": {
+        "keys": [
+          {
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "AKP"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "an unknown kind with our kid after ours",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "AKP"
+          }
+        ]
+      },
+      "usable": [
+        "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw"
+      ],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "an unknown kind with our kid alone",
+      "jwks": {
+        "keys": [
+          {
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "AKP"
+          }
+        ]
+      },
+      "usable": [],
+      "skipped": [
+        "AKP"
+      ]
+    },
+    {
+      "name": "only unknown kinds",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "kid": "rsa",
+            "kty": "RSA"
+          }
+        ]
+      },
+      "usable": [],
+      "skipped": [
+        "AKP",
+        "RSA"
+      ]
+    },
+    {
+      "name": "no key",
+      "jwks": {
+        "keys": []
+      },
+      "usable": [],
+      "skipped": []
+    },
+    {
+      "name": "our key with another alg",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES384",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with an empty alg",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with a null alg",
+      "jwks": {
+        "keys": [
+          {
+            "alg": null,
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with another use",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "enc",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with an empty use",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with a null use",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": null,
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key without a crv",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with a crv that is a number",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": 256,
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "EC"
+      ]
+    },
+    {
+      "name": "our key with its kty in small letters",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "ec",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": [
+        "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ"
+      ],
+      "skipped": [
+        "ec"
+      ]
+    },
+    {
+      "name": "our kind of key with a wrong kid",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "not-the-thumbprint",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with a wrong kid, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "not-the-thumbprint",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with a wrong kid, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "not-the-thumbprint",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with a wrong kid, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "not-the-thumbprint",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key under the kid of another",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key under the kid of another, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key under the kid of another, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key under the kid of another, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without a kid",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without a kid, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without a kid, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without a kid, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose kid is a number",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": 5,
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose kid is a number, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": 5,
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose kid is a number, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": 5,
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose kid is a number, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": 5,
+            "kty": "EC",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with short coordinates",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "AAAA",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with short coordinates, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "AAAA",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with short coordinates, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "AAAA",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key with short coordinates, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": "AAAA",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without x",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without x, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without x, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key without x, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose x is a number",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": 7,
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose x is a number, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": 7,
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose x is a number, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": 7,
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key whose x is a number, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "kty": "EC",
+            "use": "sig",
+            "x": 7,
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key off the curve",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "A9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key off the curve, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "A9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key off the curve, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "A9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our kind of key off the curve, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "A9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry without a kty",
+      "jwks": {
+        "keys": [
+          {
+            "kid": "x"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry without a kty, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "kid": "x"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry without a kty, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "kid": "x"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry without a kty, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "kid": "x"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our key without its kty",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our key without its kty, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our key without its kty, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "our key without its kty, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "4jF_Ouk3dpnGqA1nrQSPFv_oqAdAiWJ3LNhFSsOoCmQ",
+            "use": "sig",
+            "x": "XEPG33sfEng98fDTJB2zt1E03u73u6roTx_BgE18HcY",
+            "y": "qCff_uDO9AkCQH9gaq6evM6MHl7lAJbTM7PYKHHhr8k"
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is a number",
+      "jwks": {
+        "keys": [
+          {
+            "kty": 5
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is a number, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "kty": 5
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is a number, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "kty": 5
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is a number, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "kty": 5
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is null",
+      "jwks": {
+        "keys": [
+          {
+            "kty": null
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is null, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "kty": null
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is null, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "kty": null
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is null, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "kty": null
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is empty",
+      "jwks": {
+        "keys": [
+          {
+            "kty": ""
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is empty, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          {
+            "kty": ""
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is empty, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          {
+            "kty": ""
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry whose kty is empty, before an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "kty": ""
+          },
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is text",
+      "jwks": {
+        "keys": [
+          "EC"
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is text, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          "EC"
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is text, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          "EC"
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is text, before an unknown kind",
+      "jwks": {
+        "keys": [
+          "EC",
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is null",
+      "jwks": {
+        "keys": [
+          null
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is null, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          null
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is null, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          null
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is null, before an unknown kind",
+      "jwks": {
+        "keys": [
+          null,
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is a list",
+      "jwks": {
+        "keys": [
+          [
+            {
+              "alg": "ES256",
+              "crv": "P-256",
+              "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+              "kty": "EC",
+              "use": "sig",
+              "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+              "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+            }
+          ]
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is a list, beside a good key",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ES256",
+            "crv": "P-256",
+            "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+            "kty": "EC",
+            "use": "sig",
+            "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+            "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+          },
+          [
+            {
+              "alg": "ES256",
+              "crv": "P-256",
+              "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+              "kty": "EC",
+              "use": "sig",
+              "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+              "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+            }
+          ]
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is a list, after an unknown kind",
+      "jwks": {
+        "keys": [
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          },
+          [
+            {
+              "alg": "ES256",
+              "crv": "P-256",
+              "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+              "kty": "EC",
+              "use": "sig",
+              "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+              "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+            }
+          ]
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    },
+    {
+      "name": "an entry that is a list, before an unknown kind",
+      "jwks": {
+        "keys": [
+          [
+            {
+              "alg": "ES256",
+              "crv": "P-256",
+              "kid": "tuQMe0k-4-dI6yOtbHKOgrCQWyMyfD_gAs72ZID4Czw",
+              "kty": "EC",
+              "use": "sig",
+              "x": "LxJ7nUQQlMJo5IKR4xCIbHDAYe7mjoKhkzL4uE6hvis",
+              "y": "x9DLOglpAM1M3uxY8JQ2pdPg4WqXq-_PpjH1ZGrRZtE"
+            }
+          ],
+          {
+            "alg": "ML-DSA-65",
+            "kid": "akp-1",
+            "kty": "AKP",
+            "pub": "AAAA",
+            "use": "sig"
+          }
+        ]
+      },
+      "usable": null,
+      "skipped": null
+    }
+  ]
+}

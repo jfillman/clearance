@@ -558,7 +558,7 @@ func coords(pub *ecdsa.PublicKey) ([]byte, []byte, error) {
 	return b[1:33], b[33:65], nil
 }
 
-// JWK is one key of a JWKS.
+// JWK is one key of a JWKS, of the one kind this release serves and uses. A set may hold other kinds: read it with ReadJWKS.
 type JWK struct {
 	Kty string `json:"kty"`
 	Crv string `json:"crv"`
@@ -589,27 +589,6 @@ func PublicJWK(pub *ecdsa.PublicKey) (JWK, error) {
 
 // MaxJWKSBytes caps a key set a verifier reads.
 const MaxJWKSBytes = 64 << 10
-
-// ParseJWKS reads a key set: P-256 ES256 signing keys only, each kid its thumbprint (a kid that is not is refused,
-// so a key set cannot alias one key under another's id).
-func ParseJWKS(raw []byte) (KeySet, error) {
-	if len(raw) > MaxJWKSBytes {
-		return nil, fmt.Errorf("%w: key set over %d bytes", ErrMalformed, MaxJWKSBytes)
-	}
-	var set JWKS
-	if err := json.Unmarshal(raw, &set); err != nil {
-		return nil, fmt.Errorf("%w: key set: %v", ErrMalformed, err)
-	}
-	ks := KeySet{}
-	for _, k := range set.Keys {
-		pub, err := k.Public()
-		if err != nil {
-			return nil, err
-		}
-		ks[k.Kid] = pub
-	}
-	return ks, nil
-}
 
 // Public is the JWK's key, checked: EC P-256, ES256, signing use, a point on the curve, kid its thumbprint.
 func (k JWK) Public() (*ecdsa.PublicKey, error) {

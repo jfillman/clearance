@@ -118,6 +118,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		!read("attest-key", *attestKey, &o.AttestKeys, &o.AttestKeysSrc) {
 		return 2
 	}
+	token.NoteSkipped(stderr, "--attest-key", o.AttestKeys)
 	for _, kv := range recipientKeys {
 		name, path, ok := strings.Cut(kv, "=")
 		if !ok || name == "" || path == "" {
@@ -129,6 +130,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "verify: --recipient-keys: %v\n", err)
 			return 2
 		}
+		token.NoteSkipped(stderr, "--recipient-keys "+name, b)
 		if o.RecipientKeys == nil {
 			o.RecipientKeys, o.RecipientKeysSrc = map[string][]byte{}, map[string]string{}
 		}
@@ -236,6 +238,7 @@ func verifyStatementMain(file string, f statementFlags, stdout, stderr io.Writer
 			fmt.Fprintf(stderr, "verify: --statement-keys: %v\n", err)
 			return 2
 		}
+		token.NoteSkipped(stderr, "--statement-keys", keysRaw)
 		so.Keys = ks
 	}
 	for _, kv := range f.recipients {
@@ -249,6 +252,7 @@ func verifyStatementMain(file string, f statementFlags, stdout, stderr io.Writer
 			fmt.Fprintf(stderr, "verify: --recipient-keys: %v\n", err)
 			return 2
 		}
+		token.NoteSkipped(stderr, "--recipient-keys "+name, b)
 		if so.RecipientKeys == nil {
 			so.RecipientKeys, so.RecipientKeysSrc = map[string][]byte{}, map[string]string{}
 		}

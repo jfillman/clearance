@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 	"github.com/jfillman/clearance/internal/statusurl"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/internal/token/trust"
@@ -63,6 +64,10 @@ type Options struct {
 	// policy is still the control). Zero: DefaultGrantedTimeout; negative: do not wait for the grant. A core that does not
 	// answer `granted` (an older one) is not waited for.
 	GrantedTimeout time.Duration
+	// AfterHook: this is the second wait Job (docs/gate/second-wait-job.md). In a full sync the hook has waited for the grant before it,
+	// so a change that is cleared the first time it is read is waited for afterHookGrant at most, and not GrantedTimeout once more.
+	// One that is seen held first is waited for as the hook does it: a sync that runs no hooks has only this Job.
+	AfterHook bool
 	// GrantedPoll is the time between two reads of a cleared change that is not yet granted (zero: 2 s).
 	GrantedPoll time.Duration
 	// Verify checks a cleared answer's clearance token (trust.go); nil: the answer's word is taken. A change it refuses is
@@ -72,6 +77,10 @@ type Options struct {
 
 // DefaultGrantedTimeout bounds the wait for the agent's grant (the agent's pass is 30 s, or 5 s while a change waits).
 const DefaultGrantedTimeout = 2 * time.Minute
+
+// afterHookGrant bounds that wait when the change was cleared before the second Job first read it. In a sync without hooks the clear can
+// have come just before that, and the agent then writes the grant on its next pass (every 5 s while a cleared change has none).
+const afterHookGrant = 15 * time.Second
 
 // suspectCheckEvery is the least time between two reads of /readyz.
 const suspectCheckEvery = 30 * time.Second
@@ -268,6 +277,7 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 			}
 			return ExitFailed, fmt.Sprintf("clearance awaiting approval: the wait for %s failed: %v", o.ChangeID, err)
 		}
+		first := state == ""
 		if ans.State != state {
 			logf("change %s (%s/%s, tier %d) is %s", ans.ID, ans.App, ans.Env, ans.Tier, ans.State)
 		}
@@ -283,6 +293,9 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 				// until the agent writes it. Wait for the agent's report, to a bound.
 				if clearedAt.IsZero() {
 					clearedAt = o.Now()
+					if first && o.AfterHook {
+						grantedTimeout = min(grantedTimeout, afterHookGrant)
+					}
 					logf("change %s is cleared%s; waiting for the agent's grant (at most %s)", ans.ID, by, grantedTimeout)
 				}
 				if waited := o.Now().Sub(clearedAt); waited >= grantedTimeout {
@@ -355,7 +368,8 @@ func main() {
 		verify = verifier(tr, want, c.Keys, time.Now)
 	}
 	code, msg := Wait(context.Background(), c, Options{Verify: verify, ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
-		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr, GrantedTimeout: *grantedTimeout})
+		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr, GrantedTimeout: *grantedTimeout,
+		AfterHook: os.Getenv(waitname.ChangeEnv) != ""})
 	fmt.Println(msg)
 	if code != ExitCleared {
 		_ = os.WriteFile(*termLog, []byte(msg), 0o644)

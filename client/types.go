@@ -586,17 +586,24 @@ type ProtectionResult struct {
 // -- PUT /v1/grant-reports/{cluster} ------------------------------------------------------------------------------
 
 // GrantReportRequest is the change ids a cluster's active grants list (the whole set; nil is sent as []).
+//
+// InUse says of the changes in the last answer's Asked whether the cluster still uses them. Set it in every report, empty when
+// there is nothing to say: that tells the core that this reporter answers. nil is not sent, and the core then asks nothing. A core
+// from before the field refuses it with a 400.
 type GrantReportRequest struct {
-	Changes []string `json:"changes"`
+	Changes []string        `json:"changes"`
+	InUse   map[string]bool `json:"in_use,omitzero"`
 }
 
 // GrantReportResult is what a report did: how many reported changes the core took, the cluster's cleared changes no
-// report lists yet (Pending) and how many of its changes are held for people (Holding).
+// report lists yet (Pending) and how many of its changes are held for people (Holding). Asked are the superseded changes whose use
+// the core does not know: look for their tree on the live objects, and send the report again with InUse.
 type GrantReportResult struct {
 	Cluster string   `json:"cluster"`
 	Granted int      `json:"granted"`
 	Pending []string `json:"pending"`
 	Holding int      `json:"holding"`
+	Asked   []string `json:"asked,omitempty"`
 }
 
 // -- PUT /v1/definitions -------------------------------------------------------------------------------------------
@@ -1521,7 +1528,9 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
-// JWK is one EC P-256 verification key.
+// JWK is one verification key. The core serves EC P-256 keys (kty EC, crv P-256, alg ES256, use sig), and those have Crv, X
+// and Y. A set may also hold a key of another kty: skip an entry whose Kty you do not know, and read nothing else of it. A
+// member of such an entry that the core sent as something other than text is here as its JSON.
 type JWK struct {
 	Kty string `json:"kty"`
 	Crv string `json:"crv"`

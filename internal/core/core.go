@@ -546,7 +546,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 // ParseFreshAuth reads CLEARANCE_FRESH_AUTH_TIER2, CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS,
 // CLEARANCE_FRESH_AUTH_DELEGATES and CLEARANCE_FRESH_AUTH_TOKEN_TIME: "" or "0" is no requirement; else a Go duration from gate.MinFreshAge to
 // gate.MaxFreshAge. The delegates mode is exempt (the default) or require,
-// the token time accept, refuse or "" (accept, with a warning for each write).
+// the token time accept, refuse or "" (refuse).
 func ParseFreshAuth(tier2, tier3, delegates, tokenTime string) (gate.Freshness, error) {
 	var f gate.Freshness
 	for _, c := range []struct {
@@ -852,6 +852,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	c := &Core{Config: cfg, Store: st, Engine: eng, Kinds: kindPacks, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress, check: check, held: held}
 	if cs, ok := st.(store.ChainSuspecter); ok && cs.ChainSuspect() != nil {
 		c.progress.setSuspect() // CF-7: an uncleared chain-suspect marker; the store refuses writes and the verifier does not run
+	}
+	if w := cfg.Gate.Fresh.StartWarning(); w != "" {
+		log.WarnContext(ctx, w, "setting", "CLEARANCE_FRESH_AUTH_TOKEN_TIME", "value", cfg.Gate.Fresh.TokenTime)
 	}
 	if err := c.finish(ctx); err != nil {
 		return nil, err

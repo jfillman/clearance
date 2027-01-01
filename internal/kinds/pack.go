@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -203,6 +204,7 @@ func NewTrust(signers []Signer, trustedRoot string, read func(string) ([]byte, e
 		if err != nil {
 			return nil, fmt.Errorf("signer %s: %w", s, err)
 		}
+		token.NoteSkipped(os.Stderr, fmt.Sprintf("the public key file of signer %s", s), raw)
 		t.keys = append(t.keys, keySigner{s, ks})
 	}
 	if trustedRoot != "" {

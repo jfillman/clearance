@@ -65,7 +65,7 @@ ignores the request and sends the old `auth_time` does not satisfy it), replaces
 refused write is not replayed: the person repeats it. The web tier never decides what needs freshness; the core does. Any
 other 401 (a bad token) carries no such header, and the page treats it as "sign in".
 
-A token without `auth_time` is judged by its `iat`, unless `CLEARANCE_FRESH_AUTH_TOKEN_TIME` is `refuse`. The `iat` says when the token
+A token without `auth_time` is refused, unless `CLEARANCE_FRESH_AUTH_TOKEN_TIME` is `accept`: then its `iat` counts. The `iat` says when the token
 was made, not that the person signed in: an IdP that ignores the request and makes a new token passes.
 
 When the body also says `"sign_in_time": "not-sent"`, the identity provider does not say when a person signed in and a new sign-in
@@ -92,7 +92,7 @@ Flags override the environment.
 | `CLEARANCE_WEB_IDLE_TIMEOUT` | `--idle-timeout` | default 15 m |
 | `CLEARANCE_WEB_MAX_SESSIONS` | | default 10000 |
 | `CLEARANCE_WEB_FRESH_MAX_AGE` | `--fresh-max-age` | default 5 m |
-| `CLEARANCE_FRESH_AUTH_TOKEN_TIME` | | the core's setting, with the same value: `accept`, `refuse` or unset (accept) |
+| `CLEARANCE_FRESH_AUTH_TOKEN_TIME` | | the core's setting, with the same value: `accept`, `refuse` or unset (refuse) |
 | `CLEARANCE_WEB_MAX_BODY_BYTES`, `_MAX_RESPONSE_BYTES`, `_REQUEST_TIMEOUT` | | 1 MiB, 32 MiB, 60 s |
 | `CLEARANCE_WEB_TLS_CERT`, `_TLS_KEY` | | serve TLS here; otherwise a gateway terminates it |
 

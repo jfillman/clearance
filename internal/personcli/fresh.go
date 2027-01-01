@@ -110,6 +110,7 @@ func (e *Env) freshToken(ctx context.Context, d Discovery, clientID, scopes stri
 		if srv.Shutdown(c) != nil {
 			_ = srv.Close()
 		}
+		_ = ln.Close() // Shutdown does not know a listener that Serve has not taken yet
 	}()
 
 	sum := sha256.Sum256([]byte(verifier))

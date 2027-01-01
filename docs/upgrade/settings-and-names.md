@@ -108,6 +108,11 @@ answered a commit registered with an already cleared tree or an already register
 deployment's entry). It changes no existing table, so it waits for no lock on one. A core of the release before ignores both, so
 rolling back works; read [the note on 0.79.0](notes-by-release.md#deployment-waits-for-every-change) first.
 
+Migration 12 (`grant-use`, release 0.82.0) is an expand migration: two new tables, `clearance_grant_uses` (the replaced changes whose
+token the core keeps because they are, or may be, in use) and `clearance_grant_answers` (whether a cluster's Argo CD agent says so). It
+changes no existing table, so it waits for no lock on one. A core of the release before ignores both, so rolling back works; it
+revokes the tokens that only those rows kept. Read [the note on 0.82.0](notes-by-release.md#replaced-version-in-use) first.
+
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
 The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that
