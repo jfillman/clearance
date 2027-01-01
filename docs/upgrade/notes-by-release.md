@@ -205,8 +205,9 @@ trust for that cluster. If an agent's lists were refused until now, they are acc
         protection: ["clearance-system/clearance-argocd-agent=prod-a"]
     ```
 
-    The agent on several clusters, under one provider. A sender that itself reports for two clusters has two entries with the same
-    principal:
+    The agent on several clusters, under one provider. Where you need each cluster's outcomes recorded apart, give each cluster a
+    provider of its own, with its own name: two outcomes with the same `source.event_id` under one provider count as one. A sender that
+    itself reports for two clusters has two entries with the same principal:
 
     ```yaml
     # example: several-clusters
