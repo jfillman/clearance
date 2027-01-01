@@ -74,7 +74,7 @@ codes:
     component: gate
     where: HTTP 409 on registering a change
     meaning: "The change id already exists for something other than this registration."
-    cause: "The id belongs to a change of another app, environment, cluster or repository, or to a settled change for another tree."
+    cause: "The id belongs to a change of another kind (a definition release and a manifest tree of one commit have one id), of another app, environment, cluster or repository, or to a settled change for another tree."
     fix: "Register the change under the id the deployment really has. Nothing was registered."
     source: internal/gate/service.go
   - code: DG-CONSISTENCY
@@ -305,7 +305,7 @@ codes:
     component: gate
     where: HTTP 403 on registering a change
     meaning: "A verifier registered a change for an app that is not its own."
-    cause: "A verifier running as app-<app>-cicd may register manifest-tree changes for that app only."
+    cause: "A verifier running as app-<app>-cicd may register manifest-tree changes, definition releases and described changes for that app only."
     fix: "Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off."
     source: internal/gate/service.go
   - code: DG-VIA

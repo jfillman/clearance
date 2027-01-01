@@ -329,9 +329,9 @@ type Registered = Change
 
 // Register is Gateway.register_change: the clearance-gate check registers (or re-evaluates) a change. The caller
 // must be a verifier. Idempotent by (repo, pr, head, app, env, cluster), the change's id (ChangeRequest.ID): a holding change is
-// re-evaluated with the new checks, a decided one returned as it stands (a stored change of another target, or a
-// decided one of another bound tree, is refused DG-CHANGE-MISMATCH); a new head on the same PR supersedes the heads still holding. body is the
-// decoded JSON (numbers as json.Number). Errors: *NotVerifier, *BadChange, *Error.
+// re-evaluated with the new checks, a decided one returned as it stands (a stored change of another kind or target, or a
+// decided one of another bound tree, is refused DG-CHANGE-MISMATCH); a new head on the same PR supersedes the heads still holding (only
+// those of its own app and those its app's verifiers registered, when the verifier is bound to an app). body is the decoded JSON (numbers as json.Number). Errors: *NotVerifier, *BadChange, *Error.
 func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*Change, error) {
 	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
 		return nil, &NotVerifier{p.ID + " is not a verifier"}
@@ -368,11 +368,12 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, gerr("DG-UNBOUND", "treeDigest is a placeholder, not the digest of the rendered tree",
 			"Send the manifest-tree digest of what will be applied (`clearance register` computes it; docs/gate.md, The manifest-tree digest).", 400)
 	}
-	if m := verifierApp.FindStringSubmatch(p.ID); m != nil && !s.Config.VerifierAppBindingOff && m[1] != req.App && (treeKeyOfReq(req) != "" || req.Description != nil) {
-		// A verifier running in app-<app>-cicd registers manifest-tree changes, and changes of a kind loaded from a pack,
-		// for <app> only (terraform plans and definition releases have no tree record; a placeholder tree has one per
-		// head), so a verifier cannot add names to another app's trees or take a token for another app's change.
-		return nil, gerr("DG-VERIFIER-APP", fmt.Sprintf("%s may register changes for %s only, not %s", p.ID, m[1], req.App),
+	boundApp := s.boundApp(p.ID)
+	if boundApp != "" && boundApp != req.App && req.Kind() != KindTerraformPlan {
+		// A verifier running in app-<app>-cicd registers manifest-tree changes, definition releases and changes of a kind
+		// loaded from a pack for <app> only (a terraform plan is its workspace's, whoever registers it), so a verifier cannot
+		// add names to another app's trees or take a token for another app's change.
+		return nil, gerr("DG-VERIFIER-APP", fmt.Sprintf("%s may register changes for %s only, not %s", p.ID, boundApp, req.App),
 			"Register from the app's own pipeline (CLEARANCE_VERIFIER_APP_BINDING=off turns this check off).", 403)
 	}
 	if bound, ok := p.Claims["repository"].(string); ok {
@@ -486,6 +487,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			if existing == nil {
 				w.record(p.ID, nil, "deploy.request", ch, "allow", nil, fmt.Sprintf("tier %d: denied (%s)", ch.Tier, ge.Rule), body, modelExtra(ch.Objects))
 			}
+			if existing != nil {
+				w.reRegistered(p.ID, ch, fmt.Sprintf("tier %d: denied (%s)", ch.Tier, ge.Rule), body)
+			}
 			w.record("policy", nil, "deploy.deny", ch, "deny", &ge.Rule, ge.Message, map[string]any{"rule": ge.Rule})
 			out = ch
 			return w.linkCommit(req, ch)
@@ -507,7 +511,11 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			for _, old := range olds {
 				// A new head supersedes the heads still holding, and takes the clearance (and the token) of a
 				// cleared older head: on the same pull request, or, for a pushed commit (pr 0), for the same app,
-				// environment and cluster.
+				// environment and cluster. A verifier bound to an app replaces that app's changes and those its verifiers registered
+				// (ownChange): one pull request can hold the changes of several apps, each with a pipeline of its own.
+				if !s.ownChange(p, old) {
+					continue
+				}
 				if old.Head == req.Head || !(req.PR != 0 || (old.App == req.App && old.Env == req.Env && old.Cluster == req.Cluster)) {
 					continue
 				}
@@ -529,6 +537,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			w.record(p.ID, nil, "deploy.request", ch, "allow", nil, c.Why, body, map[string]any{"change": ch.recordChange()}, modelExtra(ch.Objects))
 		} else {
 			ch = existing
+			was, wasTier := requirementWords(ch.Requirement), ch.Tier
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
@@ -543,6 +552,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			w.takeTree(ch, req, c.Policy)
 			if to != StateHolding {
 				w.move(ch, to, "", nil)
+			}
+			if to != StateHolding || ch.Tier != wasTier || requirementWords(ch.Requirement) != was {
+				w.reRegistered(p.ID, ch, c.Why, body)
 			}
 		}
 		switch c.Decision {
@@ -573,13 +585,58 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 	return out.View(), nil
 }
 
+// boundApp is the app a verifier running in app-<app>-cicd is bound to, and "" for every other registrar (the Argo CD
+// plugin, a CI account, a workflow) and when the binding is off.
+func (s *Service) boundApp(principal string) string {
+	if m := verifierApp.FindStringSubmatch(principal); m != nil && !s.Config.VerifierAppBindingOff {
+		return m[1]
+	}
+	return ""
+}
+
+// ownChange says whether the stored change c is the verifier's own to replace or to register again. For a verifier bound to
+// an app those are its app's changes and the ones that a verifier bound to the same app registered, which for a Terraform plan may
+// name another app; for every other registrar, all of them. The app is compared, not the principal: every service account of
+// app-<app>-cicd, in this cluster or another, has the same right over the app.
+func (s *Service) ownChange(p authn.Principal, c *Change) bool {
+	app := s.boundApp(p.ID)
+	return app == "" || c.App == app || s.boundApp(c.RegisteredBy) == app
+}
+
+// reRegistered records the registration that changed the decision on a holding change (its state, its tier or who must
+// clear it): a deploy.request as the first registration's, by the principal that sent this one. One that changes none of
+// them writes no record, so a provider may register the same change as often as it renders it.
+func (w *writer) reRegistered(principal string, ch *Change, why string, body any) {
+	w.record(principal, nil, "deploy.request", ch, "allow", nil, "registered again: "+why, body, map[string]any{"change": ch.recordChange()}, modelExtra(ch.Objects))
+}
+
+// requirementWords is who must clear a change, "" when nobody must.
+func requirementWords(q *Requirement) string {
+	if q == nil {
+		return ""
+	}
+	return q.Words()
+}
+
+// subjectKind is the kind of the change as stored: a change without a subject (v0.30.0 and earlier) is a manifest tree.
+func (c *Change) subjectKind() string {
+	if c.Subject == nil || c.Subject.Kind == "" {
+		return KindManifestTree
+	}
+	return c.Subject.Kind
+}
+
 // mismatch refuses a registration the change stored under its id may not answer: the stored change must be of
-// the same app, environment, cluster and repository (except a Terraform plan's), and a decided one of the same bound tree (bare hex; a placeholder
+// the same kind (a definition release and a manifest tree of one commit and target have one id), app, environment, cluster and repository (except a Terraform plan's), and a decided one of the same bound tree (bare hex; a placeholder
 // on either side is not compared). Otherwise DG-CHANGE-MISMATCH (409), and the registration changes nothing. A holding
 // change of another tree is not refused: it takes the new request and its tree, and is classified again.
 func mismatch(existing *Change, req ChangeRequest) error {
 	if existing == nil {
 		return nil
+	}
+	if kind := existing.subjectKind(); kind != req.Kind() {
+		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is a %s, not a %s as in this registration", existing.ID, kind, req.Kind()),
+			"Nothing was registered. Register the two kinds from different commits, or for different environments.", 409)
 	}
 	// A saved Terraform plan's id is per repository, workspace and plan, whoever registers it: the target is not compared.
 	if req.Kind() != KindTerraformPlan &&

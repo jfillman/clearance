@@ -111,11 +111,12 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   placeholder tree) keeps its own set with the same bounds.
 - **A verifier is bound to its app.** A verifier whose principal matches `^(<cluster>/)?app-(.+)-cicd/<sa>$` (an
   in-cluster `<ns>/<sa>` or a foreign cluster's `<cluster>/<ns>/<sa>`, the two service-account forms `internal/authn`
-  produces) registers manifest-tree changes for `<app>` only (`DG-VERIFIER-APP`, 403), so the names it sends can only
-  reach its own app's trees. **Not narrowed:** a principal that is not named that way (the Argo CD plugin's, `infra-*`
+  produces) registers manifest-tree changes, definition releases and described changes for `<app>` only
+  (`DG-VERIFIER-APP`, 403), so the names it sends can only reach its own app's trees. A new head that it registers
+  supersedes that app's changes and those that app's verifiers registered, and no others that the pull request holds. **Not narrowed:** a principal that is not named that way (the Argo CD plugin's, `infra-*`
   namespaces, a global CI account, the HCP run task), a person (`user:`), GitHub Actions workflows (`github:`; an OIDC
-  workflow is bound to its repository by the `repository` claim instead), and terraform-plan and definition
-  registrations (they have no tree record). `CLEARANCE_VERIFIER_APP_BINDING=off` turns the whole check off.
+  workflow is bound to its repository by the `repository` claim instead), and terraform-plan registrations (a plan belongs
+  to its workspace, and may name any app). `CLEARANCE_VERIFIER_APP_BINDING=off` turns the whole check off.
 - **Aliases.** The comparison goes through `CLEARANCE_APPROVER_ALIASES` as the tier 3 distinct-approver rule does, so a
   person with two aliased identities is excluded under both.
 - **The matching rule and its limit.** The exclusion matches the clearing person (`user:<name>`, the name from

@@ -555,7 +555,8 @@ func TestAHoldingChangeClearsWhenCIPassesOnReRegistration(t *testing.T) {
 	for _, r := range f.changeRecords(t) {
 		tools = append(tools, r["tool"])
 	}
-	if !reflect.DeepEqual(tools, []any{"deploy.request", "deploy.clear"}) {
+	// The registration that cleared it is recorded too, by who sent it.
+	if !reflect.DeepEqual(tools, []any{"deploy.request", "deploy.request", "deploy.clear"}) {
 		t.Fatal(tools)
 	}
 }

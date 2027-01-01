@@ -97,11 +97,17 @@ This is the deployment boundary's outage policy. The runtime gateway's (R-3: fai
 | `holding` | `cleared` | the requirement is met by people, or a re-registration clears by policy | issued |
 | `holding` | `denied` | a person or an admin denies it, or a re-registration denies by policy | none |
 | `holding` | `expired` | its TTL passes | none |
-| `holding` | `superseded` | a new head registers (same PR; for a push, same app, env and cluster) | none |
+| `holding` | `superseded` | a new head registers (same PR; for a push, same app, env and cluster; from a verifier bound to an app, only that app's changes and those its verifiers registered) | none |
 | `holding` | `degraded` | a provider reports it let the change land during an outage (`deploy.degraded`, `allow`) | none |
 | `holding` | `exception` | a `deploy.exception` names it | none |
-| `cleared` | `superseded` | a new head registers | **revoked** (`deploy.revoke`), unless the change was applied or may be in use (below) |
+| `cleared` | `superseded` | a new head registers (as above) | **revoked** (`deploy.revoke`), unless the change was applied or may be in use (below) |
 | `cleared` | `exception` | a `deploy.exception` names it (drift, a digest mismatch, out of band) | **revoked** (`deploy.revoke` "token revoked: exception: <kind>") |
+
+A pull request can hold the changes of several apps, each registered by a pipeline of its own. A
+[verifier bound to an app](people.md#the-people-behind-a-change-built) then replaces that app's changes and those that app's verifiers registered (a
+Terraform plan may name another app), and no other. So when a new
+head no longer changes an app, that app's older change stays as it is until it expires. Every other registrar (the Argo CD plugin,
+one CI account for all apps, a workflow) replaces every older change of the pull request.
 
 `denied`, `expired`, `superseded`, `degraded` and `exception` are final: nothing moves a change out of them, and a new
 head registers a new change. "Held" in the card is the state `holding`; a provider that held a change during an
@@ -283,8 +289,8 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
 | `DG-APPLY-PATH` | `POST /v1/clearances`, 403 | reserved: the target requires a verified apply path, the change is tier 2 or above and its apply path is not verified. The core does not start with that requirement set yet, so this is not seen today ([cli-gate.md](../cli-gate.md#the-apply-path)) |
-| `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
-| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](subjects.md#the-change-id)) |
+| `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree, a definition release or a described change for another app |
+| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another kind (a definition release and a manifest tree of one commit and target have one id), of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](subjects.md#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |
 | `DG-RESOLUTION` | `POST /v1/observations/{seq}/resolution`, 403 | not an admin |
 | `DG-BREAKGLASS-TTL` | `POST /v1/breakglass`, 400 | the TTL is not a Go duration from 1m to the deployment's maximum (at most 4h) |

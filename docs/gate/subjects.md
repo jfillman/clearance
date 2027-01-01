@@ -142,7 +142,8 @@ returned to it, and the registration opens a new change that is classified again
 denial by a person included). No lookup under the old id is made.
 
 `POST /v1/clearances` answers a registration with the change stored under its id only when that change is of the
-same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
+same kind (a definition release and a manifest tree of one commit, app, environment and cluster have one id; the one
+registered first keeps it), of the same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
 when the change is decided (not holding), of the same bound tree digest (a placeholder digest on either side is not
 compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and nothing is registered or recorded. A holding change
 re-registered with another bound tree takes the new request and its tree (the digest, subject, paths and objects)
@@ -152,6 +153,10 @@ tree it was given for: the approvals the change had are set aside (kept in its h
 set aside this way may approve the new tree. A holding change denied because the new request's `clearance.yaml`
 loosens the baseline takes the new tree too, so the denial describes the tree it denied and the same request again
 is answered with it.
+
+A registration that changes the decision on a holding change (its state, its tier or who must clear it) is recorded as a
+`deploy.request` of its own, whose principal is the verifier that sent it and whose result begins `registered again:`. One
+that changes none of them writes no record.
 
 ## The manifest-tree digest (Built)
 
@@ -327,7 +332,8 @@ Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `requ
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
 16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the
 [change id](#the-change-id) of a manifest tree. The same saved plan registered again (a re-run, another job, the merge commit) is the same change:
-a holding one is re-evaluated with the new checks, a decided one returned as it stands, with one `deploy.request`.
+a holding one is re-evaluated with the new checks, a decided one returned as it stands, with one
+`deploy.request` unless the decision changes ([the change id](#the-change-id)).
 Another workspace, state key or plan is another change, so two workspaces planned at one commit no longer collide.
 Superseding is unchanged: a new head on the same pull request supersedes the heads still holding.
 

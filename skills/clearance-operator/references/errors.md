@@ -84,7 +84,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 409 on registering a change
 - What it means: The change id already exists for something other than this registration.
-- The usual cause: The id belongs to a change of another app, environment, cluster or repository, or to a settled change for another tree.
+- The usual cause: The id belongs to a change of another kind (a definition release and a manifest tree of one commit have one id), of another app, environment, cluster or repository, or to a settled change for another tree.
 - The fix: Register the change under the id the deployment really has. Nothing was registered.
 - Page: https://docs.clearancehq.dev/e/DG-CHANGE-MISMATCH/
 
@@ -348,7 +348,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 403 on registering a change
 - What it means: A verifier registered a change for an app that is not its own.
-- The usual cause: A verifier running as app-<app>-cicd may register manifest-tree changes for that app only.
+- The usual cause: A verifier running as app-<app>-cicd may register manifest-tree changes, definition releases and described changes for that app only.
 - The fix: Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off.
 - Page: https://docs.clearancehq.dev/e/DG-VERIFIER-APP/
 
