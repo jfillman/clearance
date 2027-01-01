@@ -340,7 +340,7 @@ release: its copy is in the `contract/` folder at the tag `v0.77.0`.
 | `clearance-core.json` | 1.7.0 | v0.78.0 |
 | `clearance-core.json` | 1.8.0 | v0.79.0 |
 | `clearance-core.json` | 1.9.0 | v0.81.0 |
-| `clearance-core.json` | 1.10.0 | v0.82.0 |
+| `clearance-core.json` | 1.11.0 | v0.82.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.8.0 | v0.77.0 |
