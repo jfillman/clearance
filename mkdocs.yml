@@ -14,6 +14,7 @@ nav:
       - The docs as an MCP server (experimental): ai/docs-mcp.md
   - Evaluate:
       - What Clearance is: start/what-is-clearance.md
+      - What Clearance stops, only sees, and cannot see: limits.md
       - The agent path in five minutes: start/the-agent-path.md
       - Quickstart on kind in ten minutes: quickstart-kind.md
       - "Quickstart, an agent tool call decided and recorded": quickstart-agent.md
