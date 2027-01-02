@@ -22,8 +22,8 @@ Status: **Built** for everything the core serves today: the two roles, the confo
 `clearance conformance`, and the reference fakes; the core's read of a change and the signed clearance token are
 **Built**. The Terraform gate and the Argo CD gate's plugin and agent pass the suite in CI,
 through the two further flows described [below](conformance.md#flows-a-deployment-provider-can-declare). The wait route and the change-bound outcome route for a terraform-plan change
-are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate` (
-**beta**), tests a deployment gate for one subject kind and reports a conformance level, L1 or L2
+are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate`
+(**beta**), tests a deployment gate for one subject kind and reports a conformance level, L1 or L2
 ([below](conformance.md#gate-sdk-4)); the gate SDK's test kit, `sdk/gate/gatetest`, runs it from `go test`.
 
 ## What you get
@@ -158,7 +158,7 @@ The gateway's loop, for every tool call, model call, session open and spawn:
    Only `provider` and `ts` are verified on these; everything else is claimed. `definition.load`, `definition.unload`
    and `definition.reject` are not provider kinds: the core writes them when the provider publishes its definitions.
 6. **Fail closed.** A connection error, a timeout or a 5xx from the core is a deny for the call in hand. The one
-   exception is the recorded switch in the gateway's outage policy (`GATEWAY_OUTAGE_ALLOW_READS`): a T0 read the provider
+   exception is the recorded switch in the Autopilot gateway's outage policy (`GATEWAY_OUTAGE_ALLOW_READS`): a T0 read the provider
    can stand behind on its own may run while the core is unreachable. It is kept in the provider's outbox and
    posted in order once the core answers, as a `tool.call` record: `tool` is the tool called, `tier` 0,
    `coverage: coverage-unavailable`, `decision` allow if set, and no `rule`, `subject`, `effect`, `outcome` or

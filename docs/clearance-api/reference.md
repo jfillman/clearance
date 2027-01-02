@@ -146,8 +146,8 @@ more than the budget let it count. Items are ordered by `charged_tokens`, larges
 
 ### The gates' reads (Built) {#the-gates-reads-c-10-built}
 
-**The signed grant feed**, `GET /v1/grant-feeds/{cluster}` (roles `feed`, for its own clusters, and `auditor`). The token
-feed above is a list of tokens, each verifiable on its own; nothing in it lets a reader tell a whole feed from one a
+**The signed grant feed**, `GET /v1/grant-feeds/{cluster}` (roles `feed`, for its own clusters, and `auditor`). The
+older feed above is a list of tokens, each verifiable on its own; nothing in it lets a reader tell a whole feed from one a
 path in between trimmed or replayed. This route serves one document the core signed for the cluster:
 
 ```json

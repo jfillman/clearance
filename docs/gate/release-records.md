@@ -151,7 +151,7 @@ it registers nothing and keeps no cache.
 ## The signed grant feed (Built) {#the-signed-grant-feed-c-10-built}
 
 What the grant-sync agent reads, every 30 s, from clearance-api as a feed reader:
-`GET /v1/grant-feeds/{cluster}`. The token list (`GET /v1/clearances?cluster=<c>&state=cleared`) stays, but it is a
+`GET /v1/grant-feeds/{cluster}`. The older list (`GET /v1/clearances?cluster=<c>&state=cleared`) stays, but it is a
 page of tokens, each good on its own: a reader cannot tell it the whole set from a page someone trimmed, nor today's
 from last hour's replayed. A grant-sync that removes grants for what is missing needs both, so the core signs the
 set.

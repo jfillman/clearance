@@ -23,8 +23,8 @@ it](sender-and-verifier.md), have pages of their own. Three generic ideas, each 
    uses `POST /v1/sync/records` and `POST /v1/sync/checkpoints`.
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
-A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (
-[below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too ([below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client ([below](sender-and-verifier.md#the-sender)). Underneath are the protocol, the schemas and
+A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built
+([below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too ([below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client ([below](sender-and-verifier.md#the-sender)). Underneath are the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 

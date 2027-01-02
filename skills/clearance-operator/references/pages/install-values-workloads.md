@@ -28,12 +28,12 @@ list of every setting.
 | `api.replicas` | 2 | |
 | `api.pdb.{enabled,minAvailable}` | true, 1 | |
 | `api.auditors`, `api.notifiers` | | `CLEARANCE_API_AUDITORS`, `CLEARANCE_API_NOTIFIERS`. |
-| `api.observationReaders` | | `CLEARANCE_API_OBSERVATION_READERS`: principal globs of machine pollers that read coverage, observations, observation health and exceptions, nothing else (O-5). |
+| `api.observationReaders` | | `CLEARANCE_API_OBSERVATION_READERS`: principal globs of machine pollers that read coverage, observations, observation health and exceptions, nothing else. |
 | `api.feedReaders` | | `CLEARANCE_API_FEED_READERS`: `[{principal, cluster}]`, who reads a cluster's grant feed (a grant-sync agent). |
 | `api.pool`, `api.definitionsSeconds` | 5, 30 | `CLEARANCE_API_POOL`, `CLEARANCE_API_DEFINITIONS_INTERVAL`. |
 | `api.coverageConcurrency`, `api.coverageWaitSeconds`, `api.coverageCacheSeconds` | 2, 3, 0 (off) | `CLEARANCE_API_COVERAGE_CONCURRENCY`, `CLEARANCE_API_COVERAGE_WAIT_SECONDS`, `CLEARANCE_API_COVERAGE_CACHE_SECONDS`: how many coverage reads compute at once (the rest get 503 with `Retry-After`), and how long an answer is reused (it carries `Age`). |
 | `api.resources`, `api.serviceAccount.*`, `api.topologySpreadConstraints` and the same pod settings as the core | | |
-| `api.sessionReaders` | | `CLEARANCE_API_SESSION_READERS`: principal globs of gateways that read the evidence of the tasks they opened, nothing else (GW-6); `*` is refused. |
+| `api.sessionReaders` | | `CLEARANCE_API_SESSION_READERS`: principal globs of gateways that read the evidence of the tasks they opened, nothing else; `*` is refused. |
 | `api.recordReaders` | | `CLEARANCE_API_RECORD_READERS` (beta): principal globs of service accounts that read every evidence record by `GET /v1/stream?types=records`, nothing else; `*` is refused ([record readers](https://docs.clearancehq.dev/clearance-api/record-reader.md)). |
 | `slack.enabled` | false | clearance-slack ([slack.md](https://docs.clearancehq.dev/slack.md)): a separate Deployment and image; adds its service account to `delegates`, `api.notifiers` and `api.observationReaders` and opens the core's and api's ingress to it. |
 | `slack.existingSecret`, `slack.publicURL`, `slack.slackClientId`, `slack.idpClientId` | | Required with it on: the Secret (keys `bot-token`, `app-token`, `signing-secret`, `client-secret`, `idp-client-secret`, `dsn`), the https URL of the link pages, Sign in with Slack's client id, the IdP client id. The issuer, claim and allowlist are `oidc.*`. |

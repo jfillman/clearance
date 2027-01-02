@@ -256,8 +256,8 @@ so a release that registers wrongly does so under that identity.
 1. **Canary one Application.** Run the new image as the canary sidecar and list one low-risk app (a dev environment's):
    its Application now names `clearance-canary`, every other Application still names `clearance`. **Hard-refresh the
    app once the canary sidecar is ready, every time**: when it moves to the canary name, and when the canary image
-   changes later. Argo CD's manifest cache key covers the source and its commit but not the sidecar image (see "Open for
-   the switch and enforcement"), so a render cached from an earlier canary image (an app moving back to
+   changes later. Argo CD's manifest cache key covers the source and its commit but not the sidecar image (see [Open for
+   the switch and enforcement](render-any-source.md#open-for-g-argo-10c-and-g-argo-10e)), so a render cached from an earlier canary image (an app moving back to
    `clearance-canary` at the same commit, or the same name with a new image) can hide a failing new image. Do not
    take a quiet canary as passed until the app has been hard-refreshed after the image changed.
 2. **Watch.** The Application's sync, the plugin's `generate` log in the `clearance-cmp-canary` container, and the

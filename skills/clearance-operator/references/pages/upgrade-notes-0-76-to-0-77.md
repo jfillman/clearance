@@ -12,7 +12,7 @@ Newer releases: [notes for 0.78.0](https://docs.clearancehq.dev/upgrade/notes-0-
 
 ## 0.76.0: the gate's remaining keys follow the migration step
 
-SEP-18 moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
+This release moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
 the Application annotations `/protect`, `/switched`; the wait Job's `/injected` label; the agent pod's `/gate-rule-checksum`;
 the grant-expiry webhook's name; observe-k8s's own `observe-k8s.<domain>/beat`, `/body-stripped`, `/body-dropped-oversize`)
 onto the same three steps as the grants ([product-domain.md](https://docs.clearancehq.dev/product-domain.md#the-migration-of-a-running-install)).
@@ -61,7 +61,7 @@ onto the same three steps as the grants ([product-domain.md](https://docs.cleara
 ## 0.76.0: upgrade the core and the agent before the wait image
 
 From 0.76.0 the PreSync wait exits 0 on a cleared change only once the agent has reported that an active grant lists it
-(CF-38, [the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
+([the PreSync wait](https://docs.clearancehq.dev/gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
 plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not affected (that core answers no `granted` field, so the wait
 does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
 (default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.

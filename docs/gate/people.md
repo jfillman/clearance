@@ -39,8 +39,8 @@ change and in the token (`changed: false`) so a grant covers the whole tree, and
 `clearance-gate` check lists every rendered object this way.
 
 Not yet: admission on the grant, the CMP that registers the whole rendered tree with unchanged objects
-marked, the PreSync wait
-, and the Terraform plan subject (which adds `subjects.plan_digest`).
+marked, the PreSync wait,
+and the Terraform plan subject (which adds `subjects.plan_digest`).
 
 ## Proposer kinds
 

@@ -20,7 +20,7 @@ Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, 
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
 (`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0]);
-the only cluster test is `tools/chart-install-test/adopt.sh`: the adoption form, and one ordinary switch without a sync. The later parts are not built (below).
+the only cluster test is `tools/chart-install-test/adopt.sh`: the adoption form, and one ordinary switch without a sync. [The later parts](annotation-safety.md#left-for-10d-to-10h-and-not-done-here) are not built.
 
 An Application opts in with the annotation `<domain>/protect: "true"` (`<domain>` is the install's product domain; exactly
 that value; `True`, `yes`, `1` and the empty string are not it). The agent reads it under the legacy prefix too, at every

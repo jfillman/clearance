@@ -74,7 +74,7 @@ class CheckPages(unittest.TestCase):
 
     def test_what_is_not_a_card_number_passes(self):
         for text in ("ECDSA P-256 over SHA-256, UTF-8", "rule R007 and DG-STATE", "## The feed {#the-feed-c-10}",
-                     "[the feed](gate/x.md#the-feed-c-10)", "CVE-2026-1", "levels L1 and L2, tier T0", "version 1-2"):
+                     "[the feed](gate/x.md#the-feed-c-10)", "CVE-2026-1", "levels L1 and L2, tier T0", "version 1-2", "count=N: record N-1"):
             self.assertEqual(check_pages.check_cards("docs/p.md", "p.md", GOOD + text + "\n"), [], text)
         self.assertEqual(check_pages.check_cards("docs/adr/0001.md", "adr/0001.md", "C-10 was decided"), [])
 

@@ -210,8 +210,8 @@ rendered tree when it is registered with one, and is tiered again for that.
 
 `clearance register` itself refuses an `--after` that holds no manifests (exit 2) rather than send the empty tree.
 
-The manifest-tree digest is the `tree/1` root function of the [generic change description](../change-description.md)
-: the definition above, unchanged, implemented once in `internal/describe` (`Tree1`) and called by
+The manifest-tree digest is the `tree/1` root function of the [generic change description](../change-description.md):
+the definition above, unchanged, implemented once in `internal/describe` (`Tree1`) and called by
 `render.TreeDigest`.
 
 ## The terraform-plan subject {#the-terraform-plan-subject-g-tf-1}
@@ -251,7 +251,7 @@ a request with a `definition` and a non-empty `objects` is refused (400), as one
   added because the tier table needs each resource's type and attributes, and the classifier names their addresses.
 - `summary` must be exactly what `resources` says (the counts, and `destroyedAddresses` = the addresses with
   `["delete"]`), or the request is refused; a verifier cannot show a destroy in one and hide it from the other. Since
-  the change description the core keeps the summary it derives from `resources`, never the caller's: the caller's is only compared
+  changes have one description whatever their kind, the core keeps the summary it derives from `resources`, never the caller's: the caller's is only compared
   with it (the stored `destroyedAddresses` are in resource order). See
   [the generic change description](../change-description.md).
 - `targeted` says the plan was made with `-target`.
