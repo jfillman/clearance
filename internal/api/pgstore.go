@@ -172,9 +172,9 @@ func (b *q) evidenceFilter(f EvidenceFilter) {
 		b.add("e.record->>'coverage' = ANY(" + b.arg(f.Coverage) + ")")
 	}
 	if f.Seq != nil {
-		b.add("e.seq >= " + b.arg(f.Seq.Floor))
+		b.add("e.seq >= " + b.seqBound(f.Seq.Floor))
 		if f.Until != "" && f.Seq.Ceiling != nil {
-			b.add("e.seq <= " + b.arg(*f.Seq.Ceiling))
+			b.add("e.seq <= " + b.seqBound(*f.Seq.Ceiling))
 		}
 	}
 	if f.Since != "" {
@@ -210,6 +210,13 @@ func (b *q) evidenceFilter(f EvidenceFilter) {
 		b.add("e.record ? 'outcome_of'")
 	}
 }
+
+// seqBound is a seq limit of a window's page, as a subselect: still a bound of the index scan, but a value the planner does
+// not see. PostgreSQL 18 puts a high cost on clearance_evidence_obs_page when it sees a wide range of seq (the index has ts
+// behind seq), and then took the primary key for some pages of a scope that holds most of the records: every record of every
+// kind in the range was read, for a page of a rare kind thousands of blocks for each of its rows. healthCeiling is a
+// subselect too.
+func (b *q) seqBound(seq int64) string { return "(SELECT " + b.arg(seq) + "::bigint)" }
 
 // pagedTools are the kinds of the clearance_evidence_obs_page partial index (store/pg MapIndexes spells its predicate
 // from this list's literals): the kinds a coverage statement pages through.
@@ -344,7 +351,11 @@ func walkSQL(f EvidenceFilter, v *Viewer, limit int, after, floor *int64, perTas
 	with := b.evidenceScope(v)
 	b.evidenceFilter(f)
 	if after != nil {
-		b.add("e.seq < " + b.arg(*after))
+		if f.Seq != nil {
+			b.add("e.seq < " + b.seqBound(*after))
+		} else {
+			b.add("e.seq < " + b.arg(*after))
+		}
 	}
 	if floor != nil {
 		b.add("e.seq >= " + b.arg(*floor))
