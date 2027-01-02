@@ -285,7 +285,7 @@ refused):
   something else is refused (400).
 
 The change keeps `policy_ref` and `admission` (clearance-api serves them on `GET /v1/clearances/{id}`; a change
-registered before this release has neither, and its records name `clearance.yaml@sha256:<digest>` or `baseline`). A
+registered before 0.31.0 has neither, and its records name `clearance.yaml@sha256:<digest>` or `baseline`). A
 re-registration of a holding change takes the new admission result, so the `deploy.clear` that follows records the
 verdict it cleared on.
 

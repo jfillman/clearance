@@ -165,7 +165,8 @@ and `optIn.enabled` also set; otherwise scrape the container port `metrics`, or 
 
 `result` is `verified`; `untrusted_key` (signed by a key that is not trusted, or that clearance-api does not serve); `refused` (any other failed
 check: expired, replayed, incomplete, another cluster's); or `unavailable` (the feed or the keys could not be read). Every result but
-`verified` leaves the grants as they are, and they run out. A rise of `untrusted_key` after the core's key was replaced means the new key
+`verified` leaves the grants as they are, and they run out. `verified` is about the feed only: grants can still not be written
+([when the protected namespaces cannot be listed](argo-agent.md#a-clearance-must-fit-the-namespace)). A rise of `untrusted_key` after the core's key was replaced means the new key
 is not in `trustedKeys` yet; at any other time, find out what answers at `apiURL`. With `ha.enabled` only the replica that holds the
 Lease reads the feed and counts the Applications, so take the sum of the counter and the maximum of the gauges over the pods.
 

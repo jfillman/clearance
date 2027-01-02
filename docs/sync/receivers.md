@@ -149,7 +149,8 @@ writes nothing and no record.
 
 ### How a batch is checked
 
-`POST /v1/sync/records` runs, under the writer and from the stream row it reads in the same transaction: the stream is registered
+`POST /v1/sync/records` and `/v1/sync/checkpoints` first refuse a caller that is a principal of no registered stream (`403`), before the
+body is read. Then `POST /v1/sync/records` runs, under the writer and from the stream row it reads in the same transaction: the stream is registered
 (`404 unknown-stream`) and the caller is one of its principals (`403`); the stream has not diverged (`409 diverged`); a `checkpoint`
 stream's batch carries a checkpoint (`400 checkpoint-required`) and a stream with no binding does not (`400 invalid-request`: its
 checkpoints go alone); `from` is not below the anchor (`409 before-anchor`). Each record is then read on its own

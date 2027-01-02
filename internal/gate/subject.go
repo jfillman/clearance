@@ -126,6 +126,21 @@ var resourceKeys = setOf("address", "type", "actions", "fields", "actionReason")
 // planActions are the action lists Terraform writes (plans.Action as JSON).
 var planActions = [][]string{{"no-op"}, {"create"}, {"read"}, {"update"}, {"delete"}, {"delete", "create"}, {"create", "delete"}}
 
+// samePlan says whether two descriptions of one saved plan say that it does the same: the same resource changes, in any
+// order, and made with -target or not. These are what its tier is read from. The digests beside the plan's own, the versions
+// and the order of a resource's fields are not compared.
+func samePlan(a, b *Subject) bool {
+	targeted := func(s *Subject) bool { return s.Targeted != nil && *s.Targeted }
+	byAddress := func(s *Subject) []Resource {
+		return slices.SortedFunc(slices.Values(s.Resources), func(x, y Resource) int { return strings.Compare(x.Address, y.Address) })
+	}
+	fields := func(r Resource) []string { return slices.Compact(slices.Sorted(slices.Values(r.Fields))) }
+	return targeted(a) == targeted(b) && slices.EqualFunc(byAddress(a), byAddress(b), func(x, y Resource) bool {
+		return x.Address == y.Address && x.Type == y.Type && x.ActionReason == y.ActionReason && slices.Equal(x.Actions, y.Actions) &&
+			slices.Equal(fields(x), fields(y))
+	})
+}
+
 // printable: 1 to max characters, none a control character.
 func printable(s string, max int) bool {
 	if s == "" || pycompat.Len(s) > max {

@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/jfillman/clearance/internal/evidence"
 )
@@ -80,14 +81,9 @@ func (c *ctx) figuresCheck() {
 		sumCov += e.Count
 		eq("coverage: records "+e.State, e.Count, byCov[e.State])
 	}
-	for _, s := range evidence.Coverage {
+	for s, n := range byCov {
 		if !listed[s] {
-			bad = append(bad, "coverage: the state "+s+" is not listed (a state left out reads as none)")
-		}
-	}
-	for s := range byCov {
-		if !listed[s] {
-			bad = append(bad, fmt.Sprintf("coverage: %d record(s) are %s and the packet does not list that state", byCov[s], s))
+			bad = append(bad, fmt.Sprintf("coverage: the state %s is not listed, and %d record(s) have it", s, n))
 		}
 	}
 	eq("coverage: the by-coverage counts add up to the total", sumCov, cv.Total)
@@ -98,9 +94,22 @@ func (c *ctx) figuresCheck() {
 		sumAss += e.Count
 		eq("coverage: records "+e.State, e.Count, byAss[e.State])
 	}
-	for _, s := range evidence.Assurance {
+	for s, n := range byAss {
 		if !listedA[s] {
-			bad = append(bad, "coverage: the assurance state "+s+" is not listed")
+			bad = append(bad, fmt.Sprintf("coverage: the assurance state %s is not listed, and %d record(s) have it", s, n))
+		}
+	}
+	// A packet lists the states its release knew, so one made before a state was added does not list it. A state left out
+	// reads as none, and that is so when no record has it: the report names it.
+	var none []string
+	for _, s := range evidence.Coverage {
+		if !listed[s] && byCov[s] == 0 {
+			none = append(none, s)
+		}
+	}
+	for _, s := range evidence.Assurance {
+		if !listedA[s] && byAss[s] == 0 {
+			none = append(none, s)
 		}
 	}
 	eq("coverage: the by-assurance counts add up to the total", sumAss, cv.Total)
@@ -143,6 +152,9 @@ func (c *ctx) figuresCheck() {
 		chk.Status, chk.Detail = Fail, fmt.Sprintf("%d figure(s) no longer recompute", len(bad))
 	} else {
 		chk.Status, chk.Detail = Pass, fmt.Sprintf("totals, coverage and assurance counts, their cross and the header and verification counts all recompute (%d records in the counts)", c.facts.selected)
+	}
+	if len(none) > 0 {
+		chk.Detail += "; the packet does not list " + strings.Join(none, ", ") + ", and no record has it"
 	}
 	c.rep.add(chk)
 }

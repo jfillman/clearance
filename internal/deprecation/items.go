@@ -46,7 +46,7 @@ var items = []Item{
 		Replacement:  "the per-Application name clearance-awaiting-approval-<suffix>, in use since v0.71.0",
 		DeprecatedIn: "v0.74.0",
 		DeprecatedOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
-		RemoveAfter:  time.Date(2027, 3, 16, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 3, 17, 0, 0, 0, 0, time.UTC),
 	},
 	{
 		// SEP-18 (D-1): read by the Argo CD agent and the grant-expiry webhook (one warning per process and the counter),
@@ -59,7 +59,35 @@ var items = []Item{
 		DeprecatedIn: "v0.76.0",
 		DeprecatedOn: time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC),
 		// The first minor release after v1.0.0 (D-1), and not before the policy's 90 days.
-		RemoveAfter: time.Date(2027, 3, 22, 0, 0, 0, 0, time.UTC),
+		RemoveAfter: time.Date(2027, 3, 24, 0, 0, 0, 0, time.UTC),
+	},
+	{
+		// Chart values, as D-backstage-values: the install notes list them; the binaries never see them. Removed with the
+		// chart's next major version, and not before RemoveAfter. Out of use since 0.60.0; the 90 days count from the release
+		// that announces it. That release had no day when this was written: RemoveAfter has a margin (90 days from
+		// 2027-01-05), and DeprecatedOn, which only the Deprecation header reads, is left unset.
+		ID:           "D-ledger-values",
+		What:         "the clearance chart's ledger.existingSecret and a string ledger.key",
+		Replacement:  "ledger.key.existingSecret and ledger.key.item (docs/core/ledger.md)",
+		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
+	},
+	{
+		// Out of use since 0.69.0; dated as D-ledger-values.
+		ID:           "D-argo-controller-subject",
+		What:         "the clearance-observe-k8s chart's rules.argoControllerSubject",
+		Replacement:  "argocd.applicationControllerServiceAccount",
+		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
+	},
+	{
+		// A field of the Go client, which is Stable. The client ignores it, so nothing logs or counts a use. Out of use
+		// since 0.64.0; dated as D-ledger-values.
+		ID:           "D-go-client-allow-unknown-fields",
+		What:         "the Go client's Options.AllowUnknownFields",
+		Replacement:  "nothing: unknown response fields are tolerated by default (Options.StrictResponses refuses them)",
+		DeprecatedIn: "v0.82.0",
+		RemoveAfter:  time.Date(2027, 4, 5, 0, 0, 0, 0, time.UTC),
 	},
 	chartValue("D-values-audience", "clearance", "audience", "auth.workload.audience"),
 	chartValue("D-values-signing", "clearance", "signing", "token.signingKey"),

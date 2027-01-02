@@ -547,7 +547,8 @@ func healthOf(v any) string {
 
 func (b *builder) changesSection() section {
 	byChange := map[string]*Change{}
-	cleared := map[string]bool{} // by change key: its subject is that of the clear that ended its wait
+	cleared := map[string]bool{}    // by change key: its subject is that of the clear that ended its wait
+	registered := map[string]bool{} // by change key: its request is a registration's
 	var order []*Change
 	apps := applies{b: b, clears: map[*Change]*clearance{}, last: map[string]*Change{}}
 	add := func(r Record) {
@@ -611,7 +612,11 @@ func (b *builder) changesSection() section {
 		c.State = stateAfter(c.State, r)
 		switch tool {
 		case "deploy.request":
-			c.Request = ptr(seqOf(r))
+			// The newest registration, which the decision rests on. A GitHub deployment that asks about the change does not
+			// replace it, and is named only when the window has no registration of the change.
+			if reg := evidence.Registers(r); reg || !registered[key] {
+				c.Request, registered[key] = ptr(seqOf(r)), reg
+			}
 		case "deploy.clear":
 			if !evidence.ClearEndedWait(r) {
 				break // an approval: its seq is in Seqs, and the change is as it was

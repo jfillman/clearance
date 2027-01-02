@@ -612,10 +612,7 @@ func (a *Agent) reconcileMerged(ctx context.Context, v *verified, want, have []G
 			envErrs = append(envErrs, fmt.Errorf("the environment of %s is unknown (%v): the grant of namespace %s stays as it is this pass", c.key(), c.envErr, c.app.DestNS))
 		}
 	}
-	labelled, err := a.kube.ProtectedNamespaces(ctx)
-	if err != nil {
-		return fmt.Errorf("listing the protected namespaces (the grants stay as they are): %w", err)
-	}
+	labelled := v.protected
 	done, err := a.unlabelStale(ctx, view, labelled)
 	if err != nil {
 		return fmt.Errorf("%w (the grants stay as they are)", err)
@@ -627,9 +624,10 @@ func (a *Agent) reconcileMerged(ctx context.Context, v *verified, want, have []G
 	for _, ns := range done {
 		delete(after, ns)
 	}
-	merged, problems := a.applyMerged(want, have, view, v.claims, after)
+	v.protected = after
+	merged, problems := a.applyMerged(want, have, view, v.fit, after, v.live)
 	errs := append([]error(nil), envErrs...)
-	if err := a.reconcileAll(ctx, v.claims, merged, have); err != nil {
+	if err := a.reconcileAll(ctx, v, merged, have); err != nil {
 		errs = append(errs, err)
 	}
 	if err := a.labelProtected(ctx, view, after); err != nil {

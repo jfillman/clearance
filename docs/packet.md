@@ -25,9 +25,9 @@ Status: **Built** (C-5; the offline verifier is C-4, built: [verify.md](verify.m
 
 - **One canonical JSON document** (`packet.json`, keys sorted, the same bytes for the same records) that is the
   packet; the CSV files and the PDF are projections of it and print its numbers and its sentences, nothing more.
-- **A coverage statement that cannot lose a state.** Total records, every coverage state (all six, at zero too), every
+- **A coverage statement that cannot lose a state.** Total records, every coverage state (at zero too), every
   assurance state, the degraded windows, and each observed scope's health. A state with no records is listed with a 0,
-  because a state left out reads as "none".
+  because a state left out reads as "none". The list is of the states the release that made the packet knows.
 - **No clean list on a blind window.** The sentence "No exceptions detected" is printed only beside a window in which
   every observed scope had a collector whose feed was healthy for the whole of it. A feed that stops makes a blind
   window; a scope with no collector prints **blind**; no scope at all is blind. Otherwise the empty list says why it is
@@ -274,7 +274,7 @@ and the seqs behind the failures. The evaluators (named in the mapping data) are
 **Changes.** One row per change from its `deploy.*` records: app, environment, cluster or Terraform workspace, the
 subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's variable-set hash), tier, the I-1
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
-`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs, the outcome (applied, matched and whether the core compared it, the
+`revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs (the request is the change's newest registration in the window: [more than one request](evidence/record.md#how-the-envelope-is-built); a GitHub deployment that asked is named only when the window has none), the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
 as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or

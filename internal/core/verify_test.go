@@ -38,7 +38,8 @@ func newSigner(t *testing.T) *token.KeySigner {
 	return sg
 }
 
-// lockedBuffer is a bytes.Buffer safe for a logger writing from one goroutine while the test reads from another.
+// lockedBuffer is a bytes.Buffer safe for a logger writing from one goroutine while the test reads from another. Every test that reads
+// the log of a core needs it, also after Close: a goroutine of the core can still write a line then.
 type lockedBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer

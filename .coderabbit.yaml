@@ -1,0 +1,6 @@
+# Settings not named here come from the CodeRabbit web settings.
+inheritance: true
+reviews:
+  path_filters:
+    # Written by the tests (-update), and compared by them on every run.
+    - "!cmd/clearance/testdata/verify-goldens/**"

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -73,6 +74,12 @@ type feedBody struct {
 type verified struct {
 	feed   *token.Feed
 	claims []*token.Claims
+	// Set by the grant pass (applyFeed): its one listing of the protected namespaces, what of the claims the grants are built
+	// from, and the clearances that fit no grant in some protected namespace (grantenv.go).
+	protected map[string]map[string]string
+	fit       []*token.Claims
+	not       []notFitting
+	live      liveIn
 }
 
 // verifyFeed does steps 1 to 4 of docs/gate.md (The signed grant feed): the feed's signature, cluster, freshness
@@ -265,16 +272,22 @@ func (a *Agent) reportGranted(ctx context.Context, v *verified) (unused bool, er
 	if err != nil {
 		return false, fmt.Errorf("listing the grants to report them granted: %w", err)
 	}
-	ids := grantedIDs(v.claims, grants, a.now())
-	asked, err := a.reportGrants(ctx, ids, map[string]bool{})
+	// A change that gets no grant in a protected namespace is not granted, whatever is listed there, and there is nothing to hurry for.
+	never := map[string]bool{}
+	for _, n := range v.not {
+		never[n.c.Subject] = true
+	}
+	ids := slices.DeleteFunc(grantedIDs(v.claims, grants, a.now()), func(id string) bool { return never[id] })
+	asked, err := a.reportGrants(ctx, ids, map[string]bool{}, never)
 	if err != nil || len(asked) == 0 {
 		return false, err
 	}
+	// All the clearances, also those that fit no grant: the core asks what runs, and the answer gives no grant.
 	inUse, err := a.usesOf(ctx, v.claims, asked)
 	if len(inUse) == 0 {
 		return false, err
 	}
-	if _, serr := a.reportGrants(ctx, ids, inUse); serr != nil {
+	if _, serr := a.reportGrants(ctx, ids, inUse, never); serr != nil {
 		return false, errors.Join(err, serr)
 	}
 	for id, used := range inUse {
@@ -285,8 +298,8 @@ func (a *Agent) reportGranted(ctx context.Context, v *verified) (unused bool, er
 }
 
 // reportGrants is one granted report, with what the agent says about the changes it was asked for. It returns the changes that the
-// core asks for.
-func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse map[string]bool) (asked []string, err error) {
+// core asks for. never are the changes that the agent does not grant: one that is pending does not shorten the wait for the next pass.
+func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse, never map[string]bool) (asked []string, err error) {
 	res, err := a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids, InUse: inUse})
 	if refusesInUse(err) {
 		res, err = a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids})
@@ -299,7 +312,7 @@ func (a *Agent) reportGrants(ctx context.Context, ids []string, inUse map[string
 		return nil, fmt.Errorf("reporting the granted changes: %w", err)
 	}
 	a.grantWarn.Store(false)
-	a.hurry.Store(len(res.Pending) > 0 || res.Holding > 0)
+	a.hurry.Store(res.Holding > 0 || slices.ContainsFunc(res.Pending, func(id string) bool { return !never[id] }))
 	return res.Asked, nil
 }
 
@@ -333,23 +346,43 @@ func (a *Agent) applyFeed(ctx context.Context) (unused bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("listing the grants: %w", err)
 	}
+	v.protected, err = a.kube.ProtectedNamespaces(ctx)
+	if err != nil && ctx.Err() != nil {
+		return false, err // the agent stops
+	}
+	a.noteUnlisted(err)
+	if err != nil {
+		// Said once, by noteUnlisted, and so not returned: the loop logs an error on every pass.
+		rerr := a.withdrawGone(ctx, v.claims, have)
+		unused, err = a.reportGranted(ctx, v)
+		return unused, errors.Join(rerr, err)
+	}
+	a.noteUnlabelled(v.protected)
+	core := a.coreProtects(ctx, v.claims, v.protected)
+	if ctx.Err() != nil {
+		return false, ctx.Err() // the agent stops
+	}
+	v.fit, v.not = fitting(v.claims, v.protected, core, have)
+	look := a.newLook(ctx, have, v.protected)
+	v.live = look.order
+	want := desiredGrants(v.fit, a.now(), v.live)
 	var rerr error
 	switch {
 	case a.cfg.OptIn.Enabled && a.optInSchemaOK(ctx, suspectPruned(have)):
-		rerr = a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileMerged(ctx, v, want, have)
 	case a.cfg.OptIn.Enabled:
-		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileFrozen(ctx, v, want, have)
 	default:
-		rerr = a.reconcileAll(ctx, v.claims, desiredGrants(v.claims, a.now()), have)
+		rerr = a.reconcileAll(ctx, v, want, have)
 	}
 	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
 	unused, err = a.reportGranted(ctx, v)
-	return unused, errors.Join(rerr, err)
+	return unused, errors.Join(rerr, errors.Join(look.errs...), err, a.reportNotFitting(ctx, v.not))
 }
 
 // desiredGrants is one grant per cleared change and protected namespace it names, listing the change's objects in
 // that namespace; the newest cleared grant of a namespace is the active one (the admission policy reads exactly one).
-func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
+func desiredGrants(claims []*token.Claims, now time.Time, live liveIn) []Grant {
 	type cand struct {
 		g       Grant
 		decided string
@@ -398,7 +431,7 @@ func desiredGrants(claims []*token.Claims, now time.Time) []Grant {
 					others = append(others, carryCand{o.g, o.decided, o.iat})
 				}
 			}
-			c.g.Spec.Carried = carriedTrees(c.g, others, now)
+			c.g.Spec.Carried = carriedTrees(c.g, others, now, live)
 		}
 		out = append(out, c.g)
 	}
@@ -421,6 +454,80 @@ func newGrant(c *token.Claims, ns string) Grant {
 	return g
 }
 
+// liveIn is the order in which the active grant of a namespace carries trees when it cannot carry all: a lower number goes first.
+type liveIn func(ns string) func(CarriedTree) int
+
+// look gives that order. It reads the cluster once in a grant pass, and only when something asks.
+type look struct {
+	a    *Agent
+	ctx  context.Context
+	have []Grant // the grants in the cluster before the pass
+	seen map[string]func(CarriedTree) int
+	errs []error
+
+	protected map[string]map[string]string // the pass's one listing (applyFeed)
+}
+
+func (a *Agent) newLook(ctx context.Context, have []Grant, protected map[string]map[string]string) *look {
+	return &look{a: a, ctx: ctx, have: have, protected: protected, seen: map[string]func(CarriedTree) int{}}
+}
+
+// order is a liveIn: the trees that live objects carry, then all others alike.
+//
+// Without all of the live objects, not all of what runs is known. The trees that were seen still come first, because they do run. Then come
+// those that the active grant lists now, in its own order, which an earlier pass made with the running versions first, and then the others. The pass reports the error and writes the grants all the same,
+// so that no clearance and no revocation waits for it.
+//
+// A namespace that is not protected is not read: no policy asks for its grant, and the agent may have no right to list objects there.
+//
+// Only trees of clearances that fit the namespace come here (fitting). A version that runs on one that does not fit takes no place, and a
+// namespace that is over the limit only with such clearances is not read.
+func (l *look) order(ns string) func(CarriedTree) int {
+	if f, ok := l.seen[ns]; ok {
+		return f
+	}
+	var found live
+	var err error
+	if _, protected := l.protected[ns]; protected {
+		if found, err = l.a.liveTrees(l.ctx, ns); err != nil {
+			l.errs = append(l.errs, fmt.Errorf("looking for the versions that run, which the active grant carries first: %w", err))
+		}
+	}
+	f := func(t CarriedTree) int {
+		switch {
+		case found.trees[trimSHA(t.Tree)]:
+			return 0
+		case err != nil:
+			return 1 + heldOrder(l.have, ns, t)
+		}
+		return 1
+	}
+	l.seen[ns] = f
+	return f
+}
+
+// heldOrder is t's place in the active grant of ns in have: first when the grant's own objects are t's, then as it is carried, and last
+// when the grant does not list it. A merged grant's own objects are several changes', so the objects decide and not the grant's name.
+func heldOrder(have []Grant, ns string, t CarriedTree) int {
+	last := MaxCarried + 1
+	for _, g := range have {
+		if g.Namespace != ns || !g.Active() {
+			continue
+		}
+		own := true
+		for k, o := range t.Objects {
+			own = own && g.Spec.Objects[k].Rendered == o.Rendered
+		}
+		if own {
+			return 0
+		}
+		if i := slices.IndexFunc(g.Spec.Carried, func(c CarriedTree) bool { return c.Change == t.Change }); i >= 0 {
+			last = min(last, 1+i)
+		}
+	}
+	return last
+}
+
 type carryCand struct {
 	g       Grant
 	decided string
@@ -434,7 +541,12 @@ type carryCand struct {
 // for it, so the tree that is still running (or was cleared and has not merged) is not refused while a newer change
 // is the active one. This is no "any cleared tree": an entry exists only while its change's token is in the signed
 // feed (revoked, superseded, exception and expired changes are not), and the agent drops it at its own expiresAt.
-func carriedTrees(active Grant, others []carryCand, now time.Time) []CarriedTree {
+//
+// When there are more than MaxCarried, those that the namespace runs come first (live, look.order): the running version is often the oldest, and
+// without its entry the policy refuses every correction of it. The namespace can have several Applications, each with a version that
+// runs and newer changes, so no limit per application keeps the sum under MaxCarried. A live tree gains no entry by being live: only
+// the order depends on it.
+func carriedTrees(active Grant, others []carryCand, now time.Time, live liveIn) []CarriedTree {
 	sort.Slice(others, func(i, j int) bool {
 		a, b := others[i], others[j]
 		if a.decided != b.decided {
@@ -460,9 +572,14 @@ func carriedTrees(active Grant, others []carryCand, now time.Time) []CarriedTree
 			continue
 		}
 		out = append(out, CarriedTree{Change: o.g.Name, Tree: o.g.Spec.Subject.Tree, ExpiresAt: o.g.Spec.ExpiresAt, Objects: extra})
-		if len(out) == MaxCarried {
-			break
+	}
+	if len(out) > MaxCarried {
+		order, at := live(active.Namespace), make(map[string]int, len(out))
+		for _, t := range out {
+			at[t.Change] = order(t)
 		}
+		sort.SliceStable(out, func(i, j int) bool { return at[out[i].Change] < at[out[j].Change] })
+		out = out[:MaxCarried]
 	}
 	return out
 }

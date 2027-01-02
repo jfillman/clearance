@@ -490,6 +490,25 @@ func TestRevokeCommands(t *testing.T) {
 	}
 }
 
+// A revoked signing key leaves statements that no longer verify: the output says which, and what to send for each.
+func TestKeyRevokeSaysWhatToDoWithItsStatements(t *testing.T) {
+	_, coreURL := serveCore(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){
+		"POST /v1/keys/kid2/revoke": answer(200, map[string]any{"key_id": "kid2", "state": "revoked", "created": true, "revoked_at": "2026-11-14T10:00:00Z", "seq": 11,
+			"statements": []any{"st-one", "st-two"}})})
+	h := newHarness(t, "https://api.invalid")
+	h.setenv("CLEARANCE_URL", coreURL)
+	h.env.IsTTY = true
+	code, out, errs := h.run((*Env).KeyRevoke, "kid2", "--reason", "exposed", "--yes")
+	if code != 0 {
+		t.Fatalf("%d %q %q", code, out, errs)
+	}
+	for _, want := range []string{"2 verification statement(s)", "POST /v1/statements/{id}/revoke", `"reissue": "{id}"`, "  st-one\n  st-two\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestKeysRotateLedgerArm(t *testing.T) {
 	core, coreURL := serveCore(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){
 		"POST /v1/ledger/keys/rotate": answer(200, map[string]any{"key_id": "k0000000000000002", "previous_key_id": "k0000000000000001",

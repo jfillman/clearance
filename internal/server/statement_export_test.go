@@ -347,3 +347,23 @@ func SetReceiptPageSizeForTest(n int) func() {
 	old := receiptPageSize.Swap(int64(n))
 	return func() { receiptPageSize.Store(old) }
 }
+
+// SetChainCompareWaitForTest sets how long an issue waits for the comparison of its packet with the chain; the returned func restores it.
+func SetChainCompareWaitForTest(d time.Duration) (restore func()) {
+	prev := chainCompareWait
+	chainCompareWait = d
+	return func() { chainCompareWait = prev }
+}
+
+// HoldChainComparesForTest keeps every comparison of a packet with the chain from starting until release.
+func (s *Server) HoldChainComparesForTest() (release func()) {
+	_ = s.compares.one.Lock(context.Background())
+	return s.compares.one.Unlock
+}
+
+// ChainComparesForTest is the number of packets the core holds a comparison of, or its answer.
+func (s *Server) ChainComparesForTest() int {
+	s.compares.mu.Lock()
+	defer s.compares.mu.Unlock()
+	return len(s.compares.byID)
+}

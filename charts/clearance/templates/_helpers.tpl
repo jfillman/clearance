@@ -929,7 +929,8 @@ has a mount of its own, beside clearance-ca, which is the CA of the core and the
 
 {{/*
 The ledger's log key settings as YAML (read with fromYaml). ledger.key is a map (source, existingSecret, item, store,
-origin); a plain string is the old form and still accepted until the next MAJOR chart version: it is the item (file name)
+origin); a plain string is the old form, still accepted until the next major version of the chart,
+and at least until the date in docs/deprecations.md: it is the item (file name)
 in the Secret that ledger.existingSecret names. ledger.existingSecret is the old name of ledger.key.existingSecret.
 */}}
 {{- define "clearance.ledgerKey" -}}

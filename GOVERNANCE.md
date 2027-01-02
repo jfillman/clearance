@@ -24,7 +24,8 @@ because GitHub does not let an author approve their own pull request.
 
 ## Releases
 
-Releases are tagged by the maintainer from `main` after CI is green. Images and charts are signed, and each release
+Releases are tagged by the maintainer from `main` after CI is green. A patch release of an older minor version can come from a
+protected `release/X.Y` branch ([how](docs/releasing.md)); its fixes land on `main` first. Images and charts are signed, and each release
 has an SBOM and a changelog entry. See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 ## Becoming a maintainer

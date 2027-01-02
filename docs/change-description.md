@@ -280,7 +280,8 @@ invariants are the core's, after it.
   It is stateless and writes no record. It does not include a repository's `clearance.yaml`, the changed paths, the
   proposer or the checks, which only a registration has. Callers: a person, or a delegate naming one. The core serves
   it (clearance-api's reads take no body), from its own baseline policy, so a hosted recorder, which decides nothing,
-  answers `501 not-in-this-mode`.
+  answers `501 not-in-this-mode`. It explains one description over 64 KiB at a time. Another one waits for it, and is a `503`
+  with `Retry-After` after 5 seconds.
 
 **Two routes called explain.** `POST /v1/clearance-policy/explain` explains a change's tier: a change description in,
 the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy

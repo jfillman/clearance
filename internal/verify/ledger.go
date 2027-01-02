@@ -251,7 +251,7 @@ func (c *ctx) ledgerCheck() {
 		c.cpTrust = trustNone
 	} else {
 		var group tessera.WitnessGroup
-		verifiers := append([]note.Verifier(nil), vs...)
+		var witnesses []note.Verifier
 		havePolicy := len(bytes.TrimSpace(polRaw)) > 0
 		if havePolicy {
 			group, err = tessera.NewWitnessGroupFromPolicy(polRaw)
@@ -260,14 +260,32 @@ func (c *ctx) ledgerCheck() {
 				return
 			}
 			for _, v := range group.Endpoints() {
-				verifiers = append(verifiers, v)
+				witnesses = append(witnesses, v)
 			}
 		}
-		// Whatever the signatures say, the checkpoint's stated size lets the figures be recounted without noise.
-		if st, serr := statedCheckpoint(raw); serr == nil {
-			c.cp = &st
+		// What the note states is read first, without trust: its size lets the figures be recounted without noise whatever the
+		// signatures say, and its origin says which of the log keys can have signed it.
+		st, err := statedCheckpoint(raw)
+		if err != nil {
+			sig.Status, sig.Detail = Fail, err.Error()
+			c.rep.add(sig)
+			return
 		}
-		n, err := note.Open(raw, note.VerifierList(verifiers...))
+		c.cp = &st
+		// The log keys and the witness keys are never in one list: a name in a note is only a label, and a signature counts
+		// for what its key is, the log's or a witness's.
+		var own []note.Verifier
+		for _, v := range vs {
+			if v.Name() == st.origin {
+				own = append(own, v)
+			}
+		}
+		n, err := openNote(raw, own)
+		if unsigned := (*note.UnverifiedNoteError)(nil); errors.As(err, &unsigned) {
+			sig.Status, sig.Detail = Fail, fmt.Sprintf("the checkpoint does not verify: it is of log %q and no signature by a log key you gave verifies (after a key rotation, list the retired keys after the one in use)", st.origin)
+			c.rep.add(sig)
+			return
+		}
 		if err != nil {
 			sig.Status, sig.Detail = Fail, "the checkpoint does not verify under the log keys: "+err.Error()+
 				". It was altered, or signed by a key that is not one of the log's (a key list that lacks a retired key fails here too)."
@@ -280,27 +298,13 @@ func (c *ctx) ledgerCheck() {
 			c.rep.add(sig)
 			return
 		}
-		logSigned := false
-		for _, v := range vs {
-			if v.Name() == parsed.Origin {
-				for _, s := range n.Sigs {
-					if s.Name == parsed.Origin {
-						logSigned = true
-					}
-				}
-			}
-		}
-		if !logSigned {
-			sig.Status, sig.Detail = Fail, fmt.Sprintf("the checkpoint is of log %q and no signature by a log key you gave verifies (after a key rotation, list the retired keys after the one in use)", parsed.Origin)
+		if parsed.Origin != st.origin { // the same text, read twice
+			sig.Status, sig.Detail = Fail, "the signed text names another log than the note"
 			c.rep.add(sig)
 			return
 		}
 		cp = checkpoint{raw: raw, origin: parsed.Origin, size: int64(parsed.Size), root: parsed.Hash}
-		for _, s := range n.Sigs {
-			if s.Name != parsed.Origin {
-				cp.cosigned = append(cp.cosigned, s.Name)
-			}
-		}
+		cp.cosigned = signedBy(raw, witnesses)
 		sig.Status = statusFor(kt)
 		sig.Detail = fmt.Sprintf("log %q, %d records, root %s", cp.origin, cp.size, hex.EncodeToString(cp.root))
 		c.cpTrust = kt
@@ -326,6 +330,49 @@ func (c *ctx) ledgerCheck() {
 	c.rep.add(wit)
 	c.crossCheckLedger(cp)
 	c.proofsCheck(cp)
+}
+
+// signedBy are the names of the verifiers whose own key made one of the note's signatures, each once, in the note's order.
+// None when no signature verifies, or when one that a verifier here should have made does not.
+func signedBy(raw []byte, vs []note.Verifier) []string {
+	if len(vs) == 0 {
+		return nil
+	}
+	n, err := openNote(raw, vs)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, s := range n.Sigs {
+		if !slices.Contains(out, s.Name) {
+			out = append(out, s.Name)
+		}
+	}
+	return out
+}
+
+// openNote is note.Open with these verifiers, where one may be given more than once: a log key listed twice, a witness at two
+// URLs of the policy. note.VerifierList refuses such a pair as ambiguous. A verifier does not tell its key, only its name and a
+// short hash of it, which another key can share. So each is tried alone first: a signature that one of two such keys did not make
+// is an error there, and what is left under one name and hash made the same signature, or none.
+func openNote(raw []byte, vs []note.Verifier) (*note.Note, error) {
+	type id struct {
+		name string
+		hash uint32
+	}
+	seen := map[id]bool{}
+	var once []note.Verifier
+	for _, v := range vs {
+		_, err := note.Open(raw, note.VerifierList(v))
+		if unsigned := (*note.UnverifiedNoteError)(nil); err != nil && !errors.As(err, &unsigned) {
+			return nil, err
+		}
+		if k := (id{v.Name(), v.KeyHash()}); !seen[k] {
+			seen[k] = true
+			once = append(once, v)
+		}
+	}
+	return note.Open(raw, note.VerifierList(once...))
 }
 
 // streamTailCheck: a mirrored stream's records are another install's, and only that install's signature says they are.
@@ -377,6 +424,9 @@ func (c *ctx) crossCheckLedger(cp checkpoint) {
 	}
 	if l.Size != cp.size {
 		bad = append(bad, fmt.Sprintf("packet.json says the checkpoint covers %d records, the checkpoint says %d", l.Size, cp.size))
+	}
+	if n := p.Header.Chain.Count; cp.size > n {
+		bad = append(bad, fmt.Sprintf("packet.json says the chain had %d records, the checkpoint covers %d", n, cp.size))
 	}
 	if l.Root != hex.EncodeToString(cp.root) {
 		bad = append(bad, "packet.json states a different checkpoint root than the checkpoint file")

@@ -69,6 +69,8 @@ var (
 	_ store.SyncReader = (*Reader)(nil)
 	_ store.SyncReader = (*tx)(nil)
 	_ store.SyncWriter = (*tx)(nil)
+
+	_ store.SyncPrincipals = (*Reader)(nil)
 )
 
 // syncStreamCols takes readers out of the row as JSON, not by its column name: clearance-api and `clearance verify
@@ -253,6 +255,29 @@ func syncAttestations(ctx context.Context, q querier, opt Options, id string, af
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// SyncPrincipals is store.SyncPrincipals.
+func (r *Reader) SyncPrincipals(ctx context.Context) ([]string, error) {
+	ctx, cancel := deadline(ctx, r.opt)
+	defer cancel()
+	rows, err := r.pool.Query(ctx, `SELECT principals FROM clearance_sync_streams`)
+	if err != nil {
+		return nil, fmt.Errorf("pg: sync principals: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p []string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("pg: sync principals: %w", err)
+		}
+		out = append(out, p...)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("pg: sync principals: %w", err)
+	}
+	return out, nil
 }
 
 func (r *Reader) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {

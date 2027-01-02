@@ -117,6 +117,9 @@ type clearedFeed struct{ body, jwks []byte }
 
 func (f clearedFeed) Keys(context.Context) ([]byte, error)         { return f.jwks, nil }
 func (f clearedFeed) Feed(context.Context, string) ([]byte, error) { return f.body, nil }
+func (f clearedFeed) Clearance(context.Context, string) ([]byte, error) {
+	return nil, errors.New("not used") // the agent asks about tier 0 only
+}
 
 func newClearedFeed(id, app, env, cluster, commit string, objs []map[string]any) (agent.Feeds, error) {
 	ctx, now := context.Background(), time.Now()

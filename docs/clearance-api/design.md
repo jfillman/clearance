@@ -197,7 +197,7 @@ FROM image for code agents, never run as is. clearance-api lists it at `GET /v1/
 with `custom_images` (v0.25.0): the globs an image built for an agent's own repo must match (empty = catalog runtimes only).
 
 The release is a deployment-gate change: `POST /v1/clearances` with `definition: {name, path, old, new}` (the pin PR's
-check). Its tier comes from `classify`; a new document with problems is denied (`DG-DEFINITION`); tiers 0 and 1 clear
+check). One pull request releases one agent to an environment: a second agent from the same commit is refused (`DG-CHANGE-MISMATCH`). Its tier comes from `classify`; a new document with problems is denied (`DG-DEFINITION`); tiers 0 and 1 clear
 by policy, 2 and 3 wait for the owner group (and an outside group), on the same Clearances page and records.
 
 ## Who sees what

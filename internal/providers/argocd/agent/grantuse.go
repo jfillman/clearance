@@ -41,9 +41,9 @@ type live struct {
 
 // usesOf is, for each of the asked changes, whether a live object carries its tree. A change is left out when that cannot be
 // said: it is not in the verified feed, no stamp was found and a kind could not be listed in one of its namespaces (the error says
-// which), or a sync wrote, or can have written, objects of the change that the agent does not look at (unseen). A wrong false could take the grant from a
-// version that runs. A Namespace that the change renders counts like its other objects: the grant lists it too (nsgrant.go), and it
-// can be all that the change has, or all that its sync has written so far.
+// which), or a sync wrote, or can write, objects of the change and nothing that was looked at says whose sync it is (unseen). A wrong
+// false could take the grant from a version that runs. A Namespace that the change renders counts like its other objects: the grant
+// lists it too (nsgrant.go), and it can be all that the change has, or all that its sync has written so far.
 func (a *Agent) usesOf(ctx context.Context, claims []*token.Claims, asked []string) (map[string]bool, error) {
 	type seen struct {
 		live
@@ -96,13 +96,14 @@ func (a *Agent) usesOf(ctx context.Context, claims []*token.Claims, asked []stri
 // all of those are of kinds that the agent does not look at (a Secret, a ClusterRole, a custom resource). When it also wrote one that
 // was looked at, that one would carry c's tree, so the sync was another version's.
 //
-// Argo CD saves what a step of a sync wrote after the step, so a sync of c's Application that still runs can have written more than
-// it says. Until it names an object that was looked at, it can be c's too, when c has objects that the agent does not look at.
+// A sync of c's Application that still runs can be c's too until it names an object that was looked at, whatever kinds c has: it can be
+// between its wait Job and its first write, and Argo CD saves what a step of a sync wrote after the step. A false is final, and would
+// take the grant while the version is applied. The sync can also be a later version's that waits in its own wait Job. Then there is no
+// answer either, and the core ends the question after its wait (gate.UseWait) or at the change's horizon.
 func (a *Agent) unseen(apps []Application, c *token.Claims, looked map[objectKey]bool) bool {
-	mine, hidden := map[objectKey]bool{}, false
+	mine := map[objectKey]bool{}
 	for _, o := range c.Objects {
 		mine[objectKeyOf(o.APIVersion, o.Kind, o.Namespace, o.Name)] = true
-		hidden = hidden || !a.looksAt(o)
 	}
 	for _, app := range apps {
 		if app.Op == nil {
@@ -117,7 +118,7 @@ func (a *Agent) unseen(apps []Application, c *token.Claims, looked map[objectKey
 			}
 			wrote, seen = true, seen || looked[k] || looked[anywhere]
 		}
-		if !seen && (wrote || hidden && !Terminal(app.Op.Phase) && a.canApply(app, c)) {
+		if !seen && (wrote || !Terminal(app.Op.Phase) && a.canApply(app, c)) {
 			return true
 		}
 	}
@@ -129,24 +130,6 @@ func (a *Agent) unseen(apps []Application, c *token.Claims, looked map[objectKey
 func (a *Agent) canApply(app Application, c *token.Claims) bool {
 	return a.attributedApp(app) == c.Target.App ||
 		app.DestNS != "" && slices.ContainsFunc(c.Objects, func(o token.Object) bool { return o.Namespace == app.DestNS || namespaceOf(o) == app.DestNS })
-}
-
-// looksAt is whether usesOf finds o when it is live: a Namespace, or an object in a namespace of a kind that is listed. A kind whose
-// plural is not the regular one counts as not looked at.
-func (a *Agent) looksAt(o token.Object) bool {
-	if namespaceOf(o) != "" {
-		return true
-	}
-	k, plural := objectKeyOf(o.APIVersion, o.Kind, "", ""), strings.ToLower(o.Kind)
-	switch {
-	case strings.HasSuffix(plural, "y"):
-		plural = strings.TrimSuffix(plural, "y") + "ies"
-	case strings.HasSuffix(plural, "s"):
-		plural += "es"
-	default:
-		plural += "s"
-	}
-	return o.Namespace != "" && slices.ContainsFunc(a.cfg.Resources, func(r Resource) bool { return r.Group == k.group && r.Plural == plural })
 }
 
 // namespaceTree is the live Namespace ns and the tree it was rendered in; nothing when it is not there, no tree when it has no stamp.

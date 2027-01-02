@@ -85,7 +85,7 @@ webhook:
   # forwarder's client certificate, observations say sourceVerified false (a relayed feed), and audit ids are de-duplicated
   # (delivery is at least once). The heartbeat, canary and blind-window checks work the same way through the forwarder.
   format: eventlist
-  # forwarder only: how many recent audit ids are remembered for de-duplication.
+  # forwarder only: how many recent event ids are remembered for de-duplication.
   dedupWindow: 100000
   # The names (common name or DNS SAN) the API server's client certificate may carry. Required: anything else that
   # chains to the client CA is refused.
@@ -169,7 +169,7 @@ rules:
   name: observe-default
   version: "2026.12.1"
   override: ""
-  # DEPRECATED (0.69.0), read until the next major chart version: the subject as system:serviceaccount:<namespace>:<name>. When set it wins over
+  # DEPRECATED (0.69.0, D-argo-controller-subject), read until the next major version of the chart, and at least until the date in docs/deprecations.md: the subject as system:serviceaccount:<namespace>:<name>. When set it wins over
   # argocd.applicationControllerServiceAccount and NOTES.txt warns. Use that value instead.
   argoControllerSubject: ""
   # Federated agent identities (a subject with one of these prefixes, and a task_id in the user's extra).

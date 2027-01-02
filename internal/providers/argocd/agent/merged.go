@@ -24,7 +24,7 @@ import (
 // environment, read from the signed feed the agent has verified) that are in the Application's own destination
 // namespace. An object of the clearance in another namespace is not granted by this Application, so an Application cannot
 // get an object into a namespace except through its own destination. Its older live clearances are carried (as
-// the per-change grants carry them: only objects whose hash differs, newest first, at most MaxCarried). A clearance
+// the per-change grants carry them: only objects whose hash differs, newest first, at most MaxCarried, and past that the trees that run first). A clearance
 // that belongs to an Application that is not protected, is not switched, or is not in the feed contributes nothing.
 //
 // THE RULE: a merged grant never contains an object, or a carried tree, that is not in the verified feed now. Everything
@@ -186,7 +186,7 @@ func (a *Agent) liveHeld(held Grant, ns string, claims []*token.Claims, classes 
 // mergeNamespace builds the merged grant of one namespace from the clearances of the Applications that target it.
 // held is the grant already in the cluster (nil: none): it names the incumbents, and is what a conflict-free merge
 // cannot be built from (an overflow, nothing to merge) is kept as, intersected with the feed.
-func (a *Agent) mergeNamespace(ns string, apps []appClass, claims []*token.Claims, held *Grant) mergeOutcome {
+func (a *Agent) mergeNamespace(ns string, apps []appClass, claims []*token.Claims, held *Grant, live liveIn) mergeOutcome {
 	now := a.now()
 	keep := func(p ...mergeProblem) mergeOutcome {
 		if held == nil {
@@ -330,7 +330,7 @@ func (a *Agent) mergeNamespace(ns string, apps []appClass, claims []*token.Claim
 			others = append(others, carryCand{og, o.Clearance.DecidedAt, o.IssuedAt})
 		}
 	}
-	g.Spec.Carried = carriedTrees(g, others, now)
+	g.Spec.Carried = carriedTrees(g, others, now, live)
 
 	if len(g.Spec.Objects) > maxGrantObjects {
 		return keep(append(problems, mergeProblem{kind: "size", keys: []string{ns},
@@ -365,7 +365,7 @@ func contains(l []string, s string) bool {
 //   - no merged grant, written or held: the namespace keeps the per-change grants it had.
 //
 // It also returns the problems, so they are reported.
-func (a *Agent) applyMerged(want []Grant, have []Grant, v *optView, claims []*token.Claims, labelled map[string]map[string]string) (out []Grant, problems map[string][]mergeProblem) {
+func (a *Agent) applyMerged(want []Grant, have []Grant, v *optView, claims []*token.Claims, labelled map[string]map[string]string, live liveIn) (out []Grant, problems map[string][]mergeProblem) {
 	problems = map[string][]mergeProblem{}
 	held := map[string]Grant{}
 	for _, g := range have {
@@ -388,7 +388,7 @@ func (a *Agent) applyMerged(want []Grant, have []Grant, v *optView, claims []*to
 		if x, ok := held[ns]; ok {
 			h = &x
 		}
-		res := a.mergeNamespace(ns, apps, claims, h)
+		res := a.mergeNamespace(ns, apps, claims, h, live)
 		if len(res.problems) > 0 {
 			problems[ns] = res.problems
 		}
@@ -567,7 +567,7 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 		}
 	}
 	if len(heldNS) == 0 {
-		return a.reconcileAll(ctx, v.claims, want, have)
+		return a.reconcileAll(ctx, v, want, have)
 	}
 	view, verr := a.optInView(ctx) // read only
 	unknown := map[string]bool{}
@@ -589,9 +589,9 @@ func (a *Agent) reconcileFrozen(ctx context.Context, v *verified, want, have []G
 			continue
 		}
 		if h.Name == MergedGrantName && verr == nil && !unknown[h.Namespace] {
-			h = a.liveHeld(h, h.Namespace, v.claims, view.classes)
+			h = a.liveHeld(h, h.Namespace, v.fit, view.classes)
 		}
 		out = append(out, h)
 	}
-	return a.reconcileAll(ctx, v.claims, out, have)
+	return a.reconcileAll(ctx, v, out, have)
 }

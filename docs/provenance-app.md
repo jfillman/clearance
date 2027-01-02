@@ -52,8 +52,11 @@ write permission on contents is what makes "Clearance confirmed this" mean somet
 ## How a PR is checked
 
 1. GitHub sends `pull_request` to Clearance's webhook endpoint. Clearance verifies the `X-Hub-Signature-256` HMAC
-   against the App's webhook secret before reading anything else, and answers within GitHub's 10-second limit by
-   queueing the work.
+   against the App's webhook secret before it uses anything in the message, and answers within GitHub's 10-second limit by
+   queueing the work. A request without a well-formed signature header is a `401`, and its body is not read. The bodies being read at
+   once have a limit, and over it the answer is `503` at once. GitHub does not send a failed delivery again by itself: use **Redeliver**
+   in the App's settings. An empty secret file is an error like an unreadable one: each delivery is a `500`, and the core logs
+   `no webhook secret` at its start.
 2. A worker mints an **installation token scoped to that one repository**, read-only on contents and pull requests,
    write on checks. It reads the head commit, the changed paths including each rename's previous name (the files
    API, 100 per page, at most 3,000 as GitHub allows), the author, and the head commit's `<prefix>*` trailers (the configured trailer prefix). This is
@@ -205,7 +208,7 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
     | One that is denied, expired, superseded, degraded or an exception, or whose clearance has ended while another version runs | **rejected**, at once |
     | Otherwise, one that holds | the deployment **waits**, with a status report on the run naming who must clear what |
     | Otherwise: all are cleared | **approved** |
-    | None, or only superseded ones | **rejected** (`DG-UNREGISTERED`): a protected environment never deploys an unregistered commit. For a commit that a newer one replaced, the comment says so: push a new commit, because registering the old one again does not change it, also when its tree was cleared under another commit since |
+    | None, or only superseded ones | **rejected** (`DG-UNREGISTERED`): an unregistered commit is rejected. A registration counts whichever app it is for, so list as `verifiers` only pipelines that you trust for every repository. For a commit that a newer one replaced, the comment says so: push a new commit, because registering the old one again does not change it, also when its tree was cleared under another commit since |
 
   An ended change no longer counts once its application, cluster and kind (for a Terraform plan also its workspace) have a newer
   change that holds or is cleared. An older one that holds does count. A waiting deployment is answered the moment its last change is

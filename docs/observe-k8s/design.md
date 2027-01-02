@@ -18,7 +18,7 @@ length, a CRC-32C and the append time; a torn tail from a crash is cut off on op
 it, so it sends it again); segments roll at 16 MiB and are deleted once handled. `Append` fsyncs before it returns, and
 the receiver answers after `Append`. The processor reads with `Next` and moves the cursor with `Commit`, which also
 stores the processor's counters in the same atomic write, so a batch is counted once however many times it is retried.
-Delivery is at least once; the core de-duplicates observations on `source.event_id` (the audit id). A broker would be
+Delivery is at least once; the core de-duplicates observations on `source.event_id` ([the event's id](#event-id)). A broker would be
 another thing to run, secure and back up for one writer and one reader.
 
 **What is and is not durable.** From the 200 on, it is durable. Before it, the API server's own buffer
@@ -206,3 +206,35 @@ is posted. They are in the chain, so the packet sums those whose time falls in i
 feed is blind until the next. The coverage route and the packet read it the same way (`observe.Build`): a collector that is
 stopped, or whose pod is gone, leaves a `blind` window with reason `stale`. `TestStoppedCollectorIsBlindNotClean` posts the
 collector's real record and asks `observe.Build` ten minutes later.
+
+## The event's id {#event-id}
+
+`source.event_id` of an observation is the audit id and a hash: `<audit id>~<32 hex digits>`, at most 256 printable characters. The audit id alone
+does not name one event: two requests can share it, each stage of a request is an event of its own, and an aggregated API server
+reports the request it was passed under the same id. The hash covers the audit id,
+the stage, both timestamps, the user and the one impersonated, the verb, the URI, the response code and the object reference. It
+leaves the bodies out and reads values, not bytes, so every delivery of one event gives the same id, also when a relay
+writes the JSON anew. An audit id over 200 characters is cut, and a character that is not printable ASCII becomes `_`.
+To find the record of an audit event, search `source.event_id` by its beginning: the audit id, or what this rule makes of it.
+
+### Upgrading to 0.82.0 {#event-id-upgrade}
+
+Up to 0.81.0 the id was the audit id alone, and records made then keep it. There is nothing to set.
+
+- **If you look up an observation by its audit id**, in a query, a script or a dashboard, search for the ids that begin with it. An exact match finds
+  only the records from before the upgrade.
+- **The upgrade loses no event.** What the queue holds, and what waits for a grant, is recorded after it. A write that the old version had recorded
+  just before it stopped, without noting so, can be recorded a second time, once.
+- **Look at the checks `records-posting` and `audit-gap` once after the upgrade.** `records-posting` says when the core refuses the collector's own
+  configuration, and `audit-gap` fails while a gap could not be recorded.
+- **On OpenShift with the log forwarder**, read [what a request to an aggregated API looks like](openshift.md#aggregated-apis).
+
+## A record the core refuses {#refused-record}
+
+One refused record does not hold the events behind it. A text of an event that is longer than the core takes is cut and ends with its
+length and SHA-256, so an object keeps its name. Of an object that the core cannot store as it is, the record has the hash and size, as of
+one that is too large. When the core refuses the record all the same (400, or 413 for its size), the collector posts a shorter record
+under the same event id, at most one for each step: first without the objects' content (their hashes stay), then a minimal one with the event's id, time, verb and outcome, resource kind `Unreported`. `integrity.method`
+says what is left out. Each is logged with the core's answer and counted in `clearance_observe_records_shortened_total`. A refusal of the minimal
+record is not about the event, because nothing in it is the event's text: the cluster name, the source name or the core's version is wrong. The
+collector then waits, as it does for every other answer, and `records-posting` fails and says so.

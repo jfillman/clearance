@@ -97,6 +97,15 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
   subject is claimed (the verifier described the change). The packet carries it as `changes[].subject`, and the
   offline verifier checks that each change's signed attestation names the same commit and tree or plan digest
   ([verify.md](../verify.md), step 6).
+- A change can have more than one `deploy.request`. The gate writes one when the change is first registered, and one more for each
+  registration sent again that changes the decision on it while it waits: its state, its tier or who must clear it (the result then
+  begins `registered again:`, and `principal` is the verifier that sent it). The decision rests on **the newest
+  of these**, and once the change is decided no other follows. `request_seq` in a [packet](../packet.md) names that one. `request` in
+  [`GET /v1/clearances/{id}`](../clearance-api/reference.md#change-history-and-attestations) names the first: the record of when the
+  change came to be. So the two differ for a change that was registered again with another decision, and are the same record for every other
+  one that was registered in the packet's window. A registration that changes only the tree writes none, so read the tree that was
+  cleared from the `deploy.clear`. A GitHub deployment that asks about the change writes a `deploy.request` too, with the
+  principal `app:<installation>`. That one registers nothing and does not count.
 - `verified` and `claimed` together name every field outside the chain's own (`seq`, `schema`, `boundary`,
   `coverage`, `verified`, `claimed`, `prev_hash`, `hash`).
 
@@ -130,7 +139,8 @@ func Stored(r map[string]any) map[string]any
   `duplicate: true`. At-least-once adapters can therefore post again after a restart. The check and the write are one
   step (one writer, one lock), and `clearance_evidence_event` indexes it. A record with no `source.event_id` is never a
   duplicate. A report that the core did not act on because its sender may not speak for the cluster (`unattached` begins with
-  `not the sender's cluster`) is a duplicate only of another such report, never of one that counts. The Argo agent and the Traefik Hub adapter key their own state and send no event id.
+  `not the sender's cluster`) is a duplicate only of another such report, never of one that counts. The Argo CD agent sends an event id with each
+  `deploy.outcome`, made from the sync that it reports ("The outcome's key and the core" on [the agent's page](../gate/argo-agent.md)). The Traefik Hub adapter keys its own state and sends none.
 - A registered provider's own records (POST /v1/records: session.open, run.launch, run.finish, deploy.outcome,
   ...): that provider's name and version, and `evidence.ProviderVerified` (only `provider` is verified; everything
   the provider says is claimed). Pass the provider's `subject` in the event. A `tool.call` record from a provider is

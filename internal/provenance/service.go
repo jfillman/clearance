@@ -43,14 +43,22 @@ type Service struct {
 // Provenance is Gateway.provenance: the verdicts for one PR, for a CI gate. The caller must be a verifier.
 // Errors: *NotVerifier, *BadRequest.
 func (s *Service) Provenance(ctx context.Context, p authn.Principal, body any) (Verdict, error) {
-	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
-		return Verdict{}, &NotVerifier{p.ID + " is not a provenance verifier"}
+	if err := s.verifier(p); err != nil {
+		return Verdict{}, err
 	}
 	req, err := ParseRequest(body)
 	if err != nil {
 		return Verdict{}, err
 	}
 	return s.verify(ctx, p.ID, req, body)
+}
+
+// verifier is *NotVerifier for a principal that may not ask. The route asks it before it reads the body.
+func (s *Service) verifier(p authn.Principal) error {
+	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
+		return &NotVerifier{p.ID + " is not a provenance verifier"}
+	}
+	return nil
 }
 
 // FromApp is Gateway.provenance_from_app: the same verdicts for the Clearance GitHub App, whose webhook signature
@@ -140,6 +148,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	p, ok := authn.From(r.Context())
 	if !ok {
 		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"error": "a bearer token is required"})
+		return
+	}
+	if err := h.Svc.verifier(p); err != nil {
+		h.finish(w, Verdict{}, err)
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))

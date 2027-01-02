@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jfillman/clearance/internal/token"
@@ -48,10 +47,9 @@ func (n nsClaim) alone(key string) CarriedTree {
 	return CarriedTree{Change: n.c.Subject, Tree: n.c.Subjects.TreeRoot, ExpiresAt: n.expiresAt(), Objects: map[string]GrantObject{key: n.entry()}}
 }
 
-// withNamespaces is want with the entries of the Namespaces that the live changes of claims render. protected lists the protected
-// namespaces; it is asked only when a Namespace has no grant. An error leaves the grants as they are: without the answer, a grant that
-// is there for the Namespace alone would be removed.
-func withNamespaces(want []Grant, claims []*token.Claims, now time.Time, protected func() (map[string]map[string]string, error)) ([]Grant, error) {
+// withNamespaces is want with the entries of the Namespaces that the live changes of claims render. protected are the
+// protected namespaces.
+func withNamespaces(want []Grant, claims []*token.Claims, now time.Time, protected map[string]map[string]string) []Grant {
 	byNS := map[string][]nsClaim{}
 	live := append([]*token.Claims(nil), claims...)
 	newestFirst(live)
@@ -74,21 +72,11 @@ func withNamespaces(want []Grant, claims []*token.Claims, now time.Time, protect
 		}
 		out = append(out, g)
 	}
-	var prot map[string]map[string]string
 	for ns, cs := range byNS {
 		if has[ns] {
 			continue
 		}
-		if prot == nil {
-			p, err := protected()
-			if err != nil {
-				return nil, fmt.Errorf("listing the protected namespaces (the grants stay as they are): %w", err)
-			}
-			if prot = p; prot == nil {
-				prot = map[string]map[string]string{}
-			}
-		}
-		if _, ok := prot[ns]; !ok {
+		if _, ok := protected[ns]; !ok {
 			continue
 		}
 		c := cs[0].c
@@ -97,7 +85,7 @@ func withNamespaces(want []Grant, claims []*token.Claims, now time.Time, protect
 		out = append(out, withNamespace(g, cs))
 	}
 	sortGrants(out)
-	return out, nil
+	return out
 }
 
 // withNamespace is the active grant g with an entry of its Namespace for each hash that one of cs (newest first) renders it at. What g
@@ -165,7 +153,7 @@ func withNamespace(g Grant, cs []nsClaim) Grant {
 		}
 		listed[n.o.Rendered] = true
 	}
-	// First, so that the limit takes the oldest of the others and never these.
+	// First, so that the limit takes the last of the others (the oldest that do not run) and never these.
 	trees = append(alone, trees...)
 	if len(trees) > MaxCarried {
 		trees = trees[:MaxCarried]
@@ -175,10 +163,6 @@ func withNamespace(g Grant, cs []nsClaim) Grant {
 }
 
 // reconcileAll is reconcile with the Namespaces' entries in the grants.
-func (a *Agent) reconcileAll(ctx context.Context, claims []*token.Claims, want, have []Grant) error {
-	all, err := withNamespaces(want, claims, a.now(), func() (map[string]map[string]string, error) { return a.kube.ProtectedNamespaces(ctx) })
-	if err != nil {
-		return err
-	}
-	return a.reconcile(ctx, all, have)
+func (a *Agent) reconcileAll(ctx context.Context, v *verified, want, have []Grant) error {
+	return a.reconcile(ctx, withNamespaces(want, v.fit, a.now(), v.protected), have)
 }

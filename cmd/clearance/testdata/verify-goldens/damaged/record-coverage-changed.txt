@@ -21,13 +21,15 @@ Checks:
   [FAIL] packet.json: counted figures recompute from the records: 4 figure(s) no longer recompute
       - coverage x assurance: authorized-and-verified checkpointed: the packet says 13, the records give 12
       - coverage x assurance: authorized-and-verified total: the packet says 19, the records give 18
-      - coverage: 1 record(s) are made-up-state and the packet does not list that state
       - coverage: records authorized-and-verified: the packet says 19, the records give 18
+      - coverage: the state made-up-state is not listed, and 1 record(s) have it
   [PASS] packet.json: each scope's coverage statement recomputes from the records: 2 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
   [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
   [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 FAILED: the packet does not verify. Do not rely on it.
 exit code 1

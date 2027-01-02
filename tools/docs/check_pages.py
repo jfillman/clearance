@@ -21,6 +21,10 @@ example under docs/examples/, which the build does not fill, says CLEARANCE_VERS
 a finding, because it goes stale with the next release. The upgrade notes (VERSION_NOTES) are about named releases, so
 they may name one.
 
+New items: a page never says "new in this release" (nor added in, from, since or before it), because the words are wrong
+one release later. It names the release: the number after VERSION, a minor or a major, for something not released yet. A
+"new in X.Y.Z" later than both is a finding. The upgrade notes (docs/upgrade/) keep the text they were released with.
+
 Diagrams (DOC-2, docs/visuals/STYLE.md): every `<figure class="clr-diagram">` holds an image of an SVG under
 docs/visuals/ with alt text, a <figcaption> and a text description (`<details class="clr-diagram-text">`), and every
 `depth: 2` page has one before its first `##` heading. The depth-2 pages written before the rule are listed in
@@ -69,7 +73,12 @@ PLACEHOLDER = re.compile(r"\{\{.*?\}\}")
 YAML_KEY = re.compile(r"^(\s*(?:- +)*)[\w./-]+:(?:\s|$)")
 # What an example under docs/examples/ writes where a page writes {{ clearance_version }}: the build fills pages only.
 EXAMPLE_VERSION = "CLEARANCE_VERSION"
-VERSION_NOTES = ("upgrade/notes-by-release.md", "upgrade/notes-0-78.md", "upgrade/notes-0-76-to-0-77.md", "upgrade/notes-0-69-to-0-75.md")
+VERSION_NOTES = ("upgrade/notes-by-release.md", "upgrade/notes-0-79.md", "upgrade/notes-0-78.md", "upgrade/notes-0-76-to-0-77.md", "upgrade/notes-0-69-to-0-75.md")
+# Words that stop being true with the next release, also across a line break, and a release named as the first with an item.
+THIS_RELEASE = re.compile(r"\b(?:(?:new|added)\s+(?:in|with)|from|since|before)\s+this\s+release\b", re.I)
+NEW_IN = re.compile(r"\bnew\s+in\s+v?(\d+)\.(\d+)\.(\d+)\b", re.I)
+UPGRADE_NOTES = "upgrade/"  # under the docs directory: each note is about the release it was written for
+REPO_VERSION = Path(__file__).resolve().parents[2] / "VERSION"
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 DEPTHS = ("1", "2", "3")
 COMPONENTS_FILE = Path("visuals") / "components.yaml"  # under the docs directory
@@ -480,6 +489,26 @@ def check_versions(path, name, text):
             for m in FIXED_VERSION.finditer(joined)]
 
 
+def check_new_in(path, name, text, version):
+    """Findings for `this release` where a number belongs, and for a number later than the next release."""
+    if name.startswith(UPGRADE_NOTES):
+        return []
+    released, pre, _ = re.match(r"([\d.]+)(-?)(.*)", version.strip()).groups()  # 1.0.0-rc.1 is on the way to 1.0.0
+    now = tuple(int(n) for n in released.split("."))
+    minor, major = (now[0], now[1] + 1, 0), (now[0] + 1, 0, 0)
+    say = released if pre else "%d.%d.%d (or %d.%d.%d, if it waits for that)" % (minor + major)
+    out = []
+    for m in THIS_RELEASE.finditer(text):
+        out.append((m.start(), "says %r, which is wrong one release later; name the release: %s for something new now, or "
+                    "the first release tag that has it" % (" ".join(m.group(0).split()), say)))
+    for m in NEW_IN.finditer(text):
+        named = tuple(int(n) for n in m.groups())
+        if named > now and named not in (minor, major):
+            out.append((m.start(), "says new in %d.%d.%d, but VERSION is %s and the next release is %s"
+                        % (named + (version.strip(), say))))
+    return ["%s:%d: %s" % (path, text.count("\n", 0, at) + 1, what) for at, what in sorted(out)]
+
+
 def fixed_target_revisions(text):
     """The line numbers of each fixed targetRevision whose mapping (its sibling keys, or its own {...} in the flow style)
     names a Clearance chart. Another chart's version, or a Git revision, is not ours to check."""
@@ -606,12 +635,15 @@ def main(argv=None):
     findings, warnings = [], []
     pages = sorted(docs.rglob("*.md"))
     page_components = {}
+    own_version = (Path(args.root) if args.root else docs.resolve().parent) / "VERSION"
+    version = (own_version if own_version.is_file() else REPO_VERSION).read_text(encoding="utf-8")
     for p in pages:
         text = p.read_text(encoding="utf-8")
         findings += check_page(p.as_posix(), text, docs, component_ids(comps))
         too_long, near = check_size(p.as_posix(), text)
         findings += too_long
         findings += check_versions(p.as_posix(), p.relative_to(docs).as_posix(), text)
+        findings += check_new_in(p.as_posix(), p.relative_to(docs).as_posix(), text, version)
         warnings += near
         fm, _ = parse_front_matter(text)
         if fm and isinstance(fm.get("component"), str):

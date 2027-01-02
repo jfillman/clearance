@@ -244,7 +244,7 @@ func loggingTools(t *testing.T) (dir string, started func() []string) {
 case "$1" in
 version) echo v3.19.4 ;;
 pull) cp '`+tgz+`' "$3" ;;
-dependency) touch charts/built ;;
+dependency) mkdir -p charts && touch charts/built ;;
 template) if [ -f needs-build ] && [ ! -f charts/built ]; then
   echo "Error: found in Chart.yaml, but missing in charts/ directory: lib" >&2; exit 1; fi
   `+object+`helm-"$(basename "$PWD")" ;;

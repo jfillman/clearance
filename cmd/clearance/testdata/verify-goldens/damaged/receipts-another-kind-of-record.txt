@@ -9,7 +9,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 14 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 6 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 6 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 1, the first of the window, to 3, the last
   [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists.
   [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (3 records in the counts)
   [NOT CHECKED] packet.json: each scope's coverage statement recomputes from the records: the packet states no observation scope: there is no statement to rebuild
@@ -20,6 +20,8 @@ Checks:
       - the revocation of key key-one of auditor-one (record 3) names a record that is deploy.clear, not an assurance.key.revoke
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: The packet's records of the period run from seq 1 to seq 3. The chain has 1 records before the first and 4 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 Note: Acceptance receipts show that a recipient signed a statement about an earlier packet, with a key it registered; they do not show the recipient's review was right. The receipted packet's own id is the digest of its manifest: check it against the packet you hold.
 

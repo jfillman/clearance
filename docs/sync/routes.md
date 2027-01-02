@@ -507,7 +507,7 @@ A batch-level refusal has an HTTP status and this body; a `stopped` entry or rec
 | `store-unavailable` | stopped, `503` | The database refused or timed out | yes |
 | `invalid-request` | `400` | The envelope is not what the route takes: not JSON, an unknown envelope field, an empty or over-long list, a bad `from` or `prev_hash` | no |
 | `too-large` | `413` | Over a size limit; the body carries `max_body` | no, send less |
-| `unknown-stream` | `404` | The stream id is not registered here | no |
+| `unknown-stream` | `404` | The stream id is not registered here. Only a principal of another registered stream gets this answer on the two write routes; a principal of none gets the `403` first | no |
 | `chain-broken` | stopped, `409` | A record's `seq`, `prev_hash` or hash is wrong, with the verifier's reason | no |
 | `invalid-record` | stopped, `400` | A record is not canonical JSON, is over the size limit, or would not survive Postgres jsonb unchanged (the checks `VerifyBatch` makes). The receiver adds the kind-specific schema of the kinds it knows; an unknown kind is held as claimed data | no |
 | `gap` | `409` | The batch starts above what is held; the body carries `head` | after rewinding |
@@ -522,7 +522,9 @@ A batch-level refusal has an HTTP status and this body; a `stopped` entry or rec
 | `diverged` | `409` | A stream with no binding whose later checkpoint contradicted what it held; it accepts no more writes | no |
 | `witness-unverified` | `409` | The receiver has witness keys and the checkpoint's cosignatures do not satisfy them | no, until the checkpoint is cosigned |
 
-Statuses other than the table's: `401` (not authenticated), `403` (authenticated, not this provider, route or stream),
+Statuses other than the table's: `401` (not authenticated), `403` (authenticated, not this provider, route or stream; on
+`POST /v1/sync/records` and `/v1/sync/checkpoints` also when no stream is registered with the caller as a principal, which is
+checked before the body is read: register the stream, or add the principal to it),
 `415` (not JSON), `429` and `503` (back-pressure, above). Errors name the entry or record index and the code, not its
 content: no token, claimed `detail` value or key material is in an error, a log or a metric.
 

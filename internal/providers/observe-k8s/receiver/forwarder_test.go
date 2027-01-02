@@ -39,7 +39,7 @@ func TestParseForwarderShapes(t *testing.T) {
 			t.Fatalf("%s: %d events, %v", name, len(raws), err)
 		}
 		for i, id := range []string{"a", "b"} {
-			if auditIDOf(raws[i]) != id {
+			if got := EventID(raws[i]); !strings.HasPrefix(got, id+"~") {
 				t.Fatalf("%s: event %d is %s", name, i, raws[i])
 			}
 		}
@@ -169,4 +169,24 @@ func FuzzParseForwarder(f *testing.F) {
 			}
 		}
 	})
+}
+
+// One audit id can be on two requests, and on two stages of one: each event is queued, and each one once.
+func TestTwoEventsWithOneAuditIDAreBothQueued(t *testing.T) {
+	sink := &memSink{}
+	e := fwdSetup(t, sink)
+	cert := e.apis.issue(t, "log-forwarder", false)
+	c := e.client(&cert)
+	batch := ev("x", "configmaps", "") + "\n" + ev("x", "deployments", "") + "\n" +
+		strings.Replace(ev("x", "deployments", ""), "ResponseComplete", "RequestReceived", 1)
+	for range 2 {
+		resp, err := post(t, c, e.srv.URL, batch)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatal(resp, err)
+		}
+		resp.Body.Close()
+	}
+	if n := sink.count(); n != 3 {
+		t.Fatalf("%d events queued from two deliveries of three; want 3", n)
+	}
 }

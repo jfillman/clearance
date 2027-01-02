@@ -14,7 +14,7 @@ component: install
 
 ## Chart value renames
 
-0.79.0 renames more settings. The old names still work; [the upgrade note](notes-by-release.md#setting-names) has the whole
+0.79.0 renames more settings. The old names still work; [the upgrade note](notes-0-79.md#setting-names) has the whole
 list. The renames below are older.
 
 The group directory's settings have neutral names (0.72.0, [directory.md](../directory.md#deprecated-names)): `backstage.url`,
@@ -25,7 +25,8 @@ when both are set. A values file on the old names renders what the release befor
 core's and the api's env (`internal/tools/charttest` holds that render as a golden file). Moving to the new values changes the env
 names the chart renders and nothing else, so the pods restart once.
 
-The chart accepts the old form of a renamed value until the next MAJOR chart version, and says so in its NOTES.
+The chart accepts the old form of a renamed value until the next major version of the chart, and at least until the date in
+[docs/deprecations.md](../deprecations.md), and says so in its NOTES.
 `ledger.existingSecret` is now `ledger.key.existingSecret`, and a string `ledger.key` (the file name inside that Secret) is
 now `ledger.key.item`; `ledger.key` is a map with `source` (`file` by default, or `minted`), `existingSecret`, `item`,
 `store` and `origin` ([core.md](../core/ledger.md#keys)). A values file that sets neither renders the same manifests as the release
@@ -106,7 +107,7 @@ versions lapse after 7 days again, and the next start of this release gives them
 Migration 11 (`commit-changes`, release 0.79.0) is an expand migration: two new tables, `clearance_commit_changes` (the change that
 answered a commit registered with an already cleared tree or an already registered plan) and `clearance_deployment_requests` (which change keeps a GitHub
 deployment's entry). It changes no existing table, so it waits for no lock on one. A core of the release before ignores both, so
-rolling back works; read [the note on 0.79.0](notes-by-release.md#deployment-waits-for-every-change) first.
+rolling back works; read [the note on 0.79.0](notes-0-79.md#deployment-waits-for-every-change) first.
 
 Migration 12 (`grant-use`, release 0.82.0) is an expand migration: two new tables, `clearance_grant_uses` (the replaced changes whose
 token the core keeps because they are, or may be, in use) and `clearance_grant_answers` (whether a cluster's Argo CD agent says so). It

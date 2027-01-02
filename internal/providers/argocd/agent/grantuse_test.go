@@ -1,6 +1,8 @@
 package agent_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -9,8 +11,12 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/gate"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -24,6 +30,8 @@ type useQuestions struct {
 	// reports: the in_use of every report that was taken (nil: a report without the field).
 	reports []map[string]bool
 	refused int // how many reports were refused
+	// gate, when set, is a real core that takes the reports and asks.
+	gate *gate.Service
 }
 
 func (u *useQuestions) take(req *client.GrantReportRequest) error {
@@ -32,6 +40,14 @@ func (u *useQuestions) take(req *client.GrantReportRequest) error {
 		return &client.APIError{Op: "reportGranted", Status: 400, Message: `bad request: json: unknown field "in_use"`}
 	}
 	u.reports = append(u.reports, maps.Clone(req.InUse))
+	if u.gate != nil {
+		asked, err := u.gate.GrantReport(context.Background(), "hangar-prod", req.InUse)
+		u.open = map[string]bool{}
+		for _, id := range asked {
+			u.open[id] = true
+		}
+		return err
+	}
 	for id, used := range req.InUse {
 		if !u.open[id] {
 			continue
@@ -256,7 +272,7 @@ func TestASyncThatWroteOnlyWhatTheAgentDoesNotLookAtGivesNoAnswer(t *testing.T) 
 }
 
 // Argo CD saves what a step of a sync wrote after the step. While a sync of the change's Application runs, it can have written a
-// ClusterRole that nothing names yet.
+// ClusterRole that nothing names yet, or be about to write its first object.
 func TestARunningSyncThatNamesNothingYetGivesNoAnswer(t *testing.T) {
 	secret := token.Object{APIVersion: "v1", Kind: "Secret", Name: "key", Rendered: hex("b"), Op: "changed"}
 	policy := token.Object{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "np", Rendered: hex("b"), Op: "changed"}
@@ -280,7 +296,11 @@ func TestARunningSyncThatNamesNothingYetGivesNoAnswer(t *testing.T) {
 		"another Application in another namespace":      {app: "other", ns: "app-b", phase: "Running", cluster: []token.Object{role}, answer: true},
 		"it names the Deployment, of another tree":      {app: "web", ns: "app-a", phase: "Running", wrote: []agent.SyncResource{web}, cluster: []token.Object{role}, answer: true},
 		"it has ended": {app: "web", ns: "app-a", phase: "Succeeded", cluster: []token.Object{role}, answer: true},
-		"the agent looks at all that the change has": {app: "web", ns: "app-a", phase: "Running", beside: []token.Object{policy, ingress}, answer: true},
+		"it names nothing, and the agent looks at all kinds":        {app: "web", ns: "app-a", phase: "Running", beside: []token.Object{policy, ingress}},
+		"it names the wait Job, and the agent looks at all kinds":   {app: "web", ns: "app-a", phase: "Running", wrote: []agent.SyncResource{job}},
+		"it names the Deployment, and the agent looks at all kinds": {app: "web", ns: "app-a", phase: "Running", wrote: []agent.SyncResource{web}, answer: true},
+		"it has ended, and the agent looks at all kinds":            {app: "web", ns: "app-a", phase: "Failed", answer: true},
+		"another one runs, and the agent looks at all kinds":        {app: "other", ns: "app-b", phase: "Running", answer: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -302,6 +322,92 @@ func TestARunningSyncThatNamesNothingYetGivesNoAnswer(t *testing.T) {
 			}
 			if w.hasGrant("app-a", ch1) == c.answer {
 				t.Errorf("the grants are %v", keysOf(w.kube.grants))
+			}
+		})
+	}
+}
+
+// The same with the real core. The change A is superseded while a sync of its Application runs that names only a wait Job. When the sync
+// is A's, it writes A's objects after some minutes, and A keeps its grant. When it is a later version's that waits for its own grant, A
+// keeps its grant for the core's 15 minutes of reports and no longer.
+func TestASyncThatWaitsKeepsAReplacedVersionForTheWaitOnly(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		t.Run(map[bool]string{true: "the sync is the version's own", false: "the sync is a later version's"}[own], func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", nil)
+			st := memory.New()
+			svc := gate.NewService(gate.Config{Verifiers: []string{"ci"}, Protected: []string{"hangar-none/*"}}, st, w.clock.now)
+			svc.Tokens = &gate.Tokens{Signer: w.feeds.signer, Issuer: "clearance", TTL: 15 * time.Minute}
+			w.core.uses.gate = svc
+			register := func(head, tree, hash string) *gate.Change {
+				t.Helper()
+				raw, _ := json.Marshal(map[string]any{"app": "web", "env": "prod", "cluster": "hangar-prod", "repo": "acme/gitops", "pr": 7,
+					"head": strings.Repeat(head, 40), "base": strings.Repeat("b", 40), "proposer": "user:dana", "proposerKind": "person", "owner": "group:default/team",
+					"protected": true, "treeDigest": tree, "paths": []string{"x.yaml"}, "linesChanged": 1,
+					"objects": []any{map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "app-a", "name": "web", "op": "changed",
+						"fields": []string{"/spec/replicas"}, "images": []string{}, "digest": hash}},
+					"checks": map[string]any{"ci": "pass", "provenance": "not-agent", "render": "ok", "admission": "pass"}})
+				body, err := pycompat.Decode(strings.NewReader(string(raw)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, err := svc.Register(bg, authn.Principal{ID: "ci", Kind: "workload"}, body)
+				if err != nil || c.State != gate.StateCleared {
+					t.Fatalf("%+v %v", c, err)
+				}
+				return c
+			}
+			pass := func() {
+				t.Helper()
+				if _, _, err := svc.Refresh(bg); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := svc.RefreshFeeds(bg); err != nil {
+					t.Fatal(err)
+				}
+				row, err := st.Feed(bg, "hangar-prod")
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.feeds.raw, _ = json.Marshal(map[string]any{"cluster": "hangar-prod", "seq": row.Seq, "feed": row.Envelope, "tokens": row.Tokens})
+				if err := w.sync(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := register("a", oldTree, hex("a"))
+			pass() // the core learns that this agent answers
+			w.clock.add(time.Second)
+			b := register("d", newTree, hex("d"))
+			w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", hex("7"))} // the version before A
+			w.kube.apps = []agent.Application{{Namespace: "argocd", Name: "web", DestNS: "app-a", Op: &agent.Operation{Phase: "Running",
+				Resources: []agent.SyncResource{{Group: "batch", Version: "v1", Kind: "Job", Namespace: "app-a", Name: "wait", Status: "Synced"}}}}}
+			gone := -1
+			for minute := 0; minute <= 30 && gone < 0; minute++ {
+				if own && minute == 5 {
+					w.kube.objs["app-a"] = []agent.ObjectDetail{treeObj("apps/v1", "Deployment", "web", oldTree)}
+				}
+				pass()
+				if tk, err := st.Token(bg, a.ID); err != nil {
+					t.Fatal(err)
+				} else if tk.RevokedAt != nil {
+					gone = minute
+				}
+				w.clock.add(time.Minute)
+			}
+			pass()
+			if !w.hasGrant("app-a", b.ID) {
+				t.Error("the later version has no grant")
+			}
+			if own {
+				w.wantAnswers(map[string]bool{a.ID: true})
+				if gone >= 0 || !w.hasGrant("app-a", a.ID) {
+					t.Errorf("the version that is applied lost its grant in minute %d", gone)
+				}
+				return
+			}
+			w.wantAnswers()
+			if gone != 15 || w.hasGrant("app-a", a.ID) {
+				t.Errorf("the replaced version's token ended in minute %d, want 15; its grant is there: %t", gone, w.hasGrant("app-a", a.ID))
 			}
 		})
 	}

@@ -305,6 +305,10 @@ func TestSealRejects(t *testing.T) {
 		{map[string]any{"x": json.Number("1e400")}, ErrNotStorable},
 		{map[string]any{"x": []float64{2e20}}, ErrNotStorable},
 		{map[string]any{"x": "a\x00b"}, ErrNotStorable},
+		{map[string]any{"x": struct{}{}}, canon.ErrUnsupported},
+		{map[string]any{"x": json.Number(strings.Repeat("9", canon.MaxIntDigits+1))}, ErrNotStorable},
+		{map[string]any{"x": nested(canon.MaxDepth + 1)}, ErrNotStorable},
+		{map[string]any{"x": "\xff"}, ErrNotStorable},
 		{map[string]any{"a\x00": 1}, ErrNotStorable},
 	} {
 		if _, _, err := Seal(Start, c.ev, goWriter); !errors.Is(err, c.want) {
@@ -469,6 +473,25 @@ func TestStandingOfEveryReason(t *testing.T) {
 	}
 }
 
+func TestRegisters(t *testing.T) {
+	for name, c := range map[string]struct {
+		r    map[string]any
+		want bool
+	}{
+		"a pipeline registers":       {map[string]any{"tool": "deploy.request", "principal": "app-gate-api-cicd/pipeline-runner"}, true},
+		"a workflow registers":       {map[string]any{"tool": "deploy.request", "principal": "github:repo:o/r:pull_request"}, true},
+		"a GitHub deployment asks":   {map[string]any{"tool": "deploy.request", "principal": "app:1"}, false},
+		"a CI issuer named app":      {map[string]any{"tool": "deploy.request", "principal": "app:repo:ci.example.com/o/r"}, true},
+		"no installation":            {map[string]any{"tool": "deploy.request", "principal": "app:"}, true},
+		"another record of the gate": {map[string]any{"tool": "deploy.clear", "principal": "policy"}, false},
+		"a record that says nothing": {map[string]any{}, false},
+	} {
+		if got := Registers(c.r); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestClearEndedWait(t *testing.T) {
 	rec := func(tool string, change any) map[string]any { return map[string]any{"tool": tool, "change": change} }
 	for name, c := range map[string]struct {
@@ -486,4 +509,13 @@ func TestClearEndedWait(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
+}
+
+// nested is a list in a list, n deep.
+func nested(n int) any {
+	var v any = "x"
+	for range n {
+		v = []any{v}
+	}
+	return v
 }

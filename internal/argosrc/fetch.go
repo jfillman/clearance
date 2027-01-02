@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // Runner runs a program in dir with extra environment (added to the runner's own bare one) and returns its stdout;
@@ -211,19 +213,26 @@ const (
 	maxUnpackFiles = 20000
 )
 
-// untar unpacks a .tgz into dest, refusing absolute and parent-relative names and links that leave dest.
+// untar unpacks a .tgz into dest. It refuses absolute and parent-relative names and links that leave dest. Every entry
+// is created through an os.Root, which resolves the links that earlier entries made and never leaves dest: comparing
+// names cannot tell where an entry named through a link lands.
 func untar(data []byte, dest string) error {
 	zr, err := gzip.NewReader(strings.NewReader(string(data)))
 	if err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	tr := tar.NewReader(zr)
-	absDest, _ := filepath.Abs(dest)
 	var total int64
+	var links []string
 	for n := 0; ; n++ {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return checkUnpackedLinks(root, links)
 		}
 		if err != nil {
 			return err
@@ -235,23 +244,22 @@ func untar(data []byte, dest string) error {
 		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
 			return fmt.Errorf("illegal path %q in the package", h.Name)
 		}
-		target := filepath.Join(absDest, name)
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
+			if err := mkdirAllIn(root, name); err != nil {
+				return unpackError(h.Name, err)
 			}
 		case tar.TypeReg:
 			total += h.Size
 			if total > maxUnpackBytes {
 				return errors.New("the package is too large")
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			if err := mkdirAllIn(root, filepath.Dir(name)); err != nil {
+				return unpackError(h.Name, err)
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 			if err != nil {
-				return err
+				return unpackError(h.Name, err)
 			}
 			if _, err := io.Copy(f, io.LimitReader(tr, h.Size)); err != nil {
 				f.Close()
@@ -261,23 +269,51 @@ func untar(data []byte, dest string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			lt := h.Linkname
-			resolved := lt
-			if !filepath.IsAbs(lt) {
-				resolved = filepath.Join(filepath.Dir(target), lt)
-			}
-			if !strings.HasPrefix(filepath.Clean(resolved)+string(os.PathSeparator), absDest+string(os.PathSeparator)) {
+			if filepath.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.Join(filepath.Dir(name), h.Linkname)) {
 				return fmt.Errorf("symlink %q in the package points outside it", h.Name)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			if err := mkdirAllIn(root, filepath.Dir(name)); err != nil {
+				return unpackError(h.Name, err)
 			}
-			if err := os.Symlink(lt, target); err != nil {
-				return err
+			if err := root.Symlink(h.Linkname, name); err != nil {
+				return unpackError(h.Name, err)
 			}
+			links = append(links, name)
 		case tar.TypeXGlobalHeader:
 		default:
 			return fmt.Errorf("the package holds an entry of type %q (%s), which is refused", string(h.Typeflag), h.Name)
 		}
 	}
+}
+
+// mkdirAllIn makes dir and its parents in root. MkdirAll says only that something is there when a path goes through too many links, so
+// Stat is asked for the cause.
+func mkdirAllIn(root *os.Root, dir string) error {
+	err := root.MkdirAll(dir, 0o755)
+	if err != nil {
+		if _, serr := root.Stat(dir); errors.Is(serr, syscall.ELOOP) {
+			return serr
+		}
+	}
+	return err
+}
+
+// checkUnpackedLinks refuses a link that leaves root once every entry is there: one whose target goes through another
+// link can look inside by name. A link to nothing inside root is kept, as in a checkout.
+func checkUnpackedLinks(root *os.Root, links []string) error {
+	for _, l := range links {
+		if _, err := root.Stat(l); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return unpackError(l, err)
+		}
+	}
+	return nil
+}
+
+// unpackError names the entry an os.Root call failed on. An os.Root follows at most 8 links in one path, fewer than the
+// system does, so that limit is said in words.
+func unpackError(name string, err error) error {
+	if errors.Is(err, syscall.ELOOP) {
+		return fmt.Errorf("%q in the package: too many links in one path (more than 8, or links in a circle): %w", name, err)
+	}
+	return fmt.Errorf("%q in the package cannot be unpacked inside it: %w", name, err)
 }

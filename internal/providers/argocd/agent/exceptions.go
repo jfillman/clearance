@@ -449,7 +449,7 @@ func (a *Agent) postFindings(ctx context.Context, ns, app, env string, windows [
 }
 
 // reportRefusedSync posts a deploy.exception for a failed sync whose message is the admission policy's refusal.
-func (a *Agent) reportRefusedSync(ctx context.Context, app Application, opKey string) error {
+func (a *Agent) reportRefusedSync(ctx context.Context, app Application) error {
 	op := app.Op
 	if op.Phase != "Failed" && op.Phase != "Error" {
 		return nil
@@ -485,9 +485,20 @@ func (a *Agent) reportRefusedSync(ctx context.Context, app Application, opKey st
 		objs = []map[string]any{{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "namespace": app.Namespace, "name": app.Name}}
 		why = op.Message
 	}
-	fp := "refused|" + app.Namespace + "/" + app.Name + "|" + opKey
+	ofApp, opKey := "refused|"+app.Namespace+"/"+app.Name+"|", OperationKey(app)
+	// Two entries for one refusal: byKey is the form before 0.82.0, so that an agent that is rolled back does not report it again. It
+	// counts here only when it stands alone: beside a full one it can be of another operation that started in the same second.
+	byKey, full := ofApp+opKey, ofApp+OperationName(app)
 	a.mu.Lock()
-	_, done := a.st.Exceptions[fp]
+	_, done := a.st.Exceptions[full]
+	if _, old := a.st.Exceptions[byKey]; old && !done {
+		done = true
+		for k := range a.st.Exceptions {
+			if strings.HasPrefix(k, byKey+"@") {
+				done = false
+			}
+		}
+	}
 	a.mu.Unlock()
 	if done {
 		return nil
@@ -514,11 +525,12 @@ func (a *Agent) reportRefusedSync(ctx context.Context, app Application, opKey st
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k := range a.st.Exceptions { // only the newest operation's refusal is kept
-		if strings.HasPrefix(k, "refused|"+app.Namespace+"/"+app.Name+"|") {
+		if strings.HasPrefix(k, ofApp) {
 			delete(a.st.Exceptions, k)
 		}
 	}
-	a.st.Exceptions[fp] = a.now().UTC().Format(time.RFC3339)
+	at := a.now().UTC().Format(time.RFC3339)
+	a.st.Exceptions[byKey], a.st.Exceptions[full] = at, at
 	a.log.Warn("refused sync reported", "app", app.Namespace+"/"+app.Name, "seq", ref.Seq)
 	return a.saveLocked(ctx)
 }

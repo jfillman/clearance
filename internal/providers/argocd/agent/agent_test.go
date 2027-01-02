@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +360,184 @@ func TestCarriedIsPerNamespaceAndBounded(t *testing.T) {
 	}
 	if g := w.grant("elsewhere", ch3); len(g.Spec.Carried) != 0 {
 		t.Errorf("another namespace's trees are not carried: %+v", g.Spec.Carried)
+	}
+}
+
+// crowd is, for each of two Applications that share app-a, the version that runs (decided first) and ten newer changes, which is under
+// the core's limit of open questions of one application (gate.MaxOpenUses) and together more than one grant carries.
+func crowd(w *world) (claims []token.Claims, runs []token.Claims) {
+	for i := range 22 {
+		app := []string{"web", "api"}[i%2]
+		c := claim(w.feeds, fmt.Sprintf("ch-%016x", 0x100+i), "app-a", t0.Add(time.Duration(i-60)*time.Second), deploy(app, fmt.Sprintf("%064x", 0x100+i)))
+		c.Target.App, c.Subjects.TreeRoot = app, "sha256:"+fmt.Sprintf("%064x", 0x200+i)
+		if i < 2 {
+			runs = append(runs, c)
+		}
+		claims = append(claims, c)
+	}
+	return claims, runs
+}
+
+func carriedIDs(g agent.Grant) []string {
+	var out []string
+	for _, c := range g.Spec.Carried {
+		out = append(out, c.Change)
+	}
+	return out
+}
+
+// liveAs is the Deployment of c, live and rendered in c's tree.
+func liveAs(c token.Claims) agent.ObjectDetail {
+	return treeObj("apps/v1", "Deployment", c.Objects[0].Name, strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:"))
+}
+
+// The versions that run are carried before newer changes, for each Application of the namespace, and the limit holds. Nothing else
+// about the order changes: the rest are the newest.
+func TestTheVersionsThatRunAreCarriedFirst(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0]), liveAs(runs[1])}
+	w.passes(claims...)
+	want := []string{runs[1].Subject, runs[0].Subject}
+	for i := 20; len(want) < agent.MaxCarried; i-- { // 21 is the active one
+		want = append(want, claims[i].Subject)
+	}
+	g := w.active("app-a")
+	if got := carriedIDs(g); g.Name != claims[21].Subject || !slices.Equal(got, want) {
+		t.Fatalf("%s carries %v, want %v", g.Name, got, want)
+	}
+	// A version that lost its clearance is not carried, although its objects are live.
+	w.passes(claims[1:]...)
+	if got := carriedIDs(w.active("app-a")); slices.Contains(got, runs[0].Subject) || got[0] != runs[1].Subject || len(got) != agent.MaxCarried {
+		t.Errorf("after one of the running versions was revoked: %v", got)
+	}
+}
+
+// What a controller made can have a copy of an earlier version's stamp, and is no sign that the version runs.
+func TestATreeOfAnOwnedObjectIsNotCarriedFirst(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	o := liveAs(runs[0])
+	o.Owned = true
+	w.kube.objs["app-a"] = []agent.ObjectDetail{o}
+	w.passes(claims...)
+	if got := carriedIDs(w.active("app-a")); slices.Contains(got, runs[0].Subject) || got[0] != claims[20].Subject {
+		t.Errorf("carried: %v", got)
+	}
+}
+
+// The live objects are read only when the limit leaves something out. A kind that cannot be listed then takes nothing from what the
+// other kinds say, and the pass reports it after it wrote the grants.
+func TestTheLiveObjectsAreReadOnlyOverTheLimit(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+	w.kube.failKind = "configmaps"
+	w.passes(append(slices.Clone(runs[:1]), claims[22-agent.MaxCarried:]...)...) // 16 beside the active one: no error
+	if got := carriedIDs(w.active("app-a")); len(got) != agent.MaxCarried || got[len(got)-1] != runs[0].Subject {
+		t.Errorf("at the limit: %v", got)
+	}
+	w.feeds.claims = claims
+	w.feeds.publish()
+	if err := w.sync(); err == nil || !strings.Contains(err.Error(), "configmaps in app-a") {
+		t.Errorf("the pass does not say what it could not list: %v", err)
+	}
+	if got := carriedIDs(w.active("app-a")); len(got) != agent.MaxCarried || got[0] != runs[0].Subject {
+		t.Errorf("over the limit: %v", got)
+	}
+}
+
+// newer is a change of web in app-a after all of the crowd.
+func newer(w *world) token.Claims {
+	c := claim(w.feeds, "ch-00000000000000ff", "app-a", t0.Add(-time.Second), deploy("web", hex("e")))
+	c.Subjects.TreeRoot = hex("f")
+	return c
+}
+
+// A running version whose only stamp is on a kind that cannot be listed stays carried: what the active grant listed before comes first.
+// A version that lost its clearance does not stay. Without the list of the protected namespaces the grants only lose what
+// has left the feed (withdraw_test.go).
+func TestAFailedReadLeavesTheRunningVersionCarried(t *testing.T) {
+	for name, c := range map[string]struct {
+		fail func(k *fakeKube)
+		says string
+	}{
+		"its kind": {func(k *fakeKube) { k.failKind = "deployments" }, "deployments in app-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", nil)
+			claims, runs := crowd(w)
+			w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+			w.passes(claims...)
+			if got := carriedIDs(w.active("app-a")); got[0] != runs[0].Subject {
+				t.Fatalf("setup: %v", got)
+			}
+			c.fail(w.kube)
+			failing := func(claims ...token.Claims) []string {
+				t.Helper()
+				w.feeds.claims = claims
+				w.feeds.publish()
+				if err := w.sync(); err == nil || !strings.Contains(err.Error(), c.says) {
+					t.Errorf("the pass does not say what it could not read: %v", err)
+				}
+				g := w.active("app-a")
+				if g.Name != newer(w).Subject || len(g.Spec.Carried) != agent.MaxCarried {
+					t.Fatalf("%s is active with %d carried trees", g.Name, len(g.Spec.Carried))
+				}
+				return carriedIDs(g)
+			}
+			// The change that was active can be the one that runs too: it comes first, and the order of the rest stays.
+			if got := failing(append(slices.Clone(claims), newer(w))...); got[0] != claims[21].Subject || got[1] != runs[0].Subject {
+				t.Errorf("carried after a failed read: %v", got)
+			}
+			if got := failing(append(slices.Clone(claims[1:]), newer(w))...); slices.Contains(got, runs[0].Subject) {
+				t.Errorf("a version without a clearance is carried: %v", got)
+			}
+			w.kube.failKind = ""
+			w.passes(append(slices.Clone(claims), newer(w))...)
+			if got := carriedIDs(w.active("app-a")); got[0] != runs[0].Subject || got[1] != claims[21].Subject {
+				t.Errorf("after the read works again: %v", got)
+			}
+		})
+	}
+}
+
+// No policy reads the grant of a namespace that is not protected, and the agent may have no right to list objects there: the order is
+// the newest first, without a read.
+func TestANamespaceThatIsNotProtectedIsNotRead(t *testing.T) {
+	w := newWorld(t)
+	claims, runs := crowd(w)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{liveAs(runs[0])}
+	w.kube.failList = true
+	w.passes(claims...) // no error
+	got := carriedIDs(w.active("app-a"))
+	if len(got) != agent.MaxCarried || got[0] != claims[20].Subject || slices.Contains(got, runs[0].Subject) {
+		t.Errorf("carried: %v", got)
+	}
+}
+
+// The protected namespaces are listed once in a pass: the order of the carried trees uses the same list as the rest of the pass.
+func TestTheProtectedNamespacesAreListedOnceInAPass(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	w.kube.protect("app-b", nil)
+	claims, _ := crowd(w)
+	for i := range claims {
+		o := claims[i].Objects[0]
+		o.Namespace = "app-b"
+		claims[i].Objects = append(claims[i].Objects, o)
+	}
+	lists := func(claims ...token.Claims) int {
+		before := w.kube.nsLists
+		w.passes(claims...)
+		return w.kube.nsLists - before
+	}
+	if at, over := lists(claims[21-agent.MaxCarried:]...), lists(claims...); at != 1 || over != 1 {
+		t.Errorf("%d lists at the limit and %d over it, want 1", at, over)
 	}
 }
 

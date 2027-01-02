@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/describe"
@@ -22,12 +24,52 @@ import (
 const (
 	MaxRegisterBody = 4 << 20
 	MaxPersonBody   = 64 << 10
+	// largeExplain is the size over which descriptions are explained one at a time. largeExplainBodies of them are in memory at once, read or waiting.
+	largeExplain       = 64 << 10
+	largeExplainBodies = 8
 )
+
+// explainWait is how long a description over largeExplain waits, for a place in memory and then for the one before it.
+var explainWait = 5 * time.Second
 
 // Handler serves the gate's write routes: the check's registration and people's clear and deny.
 type Handler struct {
 	Svc *Service
 	Log *slog.Logger
+
+	explainOnce   sync.Once
+	explainBodies chan struct{} // the large descriptions in memory (largeExplainBodies)
+	explaining    chan struct{} // the large description that is being explained (one)
+}
+
+// explainTurns are the two places a large description needs.
+func (h *Handler) explainTurns() (bodies, explaining chan struct{}) {
+	h.explainOnce.Do(func() {
+		h.explainBodies, h.explaining = make(chan struct{}, largeExplainBodies), make(chan struct{}, 1)
+	})
+	return h.explainBodies, h.explaining
+}
+
+// explainTurn takes a place: a free one at once, else it waits for left at most and while the request lasts, and takes the wait off left.
+// When there is none it answers 503.
+func explainTurn(w http.ResponseWriter, r *http.Request, places chan struct{}, left *time.Duration) bool {
+	select {
+	case places <- struct{}{}:
+		return true
+	default:
+	}
+	start := time.Now()
+	defer func() { *left -= time.Since(start) }()
+	ctx, cancel := context.WithTimeout(r.Context(), *left)
+	defer cancel()
+	select {
+	case places <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		w.Header().Set("Retry-After", "1")
+		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "other large descriptions are still being explained: send it again"})
+		return false
+	}
 }
 
 // Routes registers POST /v1/clearances, POST /v1/clearances/{change_id}/clear and .../deny, and a plan's
@@ -56,7 +98,25 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 		httpjson.Write(w, http.StatusForbidden, map[string]any{"error": p.ID + " is neither a person nor a delegate acting for one"})
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxRegisterBody+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, largeExplain+1))
+	if err == nil && len(raw) > largeExplain {
+		bodies, explaining := h.explainTurns()
+		left := explainWait // for both places together
+		if !explainTurn(w, r, bodies, &left) {
+			return
+		}
+		defer func() { <-bodies }()
+		var rest []byte
+		rest, err = io.ReadAll(io.LimitReader(r.Body, int64(MaxRegisterBody+1-len(raw))))
+		raw = append(raw, rest...)
+		// The turn is taken once the body is here, so a slow connection does not hold it.
+		if err == nil && len(raw) <= MaxRegisterBody {
+			if !explainTurn(w, r, explaining, &left) {
+				return
+			}
+			defer func() { <-explaining }()
+		}
+	}
 	if err != nil {
 		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: "the body could not be read", Rule: "DG-DESCRIPTION"})
 		return
@@ -145,6 +205,10 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	p, ok := authn.From(r.Context())
 	if !ok {
 		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"error": "a bearer token is required"})
+		return
+	}
+	if err := h.Svc.verifier(p); err != nil {
+		h.fail(w, err)
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxRegisterBody+1))

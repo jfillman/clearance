@@ -265,7 +265,7 @@ For every change to a protected environment:
    the change's `tree_digest` ([gate.md](../gate/subjects.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
    or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
-   G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
+   G-TF-2); a new head on the same PR supersedes the old one (from a verifier bound to an app, only that app's and those its verifiers registered). The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
    `state`, `tree_digest`, `target`, `expires_at`. While the change is cleared the answer also has `token`, its live clearance
    token as `GET /v1/clearances/{id}` serves it: verify it before you act on the state
    ([gate/trust-model.md](../gate/trust-model.md)).

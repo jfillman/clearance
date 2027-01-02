@@ -215,7 +215,7 @@ func TestGateDirectoryCacheExpires(t *testing.T) {
 
 // No BACKSTAGE_URL: neither is wired (serve.py), and the startup says people cannot clear.
 func TestGateWithoutBackstage(t *testing.T) {
-	var logs bytes.Buffer
+	var logs lockedBuffer
 	c, err := Build(context.Background(), Config{Memory: true, Auth: DevAuthenticator()}, nil,
 		slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {

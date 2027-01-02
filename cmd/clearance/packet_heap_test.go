@@ -26,6 +26,9 @@ const (
 	goldHeapLimit = 64 << 20
 	// goldHeapPerRecord is the most that may grow by, in bytes a record, from 10,000 records to 100,000.
 	goldHeapPerRecord = 640
+	// compareHeapPerRecord is the most that a comparison may grow by, in bytes for each record of the chain, before the packet's
+	// window or after it.
+	compareHeapPerRecord = 30
 )
 
 // goldGenerating is goldGenerated's chain made as it is read, with a checkpoint of all of it: the test never holds it.
@@ -153,5 +156,96 @@ func TestPacketHeapIsBounded(t *testing.T) {
 	}
 	if perRecord > goldHeapPerRecord {
 		t.Errorf("%d bytes a record, the limit is %d", perRecord, goldHeapPerRecord)
+	}
+}
+
+// goldCompareHeap is the most the heap holds while a packet of window records of a chain of n is built, as the command does, and
+// while it is compared with the chain, as a core does. The records are the chain's last, or its first. bundle is the packet's size
+// as a core stores it.
+func goldCompareHeap(t *testing.T, n, window int64, last bool) (built, compared, bundle int64) {
+	t.Helper()
+	held := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var s runtime.MemStats
+		runtime.ReadMemStats(&s)
+		return int64(s.HeapAlloc)
+	}
+	_, vkey := goldKey(t, goldOrigin)
+	p := goldParams(t, packet.Params{LogKeys: []string{vkey}})
+	start := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
+	if last {
+		p.From = start.Add(time.Duration(n-window) * 20 * time.Second)
+	} else {
+		p.To = start.Add(time.Duration(window) * 20 * time.Second)
+	}
+	most := func(into *int64) context.Context {
+		base, pages := held(), 0
+		return packet.WithProbe(t.Context(), func(point string) {
+			if point == "page" {
+				if pages++; pages%20 != 0 {
+					return
+				}
+			}
+			*into = max(*into, held()-base)
+		})
+	}
+	src := newGoldGenerating(t, n)
+	res, err := packet.Build(most(&built), src, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "p")
+	if _, err := packet.Write(t.Context(), dir, res, []string{"json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := int64(res.Packet.Header.Chain.Window); got < window-5 || got > window+5 {
+		t.Fatalf("%d records in the window, not about %d", got, window)
+	}
+	if err := res.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := packet.PackDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src = newGoldGenerating(t, n)
+	why, err := packet.Differs(most(&compared), src, b)
+	if err != nil || len(why) > 0 {
+		t.Fatalf("the packet is the chain's: %v %v", why, err)
+	}
+	runtime.KeepAlive(b)
+	return built, compared, int64(len(b.JSON))
+}
+
+// A core compares a packet with its chain in memory alone. What that takes beside the packet grows with the chain by a few bytes for
+// each record and an entry for each change, and not by the records or their hashes.
+func TestComparingAPacketWithALongChainIsBounded(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector changes what the heap holds")
+	}
+	if testing.Short() {
+		t.Skip("a chain of 100,000 records")
+	}
+	const few, many, window = 10_000, 100_000, 2_000
+	mib := func(n int64) float64 { return float64(n) / (1 << 20) }
+	for _, last := range []bool{true, false} {
+		smallBuilt, small, _ := goldCompareHeap(t, few, window, last)
+		largeBuilt, large, _ := goldCompareHeap(t, many, window, last)
+		perRecord := (large - small) / (many - few)
+		t.Logf("a window of %d records, the chain's last %v, of %d: built %.1f MiB, compared %.1f MiB; of %d: built %.1f MiB, compared %.1f MiB; for each record between them: built %d bytes, compared %d",
+			window, last, few, mib(smallBuilt), mib(small), many, mib(largeBuilt), mib(large), (largeBuilt-smallBuilt)/(many-few), perRecord)
+		if perRecord > compareHeapPerRecord {
+			t.Errorf("%d bytes a record of the chain, the limit is %d", perRecord, compareHeapPerRecord)
+		}
+	}
+	wideBuilt, wide, bundle := goldCompareHeap(t, few, few, true)
+	t.Logf("a window of all %d records, a packet of %.1f MiB: built %.1f MiB, compared %.1f MiB", few, mib(bundle), mib(wideBuilt), mib(wide))
+	// The largest packet a core takes, nearly: the proofs of a longer chain are longer, so a little is left.
+	most := few * (packet.MaxBundleBytes * 9 / 10) / bundle
+	mostBuilt, compared, bundle := goldCompareHeap(t, most, most, true)
+	t.Logf("a window of all %d records, a packet of %.1f MiB: built %.1f MiB, compared %.1f MiB", most, mib(bundle), mib(mostBuilt), mib(compared))
+	if bundle > packet.MaxBundleBytes || bundle < packet.MaxBundleBytes*3/4 {
+		t.Errorf("a packet of %d bytes, not one near the limit of %d", bundle, packet.MaxBundleBytes)
 	}
 }

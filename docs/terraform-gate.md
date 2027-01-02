@@ -331,7 +331,8 @@ it is decided"); the change itself keeps its own 24 hour life.
   is never logged, stored or put in an error message (tests assert it appears in no log line and no registration).
   Logs carry the organization, run id, workspace, stage and outcome only.
 - **Load.** At most 64 runs are worked at once (503, which HCP Terraform retries); a retried request for a task result
-  already being worked is not run twice.
+  already being worked is not run twice. One plan is read and computed at a time. A run that waits for that reports `running` to HCP
+  Terraform and is logged (`waits: another run's plan is being read`); the wait counts toward the run's 55 minutes.
 
 ### Not built (HCP Terraform)
 

@@ -9,7 +9,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 15 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 37 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 37 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 4, the first of the window, to 40, the last
   [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists.
   [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (26 records in the counts)
   [PASS] packet.json: each scope's coverage statement recomputes from the records: 1 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
@@ -17,6 +17,10 @@ Checks:
   [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet was asked for named scopes: it speaks for those alone. Its records also observe acct-one, cluster-one, and it says nothing about what was or was not seen there.
+
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 FAILED: the packet does not verify. Do not rely on it.
 exit code 1
@@ -32,7 +36,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 15 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 37 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 37 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 4, the first of the window, to 40, the last
   [NOT CHECKPOINTED] ledger checkpoint and witnesses: this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists.
   [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (26 records in the counts)
   [PASS] packet.json: each scope's coverage statement recomputes from the records: 1 scope statement(s) (state, clean, cleared, seen, could-not-see seconds, source integrity) rebuild from the carried records
@@ -40,6 +44,10 @@ Checks:
   [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: This packet was asked for named scopes: it speaks for those alone. Its records also observe acct-one, cluster-one, and it says nothing about what was or was not seen there.
+
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 FAILED: the packet does not verify. Do not rely on it.
 exit code 1

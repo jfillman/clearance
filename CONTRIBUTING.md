@@ -57,6 +57,8 @@ time or equipment may need your employer's written approval.
 3. Keep commits focused and signed off.
 4. If a user can see the change, add one file under `changes/<section>/`. [changes/README.md](changes/README.md) says how.
    Do not edit `CHANGELOG.md`.
+   In the docs, write the number of the release that brings the item (the next minor or major after `VERSION`), never
+   "new in this release".
 5. Open a pull request, describe what changed and why, and name the issue (`Fixes #123`).
 6. A change to an item listed as stable in [docs/consumers.md](docs/consumers.md) follows the version policy on that page.
 

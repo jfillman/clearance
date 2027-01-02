@@ -1,8 +1,8 @@
 ---
-summary: "What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading."
+summary: "What each Clearance release from 0.80.0 changes for an upgrader, and what to do before and after upgrading."
 brief: >-
-  One section for each change in behaviour that an upgrader has to know about, from release 0.79.0 onward, in
-  release order. The notes for 0.69.1 to 0.78.0 are on three pages of their own, which the end of this page lists.
+  One section for each change in behaviour that an upgrader has to know about, from release 0.80.0 onward, in
+  release order. The notes for 0.69.1 to 0.79.0 are on four pages of their own, which the end of this page lists.
 audience: [operate]
 depth: 3
 component: install
@@ -10,7 +10,7 @@ component: install
 
 # Upgrading: notes for each release
 
-Upgrading from an older release? Read the notes in between first: [0.78.0](notes-0-78.md), before that
+Upgrading from an older release? Read the notes in between first: [0.79.0](notes-0-79.md), before that [0.78.0](notes-0-78.md), before that
 [0.76.0 to 0.77.0](notes-0-76-to-0-77.md), and before that [0.69.1 to 0.75.0](notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
 ## 0.82.0: a sign-in time that the provider does not send is refused {#sign-in-time-refused}
@@ -44,6 +44,119 @@ provider sends `auth_time`: the core cannot know that. The warning for each writ
 **If break-glass is closed already**, set `accept` and let the core restart. **Rollback** is open: a 0.81.0 core with the setting empty
 accepts such a token again.
 
+## 0.82.0: some registrations are refused now {#registrations-refused}
+
+This is for CI jobs and tools that call `POST /v1/clearances` themselves or through a client. The Argo CD plugin and `clearance register`
+send manifest trees without a definition, so the first two rows are not about them.
+
+| What you see | When | What to do |
+| --- | --- | --- |
+| 400, `a definition release is described by its old and new documents, not objects` | a `definition` with a non-empty `objects` | Leave `objects` out or send an empty list. Register manifests as a change of their own |
+| 409 `DG-CHANGE-MISMATCH`, `of the same plan with other resources, or with another targeted` | a saved Terraform plan is registered again with other resources, actions, fields, action reasons or `targeted`, for example once with `--targeted` and once without | Send the same description each time. If the first one was wrong, make a new plan |
+| 409 `DG-CHANGE-MISMATCH`, `which is not protected` | a plan that was cleared for an environment that is not protected is registered for a protected one | Make a new plan and register it for its own environment |
+| 409 `DG-CHANGE-MISMATCH`, `is a … not a …` | a definition release and a manifest tree of one commit, for the same app, environment and cluster | Register the two from different commits, or for different environments |
+| 409 `DG-CHANGE-MISMATCH`, `releases the agent …` | the releases of two agents of one app from one commit to one environment | Release each agent from a pull request of its own |
+| 403 `DG-VERIFIER-APP` | a verifier named `app-<app>-cicd/<sa>` registers another app's definition release, or registers again a plan for another app that no verifier of `<app>` registered first | Register from that app's own pipeline. A plan can also be registered again from the pipeline that did it first |
+
+A refused registration stores nothing, and the change that is there stays as it is.
+
+**Before you upgrade**, look at the changes that the core has. This prints the definition releases with `objects`, and those that another
+app's verifier registered. It needs a signed-in CLI and `jq`:
+
+```sh
+clearance changes list --all -o json | jq -r '.items[] | select(.subject.kind == "definition")
+  | ((.registered_by | capture("^([^/]+/)?app-(?<app>[^/]+)-cicd/[^/]+$").app) // .app) as $by
+  | select(.objects_count > 0 or $by != .app)
+  | "\(.id) \(.app) objects=\(.objects_count) registered by \(.registered_by)"'
+```
+
+**It cannot show the other cases**: an older core wrote no record of a second registration. Look in your pipelines for a job that describes one
+saved plan in two ways, or that registers a release and a manifest tree, or two agents, from one commit.
+
+**If a pipeline of one app has to register for others**, `gate.verifierAppBinding: "off"` turns the 403 off for every verifier, and so also
+the check on manifest trees that older releases have. The other refusals have no setting.
+
+**Rollback** is open: an older core accepts such registrations again.
+
+## 0.82.0: a statement needs a packet that the core's chain gives {#statement-packet-from-chain}
+
+This is for an install that issues [verification statements](../statement.md) (`POST /v1/statements`), and for anyone who runs
+`clearance verify`. Without either there is nothing to do.
+
+- **A packet made by an older release can be refused** when you issue a statement over it. The core makes the packet again from its own
+  chain and compares the two, so a figure that a later release counts in another way is a difference. Packets made before 0.81.0 are the
+  likely ones: [0.81.0 reads in another way when a change was cleared](#packet-change-rows). You see a `422`
+  that says the packet is not the one this core's chain gives, and names the part. **Make the packet again with 0.82.0** for the same
+  window, publish it, and issue the statement over that one.
+- **A packet of a mirrored stream is refused** there, because its records are not in this core's chain.
+- **The answer can be `503` with `Retry-After`** on a long chain, while the core compares. Send the same request again until the answer is
+  another one ([the comparison](../verify.md#comparison-at-issue)).
+- **`clearance verify` checks more**: that no record is missing between the first and the last of the window, that the scopes agree, and
+  the log's and each witness's signature by its own key ([what is checked](../verify.md#what-it-checks)). If the witness policy has two
+  keys under one name, a witness that the issuer declares by that name does not count: give each key a name of its own.
+
+## 0.82.0: a protected namespace takes a grant only from a clearance that fits it {#grant-fits-namespace}
+
+This is for an install with the Argo CD agent and namespaces that carry `<domain>/protected=true`. The agent now writes no grant in such a
+namespace from a clearance
+
+- that the core gave at tier 0 because it does not protect the environment, or
+- for another environment than the namespace's `<domain>/environment` label says. Without the label no environment is compared.
+
+It also **removes a grant that is there already** from such a clearance. With `Deny`, admission then refuses every write of those objects.
+
+**First, if the agent reaches clearance-api through a gateway or a proxy**, as from another cluster: for a tier 0 change it now reads
+`/v1/clearances/<id>` there. Open that path before you upgrade. While it is closed, tier 0 changes get no new grant in a protected
+namespace. Test it from the agent's cluster, with a change id of that cluster:
+
+```sh
+curl -sS -H "Authorization: Bearer $(kubectl create token <service account> -n <agent namespace> --audience clearance)" \
+  <the agent's apiURL>/v1/clearances/<change id> | jq .protected
+```
+
+It must print `true` or `false`. Else the path is closed or the id is wrong.
+
+**Then find the protected namespaces whose environment the core does not protect.** If `gate.protectedEnvironments` is empty, the
+default, the core protects every environment: **skip this command** and check only the labels. Else put in the core's name for the cluster,
+and the entries of the setting with spaces between them, without those for another kind than `manifest-tree` (`manifest-tree:*/prod` is
+`*/prod`).
+
+```sh
+kubectl get namespaces -l '<domain>/protected=true,!<domain>/protected-by' -L '<domain>/environment' --no-headers |
+  CLUSTER='prod-1' LIST='prod-1/* */prod' sh -c 'set -f
+    while read -r ns status age env; do
+      env=$(echo "$env" | tr A-Z a-z); hit=
+      for entry in $LIST; do case "$CLUSTER/$env" in $entry) hit=yes ;; esac; done
+      if [ -z "$env" ]; then echo "$ns: no environment label"; elif [ -z "$hit" ]; then echo "$ns: $env is not protected"; fi
+    done'
+```
+
+For a namespace with no label, add the environment that its changes are registered under (the plugin's `env`
+parameter), and run it again. For one that is not protected, go in this order:
+
+1. **Correct the list**: add the environment to `gate.protectedEnvironments`, and let the core restart. New changes there are now checked,
+   and can be held for approval.
+2. **Make a commit that changes the rendered tree**, have it cleared, and let Argo CD sync it. The core does not judge a cleared change
+   again.
+3. **Upgrade the agent.**
+
+Check too that each label is the environment that the namespace's changes are registered under. Two environments cannot share a
+protected namespace: give each its own.
+
+**If the agent does not run with the chart's own ClusterRole**, check that it may list namespaces in the whole cluster. Without that it
+writes no new grant and the existing ones [run out](../gate/argo-agent.md#a-clearance-must-fit-the-namespace). It must print `yes`:
+
+```sh
+kubectl auth can-i list namespaces --as=system:serviceaccount:<agent namespace>:<service account>
+```
+
+**After the upgrade**, the agent logs `no grant from a clearance that does not fit the protected namespace` with the reason, and posts a
+`deploy.exception` (`attempted-refused`) that names the change. A corrected label works from the next grant pass (30 seconds). If you
+missed a namespace whose environment is not protected, do steps 1 and 2 now. If it cannot wait, a person can
+[take the protected label off it](../gate/argo-design.md) until the new change is cleared.
+
+**Rollback** is open: an older agent writes such grants again.
+
 ## 0.82.0: a new change does not take the grant of the version that runs {#replaced-version-in-use}
 
 This is for an install with the Argo CD agent. When a commit is registered while Argo CD still applies the version before
@@ -57,6 +170,18 @@ it, or just after, the older version now keeps its grant if the cluster uses it.
 - **If you manage the database grants yourself**, the core's role needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
   `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
 - **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
+
+## 0.82.0: four smaller things to know {#smaller-things-0-82}
+
+- **Kubernetes observations have a longer `source.event_id`**: [search for the audit id as its beginning](../observe-k8s/design.md#event-id-upgrade).
+  On OpenShift with the log forwarder, [expect false `out-of-band` exceptions](../observe-k8s/openshift.md#aggregated-apis).
+- **Do not start the Argo CD agent with `--repost-on-start` right after the upgrade.** Wait until each Application has synced again. Until
+  then it records last outcomes a second time ([the details](../gate/argo-agent.md)).
+- **Three more items are in [the list of deprecations](../deprecations.md)**: `ledger.existingSecret` with a string `ledger.key`,
+  `rules.argoControllerSubject`, and the Go client's `Options.AllowUnknownFields`. All still work, and none goes before
+  2027-04-05.
+- **Evidence packets made before 0.64.0** verify again. The `clearance verify` of 0.64.0 to 0.81.0 fails them, because they do not list a
+  state that came with 0.64.0.
 
 ## 0.81.0: the Argo CD plugin has kustomize 5.8.3 and Helm 4.3.3 {#plugin-kustomize}
 
@@ -158,146 +283,10 @@ clearance stood when it was recorded. A change that was applied while it still w
 - **Other words in `state`.** A row can say `degraded`, which is new. Rows that said `exception` can now say `cleared`, `applied`, `denied`,
   `expired`, `revoked` or `degraded`, and rows that said `holding` can say what the gate had made of the change before the window. A filter on
   `exception` finds fewer rows; every exception still has its own row under Exceptions.
-- **Packets you already have** still verify with the same result. Build them again to get the new reading.
+- **Packets you already have** still verify with the same result. Build them again to get the new reading. A packet or a statement made
+  before 0.64.0 fails with the `clearance verify` of 0.64.0 to 0.81.0, which says that `recorded-not-gated` is not listed: check it with 0.82.0 or later.
 - **A program that refuses unknown fields or columns** must accept `approval_seq`. One that compares the text of `printed`, or of
   `approvers_statement` in the CSV, must allow words after it.
-
-## 0.79.0: chart settings have new names {#setting-names}
-
-This is for an install whose values use one of the names below. **You do not have to change anything to upgrade.** Each old
-name still works until the next major version of its chart, and renders what it rendered before. After `helm install` or
-`helm upgrade`, the chart's notes list the old names you use, so you do not have to search for them.
-
-**Upgrade first, rename afterwards.** The chart before 0.79.0 refuses the new names. When you rename, do not leave the old
-name behind: if both are set, the new one wins. In a map with several members, that is decided for each member, and a list
-or a map with names of your own is taken whole. A new name set to its default counts as not set.
-For example, with the old `route.core.enabled: true` still in your file, `openshiftRoutes.core.enabled: false` does not turn the
-route off: remove the old name.
-
-**With `helm upgrade --reuse-values`, an old name stays in the release after you remove it from your file.** Look with
-`helm get values <release>`. To remove it, pass your complete values file with `--reset-values`. Settings that are not in that
-file go back to their defaults.
-
-**The signing key is the exception.** If `signing` and `token.signingKey` are both set and would mount another Secret or
-use another key, the chart stops and names both. That includes a half-moved key, such as `token.signingKey.existingSecret`
-with `signing.key`. Move the whole of `signing` to `token.signingKey` at once. The clearance token key does not change.
-
-### The clearance chart
-
-| Old name | New name |
-| --- | --- |
-| `audience` | `auth.workload.audience` |
-| `signing` | `token.signingKey` |
-| `agents` | `agentDefinitions` |
-| `foreignCluster` | an entry of `foreignClusters` (second step, below) |
-| `backstage` | `directory.backstage` |
-| `authzen` | `core.authzen` |
-| `rbac` | `auth.workload.authDelegator` |
-| `route` | `openshiftRoutes` |
-| `vocabulary.gateOutsideGroups` | `gate.outsideGroups` |
-| `vocabulary.gateOwnerFallback` | `gate.ownerFallback` |
-| `vocabulary.gateReleaseStamps` | `gate.releaseStamps` |
-| `vocabulary.approverAliases` | `gate.approverAliases` |
-| `vocabulary.automationSubjects` | `gate.automationSubjects` |
-| `vocabulary.automationIssuers` | `gate.automationIssuers` |
-| `slack.publicUrl` | `slack.publicURL` |
-| `slack.webUrl` | `slack.webURL` |
-| `attestation.rekorUrl` | `attestation.rekorURL` |
-| `api.attest.rekorUrl` | `api.attest.rekorURL` |
-| `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` |
-| `grc.vanta.baseUrl` | `grc.vanta.baseURL` |
-| `web.clientID` | `web.clientId` |
-| `api.definitionsInterval` | `api.definitionsSeconds` |
-| `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` |
-| `verifyPage.route` | `verifyPage.openshiftRoute` |
-| `sync.send.maxBody` | `sync.send.maxBodyBytes` |
-| `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` |
-| `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` |
-| `extauthz.tls.secretName` | `extauthz.tls.existingSecret` |
-
-### The other charts
-
-`clearance-argocd-agent`:
-
-| Old name | New name |
-| --- | --- |
-| `labels` | `applicationLabels` |
-| `annotations` | `applicationAnnotations` |
-| `issuer` | `tokenIssuer` |
-| `cmpImage` | `notes.cmpImage` |
-| `waitImage` | `notes.waitImage` |
-
-`clearance-observe-k8s`:
-
-| Old name | New name |
-| --- | --- |
-| `webhook.tlsSecret` | `webhook.tls.existingSecret` |
-
-`clearance-observe-aws`:
-
-| Old name | New name |
-| --- | --- |
-| `rules` | `eventRules` |
-| `ruleRegions` | `eventRuleRegions` |
-| `rules_bundle` | `ruleset.override` |
-
-### Two renames that change what runs
-
-- **`backstage` to `directory.backstage`** (renamed in 0.72.0): the core and the api get other environment variable names,
-  so their pods restart once.
-- **`foreignCluster` to `foreignClusters`**: do this in a second step, after the upgrade. An entry of the list needs an
-  `https` issuer, and `https` for `jwksURL` if you set it. The move restarts the core. While the old block is set, it works as before,
-  and you may add other clusters to the list beside it.
-
-The agent and observer charts also have a new setting, `image.digest`, to pin the image by digest. A digest written in
-`image.tag` still works.
-
-## 0.79.0: an approval has a new field, `own_change_check` {#own-change-check-field}
-
-This is for a program that reads changes with a Go or Python client in strict mode: `Options.StrictResponses` in Go,
-`strict_responses=True` in Python, or an old client that is [strict by default](../consumers.md#client-compatibility). Without
-one there is nothing to do.
-
-From 0.79.0 each new approval in the core's and the read API's answers has the field
-[`own_change_check`](../gate/people.md#own-change-check). A strict client of an older release does not know it, and refuses an
-answer that has such an approval. Before you upgrade the core, turn strict mode off in that program, or let an old client accept
-unknown fields. After the upgrade, move the program to the 0.79.0 client; then you can turn strict mode on again.
-
-## 0.79.0: a GitHub deployment waits for every change of its commit {#deployment-waits-for-every-change}
-
-This is for installs whose GitHub App answers a deployment protection rule. From 0.79.0 every change of the commit for the
-environment must be cleared: one that is denied or expired rejects the deployment, and one that holds makes it wait
-([provenance-app.md](../provenance-app.md#built-phase-2a-v0220-the-deployment-protection-rule)).
-
-- **If a repository deploys several applications** from one commit to one GitHub environment, a deployment can now wait for the
-  other application. Give each application its own GitHub environment to keep them apart.
-- **A pushed commit whose tree was already cleared** is approved on the change that cleared it. For a commit registered before the
-  upgrade, register it again first.
-- **If you manage the database grants yourself**, the core's role needs `INSERT`, `SELECT` and `UPDATE` on the new tables
-  `clearance_commit_changes` and `clearance_deployment_requests`.
-- **A Terraform plan** registered again from another commit counts for that commit, with the state it has. If the plan was registered for
-  another application, environment or cluster, the deployment is rejected: make a new plan for each target and register it
-  with `clearance hold`.
-- **To go back to an old version by running its old workflow again** works for 7 days (by default) after its change was cleared. After that
-  the run is rejected when Clearance knows that another version runs there: push a new commit with the old content and have it cleared. The version that
-  runs can always be deployed again. This applies only where the workflow reports `deploy.outcome`.
-- **Rollback** is open, but this note does not apply to an older core: it answers every deployment by its own release's rule. Before
-  you roll back, cancel the workflow runs that wait on Clearance for a commit with several changes. Start them again when this
-  release is back, and until then deploy such a commit only when you have checked that all its changes are cleared.
-
-## 0.79.0: a full list of changed fields is tier 3 {#full-lists-of-fields}
-
-This is for every install that uses the gate. A registration lists at most 400 changed fields for an object and at most 4,000 changed
-files. From 0.79.0 a full list counts as not complete, so the change is tier 3 and needs two people.
-
-- **An object with 400 or more changed fields**, labels and annotations included, has the reason `fields>=400`, unless it is
-  tier 3 for another reason, which is then shown instead. **A change with 4,000 or more changed files** has the reason
-  `paths>=4000`. This does not apply to an agent definition: its tier comes from its two documents, not from the list of files.
-  Look at the Git diff before you clear such a change.
-- **To need fewer people**, split a very large change into smaller ones.
-- **A change that holds** gets the new tier when it is registered again. A change that is cleared stays cleared until it expires.
-- **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
-- **Rollback** is open. An older core gives the tier by its own rules.
 
 ## 0.80.0: a deployment report counts only for the sender's own clusters {#reports-own-cluster}
 
@@ -342,8 +331,9 @@ trust for that cluster. If an agent's lists were refused until now, they are acc
         protection: ["clearance-system/clearance-argocd-agent=prod-a"]
     ```
 
-    The agent on several clusters, under one provider. A sender that itself reports for two clusters has two entries with the same
-    principal:
+    The agent on several clusters, under one provider. Where you need each cluster's outcomes recorded apart, give each cluster a
+    provider of its own, with its own name: two outcomes with the same `source.event_id` under one provider count as one. A sender that
+    itself reports for two clusters has two entries with the same principal:
 
     ```yaml
     # example: several-clusters
@@ -490,6 +480,16 @@ This is for an install with the Argo CD plugin. A held change now has a second w
 Each later change of the wait's settings, a plugin upgrade with a new wait image included, leaves one more finished Job until a sync with pruning.
 
 ## Older releases
+
+The notes for 0.79.0 are on [a page of their own](notes-0-79.md):
+
+- [0.79.0: chart settings have new names](notes-0-79.md#setting-names){#setting-names}
+    - [The clearance chart](notes-0-79.md#the-clearance-chart){#the-clearance-chart}
+    - [The other charts](notes-0-79.md#the-other-charts){#the-other-charts}
+    - [Two renames that change what runs](notes-0-79.md#two-renames-that-change-what-runs){#two-renames-that-change-what-runs}
+- [0.79.0: an approval has a new field, `own_change_check`](notes-0-79.md#own-change-check-field){#own-change-check-field}
+- [0.79.0: a GitHub deployment waits for every change of its commit](notes-0-79.md#deployment-waits-for-every-change){#deployment-waits-for-every-change}
+- [0.79.0: a full list of changed fields is tier 3](notes-0-79.md#full-lists-of-fields){#full-lists-of-fields}
 
 The notes for 0.78.0 are on [a page of their own](notes-0-78.md):
 

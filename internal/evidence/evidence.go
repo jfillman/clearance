@@ -181,7 +181,9 @@ var ErrInvalid = errors.New("evidence: not a v1 record")
 
 // ErrNotStorable is returned by Seal for an event Postgres jsonb would not store as it was hashed (so the chain
 // would break when read back): a non-finite float, a float whose repr has a positive exponent (|x| >= 1e16; jsonb
-// prints it as an integer), a negative zero float (jsonb has none), or a string holding U+0000 (jsonb refuses it).
+// prints it as an integer), a negative zero float (jsonb has none), or a string holding U+0000 (jsonb refuses it). It is
+// also returned for one that the canonical JSON has no form for: nested deeper than canon.MaxDepth, an integer of more than
+// canon.MaxIntDigits digits, or a string that is not UTF-8. A caller can tell it from a store that did not answer.
 // The Python core accepted these and broke its own chain on the next start; Go refuses them up front.
 var ErrNotStorable = errors.New("evidence: event would not survive Postgres jsonb unchanged")
 
@@ -484,8 +486,11 @@ func Seal(head Checkpoint, event map[string]any, w Writer) (map[string]any, []by
 	}
 	// Normalize the event to Parse's value types, so the envelope reads it as Python's json.loads would.
 	raw, err := canon.Canonical(event)
-	if err != nil {
+	switch {
+	case errors.Is(err, canon.ErrUnsupported): // a Go value with no JSON form: the core's own mistake, not the event's
 		return nil, nil, err
+	case err != nil: // nested deeper than canon.MaxDepth, an integer over canon.MaxIntDigits, or text that is not UTF-8
+		return nil, nil, fmt.Errorf("%w: %w", ErrNotStorable, err)
 	}
 	ev, err := canon.Parse(raw)
 	if err != nil {
@@ -630,6 +635,18 @@ func ClearEndedWait(r map[string]any) bool {
 	ch, _ := r["change"].(map[string]any)
 	state, _ := ch["state"].(string)
 	return state != changeHolding
+}
+
+// Registers is whether r is a deploy.request that a registration of its change wrote. The gate writes a deploy.request for a
+// GitHub deployment that asks about the change too, by the App's installation (app:<id>, GitHub's number), which registers nothing. A
+// CI issuer can be named app too: its callers are app:repo:<host>/<path>, and they register. A change can have more than one
+// registration record, each written while it waits. So the newest is the one that its decision rests on.
+func Registers(r map[string]any) bool {
+	tool, _ := r["tool"].(string)
+	by, _ := r["principal"].(string)
+	installation, app := strings.CutPrefix(by, "app:")
+	app = app && installation != "" && strings.Trim(installation, "0123456789") == ""
+	return tool == "deploy.request" && !app
 }
 
 // changeHolding is gate.StateHolding, which this package cannot import.

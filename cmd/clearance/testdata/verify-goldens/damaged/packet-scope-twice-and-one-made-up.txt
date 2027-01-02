@@ -8,7 +8,7 @@ Trust inputs (a packet vouching for its own keys proves nothing):
 
 Checks:
   [PASS] manifest: 18 files, every SHA-256 matches
-  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked
+  [PASS] records: hashes and chain links: 40 records, every hash recomputes from the original, adjacent seqs are linked, and no seq is left out from 4, the first of the window, to 40, the last
   [PASS] ledger: checkpoint signed by the log: log "made-up-log", 20 records, root e41cc223dc25467cc92375ff0545e72cd3240ddc1129818bccf68ac8793c5ab4
       trust: keys you supplied
   [NOT CHECKED] ledger: witness countersignatures: no witness policy was supplied and the packet carries none; the checkpoint carries no countersignature this verifier can check
@@ -17,15 +17,19 @@ Checks:
       trust: keys you supplied
       - 21 carried record(s) come after the checkpoint: recorded-not-checkpointed, chained but not seen by a witness
   [PASS] packet.json: counted figures recompute from the records: totals, coverage and assurance counts, their cross and the header and verification counts all recompute (37 records in the counts)
-  [FAIL] packet.json: each scope's coverage statement recomputes from the records: 4 statement figure(s) no longer recompute
+  [FAIL] packet.json: each scope's coverage statement recomputes from the records: 6 statement figure(s) no longer recompute
+      - scope acct-one: the packet has 2 statement(s) for it and the header lists it 1 time(s)
       - scope made-up, clean: the packet says true, the records give false
       - scope made-up, collector reported: the packet says true, the records give false
       - scope made-up, feed state: the packet says healthy, the records give blind
       - scope made-up, seconds that could not be seen: the packet says 0, the records give 2592000
+      - scope made-up: the packet has 1 statement(s) for it and the header lists it 0 time(s)
   [FAIL] attestation of ch-00000000000000a1: attest: neither a Sigstore bundle nor a DSSE envelope
   [NOT CHECKED] attestations missing from the packet: ch-00000000000000b2
 
 Note: MANIFEST.json is not signed: it catches a changed file, not a changed file with a rewritten manifest. What binds the records is the checkpoint and the inclusion proofs; what binds the attestations is their signatures.
+
+Note: The packet's records of the period run from seq 4 to seq 40. The chain has 4 records before the first and 0 after the last, and the packet does not show that none of those is of the period. To settle that, ask the install for its records of the period, or for the packet by its id.
 
 FAILED: the packet does not verify. Do not rely on it.
 exit code 1

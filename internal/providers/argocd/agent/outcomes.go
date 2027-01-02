@@ -79,20 +79,46 @@ func OperationKey(app Application) string {
 	return app.UID + "@" + app.Op.StartedAt
 }
 
+// operationEnd tells apart two finished operations that started in the same second: when the operation ended, and a hash of its
+// revisions (an Application can have many sources). Both are the operation's own, so every replica makes the same one. A chart's branch
+// can move at the same revisions, so the revisions alone are not enough.
+func operationEnd(op *Operation) string {
+	sum := sha256.Sum256([]byte(strings.Join(op.Revisions, "\n")))
+	return op.FinishedAt + "@" + hex.EncodeToString(sum[:8])
+}
+
+// OperationName is the one name of a finished operation: its key and its end.
+func OperationName(app Application) string {
+	if app.Op == nil {
+		return ""
+	}
+	return OperationKey(app) + "@" + operationEnd(app.Op)
+}
+
+// posted is whether the outcome of app's operation is the last one posted. State of an agent before 0.82.0 has the key alone, and then the
+// key decides, so that an upgrade reports nothing twice. The caller holds a.mu.
+func (a *Agent) posted(app Application, appKey string) bool {
+	if a.st.Outcomes[appKey] != OperationKey(app) {
+		return false
+	}
+	end, known := a.st.OutcomeEnds[appKey]
+	return !known || end == operationEnd(app.Op)
+}
+
 // eventIDForm is what the core accepts as a stable event id: printable ASCII without spaces, 1 to 256 bytes.
 var eventIDForm = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 // SourceName is the source.name of the agent's records. With source.event_id it is the key the core de-duplicates on.
 const SourceName = "argocd-agent"
 
-// EventID is the stable id of one operation's outcome: the operation key when that is a plain token, otherwise its
+// EventID is the stable id of one operation's outcome: the operation's name when that is a plain token, otherwise its
 // SHA-256 hex. The same operation gives the same id on every replica and after every restart, so a repeated post
 // (a new leader that reloaded state the old one had not saved) is a duplicate at the core, not a second record.
-func EventID(opKey string) string {
-	if eventIDForm.MatchString(opKey) {
-		return opKey
+func EventID(name string) string {
+	if eventIDForm.MatchString(name) {
+		return name
 	}
-	sum := sha256.Sum256([]byte(opKey))
+	sum := sha256.Sum256([]byte(name))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -105,8 +131,8 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 	if !a.protectedProject(app.Project) || app.Op == nil || app.Op.StartedAt == "" {
 		return nil
 	}
-	appKey, opKey := app.Namespace+"/"+app.Name, OperationKey(app)
-	if err := a.postWaiting(ctx, app, appKey, opKey); err != nil {
+	appKey := app.Namespace + "/" + app.Name
+	if err := a.postWaiting(ctx, app, appKey); err != nil {
 		a.log.Warn("the outcome of the operation before is not posted (retried)", "app", appKey, "err", err)
 		return err
 	}
@@ -124,16 +150,16 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 		return nil
 	}
 	a.mu.Lock()
-	done := a.st.Outcomes[appKey] == opKey
+	done := a.posted(app, appKey)
 	a.mu.Unlock()
 	var errs []error
 	if !done || force {
-		if err := a.postOutcome(ctx, app, appKey, opKey); err != nil {
+		if err := a.postOutcome(ctx, app, appKey); err != nil {
 			a.log.Warn("outcome not posted (retried on the next list)", "app", appKey, "err", err)
 			errs = append(errs, err)
 		}
 	}
-	if err := a.reportRefusedSync(ctx, app, opKey); err != nil {
+	if err := a.reportRefusedSync(ctx, app); err != nil {
 		a.log.Warn("refused sync not reported (retried on the next list)", "app", appKey, "err", err)
 		errs = append(errs, err)
 	}
@@ -313,7 +339,7 @@ func (a *Agent) outcomeOf(ctx context.Context, app Application, to target, objs 
 		release = map[string]any{"id": st.release} // the record's own release {id}; the core also reads change.release.id (older agents)
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
-		"name": SourceName, "event_id": EventID(OperationKey(app))}
+		"name": SourceName, "event_id": EventID(OperationName(app))}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
 		App:    client.String(to.app), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
@@ -350,11 +376,11 @@ func (a *Agent) environment(ctx context.Context, ns string) string {
 	return a.cfg.Environment
 }
 
-func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey string) error {
+func (a *Agent) postOutcome(ctx context.Context, app Application, appKey string) error {
 	a.mu.Lock()
 	w, ok := a.waiting[appKey]
 	a.mu.Unlock()
-	if !ok || OperationKey(w.app) != opKey {
+	if !ok || OperationName(w.app) != OperationName(app) {
 		objs, err := a.tracked(ctx, app)
 		if err != nil {
 			return err
@@ -373,18 +399,19 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	if err != nil {
 		return err
 	}
-	return a.sendOutcome(ctx, w.app, appKey, opKey, req)
+	return a.sendOutcome(ctx, w.app, appKey, req)
 }
 
-// sendOutcome posts req, the outcome of app's operation opKey, and notes that it is posted.
-func (a *Agent) sendOutcome(ctx context.Context, app Application, appKey, opKey string, req *client.RecordRequest) error {
+// sendOutcome posts req, the outcome of app's operation, and notes that it is posted.
+func (a *Agent) sendOutcome(ctx context.Context, app Application, appKey string, req *client.RecordRequest) error {
 	ref, err := a.core.Record(ctx, req)
 	if err != nil {
 		return fmt.Errorf("posting deploy.outcome: %w", err)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.st.Outcomes[appKey] = opKey
+	opKey := OperationKey(app)
+	a.st.Outcomes[appKey], a.st.OutcomeEnds[appKey] = opKey, operationEnd(app.Op)
 	delete(a.waiting, appKey)
 	if ref.Duplicate {
 		// The core already holds this operation's outcome (another replica, or this one before a restart, posted it): done.

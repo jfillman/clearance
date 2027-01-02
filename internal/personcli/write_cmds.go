@@ -867,7 +867,7 @@ func (e *Env) KeyRevoke(ctx context.Context, args []string) int {
 		_ = json.Unmarshal(raw, &out)
 		fmt.Fprintf(e.Stdout, "key %s is %s (at %s, record %v, new: %v)\n", str(out, "key_id"), str(out, "state"), str(out, "revoked_at"), out["seq"], out["created"])
 		if ids, _ := out["statements"].([]any); len(ids) > 0 {
-			fmt.Fprintf(e.Stdout, "%d verification statement(s) signed by this key stand and now fail verification (signing key revoked). For each: `%s statement revoke`/POST /v1/statements/{id}/revoke, then issue it again (reissue) under the key in use:\n", len(ids), e.Prog)
+			fmt.Fprintf(e.Stdout, "%d verification statement(s) signed by this key stand and now fail verification (signing key revoked). For each, send the core POST /v1/statements/{id}/revoke with a reason, then POST /v1/statements with the same content and \"reissue\": \"{id}\", which issues it again under the key in use:\n", len(ids))
 			for _, id := range ids {
 				fmt.Fprintf(e.Stdout, "  %v\n", id)
 			}

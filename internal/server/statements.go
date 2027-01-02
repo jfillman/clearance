@@ -829,8 +829,8 @@ func (s *Server) statementVerifyOptions(files map[string][]byte) verify.Statemen
 }
 
 // issueStatement is POST /v1/statements: an admin cuts a signed statement from a published packet. The core builds it with
-// statement.Build (the function the verifier recomputes it with), runs checks 3 to 6 on it against the packet (a statement the
-// packet does not support is never signed: 422), signs it with its clearance key, and records it (statement.issue) before it
+// statement.Build (the function the verifier recomputes it with), runs checks 3 to 6 on it against the packet and compares the
+// packet with its own chain (a statement that either does not support is never signed: 422), signs it with its clearance key, and records it (statement.issue) before it
 // answers. The same request again is the same statement and records nothing. The packet parse, the checks and the signature
 // are done outside every lock the public page takes; the write lock is held only for the re-check and the record.
 func (s *Server) issueStatement(w http.ResponseWriter, r *http.Request) {
@@ -1009,6 +1009,21 @@ func (s *Server) issueStatement(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "the packet does not support the statement, so none was signed: "+c.Name+" ("+string(c.Status)+")")
 			return
 		}
+	}
+	// Those checks are of the packet alone. This core holds the chain too, and signs what the chain gives.
+	switch why, err := s.packetDiffers(ctx, b); {
+	case errors.Is(err, errStillComparing):
+		w.Header().Set("Retry-After", "15")
+		writeError(w, http.StatusServiceUnavailable, "the packet is still being compared with this core's chain, which takes longer than one request may: send the same request again after the time in Retry-After, until it is answered")
+		return
+	case err != nil:
+		s.log.ErrorContext(ctx, "statement: the packet could not be compared with the chain", "packet", pk.ID, "error", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "the packet could not be compared with this core's chain")
+		return
+	case len(why) > 0:
+		s.log.WarnContext(ctx, "statement: refused, the packet is not what the chain gives", "packet", pk.ID, "why", strings.Join(why, "; "))
+		writeError(w, http.StatusUnprocessableEntity, "the packet is not the one this core's chain gives, so none was signed: "+strings.Join(why, "; ")+". Make the packet again with this release and publish it")
+		return
 	}
 	payload, err := doc.Canonical()
 	if err != nil {

@@ -56,6 +56,7 @@ type fakeKube struct {
 	workOps       int // anything that would touch a workload: must stay 0
 	failList      bool
 	failKind      string          // listing this kind fails, by its plural
+	failProtected error           // listing the protected namespaces fails
 	log           []string        // grant operations, in order
 	failName      map[string]bool // writes of these grant names fail
 	verbs         map[string]int  // create, update, delete, valid, put, app, ns: the writes the agent made
@@ -134,6 +135,9 @@ func (k *fakeKube) ProtectedNamespaces(context.Context) (map[string]map[string]s
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.nsLists++
+	if k.failProtected != nil {
+		return nil, k.failProtected
+	}
 	out := map[string]map[string]string{}
 	for ns, l := range k.ns {
 		if l[agent.LabelProtected] == "true" { // the API's label selector
@@ -482,6 +486,12 @@ type fakeFeeds struct {
 	raw []byte
 	// published: the claims of the feed as last signed: what the agent has verified and may grant from.
 	published []token.Claims
+	// unprotected: the changes to an environment that the core does not protect. clearance, when set, answers GET /v1/clearances/{id} in
+	// the place of that. reads counts the reads by change.
+	unprotected map[string]bool
+	clearance   func(ctx context.Context, id string) ([]byte, error)
+	mu          sync.Mutex // reads: the agent reads several at once
+	reads       map[string]int
 }
 
 func newFeeds(t *testing.T, c *clock) *fakeFeeds {
@@ -553,6 +563,19 @@ func (f *fakeFeeds) Feed(context.Context, string) ([]byte, error) {
 		return nil, errors.New("clearance-api unreachable")
 	}
 	return f.raw, nil
+}
+
+func (f *fakeFeeds) Clearance(ctx context.Context, id string) ([]byte, error) {
+	f.mu.Lock()
+	if f.reads == nil {
+		f.reads = map[string]int{}
+	}
+	f.reads[id]++
+	f.mu.Unlock()
+	if f.clearance != nil {
+		return f.clearance(ctx, id)
+	}
+	return fmt.Appendf(nil, `{"id":%q,"protected":%t}`, id, !f.unprotected[id]), nil
 }
 
 // claim is a cleared change's token claims: objects in ns, decided at decided.

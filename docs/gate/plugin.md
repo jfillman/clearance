@@ -68,6 +68,12 @@ with its own clock; a change that was cleared as it was registered never has the
 reached. Argo CD keeps a render for up to 24 hours by default, so a later full sync of the same revision can start the Job again. It ends
 at once, but it needs the core. A hard refresh after the 10 minutes takes the Job out of the kept render. Self-heal runs no hooks.
 
+**OutOfSync after an approved sync.** An approved change can be applied from the render that Argo CD kept from the hold. Its objects
+then have no `grant` annotation. When Argo CD renders again, it shows the Application as `OutOfSync` for that
+annotation alone. With automated sync and without `selfHeal`, it stays so until the next change or a sync by hand. This does no harm:
+admission and the agent go by the object's hash, and the outcome is recorded. `argocd app sync <app>` clears it. If the render still has
+the wait Job, the Job runs again and ends at once.
+
 **Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
 message starts with one short line `<code>: <summary>`, then `hold: <link to the change>` for a refused or held change,
 then the detail: a **fault** (`CMP-FAULT-*`, the plugin failed: a panic, a tool that cannot start or was killed, its own
@@ -158,7 +164,7 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 
 | Exit | When |
 | --- | --- |
-| 0 | `cleared`, and the agent has reported that an active grant lists the change (`granted: true`); or `cleared` for `--granted-timeout` (default 2 minutes) with no such report, with a warning on the last line |
+| 0 | `cleared`, and the agent has reported that an active grant lists the change (`granted: true`); or `cleared` for `--granted-timeout` (default 2 minutes) with no such report, with a warning on the last line (the second wait Job: 40 seconds when the change was cleared before its first read). A core that does not answer in that time is asked again, up to `--timeout` |
 | 1 | `denied`, `expired`, `superseded` or any other state that will not clear; or the core refused the call (403, 404: not retried) |
 | 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait can read its `/readyz` (through `--status-url`, or directly), in which case it stops at once (below); with neither, a chain-suspect core is out of the core Service's endpoints and the wait times out without that reason |
 | 3 | a usage error |

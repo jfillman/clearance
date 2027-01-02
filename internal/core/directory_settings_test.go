@@ -58,7 +58,7 @@ func TestDirectoryNeutralNames(t *testing.T) {
 	build := func(cfg Config) (string, uint64) {
 		t.Helper()
 		before := deprecation.Default.Count("D-backstage-env")
-		var logs bytes.Buffer
+		var logs lockedBuffer
 		cfg.Memory, cfg.Auth = true, DevAuthenticator()
 		c, err := Build(context.Background(), cfg, nil, slog.New(slog.NewTextHandler(&logs, nil)))
 		if err != nil {

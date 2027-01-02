@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
@@ -248,6 +249,13 @@ func TestHTTPRoute(t *testing.T) {
 	}
 	if code, _ := post(&alice, b); code != 403 {
 		t.Fatal(code)
+	}
+	// A caller that may not ask is refused before its body is read.
+	r := httptest.NewRequest("POST", "/v1/provenance", iotest.ErrReader(errors.New("the body was read")))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r.WithContext(authn.WithPrincipal(r.Context(), alice)))
+	if w.Code != 403 {
+		t.Fatal(w.Code, w.Body)
 	}
 	if code, _ := post(&gate, map[string]any{"repo": 1}); code != 400 {
 		t.Fatal(code)
