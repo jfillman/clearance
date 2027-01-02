@@ -196,6 +196,15 @@ This stage makes the first file, and a running core.
 
 This stage adds a second file to the install you have.
 
+Its steps are in 4 groups:
+
+- People who can approve: steps 1 to 4
+- A record that you can prove: steps 5 to 7
+- Safe connections and alerts: steps 8 to 9
+- Switch it on and prove it: steps 10 to 13
+
+The steps:
+
 1. **Let people sign in** (Identity provider)
 
     Give Clearance your provider's address and its keys. The client for the command line has the id clearance and the device flow turned on.

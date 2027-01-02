@@ -86,6 +86,16 @@ class Maps(unittest.TestCase):
         self.assertTrue(text.rstrip().endswith("/clearance chain verify"))
         self.assertNotIn("repoURL", text)
 
+    def test_a_long_stage_is_in_groups(self):
+        text = maps.block(self.data)
+        self.assertIn("- People who can approve: steps 1 to 4", text)
+        self.assertIn("- Switch it on and prove it: steps 10 to 13", text)
+        del self.step("sign-in")["group"]
+        self.one("ready-for-production: its first step is in no group")
+        for _, s in maps.steps(self.data):
+            s.pop("group", None)
+        self.one("ready-for-production: 13 steps and no groups")
+
     def test_every_step_is_in_the_list(self):
         text = maps.block(self.data)
         for _, s in maps.steps(self.data):

@@ -207,6 +207,29 @@
       map.querySelector('[data-part="' + k + '"]').focus({ preventScroll: true });
     }
 
+    /* A long stage is in groups: a step with `group` starts one. Each opens at its first step that is not done. */
+    function groups() {
+      var out = [];
+      steps().forEach(function (s, i) {
+        if (s.group) out.push({ title: s.group, from: i, all: 0, done: 0, next: -1 });
+        var g = out[out.length - 1];
+        if (!g) return;
+        g.all++;
+        if (saved.done[s.id]) g.done++;
+        else if (g.next < 0) g.next = i;
+      });
+      return out;
+    }
+    function groupView() {
+      var all = groups();
+      if (!all.length) return null;
+      return el("div", { class: "clr-groups", role: "group", "aria-label": "The parts of this stage" }, all.map(function (g) {
+        var here = at >= g.from && at < g.from + g.all;
+        return el("button", { type: "button", "aria-pressed": String(here), onclick: function () { at = g.next < 0 ? g.from : g.next; moved(); draw(); heading(); } },
+          g.title + " ", el("em", {}, g.done === g.all ? "done" : g.done + " of " + g.all));
+      }));
+    }
+
     function fields(names) {
       return el("div", { class: "clr-fields" }, names.map(function (k) {
         var f = D.fields[k], id = "clr-f-" + k, label = el("span", {});
@@ -231,6 +254,7 @@
         r.any ? el("div", { class: "clr-nav", role: "group", "aria-label": "What do you see?" }, steps().map(function (x, i) {
           return el("button", { type: "button", "aria-pressed": String(i === at), onclick: function () { at = i; moved(); draw(); heading(); } }, x.title);
         })) : null,
+        groupView(),
         el("h2", { tabindex: "-1" }, s.title),
         el("p", {}, s.text),
         at === 0 && r.gives ? el("p", { class: "clr-feeds" }, r.gives) : null,

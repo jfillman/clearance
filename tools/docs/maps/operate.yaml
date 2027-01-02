@@ -313,6 +313,7 @@ routes:
     gives: This stage adds a second file to the install you have.
     steps:
       - id: sign-in
+        group: People who can approve
         part: idp
         title: Let people sign in
         text: Give Clearance your provider's address and its keys. The client for the command line has the id clearance and the device flow turned on.
@@ -343,6 +344,7 @@ routes:
         optional: My provider does not send auth_time
         link: [install/settings.md#how-old-a-sign-in-may-be, "How to check, and the stricter limit for the riskiest actions"]
       - id: signing-key
+        group: A record that you can prove
         part: core
         title: Give it a signing key
         text: It signs a token for each cleared change. Make the key on a machine you trust. It never goes into Git.
@@ -388,6 +390,7 @@ routes:
             from: [install/chart.md]
         link: [install/chart.md#install-a-witness, Install a witness]
       - id: tls
+        group: Safe connections and alerts
         part: core
         title: Turn on TLS
         text: Callers send a token, and plain http would show it to anyone on the network. This adds https beside http, with certificates from cert-manager.
@@ -403,6 +406,7 @@ routes:
         optional: I have no Prometheus Operator
         link: [core/ledger.md#ledger-alerts, Ledger alerts]
       - id: commit-2
+        group: Switch it on and prove it
         part: git
         title: Commit the second file
         text: Put it in clearance/values/, and list it below the first one. Then push. Argo CD changes the running install.

@@ -29,9 +29,10 @@ from split_reference import anchors_of, front_matter_split  # noqa: E402
 HERE = Path(__file__).resolve().parent
 BEGIN, END = "<!-- map:begin (tools/docs/maps.py write) -->", "<!-- map:end -->"
 STEP_MAX_WORDS = 45
+UNGROUPED_MAX = 7     # a route with more steps than this is in groups, so that its end stays in sight
 ANSWER = re.compile(r"\[\[(\w+)\]\]")
 SECRET = re.compile(r"\b(password|secret|token|private|credential|dsn|connection string)\b|\bkey\b", re.I)
-STEP_KEYS = {"id", "part", "also", "title", "text", "care", "see", "expect", "fields", "list", "code", "puts", "optional", "disk", "prompt", "link"}
+STEP_KEYS = {"id", "part", "also", "title", "text", "care", "see", "expect", "fields", "list", "code", "puts", "optional", "disk", "prompt", "link", "group"}
 STEP_NEEDS = ("id", "part", "title", "text")
 ROUTE_KEYS = {"title", "gives", "have", "any", "steps"}
 
@@ -60,6 +61,12 @@ def steps(data):
     for rid in route_order(data):
         for s in data["routes"][rid]["steps"]:
             yield rid, s
+
+
+def groups(route):
+    """[(title, number of its first step, number of its last step)]: a step with `group` starts a group."""
+    starts = [(s["group"], n) for n, s in enumerate(route["steps"], 1) if s.get("group")]
+    return [(t, n, (starts[i + 1][1] - 1) if i + 1 < len(starts) else len(route["steps"])) for i, (t, n) in enumerate(starts)]
 
 
 def file_text(parts, answers):
@@ -116,6 +123,9 @@ def block(data):
         out += ["## %s%s {#%s}" % (stage, r["title"], rid), ""]
         if r.get("gives"):
             out += [r["gives"], ""]
+        if groups(r):
+            out += ["Its steps are in %d groups:" % len(groups(r)), ""]
+            out += ["- %s: step%s" % (t, " %d" % a if a == b else "s %d to %d" % (a, b)) for t, a, b in groups(r)] + ["", "The steps:", ""]
         for n, s in enumerate(r["steps"], 1):
             ind = "    "
             head = "%d. **%s** (%s)" % (n, s["title"], data["parts"][s["part"]]["name"])
@@ -219,6 +229,10 @@ def check_map(data, docs=Path("docs"), root=Path(".")):
                         bad.append("%s: %s does not have: %s" % (where, p, w))
     for rid, r in data["routes"].items():
         bad += ["%s: unknown key %s" % (rid, k) for k in sorted(set(r) - ROUTE_KEYS)]
+        if len(r["steps"]) > UNGROUPED_MAX and not groups(r):
+            bad.append("%s: %d steps and no groups" % (rid, len(r["steps"])))
+        if groups(r) and groups(r)[0][1] != 1:
+            bad.append("%s: its first step is in no group" % rid)
     bad += ["%s: a route in no list" % r for r in data["routes"] if r not in route_order(data)]
     bad += ["the piece %s is in %d steps, not one" % (b, put.count(b)) for b in blocks if put.count(b) != 1]
     for name, f in fields.items():
