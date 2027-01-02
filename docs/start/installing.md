@@ -79,13 +79,64 @@ When you move from the quickstart to a cluster you keep.
 - [ ] A Postgres database of your own, and its DSN in a Secret with key `uri` (`database.existingSecret`). No secret goes into
       Git. Or let the chart make the database with `cnpg.enabled: true`, if the CloudNativePG operator is installed: it
       [stays when the release is removed](../install/chart.md#removing-the-release-keeps-the-database).
-- [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
-      legacy domain.
+- [ ] Disk for that database. It only grows: [how much](#how-much-disk).
+- [ ] This line in your values. Copy it as it is: it is Clearance's own name, not a domain of yours.
+      `productDomain: clearancehq.dev`. Only an install from before 0.75.0 [keeps another one](../product-domain.md).
 - [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs
       (`<namespace>/<serviceaccount>` globs, as in the chart's `values.yaml`). Both are empty by default, and an empty
       list means nobody is allowed.
-- [ ] The namespaces that call the core, under `networkPolicy.core.from`, and your database's address range under
-      `networkPolicy.postgres.to`.
+- [ ] The namespaces that call the core, under `networkPolicy.core.from`: [who that is](#who-calls-the-core). And your
+      database's address range, under `networkPolicy.postgres.to`.
+
+### How much disk {#how-much-disk}
+
+The evidence is in Postgres, and nothing deletes a record. Plan for **about 3 kB for each record, indexes included**
+([one measurement, in a lab](../core/ledger.md#how-large-the-chain-grows)).
+
+| What happens | Records |
+|---|---|
+| An AI agent's call | 2: the decision and the outcome. 1 if it is refused, or if the gateway reports no outcome. 1 more for each new session |
+| A deployment of one application | 3 to 6: the registration, each clearance, the outcome, the end of the change it replaces, and an attestation if you turn that on. A denied one: 2 |
+| A change that a collector sees | 2 or 3: what was seen, how it was judged and, for most changes that no clearance explains, what became of it |
+| A collector that runs, also when nothing happens | 1 a minute for Kubernetes, about 525,600 a year. 1 every 5 minutes for AWS, about 105,000 a year |
+
+**An example for one year.** Each day 2,000 agent calls, 20 deployments of 5 records, 500 observed changes of 3 records, and one Kubernetes
+collector: about 7,000 records a day, so 2.6 million records and **about 8 GB a year**. How many changes a collector sees in your
+cluster, we cannot say: run it for a week and count.
+
+**The chart's own database starts with 2Gi** (`cnpg.storage.size`). In this example that is full in about 100 days. The collector's own
+reports alone fill it in about 16 months. Both come sooner in practice, because Postgres keeps its write-ahead log on the same
+volume. Set a larger size before you install.
+
+**The ledger's volume is small.** It holds hashes, not records: about 80 bytes for each record, so the default of 1Gi is enough for millions
+([calculated, not measured](../core/ledger.md#how-large-the-chain-grows)).
+
+### Who calls the core {#who-calls-the-core}
+
+The chart blocks every caller that you do not list. Start with the first row, and add a row when you install that part.
+
+| Caller | Runs in | Needed from |
+|---|---|---|
+| The CI job that registers a change | Its own namespace. CI outside the cluster comes through your ingress or gateway | The first change |
+| Your ingress or gateway, for people who sign in and for GitHub's messages | Its own namespace | The first person who clears a change, or the GitHub App |
+| The Argo CD plugin | Argo CD's namespace, in the repo-server | The plugin |
+| **The wait Job of a held change** | **The namespace of each application that you gate** | The plugin |
+| The Argo CD agent | Its own namespace. It also calls the read API: `networkPolicy.api.from` | The agent |
+| An AI agent gateway | Its own namespace | The first agent call |
+| A collector, for Kubernetes or AWS | Its own namespace | The collector |
+
+One rule lets in the wait Jobs of all your applications, because the plugin gives each Job this label:
+
+```yaml
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}
+```
+
+If an application's namespace blocks outgoing traffic, its own policy must let the Job out to the core as well, and
+[before the first sync](../gate/plugin.md#the-presync-wait).
 
 ## The second way, with Helm
 

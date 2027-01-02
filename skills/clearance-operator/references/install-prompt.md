@@ -97,7 +97,8 @@ STEPS
    - ghcr.io/jfillman is reachable (step 3 reaches it; the cluster's own pulls show at install).
    - Shape B only: which Postgres. (a) an existing database: I give its connection URI by file or stdin (R5),
      and you create the Secret clearance-db (key uri) in step 5, after the namespace; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
-     Postgres of the chart's install test, as in shape A. And which callers will reach the core (providers,
+     Postgres of the chart's install test, as in shape A. For (b) say that cnpg.storage.size is 2Gi by default
+     and that the database only grows (https://docs.clearancehq.dev/start/installing.md#how-much-disk). And which callers will reach the core (providers,
      verifiers, their namespaces); if none yet, use the install page's minimal example and say its
      identities are examples.
 
@@ -164,7 +165,7 @@ STEPS
    capabilities dropped; the NetworkPolicies. Wait for my yes.
 
    Shape B instead of step 4: write values.yaml from the install page's minimal example (productDomain:
-   clearancehq.dev; database.existingSecret: clearance-db or the cnpg values; image.digest; providers,
+   clearancehq.dev, exactly so; database.existingSecret: clearance-db or the cnpg values; image.digest; providers,
    verifiers and networkPolicy.core.from for the callers; networkPolicy.postgres.to for the database, for
    the install test's Postgres a podSelector with app: postgres), show it, render it (this step), then one
    command at a time with my yes: kubectl create namespace clearance; the database Secret(s) (R5) and for

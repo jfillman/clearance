@@ -77,7 +77,8 @@ STEP 2. Ask me these questions, one at a time, each with its default and its rea
 Q1. Argo CD or Helm? Default: Argo CD, because Git then shows who changed what. For Argo CD also: the repository URL and
     branch it reads, its namespace, and whether a parent Application exists. For Helm: where the values are kept.
 Q2. Which Postgres? Default: one of your own that somebody backs up. It holds all the evidence. I need its address
-    range and port, and who backs it up. Do not offer the chart's own database (cnpg.enabled): before
+    range and port, who backs it up, and how large its disk is. Nothing deletes a record: work out a year from my numbers with
+    https://docs.clearancehq.dev/start/installing.md#how-much-disk, and tell me. Do not offer the chart's own database (cnpg.enabled): before
     0.78.0 it can be deleted together with the release, and later it still needs a backup that somebody sets up. If I use
     it already: the upgrade to 0.78.0 must leave cnpg.enabled unchanged, or the database is still deleted. See
     https://docs.clearancehq.dev/install/chart.md#removing-the-release-keeps-the-database.
@@ -88,7 +89,8 @@ Q3. Who signs in, and how? Your identity provider's issuer URL and address range
 Q4. Who may approve? The groups and their members, which group owns which application, a second group for the
     riskiest changes, and who may deny anything in an emergency. No default: only you know this.
 Q5. Who reaches Clearance over the network? Each system that calls it, with its namespace and service account: a CI job,
-    Argo CD, an agent gateway. And how people reach it: a host name, and the route, ingress or gateway with its
+    Argo CD's repo-server, an agent gateway, a collector. With the plugin also the wait Job, which runs in the namespace of
+    each gated application: https://docs.clearancehq.dev/start/installing.md#who-calls-the-core. And how people reach it: a host name, and the route, ingress or gateway with its
     namespace. Default: only what you name, because all other traffic is denied.
 Q6. Where are secrets kept? The External Secrets Operator with the name of your store, or made by hand. Default: by
     hand, from a list I give you. No secret goes into Git.
