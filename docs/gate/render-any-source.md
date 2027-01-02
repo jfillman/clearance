@@ -209,7 +209,7 @@ and its original sources are not in the cluster.
    `opencensus: null` in the rendered config of the tempo chart. When the Application also sets that key to `null`, it is the
    other way round for Helm 3.19.4, which leaves it out, while Helm 4 keeps it. A `null` that removes one of the chart's values
    does the same in both. Helm 4.3 keeps the blank lines at the end of a text where 4.2 cuts them
-   ([when](../upgrade/notes-by-release.md#plugin-kustomize)). Re-run the parity suite when a version moves.
+   ([when](../upgrade/notes-0-80-to-0-81.md#plugin-kustomize)). Re-run the parity suite when a version moves.
 
    The [documented installs](../install-argocd-plugin/sidecar.md#the-sidecar), except the one for OpenShift GitOps, copy both
    programs out of your Argo CD's image, so there is no such difference on the day an Application moves to the plugin. A

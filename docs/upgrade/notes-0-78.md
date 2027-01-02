@@ -11,7 +11,7 @@ component: install
 
 # Upgrading: notes for 0.78.0
 
-Newer releases: [notes for 0.79.0](notes-0-79.md), then [notes for each release](notes-by-release.md). Older ones: [notes for 0.76.0 to 0.77.0](notes-0-76-to-0-77.md).
+Newer releases: [notes for 0.79.0](notes-0-79.md), [notes for 0.80.0 to 0.81.0](notes-0-80-to-0-81.md), then [notes for each release](notes-by-release.md). Older ones: [notes for 0.76.0 to 0.77.0](notes-0-76-to-0-77.md).
 
 ## 0.78.0: the chart's database outlives the release
 

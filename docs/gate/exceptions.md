@@ -218,7 +218,7 @@ provider's `source.event_id` is looked up, so an agent that asks again with the 
 list may have changed) and, when taken, gets the earlier record back (`duplicate: true`). A malformed record is 400.
 
 **Another cluster's exemption (403).** A `requested`, `active` or `expiring` record from a provider that
-[may not speak for the cluster](../upgrade/notes-by-release.md#reports-own-cluster) is refused whatever the list says. The attempt is
+[may not speak for the cluster](../upgrade/notes-0-80-to-0-81.md#reports-own-cluster) is refused whatever the list says. The attempt is
 recorded once for its event id, with the reason in `unattached`, and counted in `clearance_reports_not_acted_on_total`. The agent ignores
 the exemption, and the Application stays gated.
 

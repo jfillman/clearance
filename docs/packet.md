@@ -381,7 +381,7 @@ marks it. The row of the change it names does not reflect it. A packet with no s
 
 | Why | What else the packet shows |
 | --- | --- |
-| The sender [may not speak for the cluster](upgrade/notes-by-release.md#reports-own-cluster), or a reason this release does not know | Nothing. An assertion that would have tested the report is `not-evidenced` where it would be `met` or `met-with-exceptions`, and its note gives the number of such reports. See the next table |
+| The sender [may not speak for the cluster](upgrade/notes-0-80-to-0-81.md#reports-own-cluster), or a reason this release does not know | Nothing. An assertion that would have tested the report is `not-evidenced` where it would be `met` or `met-with-exceptions`, and its note gives the number of such reports. See the next table |
 | The change has another destination or app, is not known, has a malformed id, or is a Terraform plan (whose outcome has its own route) | What the report says of its own destination. An outcome has a row of its own, `seq-<n>`, with no clearance, so an apply still counts against the assertion that every apply was cleared. An exception or outage is under Exceptions |
 
 | Report left out | Assertions (by evaluator) that cannot be `met` |
@@ -397,7 +397,7 @@ applied that nobody had cleared.
 
 A verifier of a release before 0.80.0 checks these records like any other, ignores the list, and passes the packet. A packet that such a
 release made can show the report on the change's row
-([why the two differ](upgrade/notes-by-release.md#reports-own-cluster)).
+([why the two differ](upgrade/notes-0-80-to-0-81.md#reports-own-cluster)).
 
 ## Freeze and incident reports
 
