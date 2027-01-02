@@ -31,9 +31,10 @@ gate:
   approverAliases: ["alice@example.com=alice", "bob@example.com=bob", "carol@example.com=carol"]
   # How old a sign-in may be. First check that your identity provider puts auth_time in the ID token: docs/install/settings.md.
   freshAuthTier2: 8h   # to clear a tier 2 change; a tier 3 change too, while the next setting is off
-  # Off on purpose: set up wrongly, this limit can keep everybody out of break-glass. It needs `clearance login --fresh`, so your
-  # identity provider must allow the redirect address http://127.0.0.1/callback and put auth_time in the ID token. Try one real
-  # sign-in first: the test is in docs/install/settings.md.
+  # Off on purpose: set up wrongly, this limit can keep everybody out of break-glass. Your identity provider must put auth_time in the
+  # ID token, and people need a way to a new sign-in: `clearance login --fresh`, for which the provider must allow the redirect address
+  # http://127.0.0.1/callback, or to sign out at the provider before `clearance login`. Try one real sign-in first: the test is in
+  # docs/install/settings.md.
   # freshAuthTier3Breakglass: 15m   # to clear a tier 3 change, and to open or close break-glass
 
 # The key that signs the token of each cleared change.
