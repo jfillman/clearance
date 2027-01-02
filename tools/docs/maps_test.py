@@ -81,6 +81,15 @@ class Maps(unittest.TestCase):
         self.assertEqual(one["verifiers"], ["build/deploy-gate"])
         self.assertEqual(one["networkPolicy"]["postgres"]["to"][0]["ipBlock"]["cidr"], "10.9.0.0/16")
 
+    def test_the_last_step_lets_the_plugin_and_the_waiting_job_in_and_keeps_the_ci_job(self):
+        two = yaml.safe_load(maps.files(self.data, {"ns": "build", "appns": "shop"})["clearance-production-values.yaml"])
+        self.assertEqual(two["verifiers"], ["build/deploy-gate", "argocd/argocd-repo-server"])
+        self.assertEqual(two["providers"][0]["principals"], ["shop/default"])
+        core = two["networkPolicy"]["core"]
+        self.assertEqual(core["from"][0], {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "build"}}})
+        self.assertEqual((len(core["from"]), len(core["metricsFrom"])), (3, 1))
+        self.assertEqual(sorted(two["networkPolicy"]), ["core", "extraEgress"])
+
     def test_the_script_has_the_commands_and_no_settings(self):
         text = maps.script(self.data, ["install-it"], {})
         self.assertTrue(text.rstrip().endswith("/clearance chain verify"))

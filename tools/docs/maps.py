@@ -70,17 +70,19 @@ def groups(route):
 
 
 def file_text(parts, answers):
-    """The parts as one file. Parts with the same `under` stand under that key once, where the first of them stands."""
-    done, out = set(), []
-    for p in parts:
-        key = p.get("under")
-        if not key:
-            out.append(p["text"].rstrip("\n"))
-        elif key not in done:
-            done.add(key)
-            out.append(key + ":")
-            out += ["\n".join("  " + line for line in q["text"].rstrip("\n").split("\n")) for q in parts if q.get("under") == key]
-    return fill("\n".join(out), answers) + "\n"
+    """The parts as one file. Parts that share a key of `under` stand under that key once, where the first of them stands."""
+    def nest(some, depth):
+        done, out, ind = set(), [], "  " * depth
+        for p in some:
+            path = p["under"].split(".") if p.get("under") else []
+            if len(path) == depth:
+                out += [ind + line for line in p["text"].rstrip("\n").split("\n")]
+            elif path[depth] not in done:
+                done.add(path[depth])
+                out.append(ind + path[depth] + ":")
+                out += nest([q for q in some if (q.get("under") or "").split(".")[depth:depth + 1] == [path[depth]]], depth + 1)
+        return out
+    return fill("\n".join(nest(parts, 0)), answers) + "\n"
 
 
 def files(data, answers=None):

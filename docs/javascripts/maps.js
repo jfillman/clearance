@@ -73,18 +73,21 @@
       return el("div", { class: "clr-code" }, pre, copyButton(pre));
     }
 
-    /* ---- the files: [{text, step, class}] in the file's order; a shared top-level key stands once */
+    /* ---- the files: [{text, step, class}] in the file's order; a key that parts share stands once (maps.py, file_text) */
     function lines(parts) {
-      var seen = {}, out = [];
-      var indent = function (t) { return t.replace(/\n$/, "").split("\n").map(function (l) { return "  " + l; }).join("\n"); };
-      parts.forEach(function (p) {
-        if (!p.under) { out.push({ text: p.text.replace(/\n$/, ""), id: p.id }); return; }
-        if (seen[p.under]) return;
-        seen[p.under] = true;
-        var same = parts.filter(function (q) { return q.under === p.under; });
-        out.push({ text: p.under + ":", ids: same.map(function (q) { return q.id; }) });
-        same.forEach(function (q) { out.push({ text: indent(q.text), id: q.id }); });
-      });
+      var out = [], path = function (p) { return p.under ? p.under.split(".") : []; };
+      (function nest(some, depth) {
+        var seen = {}, ind = new Array(depth + 1).join("  ");
+        some.forEach(function (p) {
+          var key = path(p)[depth];
+          if (key === undefined) { out.push({ text: p.text.replace(/\n$/, "").split("\n").map(function (l) { return ind + l; }).join("\n"), id: p.id }); return; }
+          if (seen[key]) return;
+          seen[key] = true;
+          var same = some.filter(function (q) { return path(q)[depth] === key; });
+          out.push({ text: ind + key + ":", ids: same.map(function (q) { return q.id; }) });
+          nest(same, depth + 1);
+        });
+      })(parts, 0);
       return out;
     }
     function reached(id) { var s = owner[id]; return saved.done[s.id] || (!part && !ended && s === step()); }

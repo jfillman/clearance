@@ -134,6 +134,12 @@ One replica only. The names below are examples.
    kubectl -n clearance create secret generic clearance-ledger-key --from-file=ledger-key=ledger.key
    ```
 
+   Put a copy of both files into your secret store. Then, and not before, delete them from the machine:
+
+   ```shell
+   rm witness.key ledger.key
+   ```
+
 3. Install the witness with the log's public key as the one log it cosigns for:
 
    ```yaml
@@ -169,6 +175,10 @@ One replica only. The names below are examples.
          ports: [{protocol: TCP, port: 8080}]
    ```
 
+   This address and this rule fit a witness in the same cluster. **In another cluster**, run steps 2 and 3 for the witness there, and give it an
+   `https` address that the core can reach, through your ingress or gateway. Put that address at the end of the `witness` line. Under `egress`, put
+   `- ipBlock: {cidr: <its address range>}` in place of the `namespaceSelector`, and port 443 in place of 8080.
+
 5. Check it. `/readyz` on the core shows `ledger.state: current` once a checkpoint is witnessed, and the core log has
    `ledger: checkpoint witnessed`. With `core.alerts.enabled`, `ClearanceLedgerStalled` fires if the witness stays away:
    [Ledger alerts](../core/ledger.md#ledger-alerts).
@@ -197,7 +207,7 @@ Secret yourself, outside the chart:
 # On a machine you trust; the key never goes in git, values, a log or a chat.
 openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem   # SEC 1 "EC PRIVATE KEY"
 kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
-rm signing-key.pem   # once it is in the Secret (or only in your secret store)
+rm signing-key.pem   # not before a copy is in your secret store
 ```
 
 or put the PEM in your secret store and sync it with an ExternalSecret you manage (the Secret's key must be the

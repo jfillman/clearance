@@ -127,7 +127,7 @@ This stage makes the first file, and a running core.
           - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
     ```
 
-    Go deeper: [The six settings of a base install](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone)
+    Go deeper: [The five settings of a base install](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone)
 
 3. **Open the way to Postgres** (Core)
 
@@ -142,7 +142,7 @@ This stage makes the first file, and a running core.
           - ipBlock: {cidr: 10.0.12.0/24}
     ```
 
-    Go deeper: [The six settings of a base install](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone)
+    Go deeper: [The five settings of a base install](https://docs.clearancehq.dev/install/settings.md#level-1-the-base-for-everyone)
 
 4. **Commit the folder** (Your Git repository)
 
@@ -274,11 +274,15 @@ The steps:
 
 5. **Give it a signing key** (Core)
 
-    It signs a token for each cleared change. Make the key on a machine you trust. It never goes into Git.
+    It signs a token for each cleared change. Make the key on a machine you trust, and keep a copy in your secret store. It never goes into Git.
 
     ```shell
     openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
     kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
+    ```
+
+    ```shell
+    # Not before a copy is in your secret store:
     rm signing-key.pem
     ```
 
@@ -297,6 +301,8 @@ The steps:
 6. **Turn on the ledger** (Ledger volume)
 
     With a witness, it proves to others that nobody rewrote the record. Each of the first two commands prints a public key. Put both here.
+
+    **Take care.** Keep the files witness.key and ledger.key until the next step. It says when to delete them.
 
     ```shell
     clearance ledger keygen --witness --name example-witness --out witness.key
@@ -325,7 +331,9 @@ The steps:
 
 7. **Start the witness** (Witness)
 
-    It signs for the one log that you name. Run it away from the core, best in another cluster.
+    It signs for the one log that you name. These lines start it in the same cluster, which is enough to begin with. Whoever controls that cluster controls both.
+
+    - Better is another cluster: run these commands there, and give the witness an https address that the core can reach. In your file, put that address into witnessPolicy. Under egress, put its IP range and port 443 in place of the namespace.
 
     ```yaml
     # witness-values.yaml
@@ -339,6 +347,11 @@ The steps:
     kubectl create namespace clearance-witness
     kubectl -n clearance-witness create secret generic example-witness-key --from-file=witness-key=witness.key
     helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version {{ clearance_version }} -n clearance-witness -f witness-values.yaml
+    ```
+
+    ```shell
+    # Not before a copy of both is in your secret store:
+    rm witness.key ledger.key
     ```
 
     Go deeper: [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness)
@@ -406,13 +419,36 @@ The steps:
 
     Use the tool you already use for Postgres. The time between two backups is how much evidence a restore can lose.
 
-    **Take care.** Keep a copy of the keys as well.
+    **Take care.** The database is not all: the signing key, the ledger key and the witness key must be in your secret store.
 
     Go deeper: [What to back up, and how to restore it](https://docs.clearancehq.dev/backup.md#what-must-be-backed-up)
 
 13. **Hold a real application** (Argo CD plugin)
 
-    Add the agent and the plugin to Argo CD, and protect one application first. Its next change waits until somebody clears it.
+    Argo CD's plugin registers each change, and a small job waits in the application's namespace. These lines let both in. Push them. Then install the plugin and the agent, which is a guide of its own.
+
+    **Take care.** Protect one application first.
+
+    - The agent: needs a few lines of its own in this file. Copy them from docs/examples/follow-along/values/clearance-values.yaml.
+
+    In `clearance-production-values.yaml`, with your own names:
+
+    ```yaml
+    # A list here replaces the same list in the first file, so your CI job stays in it.
+    verifiers: ["ci/deploy-gate", "argocd/argocd-repo-server"]
+    providers:
+      - {name: argocd-wait, version: "1.0.0", principals: ["web-prod/default"]}   # the job that waits; it may write nothing
+    networkPolicy:
+      core:
+        from:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+            podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+          - namespaceSelector: {}
+            podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}   # the job that waits, in every application
+    ```
+
+    You should see: The next change of that application waits until somebody clears it.
 
     Go deeper: [Installing the plugin, step by step](https://docs.clearancehq.dev/install-argocd-plugin.md)
 
@@ -1366,6 +1402,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | How old a sign-in may be | Without a limit, any sign-in that is still valid may clear a change or open break-glass. | `gate.freshAuthTier2`: `8h`; after a test, `gate.freshAuthTier3Breakglass`: `15m` | [Below](#how-old-a-sign-in-may-be) |
 | The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `token.signingKey.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
+| Argo CD's plugin | It registers each change, and a job waits in the application's namespace. Both call the core. A list in the second file replaces the same list in the first, so keep your CI job in it. | `verifiers`, `providers`, `networkPolicy.core.from` | [The plugin](https://docs.clearancehq.dev/install-argocd-plugin.md) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
 | The way to the API server | By default the pods may reach every address on ports 443 and 6443. | `networkPolicy.kubeAPIServer.cidrs` | [Below](#the-api-servers-address) |
 | Backups | The database holds all the evidence. | None: you back up Postgres | [Backup and restore](https://docs.clearancehq.dev/backup.md) |

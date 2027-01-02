@@ -52,6 +52,7 @@ fields:
   idpip: {label: "Its address, for the network rule", example: 192.0.2.10/32}
   app: {label: Your first application, example: web}
   boss: {label: "An owner, who may also stop any change", example: alice@example.com}
+  appns: {label: "The namespace of [[app]]", example: web-prod}
   team: {label: A second owner, example: bob@example.com}
   outside: {label: "Someone outside the team, for the riskiest changes", example: carol@example.com}
   bossgit: {label: "The Git login of [[boss]]", example: alice}
@@ -74,7 +75,7 @@ disk:
 
 # The two files that grow. With the example answers they hold the same settings as the example files (the check compares them).
 # see: what a command prints. expect: what to see, in words.
-# under: the top-level key that the text belongs to. A part belongs to the step that shows it.
+# under: the key that the text belongs to, or two with a dot between them. A part belongs to the step that shows it.
 files:
   - name: clearance-values.yaml
     example: docs/examples/argocd/values/clearance-values.yaml
@@ -159,12 +160,26 @@ files:
             metricsListen: ":9090"
             alerts:
               enabled: true
-      - id: alerts-network
-        under: networkPolicy
+      - id: hold-callers
         text: |
-          core:
-            metricsFrom:
-              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: [[monitoring]]}}
+          # A list here replaces the same list in the first file, so your CI job stays in it.
+          verifiers: ["[[ns]]/[[sa]]", "argocd/argocd-repo-server"]
+          providers:
+            - {name: argocd-wait, version: "1.0.0", principals: ["[[appns]]/default"]}   # the job that waits; it may write nothing
+      - id: alerts-network
+        under: networkPolicy.core
+        text: |
+          metricsFrom:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: [[monitoring]]}}
+      - id: hold-network
+        under: networkPolicy.core
+        text: |
+          from:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: [[ns]]}}
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+              podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+            - namespaceSelector: {}
+              podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}   # the job that waits, in every application
       - id: sign-in-network
         under: networkPolicy
         text: |
@@ -264,14 +279,14 @@ routes:
         text: The first line lets this job register changes. The rest opens the network to its namespace.
         fields: [ns, sa]
         puts: [callers, callers-network]
-        link: [install/settings.md#level-1-the-base-for-everyone, The six settings of a base install]
+        link: [install/settings.md#level-1-the-base-for-everyone, The five settings of a base install]
       - id: way-to-postgres
         part: core
         title: Open the way to Postgres
         text: The chart blocks all traffic that you do not list, so the core needs the address of your database.
         fields: [cidr]
         puts: [postgres-network]
-        link: [install/settings.md#level-1-the-base-for-everyone, The six settings of a base install]
+        link: [install/settings.md#level-1-the-base-for-everyone, The five settings of a base install]
       - id: commit
         part: git
         title: Commit the folder
@@ -347,11 +362,14 @@ routes:
         group: A record that you can prove
         part: core
         title: Give it a signing key
-        text: It signs a token for each cleared change. Make the key on a machine you trust. It never goes into Git.
+        text: It signs a token for each cleared change. Make the key on a machine you trust, and keep a copy in your secret store. It never goes into Git.
         code:
           - text: |
               openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
               kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
+            from: [install/chart.md]
+          - text: |
+              # Not before a copy is in your secret store:
               rm signing-key.pem
             from: [install/chart.md]
         see: secret/clearance-signing-key created
@@ -367,13 +385,16 @@ routes:
               clearance ledger keygen --name example-log --out ledger.key
               kubectl -n clearance create secret generic clearance-ledger-key --from-file=ledger-key=ledger.key
             from: [install/chart.md]
+        care: Keep the files witness.key and ledger.key until the next step. It says when to delete them.
         fields: [witnesskey, logkey]
         puts: [ledger]
         link: [cli/commands.md, "The clearance command, and where to get it"]
       - id: witness
         part: witness
         title: Start the witness
-        text: It signs for the one log that you name. Run it away from the core, best in another cluster.
+        text: It signs for the one log that you name. These lines start it in the same cluster, which is enough to begin with. Whoever controls that cluster controls both.
+        list:
+          - [Better is another cluster, "run these commands there, and give the witness an https address that the core can reach. In your file, put that address into witnessPolicy. Under egress, put its IP range and port 443 in place of the namespace."]
         code:
           - lang: yaml
             text: |
@@ -387,6 +408,10 @@ routes:
               kubectl create namespace clearance-witness
               kubectl -n clearance-witness create secret generic example-witness-key --from-file=witness-key=witness.key
               helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version {{ clearance_version }} -n clearance-witness -f witness-values.yaml
+            from: [install/chart.md]
+          - text: |
+              # Not before a copy of both is in your secret store:
+              rm witness.key ledger.key
             from: [install/chart.md]
         link: [install/chart.md#install-a-witness, Install a witness]
       - id: tls
@@ -429,12 +454,18 @@ routes:
         part: postgres
         title: Back up the database
         text: Use the tool you already use for Postgres. The time between two backups is how much evidence a restore can lose.
-        care: Keep a copy of the keys as well.
+        care: "The database is not all: the signing key, the ledger key and the witness key must be in your secret store."
         link: [backup.md#what-must-be-backed-up, "What to back up, and how to restore it"]
       - id: hold
         part: plugin
         title: Hold a real application
-        text: Add the agent and the plugin to Argo CD, and protect one application first. Its next change waits until somebody clears it.
+        text: Argo CD's plugin registers each change, and a small job waits in the application's namespace. These lines let both in. Push them. Then install the plugin and the agent, which is a guide of its own.
+        fields: [appns]
+        puts: [hold-callers, hold-network]
+        list:
+          - [The agent, "needs a few lines of its own in this file. Copy them from docs/examples/follow-along/values/clearance-values.yaml."]
+        expect: The next change of that application waits until somebody clears it.
+        care: Protect one application first.
         link: [install-argocd-plugin.md, "Installing the plugin, step by step"]
   upgrade:
     title: Upgrade
