@@ -141,7 +141,7 @@ One replica only. The names below are examples.
    ```
 
    ```shell
-   helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version <version> -n clearance-witness -f witness-values.yaml
+   helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version {{ clearance_version }} -n clearance-witness -f witness-values.yaml
    ```
 
    The Service is `<release>-clearance-witness` on port 8080, so `witness-clearance-witness.clearance-witness.svc:8080`
@@ -192,7 +192,7 @@ Secret yourself, outside the chart:
 ```shell
 # On a machine you trust; the key never goes in git, values, a log or a chat.
 openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem   # SEC 1 "EC PRIVATE KEY"
-kubectl -n <namespace> create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
+kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
 rm signing-key.pem   # once it is in the Secret (or only in your secret store)
 ```
 

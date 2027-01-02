@@ -13,6 +13,8 @@ name: docs
 # four parts and no other text, and each page a step links to leads back to it (DOC-19).
 # Each page's component is a part in docs/visuals/components.yaml, every part is named by a page, and every code
 # directory is placed in a part (the "you are here" map, DOC-13).
+# tools/docs/maps.py check: each interactive map (docs/run-clearance.md) has its list in its page, and its commands, settings and
+# links are those of the pages and the example files (DOC-23).
 # tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed diagram-design
 # source (it renders each source again and compares the hashes the render stamps; docs/visuals/STYLE.md).
 # The build also writes /llms.txt, a Markdown copy of every page and the four bundles /llms/<audience>.txt
@@ -63,6 +65,8 @@ jobs:
           python tools/docs/check_follow.py
           python tools/chart-install-test/follow_along_test.py
           python tools/docs/life_of_a_change.py check
+          python tools/docs/maps_test.py
+          python tools/docs/maps.py check
           python tools/docs/settings_ref_test.py
           python tools/docs/settings_ref.py check
           python tools/docs/settings_diff_test.py

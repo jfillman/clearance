@@ -40,6 +40,8 @@ docs-check:
 	python3 tools/docs/check_home.py
 	python3 tools/docs/check_follow_test.py
 	python3 tools/docs/check_follow.py
+	python3 tools/docs/maps_test.py   # needs PyYAML
+	python3 tools/docs/maps.py check
 	python3 tools/chart-install-test/follow_along_test.py
 	python3 tools/docs/settings_ref_test.py   # needs PyYAML: pip install -r tools/docs/requirements.txt
 	python3 tools/docs/settings_ref.py check

@@ -54,6 +54,20 @@ jobs:
       - run: helm lint charts/clearance --strict -f docs/examples/argocd/values/clearance-values.yaml -f docs/examples/argocd/values/clearance-production-values.yaml
       # The folder an agent made with the production prompt (docs/ai/production-prompt.md).
       - run: helm lint charts/clearance --strict -f tools/chart-install-test/production/clearance/values/clearance-values.yaml -f tools/chart-install-test/production/clearance/values/clearance-production-values.yaml
+      - name: the operator's map (docs/run-clearance.md) makes files that the chart takes, and a setting the chart does not know fails
+        run: |
+          pip install -q pyyaml
+          python3 tools/docs/maps.py files operate --out "$RUNNER_TEMP/map"
+          one="$RUNNER_TEMP/map/clearance-values.yaml"; two="$RUNNER_TEMP/map/clearance-production-values.yaml"
+          helm lint charts/clearance --strict -f "$one"
+          helm lint charts/clearance --strict -f "$one" -f "$two"
+          helm template clearance charts/clearance -n clearance -f "$one" > /dev/null
+          helm template clearance charts/clearance -n clearance -f "$one" -f "$two" > /dev/null
+          { cat "$two"; echo 'notASetting: true'; } > "$RUNNER_TEMP/map/wrong.yaml"
+          if helm template clearance charts/clearance -n clearance -f "$one" -f "$RUNNER_TEMP/map/wrong.yaml" > /dev/null 2> "$RUNNER_TEMP/map/why"; then
+            echo "::error::the chart took a setting that it does not know"; exit 1
+          fi
+          grep -q notASetting "$RUNNER_TEMP/map/why"
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/optin-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/cluster-values.yaml

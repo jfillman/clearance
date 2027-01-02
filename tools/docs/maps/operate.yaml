@@ -1,0 +1,511 @@
+# The operator's map: the one source of docs/run-clearance.md, its interactive form and its numbered list. tools/docs/maps.py
+# says what each field means, writes the list, and checks this file against the pages, the example files and the chart.
+# In a text, [[name]] is an answer of the reader (the example, until there is one).
+id: operate
+page: run-clearance.md
+# Two sentences for a reader without the picture.
+about: >-
+  Your Git repository holds the version and the settings, and Argo CD applies them. Argo CD, its plugin, your CI jobs and an agent
+  gateway ask the core. The core decides, and it writes each record to Postgres and a hash of it to the ledger volume, which a witness
+  signs. The read API reads Postgres for people, and your identity provider says who a person is.
+
+size: [1000, 545]
+zones:
+  - {label: Clearance, box: [330, 196, 240, 326]}
+# id: the box on the map, its name, a short line, what it is, and the page behind it. kind: ours, yours or store. optional: not in every
+# finished install.
+parts:
+  git: {box: [24, 44, 180, 66], name: Your Git repository, short: version and values, kind: yours, is: "Holds the version and the settings. Never a secret. Changing a line here is how you install, upgrade and roll back.", link: [install/argocd.md, "Installing with Argo CD, every file"]}
+  argocd: {box: [24, 152, 180, 62], name: Argo CD, short: applies what is in Git, kind: yours, is: "Takes the published chart and your values, and installs Clearance. Clearance does not gate its own install.", link: [install/argocd.md, Installing with Argo CD]}
+  plugin: {box: [24, 236, 180, 62], name: Argo CD plugin, short: holds a sync, kind: ours, is: "Runs beside Argo CD. It keeps a protected application from syncing until its change is cleared.", link: [install-argocd-plugin.md, The Argo CD plugin guide]}
+  ci: {box: [24, 352, 180, 66], name: Your CI jobs, short: register changes, kind: yours, is: "Register each change before it ships. Only the service accounts you list may do it.", link: [start/installing.md#who-calls-the-core, "Who calls the core, and from when"]}
+  gateway: {box: [24, 452, 180, 66], name: AI agent gateway, short: asks before each call, kind: yours, optional: true, is: "Asks Clearance before an agent uses a tool. Leave it out if you run no agents.", link: [agent-path.md, The agent path in full]}
+  idp: {box: [350, 36, 200, 62], name: Identity provider, short: people sign in, kind: yours, is: "Tells Clearance who a person is. Without it nobody can clear a held change.", link: [install/settings.md#level-2-before-production, The settings before production]}
+  core: {box: [350, 226, 200, 106], name: Core, short: decides and records, kind: ours, is: "The one part that decides, and the only writer of the record. Always exactly one copy. While it restarts, callers wait or are refused.", link: [install/chart.md, "The chart, sizing and operation"]}
+  api: {box: [350, 436, 200, 66], name: Read API, short: "two copies, read only", kind: ours, is: "Answers questions about changes and evidence. It never writes.", link: [clearance-api.md, The read API]}
+  witness: {box: [786, 30, 190, 62], name: Witness, short: runs somewhere else, kind: ours, is: "Signs that the record has not been rewritten. Run it away from the core, best in another cluster.", link: [install/chart.md#install-a-witness, Install a witness]}
+  ledger: {box: [786, 126, 190, 66], name: Ledger volume, short: hashes only, kind: store, is: "A small disk with a copy of the hashes. If it is lost, the core builds it again from Postgres. You need no backup of it.", link: [core/ledger.md#the-volume-and-rebuilding-it, "The volume, and rebuilding it"]}
+  postgres: {box: [786, 236, 190, 92], name: Postgres, short: all the evidence, kind: store, is: "Holds every record. This is the disk to plan for, and the one thing you must back up. Nothing deletes old records.", link: [core/ledger.md#how-large-the-chain-grows, How large the chain grows]}
+  people: {box: [786, 436, 190, 66], name: People, short: "CLI, web, Slack", kind: yours, is: "Approve, deny and look things up. The web UI and Slack are off until you turn them on.", link: [cli.md, The person CLI]}
+lines:
+  - {d: M114 110V152}
+  - {d: M204 183H292V250H350}
+  - {d: M204 275H350}
+  - {d: M204 385H292V298H350}
+  - {d: M204 485H316V316H350}
+  - {d: M450 98V226}
+  - {d: M550 246H640V61H786}
+  - {d: M550 264H690V159H786, writes: true}
+  - {d: M550 288H786, writes: true}
+  - {d: M550 458H668V312H786}
+  - {d: M786 482H550}
+
+# What a reader can fill in. None of them is a secret, and none leaves the browser. The examples are those of docs/examples/argocd/.
+fields:
+  repo: {label: Your Git repository, example: "https://git.example.com/platform/gitops.git"}
+  ns: {label: Namespace of your CI job, example: ci}
+  sa: {label: Its service account, example: deploy-gate}
+  cidr: {label: Address range of your Postgres, example: 10.0.12.0/24}
+  issuer: {label: Your identity provider, example: "https://idp.example.com"}
+  users: {label: Who may sign in, example: "*@example.com"}
+  jwks: {label: "jwks_uri, from its openid-configuration", example: "https://idp.example.com/oauth2/keys"}
+  idpip: {label: "Its address, for the network rule", example: 192.0.2.10/32}
+  app: {label: Your first application, example: web}
+  boss: {label: "An owner, who may also stop any change", example: alice@example.com}
+  team: {label: A second owner, example: bob@example.com}
+  outside: {label: "Someone outside the team, for the riskiest changes", example: carol@example.com}
+  bossgit: {label: "The Git login of [[boss]]", example: alice}
+  teamgit: {label: "The Git login of [[team]]", example: bob}
+  outsidegit: {label: "The Git login of [[outside]]", example: carol}
+  witnesskey: {label: "The witness's public key", example: REPLACE-WITH-THE-WITNESS-PUBLIC-KEY}
+  logkey: {label: "The log's public key", example: REPLACE-WITH-THE-LOG-PUBLIC-KEY}
+  monitoring: {label: Namespace of your Prometheus, example: monitoring}
+  calls: {label: Agent calls a day, example: "2000", number: true}
+  deploys: {label: Deployments a day, example: "20", number: true}
+  seen: {label: Observed changes a day, example: "500", number: true}
+  collectors: {label: Kubernetes collectors, example: "1", number: true}
+
+# The disk calculator: records for one of each field, and bytes for one record. docs/start/installing.md#how-much-disk has the same.
+disk:
+  records: {calls: 2, deploys: 5, seen: 3, collectors: 1440}
+  postgres: 3000
+  ledger: 80
+  starts: 2147483648   # cnpg.storage.size, 2Gi
+
+# The two files that grow. With the example answers they hold the same settings as the example files (the check compares them).
+# see: what a command prints. expect: what to see, in words.
+# under: the top-level key that the text belongs to. A part belongs to the step that shows it.
+files:
+  - name: clearance-values.yaml
+    example: docs/examples/argocd/values/clearance-values.yaml
+    parts:
+      - id: base
+        text: |
+          productDomain: clearancehq.dev   # copy this line as it is
+          database:
+            existingSecret: clearance-db
+      - id: callers
+        text: |
+          verifiers: ["[[ns]]/[[sa]]"]
+      - id: callers-network
+        under: networkPolicy
+        text: |
+          core:
+            from:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: [[ns]]}}
+      - id: postgres-network
+        under: networkPolicy
+        text: |
+          postgres:
+            to:
+              - ipBlock: {cidr: [[cidr]]}
+  - name: clearance-production-values.yaml
+    example: docs/examples/argocd/values/clearance-production-values.yaml
+    parts:
+      - id: sign-in
+        text: |
+          oidc:
+            issuer: [[issuer]]
+            jwksURL: [[jwks]]
+            audience: clearance
+            allowedUsers: ["[[users]]"]
+      - id: owners
+        text: |
+          admins: ["user:[[boss]]"]
+          directory:
+            groups:
+              team-[[app]]: {members: ["user:[[boss]]", "user:[[team]]"]}
+              reviewers: {members: ["user:[[outside]]"]}
+            apps:
+              [[app]]: {owner: team-[[app]]}
+      - id: outside
+        under: gate
+        text: |
+          outsideGroups: ["group:default/reviewers"]
+      - id: names
+        under: gate
+        text: |
+          approverAliases: ["[[boss]]=[[bossgit]]", "[[team]]=[[teamgit]]", "[[outside]]=[[outsidegit]]"]
+      - id: age
+        under: gate
+        text: |
+          freshAuthTier2: 8h
+      - id: signing-key
+        text: |
+          token:
+            signingKey:
+              existingSecret: clearance-signing-key
+      - id: ledger
+        text: |
+          ledger:
+            enabled: true
+            key:
+              source: file
+              existingSecret: clearance-ledger-key
+            witnessPolicy: |
+              witness example-witness [[witnesskey]] http://witness-clearance-witness.clearance-witness.svc:8080
+              quorum example-witness
+            egress:
+              - to:
+                  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-witness}}
+                ports: [{protocol: TCP, port: 8080}]
+      - id: tls
+        text: |
+          tls:
+            enabled: true
+      - id: alerts
+        text: |
+          core:
+            metricsListen: ":9090"
+            alerts:
+              enabled: true
+      - id: alerts-network
+        under: networkPolicy
+        text: |
+          core:
+            metricsFrom:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: [[monitoring]]}}
+      - id: sign-in-network
+        under: networkPolicy
+        text: |
+          extraEgress:
+            - to:
+                - ipBlock: {cidr: [[idpip]]}
+              ports: [{protocol: TCP, port: 443}]
+
+# chain: the three stages, in order. Each route has its steps, and a stage also what it gives to the next one.
+chain: [get-ready, install-it, ready-for-production]
+later: [upgrade, something-is-wrong]
+first: with-an-assistant
+routes:
+  with-an-assistant:
+    title: Let an assistant do it
+    steps:
+      - id: ask
+        part: git
+        also: [ci, postgres, idp]
+        title: It writes the files, you merge them
+        text: Fill in what you know and copy the prompt. The assistant asks for the rest. It works on a branch and changes no cluster.
+        fields: [ns, sa, cidr, issuer, users]
+        prompt: |
+          Read https://docs.clearancehq.dev/ai/production-prompt.md and follow the prompt in it, with all its rules. It is for Clearance {{ clearance_tag }}.
+
+          My answers so far:
+          [[answers]]
+
+          Ask me for everything that is missing, one question at a time. Write files on a new branch. Change no cluster.
+        link: [ai/production-prompt.md, "The full prompt, and the rules it keeps"]
+  get-ready:
+    title: Get ready
+    gives: Your answers here fill in the next two stages.
+    have: You now know the disk you need, and the names that go into your files.
+    steps:
+      - id: disk
+        part: postgres
+        title: How much disk will it need?
+        text: Plan about 3 kB for each record, indexes included. A collector also writes one record a minute when nothing happens.
+        fields: [calls, deploys, seen, collectors]
+        disk: true
+        link: [start/installing.md#how-much-disk, "What makes a record, and how we measured it"]
+      - id: ledger-disk
+        part: ledger
+        title: A small disk for the ledger
+        text: You need it when you turn the ledger on, in stage 3. The default of 1Gi is enough for millions of records, because it holds hashes only.
+        care: This size is calculated. We have not measured it yet.
+      - id: cluster
+        part: argocd
+        title: A cluster with Argo CD
+        text: Kubernetes 1.27 or newer. Helm works too, with the same chart and the same values.
+        code:
+          - text: |
+              kubectl version
+              kubectl -n argocd get deploy
+        expect: Server Version v1.27 or newer, and a list of the deployments of Argo CD.
+        link: [start/installing.md#the-second-way-with-helm, "The second way, with Helm"]
+      - id: who-calls
+        part: ci
+        title: Who will call Clearance?
+        text: The network is closed until you list who may reach the core. For a first install that is your CI job. Add the others when you start to use them.
+        fields: [ns, sa]
+        list:
+          - [Argo CD, "with the plugin, which asks about each change it renders"]
+          - [Every application you gate, "a small job in its namespace waits for the approval"]
+          - [The Argo CD agent, in a namespace of its own]
+          - [An AI agent gateway, if agents ask before a call]
+          - [A collector, for Kubernetes or AWS]
+          - [Your ingress or gateway, if people or GitHub come from outside]
+        link: [start/installing.md#who-calls-the-core, "Each caller, and one rule for all your applications"]
+      - id: who-approves
+        part: idp
+        title: Who will approve?
+        text: You can install without sign-in, but then nobody can clear a held change. Stage 3 turns it on. Have the address of your identity provider ready.
+        fields: [issuer, users]
+        link: [install/settings.md#level-2-before-production, The settings before production]
+  install-it:
+    title: Install it
+    gives: This stage makes the first file, and a running core.
+    have: "Clearance runs, registers changes and keeps the evidence. People cannot clear a change yet: that is stage 3."
+    steps:
+      - id: database
+        part: postgres
+        title: Give it a database
+        text: "Run the two commands one at a time. The second waits: paste postgres://<user>:<password>@<host>:5432/<database>. It is not shown."
+        code:
+          - text: kubectl create namespace clearance
+            from: [start/installing.md]
+          - text: read -rs DSN && printf %s "$DSN" | kubectl -n clearance create secret generic clearance-db --from-file=uri=/dev/stdin; unset DSN
+            from: [start/installing.md, install/argocd.md]
+        see: secret/clearance-db created
+        puts: [base]
+        link: [install/argocd.md#1-what-must-exist-first, "Or take the Secret from a secret store"]
+      - id: callers
+        part: ci
+        title: Name your callers
+        text: The first line lets this job register changes. The rest opens the network to its namespace.
+        fields: [ns, sa]
+        puts: [callers, callers-network]
+        link: [install/settings.md#level-1-the-base-for-everyone, The six settings of a base install]
+      - id: way-to-postgres
+        part: core
+        title: Open the way to Postgres
+        text: The chart blocks all traffic that you do not list, so the core needs the address of your database.
+        fields: [cidr]
+        puts: [postgres-network]
+        link: [install/settings.md#level-1-the-base-for-everyone, The six settings of a base install]
+      - id: commit
+        part: git
+        title: Commit the folder
+        text: Copy docs/examples/argocd/ of the Clearance repository into yours as clearance/. Change these lines, and put your first file in clearance/values/. Then push.
+        fields: [repo]
+        code:
+          - lang: yaml
+            text: |
+              # clearance/bootstrap.yaml and clearance/apps/clearance-app.yaml
+              repoURL: [[repo]]
+              # clearance/apps/clearance-app.yaml
+              targetRevision: {{ clearance_version }}
+            from: [install/argocd.md]
+        link: [install/argocd.md#the-folder, "The folder, file by file"]
+      - id: start
+        part: argocd
+        title: Start it once
+        text: After this, Argo CD follows Git by itself. The commands wait until it is ready.
+        code:
+          - text: |
+              kubectl apply -f clearance/bootstrap.yaml
+              for i in $(seq 60); do kubectl -n argocd get application clearance 2>/dev/null && break; sleep 5; done
+              kubectl -n argocd wait application/clearance --for=jsonpath='{.status.sync.status}'=Synced --timeout=5m
+              kubectl -n clearance rollout status deploy/clearance-core --timeout=10m
+            from: [start/installing.md, install/argocd.md]
+        see: deployment "clearance-core" successfully rolled out
+        link: [install/argocd.md#3-check-it, "If it keeps waiting"]
+      - id: check
+        part: core
+        title: Check that it works
+        text: Ask the core to verify its own record.
+        code:
+          - text: kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+            from: [start/installing.md, install/argocd.md]
+        see: ok <count> head <hash>
+        link: [start/troubleshooting.md#from-what-you-see-to-the-cause, It says something else]
+  ready-for-production:
+    title: Ready for production
+    gives: This stage adds a second file to the install you have.
+    steps:
+      - id: sign-in
+        part: idp
+        title: Let people sign in
+        text: Give Clearance your provider's address and its keys. The client for the command line has the id clearance and the device flow turned on.
+        fields: [issuer, jwks, users, idpip]
+        puts: [sign-in, sign-in-network]
+        link: [install/values.md#people-and-other-identities, People and other identities]
+      - id: owners
+        part: people
+        title: Say who owns what
+        text: The gate asks the owner of an application. Nobody clears their own change, so a team needs two people. The riskiest changes also need someone from outside.
+        fields: [app, boss, team, outside]
+        puts: [owners, outside]
+        link: [directory.md, The group directory]
+      - id: names
+        part: idp
+        title: Match the names
+        text: CI names an author by Git login, and people sign in with an email address. Say which two names are one person.
+        care: Without this, the author of a change can approve it, and nothing warns you.
+        fields: [bossgit, teamgit, outsidegit]
+        puts: [names]
+        link: [install/settings.md#names-that-match, Names that match]
+      - id: age
+        part: idp
+        title: Limit the age of a sign-in
+        text: Then an old, forgotten sign-in cannot clear a change.
+        care: "First check that your provider puts auth_time in the ID token. Without it, the core refuses everybody."
+        puts: [age]
+        optional: My provider does not send auth_time
+        link: [install/settings.md#how-old-a-sign-in-may-be, "How to check, and the stricter limit for the riskiest actions"]
+      - id: signing-key
+        part: core
+        title: Give it a signing key
+        text: It signs a token for each cleared change. Make the key on a machine you trust. It never goes into Git.
+        code:
+          - text: |
+              openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
+              kubectl -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
+              rm signing-key.pem
+            from: [install/chart.md]
+        see: secret/clearance-signing-key created
+        puts: [signing-key]
+        link: [install/chart.md#the-clearance-token-signing-key, "The key, and how to change it"]
+      - id: witness-keys
+        part: ledger
+        title: Turn on the ledger
+        text: With a witness, it proves to others that nobody rewrote the record. Each of the first two commands prints a public key. Put both here.
+        code:
+          - text: |
+              clearance ledger keygen --witness --name example-witness --out witness.key
+              clearance ledger keygen --name example-log --out ledger.key
+              kubectl -n clearance create secret generic clearance-ledger-key --from-file=ledger-key=ledger.key
+            from: [install/chart.md]
+        fields: [witnesskey, logkey]
+        puts: [ledger]
+        link: [cli/commands.md, "The clearance command, and where to get it"]
+      - id: witness
+        part: witness
+        title: Start the witness
+        text: It signs for the one log that you name. Run it away from the core, best in another cluster.
+        code:
+          - lang: yaml
+            text: |
+              # witness-values.yaml
+              existingSecret: example-witness-key
+              key: witness-key
+              logs: |
+                [[logkey]]
+            from: [install/chart.md]
+          - text: |
+              kubectl create namespace clearance-witness
+              kubectl -n clearance-witness create secret generic example-witness-key --from-file=witness-key=witness.key
+              helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version {{ clearance_version }} -n clearance-witness -f witness-values.yaml
+            from: [install/chart.md]
+        link: [install/chart.md#install-a-witness, Install a witness]
+      - id: tls
+        part: core
+        title: Turn on TLS
+        text: Callers send a token, and plain http would show it to anyone on the network. This adds https beside http, with certificates from cert-manager.
+        puts: [tls]
+        optional: I have no cert-manager
+        link: [tls.md, TLS between Clearance and its callers]
+      - id: alerts
+        part: core
+        title: Turn on alerts
+        text: They tell you of a damaged record before an auditor does. They need the Prometheus Operator.
+        fields: [monitoring]
+        puts: [alerts, alerts-network]
+        optional: I have no Prometheus Operator
+        link: [core/ledger.md#ledger-alerts, Ledger alerts]
+      - id: commit-2
+        part: git
+        title: Commit the second file
+        text: Put it in clearance/values/, and list it below the first one. Then push. Argo CD changes the running install.
+        code:
+          - lang: yaml
+            text: |
+              # clearance/apps/clearance-app.yaml
+              valueFiles:
+                - $values/clearance/values/clearance-values.yaml
+                - $values/clearance/values/clearance-production-values.yaml
+        link: [install/argocd.md#the-folder, "The folder, file by file"]
+      - id: prove
+        part: people
+        title: Prove that an author is refused
+        text: Let an owner write a harmless tier 2 change, such as another number of replicas, and then try to clear it.
+        expect: A refusal with the code DG-PROPOSER.
+        care: If Clearance accepts it, the names do not match. Go back to that step.
+        link: [install/settings.md#names-that-match, Names that match]
+      - id: backup
+        part: postgres
+        title: Back up the database
+        text: Use the tool you already use for Postgres. The time between two backups is how much evidence a restore can lose.
+        care: Keep a copy of the keys as well.
+        link: [backup.md#what-must-be-backed-up, "What to back up, and how to restore it"]
+      - id: hold
+        part: plugin
+        title: Hold a real application
+        text: Add the agent and the plugin to Argo CD, and protect one application first. Its next change waits until somebody clears it.
+        link: [install-argocd-plugin.md, "Installing the plugin, step by step"]
+  upgrade:
+    title: Upgrade
+    steps:
+      - id: may-i
+        part: core
+        title: Ask if you may upgrade
+        text: It names anything that blocks the way, and any release that you cannot roll back from.
+        code:
+          - text: clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file token
+            from: [install/argocd.md, start/upgrading.md]
+        expect: "Exit code 0. Anything else: stop, and read what it says."
+        link: [start/upgrading.md, Upgrading]
+      - id: backup-first
+        part: postgres
+        title: Take a backup
+        text: For a release that you cannot roll back from, the backup is the only way back.
+        link: [backup.md#taking-the-database-backup, Taking the database backup]
+      - id: version
+        part: git
+        title: Change the version
+        text: One line, then merge. If your values set image.digest, change that too, because it wins over the version.
+        code:
+          - lang: yaml
+            text: |
+              # clearance/apps/clearance-app.yaml
+              targetRevision: {{ clearance_version }}
+            from: [install/argocd.md]
+        link: [install/argocd.md#upgrade, Upgrade with Argo CD]
+      - id: restart
+        part: core
+        title: Wait for the restart
+        text: The old core stops before the new one starts. Callers are refused until the new one has checked its record. Plan about 25 seconds for a million records.
+        code:
+          - text: kubectl -n clearance exec deploy/clearance-core -- /clearance chain verify
+            from: [install/argocd.md]
+        see: ok <count> head <hash>
+        link: [install/chart.md#sizing-start-time-grows-with-the-chain, How long a start takes]
+  something-is-wrong:
+    title: Something is wrong
+    any: true   # not a sequence: the reader picks what they see
+    steps:
+      - id: no-sync
+        part: plugin
+        title: A sync does not go through
+        text: Ask Argo CD for the message of your application, here shop. It has a code in it that starts with CMP.
+        code:
+          - text: kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type=="ComparisonError")].message}'
+            from: [start/troubleshooting.md]
+        link: [start/troubleshooting.md#read-the-code-first, Read the code first]
+      - id: waits
+        part: people
+        title: A change just waits
+        text: It may need a person. This lists the changes that do.
+        code:
+          - text: clearance inbox
+            from: [cli/commands.md]
+        link: [start/tiers-and-approvals.md, Tiers and approvals]
+      - id: no-start
+        part: core
+        title: The core does not start
+        text: "Usual causes: a second core on the same database, a record that does not verify, or a database that a newer version has changed."
+        code:
+          - text: kubectl -n clearance logs deploy/clearance-core
+            from: [start/installing.md]
+        link: [start/troubleshooting.md#from-what-you-see-to-the-cause, From what you see to the cause]
+      - id: denied
+        part: gateway
+        title: An agent call is denied
+        text: A policy rule said no. The answer names the rule and has a hint. Change the call; do not repeat it.
+        link: [start/troubleshooting.md#from-what-you-see-to-the-cause, From what you see to the cause]
+
+finish:
+  title: That was the last step
+  text: If each check on the way passed, you now have a running core that keeps its record, people who can approve, a witness, a backup, and one application that waits for a clearance.
+  try: Change one line of that application and push it. The sync waits. Clear the change, and it goes through.
+  missing: "You skipped some steps. The bars above show which stages are not complete. Finish them before you call this done."
+  link: [install/settings.md#level-3-when-you-need-it, "Every other feature, and the sign that you need it"]
