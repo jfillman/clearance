@@ -142,7 +142,8 @@ lifetime. What you see and do:
 **another environment that the core protects** gets a grant. The agent logs one warning for each such namespace at its start, and again
 when a label goes away.
 
-**Not covered:** the app is not compared, and a namespace without the protected label takes every clearance, since no policy reads its grants.
+**Not covered:** The app is not compared: limit with Argo CD projects which namespaces an application may write to. The project (`destinations`)
+stops the sync, not the grant. A namespace without the protected label takes every clearance, since no policy reads its grants.
 
 ### Is a replaced version in use?
 

@@ -74,6 +74,7 @@ It installs on its own: the core, a read-only API and a CLI, with no other platf
 ## Go deeper
 
 - [Follow along](follow-along.md): ten steps on a practice cluster, from nothing to a first packet
+- [What Clearance stops, only sees, and cannot see](../limits.md): its limits, and the test behind each claim
 - [The Clearance overview](../index.md), with every part and what is built
 - [The deployment gate](the-deployment-gate.md), [tiers and approvals](tiers-and-approvals.md),
   [the evidence chain](evidence-and-packets.md), [the agent path](the-agent-path.md)

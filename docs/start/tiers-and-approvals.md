@@ -84,7 +84,7 @@ more people. The list is empty by default, and then nobody can clear a tier 3 ch
        [DG-APPROVER-SAME](../e/DG-APPROVER-SAME.md).
     3. **No owner group.** An app with none cannot be cleared at tier 2 or 3
        ([DG-NO-OWNER](../e/DG-NO-OWNER.md)). Set the owner in the directory. A stale sign-in is refused too
-       ([DG-AUTH-NOT-FRESH](../e/DG-AUTH-NOT-FRESH.md)): run `clearance login` again.
+       ([DG-AUTH-NOT-FRESH](../e/DG-AUTH-NOT-FRESH.md)): run `clearance login --fresh`.
 
 ## Go deeper
 
