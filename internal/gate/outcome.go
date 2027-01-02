@@ -254,6 +254,32 @@ func (r OutcomeRequest) check(now time.Time) (checked, error) {
 	return o, nil
 }
 
+// mayReportOutcome is the refusal of a caller that may not report c's outcome: DG-UNKNOWN when there is no change, DG-FORBIDDEN when
+// the caller did not register it.
+func (s *Service) mayReportOutcome(c *Change, p authn.Principal) error {
+	if c == nil {
+		return gerr("DG-UNKNOWN", "no such change", "", 404)
+	}
+	if p.ID != c.RegisteredBy && !s.SameRepoWorkflow(c, p) {
+		return gerr("DG-FORBIDDEN", p.ID+" did not register this change",
+			"Only the principal that registered a change reports its outcome (the same workflow, the same verifier, or, for a plan registered by a GitHub Actions workflow, another job of that repository's workflows).", 403)
+	}
+	return nil
+}
+
+// outcomeCaller asks mayReportOutcome over the stored change. The route asks it before it reads the body; Outcome asks again in its
+// transaction, and that answer decides.
+func (s *Service) outcomeCaller(ctx context.Context, p authn.Principal, changeID string) error {
+	if err := s.gateOn(); err != nil {
+		return err
+	}
+	c, err := load(ctx, s.Store, changeID)
+	if err != nil {
+		return fmt.Errorf("gate: %w", err)
+	}
+	return s.mayReportOutcome(c, p)
+}
+
 // Outcome records the outcome of the apply of a cleared terraform-plan change, for the principal that registered
 // it. Errors: *BadChange (400), *Error (DG-OFF, DG-UNKNOWN 404, DG-FORBIDDEN 403, DG-SUBJECT 400, DG-STATE 409).
 func (s *Service) Outcome(ctx context.Context, p authn.Principal, changeID string, req OutcomeRequest) (OutcomeResult, error) {
@@ -270,12 +296,8 @@ func (s *Service) Outcome(ctx context.Context, p authn.Principal, changeID strin
 		if err != nil {
 			return err
 		}
-		if c == nil {
-			return gerr("DG-UNKNOWN", "no such change", "", 404)
-		}
-		if p.ID != c.RegisteredBy && !s.SameRepoWorkflow(c, p) {
-			return gerr("DG-FORBIDDEN", p.ID+" did not register this change",
-				"Only the principal that registered a change reports its outcome (the same workflow, the same verifier, or, for a plan registered by a GitHub Actions workflow, another job of that repository's workflows).", 403)
+		if err := s.mayReportOutcome(c, p); err != nil {
+			return err
 		}
 		if c.Subject == nil || c.Subject.Kind != KindTerraformPlan {
 			return gerr("DG-SUBJECT", "this route takes the outcome of a terraform-plan change",
@@ -427,12 +449,16 @@ func (w *writer) recordVerified(fields []string, fn func() store.Record) store.R
 	return fn()
 }
 
-// outcome is POST /v1/clearances/{change_id}/outcome: the body strictly decoded (unknown fields refused), at most
+// outcome is POST /v1/clearances/{change_id}/outcome: the caller registered the change (asked before the body is read), the body strictly decoded (unknown fields refused), at most
 // MaxOutcomeBody.
 func (h *Handler) outcome(w http.ResponseWriter, r *http.Request) {
 	p, ok := authn.From(r.Context())
 	if !ok {
 		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"error": "a bearer token is required"})
+		return
+	}
+	if err := h.Svc.outcomeCaller(r.Context(), p, r.PathValue("change_id")); err != nil {
+		h.fail(w, err)
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxOutcomeBody+1))

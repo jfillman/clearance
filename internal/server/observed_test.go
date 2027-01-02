@@ -379,6 +379,24 @@ func TestObservedRecordsAreRefusedWhenTheyAreNotWellFormed(t *testing.T) {
 	f.post("resolution", map[string]any{"scope": scope, "about": map[string]any{"seq": 1}, "resolution": map[string]any{"state": "still-live"}}).want(t, 400, "resolution record")
 }
 
+// Content that the chain cannot hold is a 400, and nothing is written.
+func TestARecordTheChainCannotHoldIsRefused(t *testing.T) {
+	f := observedFixture(t)
+	for name, v := range map[string]string{
+		"600 levels": strings.Repeat("[", 600) + strings.Repeat("]", 600), "5000 digits": strings.Repeat("9", 5000), "a NUL": `"\u0000"`,
+	} {
+		rec := observation("e-1", "PutEventSelectors2", true)
+		rec["state_change"] = map[string]any{"before": nil, "after": map[string]any{"x": json.RawMessage(v)}}
+		if a := f.post("observation", rec); a.status != 400 {
+			t.Errorf("%s: %d %v", name, a.status, a.body)
+		}
+	}
+	if n := len(f.records()); n != 0 {
+		t.Errorf("%d records", n)
+	}
+	f.post("observation", observation("e-1", "PutEventSelectors2", true)).want(t, 200, "")
+}
+
 func TestOnlyAProviderRegisteredForTheObservationKindsMayWriteThem(t *testing.T) {
 	f := observedFixture(t)
 	// the gateway lists no kinds (all but the observation kinds); the observer lists them

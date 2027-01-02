@@ -57,8 +57,8 @@ type Config struct {
 	// Format is the body format of POST /audit: FormatEventList (default, the API server's webhook) or FormatForwarder
 	// (an OpenShift Logging ClusterLogForwarder http output).
 	Format string
-	// DedupWindow is how many recent audit ids are remembered so a re-delivered event (the forwarder is at least once)
-	// is acknowledged and not queued twice. 0: none (the webhook path; the core de-duplicates on the audit id too).
+	// DedupWindow is how many recent event ids (EventID) are remembered so a re-delivered event (the forwarder is at least once)
+	// is acknowledged and not queued twice. 0: none (the webhook path; the core de-duplicates on the event id too).
 	DedupWindow int
 	Log         *slog.Logger
 	Now         func() time.Time
@@ -109,7 +109,7 @@ func New(cfg Config) (*Receiver, error) {
 // Status is what the receiver has seen.
 type Status struct {
 	Batches, Events, Stripped, Rejected int64
-	Duplicates                          int64     // events acknowledged without queueing: their audit id was already queued
+	Duplicates                          int64     // events acknowledged without queueing: the same event was already queued
 	LastBatch                           time.Time // zero: none yet
 	LastClient                          string
 }
@@ -171,7 +171,7 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fresh := items[:0:0]
 		ids := map[string]bool{}
 		for _, it := range items {
-			id := auditIDOf(it)
+			id := EventID(it)
 			if r.seen.has(id) || ids[id] {
 				r.duplicates.Add(1)
 				continue
@@ -191,7 +191,7 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		if r.seen != nil {
 			for _, it := range items {
-				r.seen.add(auditIDOf(it))
+				r.seen.add(EventID(it))
 			}
 		}
 	}

@@ -41,7 +41,7 @@ var errNotAsked = errors.New("not asked in this pass")
 // fits its label. A change that is not in it has no answer. Only the grant pass calls it.
 func (a *Agent) coreProtects(ctx context.Context, claims []*token.Claims, protected map[string]map[string]string) map[string]bool {
 	out := map[string]bool{}
-	answers, unanswered := map[protectsKey]bool{}, map[string]bool{} // what is kept: the clearances that are still in the feed
+	answers, unanswered := map[protectsKey]bool{}, map[string]int{} // what is kept: the clearances that are still in the feed
 	var ask []*token.Claims
 	for _, c := range claims {
 		k := protectsKey{c.Subject, c.Nonce}
@@ -56,17 +56,13 @@ func (a *Agent) coreProtects(ctx context.Context, claims []*token.Claims, protec
 			ask = append(ask, c)
 		}
 	}
-	// The newest first, and those that had no answer before last: they do not take the time of the others.
+	// Those that were not asked yet first, and the newest of them first. Then those that had no answer, the one that has waited longest
+	// first: they do not take the time of the others, and each gets its turn when a pass has no time for all.
 	newestFirst(ask)
 	slices.SortStableFunc(ask, func(x, y *token.Claims) int {
-		switch before, after := a.unanswered[x.Subject], a.unanswered[y.Subject]; {
-		case before == after:
-			return 0
-		case before:
-			return 1
-		}
-		return -1
+		return a.unanswered[x.Subject] - a.unanswered[y.Subject]
 	})
+	a.askings++
 	type answer struct {
 		protects bool
 		err      error
@@ -94,8 +90,8 @@ func (a *Agent) coreProtects(ctx context.Context, claims []*token.Claims, protec
 			later++
 			unanswered[c.Subject] = a.unanswered[c.Subject]
 		default:
-			unanswered[c.Subject] = true
-			if !a.unanswered[c.Subject] {
+			unanswered[c.Subject] = a.askings
+			if a.unanswered[c.Subject] == 0 {
 				if failed++; failed == 1 {
 					first, which = err, c.Subject
 				}
@@ -145,7 +141,8 @@ func (a *Agent) readProtects(ctx context.Context, change string) (bool, error) {
 }
 
 // grantedIn is whether c has a grant in ns already, among the grants in the cluster: its own, or as a carried tree. A merged grant names the
-// Application for its own objects and not the change, so c has one there when the grant lists all its objects at the same hashes.
+// Application for its own objects and not the change, so c has one there when the grant lists all its objects at the same hashes. The same holds for
+// a change that has only the Namespace there: the active grant lists it once for each hash, for one of the changes that render it so.
 func grantedIn(have []Grant, c *token.Claims, ns string) bool {
 	objs := objectsIn(c, ns)
 	for _, g := range have {
@@ -159,6 +156,22 @@ func grantedIn(have []Grant, c *token.Claims, ns string) bool {
 			!slices.ContainsFunc(objs, func(o token.Object) bool { return g.Spec.Objects[keyOf(o)].Rendered != o.Rendered }) {
 			return true
 		}
+		if len(objs) == 0 && g.Active() && listsNamespaceOf(g, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// listsNamespaceOf is whether g lists its Namespace at the hash that c renders it at, for c or for another change.
+func listsNamespaceOf(g Grant, c *token.Claims) bool {
+	key := namespaceKey(g.Namespace)
+	for _, o := range c.Objects {
+		if namespaceOf(o) != g.Namespace {
+			continue
+		}
+		at := func(objs map[string]GrantObject) bool { e, ok := objs[key]; return ok && e.Rendered == o.Rendered }
+		return at(g.Spec.Objects) || slices.ContainsFunc(g.Spec.Carried, func(t CarriedTree) bool { return at(t.Objects) })
 	}
 	return false
 }

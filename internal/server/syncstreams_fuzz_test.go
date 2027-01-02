@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/pkg/syncverify"
@@ -73,4 +74,34 @@ func FuzzSyncRegistration(f *testing.F) {
 			t.Fatalf("an anchor at 0 that is not the start: %+v", st)
 		}
 	})
+}
+
+// The list of records is read up to the limit: what follows is not taken in, however long the list is.
+func TestDecodeRecordsStopsAtTheLimit(t *testing.T) {
+	envelope := func(records string) []byte {
+		return []byte(`{"stream":"s","from":0,"prev_hash":"` + syncverify.Genesis + `","records":` + records + `}`)
+	}
+	for _, c := range []struct{ records, want string }{
+		{`[{},{}]`, ""},
+		{`[{},{},{}]`, "records holds 1 to 2 records, not more"},
+		{`[]`, "records holds 1 to 2 records, not 0"},
+		{`null`, "records holds 1 to 2 records, not 0"},
+		{`{}`, "records is a list"},
+		{`"x"`, "records is a list"},
+	} {
+		req, bad := decodeRecords(envelope(c.records), 2)
+		if bad != c.want || (bad == "" && len(req.Records) != 2) {
+			t.Errorf("%s: %q, %d records", c.records, bad, len(req.Records))
+		}
+	}
+	long := envelope("[1" + strings.Repeat(",1", 1<<20) + "]")
+	res := testing.Benchmark(func(b *testing.B) {
+		for range b.N {
+			decodeRecords(long, 2)
+		}
+	})
+	// The body is copied a few times, and no more.
+	if got, most := res.AllocedBytesPerOp(), int64(6*len(long)); got > most {
+		t.Errorf("a long list takes %d bytes for a body of %d", got, len(long))
+	}
 }

@@ -172,13 +172,14 @@ it, or just after, the older version now keeps its grant if the cluster uses it.
   `clearance_grant_uses`, and the first three on `clearance_grant_answers`.
 - **Rollback** is open. An older core revokes the token of a version that only the agent's answer kept.
 
-## 0.82.0: three smaller things to know {#smaller-things-0-82}
+## 0.82.0: four smaller things to know {#smaller-things-0-82}
 
+- **Kubernetes observations have a longer `source.event_id`**: [search for the audit id as its beginning](../observe-k8s/design.md#event-id-upgrade).
+  On OpenShift with the log forwarder, [expect false `out-of-band` exceptions](../observe-k8s/openshift.md#aggregated-apis).
 - **Do not start the Argo CD agent with `--repost-on-start` right after the upgrade.** Wait until each Application has synced again. Until
-  then it records the last outcome of an Application a second time, because outcomes have a longer name now
-  ([the details](../gate/argo-agent.md)). Without this flag there is nothing to do.
+  then it records last outcomes a second time ([the details](../gate/argo-agent.md)).
 - **Three more items are in [the list of deprecations](../deprecations.md)**: `ledger.existingSecret` with a string `ledger.key`,
-  `rules.argoControllerSubject`, and the Go client's `Options.AllowUnknownFields`. All of them still work, and none is removed before
+  `rules.argoControllerSubject`, and the Go client's `Options.AllowUnknownFields`. All still work, and none goes before
   2027-04-05.
 - **Evidence packets made before 0.64.0** verify again. The `clearance verify` of 0.64.0 to 0.81.0 fails them, because they do not list a
   state that came with 0.64.0.

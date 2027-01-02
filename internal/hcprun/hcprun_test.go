@@ -43,16 +43,18 @@ type fakeHCP struct {
 	plan      []byte
 	redirect  string // the plan answer is a 307 to this URL, when set
 	callbacks chan struct{}
+	hold      chan struct{} // the plan answer waits for it, when set
+	reading   chan struct{} // gets one for each plan request
 }
 
 func newFake(t *testing.T) *fakeHCP {
 	t.Helper()
-	f := &fakeHCP{plan: mustRead(t, "testdata/plan.json"), callbacks: make(chan struct{}, 64)}
+	f := &fakeHCP{plan: mustRead(t, "testdata/plan.json"), callbacks: make(chan struct{}, 64), reading: make(chan struct{}, 64)}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.calls = append(f.calls, call{r.Method, r.Host, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), string(b)})
-		redirect, plan := f.redirect, f.plan
+		redirect, plan, hold := f.redirect, f.plan, f.hold
 		f.mu.Unlock()
 		switch {
 		case r.Method == http.MethodPatch:
@@ -61,6 +63,13 @@ func newFake(t *testing.T) *fakeHCP {
 		case redirect != "":
 			http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
 		case strings.HasSuffix(r.URL.Path, "/json-output"):
+			f.reading <- struct{}{}
+			if hold != nil {
+				select {
+				case <-hold:
+				case <-r.Context().Done():
+				}
+			}
 			w.Write(plan)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -348,6 +357,87 @@ func TestHoldingPastTheWaitFails(t *testing.T) {
 	e.hcp.waitPatches(t, 3)
 	if got := e.hcp.patches(t); got[len(got)-1] != "failed" {
 		t.Fatalf("callbacks %v", got)
+	}
+}
+
+// twoRuns starts two runs while the plan answer is held: the first reads its plan, the second waits.
+func twoRuns(t *testing.T, e *env) (release func()) {
+	t.Helper()
+	hold := make(chan struct{})
+	e.hcp.mu.Lock()
+	e.hcp.hold = hold
+	e.hcp.mu.Unlock()
+	e.signed(t, payload(t, nil))
+	select {
+	case <-e.hcp.reading:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first run does not read its plan")
+	}
+	e.signed(t, payload(t, func(m map[string]any) { m["task_result_id"] = "taskrs-second" }))
+	e.hcp.waitPatches(t, 2) // each run's first "running"
+	return func() { close(hold) }
+}
+
+// One plan is read and computed at a time. The run that waits says so to HCP Terraform and in the log, and then goes on.
+func TestOnePlanAtATime(t *testing.T) {
+	e := newEnv(t, gate.StateCleared)
+	e.svc.KeepAlive = 30 * time.Millisecond
+	release := twoRuns(t, e)
+	e.hcp.waitPatches(t, 2) // the waiting run's progress
+	if n := len(e.hcp.reading); n != 0 {
+		t.Fatal("two plans are read at once")
+	}
+	if got := e.hcp.patches(t); strings.Join(got, ",") != strings.Repeat("running,", len(got)-1)+"running" {
+		t.Fatalf("callbacks %v", got)
+	}
+	if !strings.Contains(e.logs.String(), "waits: another run's plan is being read") {
+		t.Fatalf("the wait is not in the log: %s", e.logs)
+	}
+	release()
+	until := time.Now().Add(5 * time.Second)
+	for {
+		passed := 0
+		for _, s := range e.hcp.patches(t) {
+			if s == "passed" {
+				passed++
+			}
+		}
+		if passed == 2 {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("callbacks %v", e.hcp.patches(t))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A run that gets no turn within its time fails, and its plan is not asked for.
+func TestWaitingForATurnPastTheWaitFails(t *testing.T) {
+	e := newEnv(t, gate.StateCleared)
+	e.svc.MaxWait = 200 * time.Millisecond
+	release := twoRuns(t, e)
+	e.hcp.waitPatches(t, 1)
+	if got := e.hcp.patches(t); got[len(got)-1] != "failed" || len(e.hcp.reading) != 0 {
+		t.Fatalf("callbacks %v, %d plans asked for", got, len(e.hcp.reading))
+	}
+	release()
+}
+
+// The end of the service ends a run that reads its plan and one that waits.
+func TestShutdownEndsAWaitingRun(t *testing.T) {
+	e := newEnv(t, gate.StateCleared)
+	ctx, cancel := context.WithCancel(context.Background())
+	e.svc = &hcprun.Service{Config: e.svc.Config, Gate: e.gate, HTTP: e.svc.HTTP, Log: e.svc.Log, KeepAlive: time.Hour}
+	done := make(chan struct{})
+	go func() { e.svc.Run(ctx); close(done) }()
+	time.Sleep(50 * time.Millisecond) // Run has taken ctx
+	twoRuns(t, e)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a run is still waiting")
 	}
 }
 
