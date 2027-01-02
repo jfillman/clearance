@@ -50,8 +50,8 @@ func fit(s string, max int) string {
 	return cut(t, max-len(mark)) + mark
 }
 
-// fitGroups is the actor's groups, each made to fit; when they are more than the core takes, the first maxGroup of them
-// and how many there were.
+// fitGroups is the actor's groups, each made to fit; when they are more than the core takes, the first of them
+// (at most maxGroup) and how many there were.
 func fitGroups(gs []string) []string {
 	out := make([]string, 0, len(gs))
 	for _, g := range gs {
@@ -60,11 +60,17 @@ func fitGroups(gs []string) []string {
 	if b, _ := json.Marshal(out); len(b) <= maxAttrs {
 		return out
 	}
-	out = out[:min(len(out), maxGroup)]
-	for i, g := range out {
-		out[i] = fit(g, maxShort)
+	var kept []string
+	size := 0
+	for _, g := range out[:min(len(out), maxGroup)] {
+		g = fit(g, maxShort)
+		b, _ := json.Marshal(g) // as the core measures it: a character can be six bytes
+		if size += len(b) + 1; size > maxAttrs {
+			break
+		}
+		kept = append(kept, g)
 	}
-	return append(out, fmt.Sprintf("[cut: the first %d of %d groups]", len(out), len(gs)))
+	return append(kept, fmt.Sprintf("[cut: the first %d of %d groups]", len(kept), len(gs)))
 }
 
 // refused says whether err is the core's refusal of the record itself (400, or 413 for its size), and which part of the record it names, in our words: the core's message is
@@ -101,7 +107,7 @@ func withoutContent(req *client.RecordRequest, beforeHash, afterHash string) *cl
 	}
 	side := func(k, hash string) any {
 		o, _ := req.Record.StateChange[k].(map[string]any)
-		if o == nil || o["truncated"] == true {
+		if o == nil || o["truncated"] == true && o["sha256"] == hash { // shortened already (stateSide); an object can have a field "truncated" of its own
 			return req.Record.StateChange[k]
 		}
 		b, _ := json.Marshal(o)

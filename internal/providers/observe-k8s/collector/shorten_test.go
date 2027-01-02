@@ -441,6 +441,97 @@ func TestAGapIsRecordedOrTheCheckFails(t *testing.T) {
 	}
 }
 
+// A gap that could not be recorded fails the check also while it waits again because the queue's lag grew, and until it is
+// recorded or its audit event arrives.
+func TestAFailedGapFailsTheCheckWhileItWaits(t *testing.T) {
+	for _, end := range []string{"recorded", "audited"} {
+		r, sc := strictRig(t)
+		r.c.gaps.Watched(Change{Kind: "ConfigMap", Namespace: "payments", Name: "a", RV: "10", Desired: true, At: t0})
+		r.advance(time.Hour)
+		gap := func() HealthCheck {
+			_ = r.c.HealthOnce(context.Background())
+			for _, ch := range r.c.checks(context.Background(), *r.clock) {
+				if ch.Name == CheckGap {
+					return ch
+				}
+			}
+			t.Fatal("no audit-gap check")
+			return HealthCheck{}
+		}
+		sc.answer = func(req *client.RecordRequest) error {
+			if req.Kind == "observation" {
+				return &client.APIError{Op: "record", Status: 503, Message: "not now"}
+			}
+			return nil
+		}
+		if ch := gap(); ch.OK || !strings.Contains(ch.Detail, "1 gaps could not be recorded") {
+			t.Errorf("%s: failed: %+v", end, ch)
+		}
+		posts := sc.posts
+		r.advance(-time.Hour) // the queue's oldest event is as old as the change
+		r.push(auditEv("jo@example.com", "kubectl", "update", "configmaps", "payments", "other", 200, nil))
+		r.advance(time.Hour)
+		if ch := gap(); ch.OK || !strings.Contains(ch.Detail, "1 gaps could not be recorded") {
+			t.Errorf("%s: waiting: %+v", end, ch)
+		}
+		if sc.posts != posts+1 { // the health record alone: the gap waits
+			t.Fatalf("%s: %d posts: the gap did not wait", end, sc.posts-posts)
+		}
+		sc.answer = nil
+		if end == "audited" {
+			r.c.gaps.Audited("ConfigMap", "payments", "a", "10", t0, *r.clock)
+			if ch := gap(); !ch.OK || strings.Contains(ch.Detail, "could not be recorded") {
+				t.Errorf("%s: %+v", end, ch)
+			}
+			continue
+		}
+		r.drain()
+		if ch := gap(); ch.OK || strings.Contains(ch.Detail, "could not be recorded") { // recorded: a gap a moment ago
+			t.Errorf("%s: %+v", end, ch)
+		}
+		if got := r.c.gaps.Unrecorded(); got != 0 {
+			t.Errorf("%s: %d unrecorded", end, got)
+		}
+	}
+}
+
+// An object with a field "truncated" of its own is not one that is shortened already: the record without its content
+// still names the resource and the actor.
+func TestAnObjectWithItsOwnTruncatedField(t *testing.T) {
+	r, _ := strictRig(t)
+	o := configMap("payments", "odd", "10", nil)
+	o["truncated"], o["sha256"] = true, "mine"
+	o["spec"] = map[string]any{"stringData": map[string]any{"k": "v-1234"}}
+	r.push(auditEv("jo@example.com", "kubectl", "update", "configmaps", "payments", "odd", 200, map[string]any{"responseObject": o}))
+	r.drain()
+	obs := r.core.kind("observation")
+	if len(obs) != 1 {
+		t.Fatalf("%d observations", len(obs))
+	}
+	after := sub(sub(obs[0], "state_change"), "after")
+	if sub(obs[0], "resource")["name"] != "odd" || sub(obs[0], "actor")["subject"] != "jo@example.com" || len(fmt.Sprint(after["sha256"])) < 64 || after["bytes"] == nil {
+		t.Errorf("%v", obs[0])
+	}
+}
+
+// The groups are measured as the core measures them: a character can be six bytes of JSON.
+func TestGroupsFitWhateverTheirCharacters(t *testing.T) {
+	for name, g := range map[string]string{"control": strings.Repeat("\x01", 1024), "angle": strings.Repeat("<", 1024), "plain": strings.Repeat("g", 1024)} {
+		gs := make([]string, 200)
+		for i := range gs {
+			gs[i] = g
+		}
+		out := fitGroups(gs)
+		b, _ := json.Marshal(out)
+		if len(b) > maxAttrs+256 { // and the note
+			t.Errorf("%s: %d bytes", name, len(b))
+		}
+		if n := len(out) - 1; n < 20 || out[n] != fmt.Sprintf("[cut: the first %d of 200 groups]", n) {
+			t.Errorf("%s: %d groups, %q", name, n, out[n])
+		}
+	}
+}
+
 // An upgrade: what the version before recorded under the audit id alone is recorded once more at most, and what it held
 // is decided, each event of it.
 func TestUpgradeFromAuditIDsLosesNothing(t *testing.T) {

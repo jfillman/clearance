@@ -166,7 +166,7 @@ func (c *Collector) checks(ctx context.Context, now time.Time) []HealthCheck {
 	hb, lastAlert, lastGap, lastBody := c.hb, c.lastAlert, c.lastGap, c.lastBody
 	postErrs, lastPost, hbErr, lkErr := c.postErrs, c.lastPost, c.hbErr, c.lkErr
 	watchOK, want := copyTimes(c.watchOK), c.watchWant
-	refusedAll, gapsUnrecorded := c.refusedAll, c.gapsUnrecorded
+	refusedAll := c.refusedAll
 	c.mu.Unlock()
 	var out []HealthCheck
 	add := func(name string, ok bool, detail string) { out = append(out, HealthCheck{name, ok, detail}) }
@@ -235,6 +235,7 @@ func (c *Collector) checks(ctx context.Context, now time.Time) []HealthCheck {
 		}
 		ok := len(watchOK) >= want && stale == 0
 		add(CheckWatch, ok, fmt.Sprintf("%d of %d watches current", len(watchOK)-stale, want))
+		gapsUnrecorded := c.gaps.Unrecorded()
 		gapOK := gapsUnrecorded == 0 && (lastGap.IsZero() || now.Sub(lastGap) > cfg.GapHold)
 		m, r, p := c.gaps.Counts()
 		d := fmt.Sprintf("%d watch changes matched to audit events, %d reported as gaps (the last %s), %d waiting", m, r, ago(now, lastGap), p)
@@ -367,7 +368,7 @@ func (c *Collector) mirrorOK(ctx context.Context) (bool, string) {
 }
 
 // reportGaps posts an observation and a not-attributed assessment for each watch change the audit feed never reported.
-// One that could not be posted is tried again at the next pass, and the audit-gap check fails until it is.
+// One that could not be posted is tried again at a later pass, and the audit-gap check fails until it is recorded.
 func (c *Collector) reportGaps(ctx context.Context, now time.Time) error {
 	lag := c.d.Queue.Stats().OldestAge
 	var errs []error
@@ -388,9 +389,6 @@ func (c *Collector) reportGaps(ctx context.Context, now time.Time) error {
 		c.mu.Unlock()
 		c.cfg.Log.Warn("audit gap: a change was seen on the watch stream and never audited", "kind", ch.Kind, "namespace", ch.Namespace, "name", ch.Name)
 	}
-	c.mu.Lock()
-	c.gapsUnrecorded = len(errs)
-	c.mu.Unlock()
 	return errors.Join(errs...)
 }
 

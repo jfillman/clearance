@@ -31,7 +31,8 @@ type Gaps struct {
 
 type pend struct {
 	Change
-	key cacheKey
+	key        cacheKey
+	unrecorded bool // found to be a gap already, and its record could not be posted (Requeue)
 }
 
 type auditSeen struct {
@@ -66,7 +67,7 @@ func (g *Gaps) Watched(ch Change) {
 			return
 		}
 	}
-	g.pending = append(g.pending, &pend{ch, k})
+	g.pending = append(g.pending, &pend{Change: ch, key: k})
 }
 
 // endsDelete: a write of this verb can remove an object's last finalizer, and so end a deletion (Change.Finalized).
@@ -270,10 +271,24 @@ func (g *Gaps) Counts() (matched, reported, pending int) {
 	return g.matched, g.reported, len(g.pending)
 }
 
-// Requeue puts back a gap whose record could not be posted, so the next pass tries again.
+// Unrecorded is how many gaps were found and are not recorded yet. One that waits again because the queue's lag grew
+// (Expired) still counts.
+func (g *Gaps) Unrecorded() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, p := range g.pending {
+		if p.unrecorded {
+			n++
+		}
+	}
+	return n
+}
+
+// Requeue puts back a gap whose record could not be posted, so a later pass tries again.
 func (g *Gaps) Requeue(ch Change) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pending = append(g.pending, &pend{ch, cacheKey{ch.Kind, ch.Namespace, ch.Name}})
+	g.pending = append(g.pending, &pend{ch, cacheKey{ch.Kind, ch.Namespace, ch.Name}, true})
 	g.reported--
 }

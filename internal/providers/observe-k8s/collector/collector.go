@@ -219,19 +219,17 @@ type Collector struct {
 	postErrs  int
 	// refusedAll: the core's last answer to a record with nothing from an event in it was a refusal (refused)
 	refusedAll bool
-	// gapsUnrecorded is how many gaps the last pass found and could not record
-	gapsUnrecorded int
-	shared         sharedIDs // the audit ids of recent writes, used by the processor only
-	lastPost       time.Time
-	watchOK        map[string]time.Time
-	watchWant      int
-	hbErr          error
-	lkErr          error
-	appSynced      map[string]bool // the Application watches (resource/namespace) that have listed at least once
-	idxLate        int             // writes decided at the timeout with the Application index still not synced
-	lastLate       time.Time
-	detail         detailState // the audit detail: the mirror's last answer, and what is logged
-	held           []heldEvent // events waiting out the settle window; the committed copy is meta.Held
+	shared     sharedIDs // the audit ids of recent writes, used by the processor only
+	lastPost   time.Time
+	watchOK    map[string]time.Time
+	watchWant  int
+	hbErr      error
+	lkErr      error
+	appSynced  map[string]bool // the Application watches (resource/namespace) that have listed at least once
+	idxLate    int             // writes decided at the timeout with the Application index still not synced
+	lastLate   time.Time
+	detail     detailState // the audit detail: the mirror's last answer, and what is logged
+	held       []heldEvent // events waiting out the settle window; the committed copy is meta.Held
 }
 
 type heartbeatState struct {
