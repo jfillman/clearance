@@ -13,6 +13,205 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.82.0] - 2027-01-02
+
+### Breaking
+
+- **The Argo CD agent writes no grant in a protected namespace from a clearance that does not fit it**: one that the core gave without a
+  check because it does not protect the environment, or one for another environment than the namespace's `<domain>/environment` label
+  says. A grant that is there already from such a clearance is removed, and with `Deny` admission then refuses the objects. The agent logs
+  why and posts one `deploy.exception` (`attempted-refused`) that names the change. It also warns about each protected namespace without
+  the label, where it compares no environment. An install with an empty `gate.protectedEnvironments` protects every environment and is
+  concerned only by the label. Every grant pass now lists the protected namespaces. Without the right to `list` namespaces the agent writes
+  no new grant and the existing ones run out, within 15 minutes with the default token lifetime; with `Deny`,
+  admission then refuses the objects. The chart's role has always had it; an install with its own role must check it before the upgrade. For a tier 0
+  change the agent asks clearance-api whether the core protects the environment. **An agent in another cluster must be able to read
+  `/v1/clearances/<id>` of clearance-api: open that path before the upgrade**, or tier 0 changes get no new grant in its
+  protected namespaces. **Before the
+  upgrade**, if a namespace that you labelled as protected is in an environment that is not on the list, correct the list and then make a
+  commit that changes the rendered tree: [the command that finds them](docs/upgrade/notes-by-release.md#grant-fits-namespace).
+
+- **Some registrations that the gate accepted are refused now** (`POST /v1/clearances`). Nothing is stored for a refused one:
+  - a `definition` together with a non-empty `objects` (400);
+  - a saved Terraform plan registered again with other resources, actions, action reasons, fields or another `targeted`, or for a
+    protected environment after it was cleared for one that is not protected (`DG-CHANGE-MISMATCH`, 409);
+  - a registration whose change id belongs to a stored change of another kind, or to the release of another agent (`DG-CHANGE-MISMATCH`, 409);
+  - from a verifier named `app-<app>-cicd/<sa>`: a definition release of another app, or again a stored plan for another app that no
+    verifier of `<app>` registered first (`DG-VERIFIER-APP`, 403).
+
+  [What to do for each, and how to look for such callers before the upgrade](docs/upgrade/notes-by-release.md#registrations-refused).
+
+- **`CLEARANCE_FRESH_AUTH_TOKEN_TIME` (chart: `gate.freshAuthTokenTime`) left empty now means `refuse`; it was `accept`.** This changes
+  something only when a limit on the sign-in's age is set (`gate.freshAuthTier2`, `gate.freshAuthTier3Breakglass`) and the identity
+  provider sends no `auth_time`, such as Dex without sessions. A person's own token then clears no change that the limit applies to, and
+  with the break-glass limit set nobody can open or close break-glass with one. To keep the old behaviour, set `accept` **before** the
+  upgrade. [How to see whether your install is affected](docs/upgrade/notes-by-release.md#sign-in-time-refused).
+  While a limit is set and the setting is not `accept`, the core logs one warning at every start, with a link to
+  [the check with a real sign-in](docs/core/tokens.md#sign-in-time-check). The warning for each write is gone.
+
+- **`POST /v1/statements` refuses a packet that the core's own chain does not give** (422, which names the part). It can concern a packet
+  that an older release made: make it again with this release, publish it, and issue the statement over that one
+  ([the upgrade note](docs/upgrade/notes-by-release.md#statement-packet-from-chain)).
+
+### Added
+
+- `PUT /v1/grant-reports/{cluster}`: `asked` in the answer lists replaced changes whose use the core does not know, and `in_use` in the
+  report says for each whether live objects carry its tree. The Go client has them as `GrantReportResult.Asked` and
+  `GrantReportRequest.InUse`. A reporter that leaves `in_use` out is not asked. The core's contract is at revision 1.11.0.
+
+### Changed
+
+- Deployment gate: a release of an agent's definition lists no objects. `POST /v1/clearances` with a `definition` and a non-empty `objects`
+  is refused (400), as it is for a Terraform plan and a described change. Leave `objects` out or send an empty list. Register manifests
+  as a change of their own.
+
+- Docs: the list of what is stable, beta or internal says in which release each item was new, instead of "new in this release",
+  and so do five other pages. The docs check refuses those words from now on.
+
+- `clearance verify` and `clearance verify --statement` look for the log's signature and the witnesses' countersignatures by key, each
+  among its own keys. A witness that an issuer declares independent by name counts when exactly one key of the witness policy has that
+  name. A key given twice counts once.
+
+- `source.event_id` of a Kubernetes observation is the audit id, `~` and a hash of what identifies the event, so each event is one observation
+  also when two carry the same audit id. Whoever searches by the exact audit id must search by its beginning
+  ([upgrading](docs/observe-k8s/design.md#event-id-upgrade)). Known, and to be corrected: on OpenShift with the log forwarder, a write to an
+  aggregated API that a grant covers is two observations, and the one without the object is an `out-of-band` exception
+  ([how to recognise it](docs/observe-k8s/openshift.md#aggregated-apis)). `clearance_observe_shared_audit_ids_total` counts the writes that share an audit id.
+
+- The HCP Terraform run task reads and computes one plan at a time. A run that waits reports `running` to HCP Terraform, and the core logs
+  that it waits. The wait counts toward the 55 minutes a run is held ([Terraform gate](docs/terraform-gate.md)).
+
+- `source.event_id` of the Argo CD agent's `deploy.outcome` also has when the sync ended and a hash of its revisions
+  (`<app UID>@<startedAt>@<finishedAt>@<hash>`). `source.operation` stays as it is. The upgrade reports no sync twice. But
+  `--repost-on-start` records an Application's last outcome a second time as long as that outcome was reported before the upgrade. However
+  often the agent has restarted, do not use it until each Application has synced again.
+
+- `clearance verify` checks that a packet is complete: every record from the first to the last of the window, a coverage statement for
+  each observed scope, and `window_verified`. A difference fails (exit 1). The report says how many records the chain has before and
+  after those of the period. A packet as `clearance packet` wrote it passes ([what is checked](docs/verify.md#what-it-checks)).
+
+- Deployment gate: a saved Terraform plan has one list of resources. A registration of the same plan that lists other resources, actions,
+  action reasons or fields, or says another `targeted`, is refused (`DG-CHANGE-MISMATCH`, 409) and the stored change stays as it is. Make a new plan when
+  the first description was wrong, for example without `--targeted`. The same plan for another app, environment or cluster is judged for
+  the target it was registered for first, and a plan that was cleared for an environment that is not protected does not answer for a
+  protected one.
+- Deployment gate: a registration with a placeholder tree (an empty or a failed render) does not change a holding change that has a
+  rendered tree. It is answered with the change as it stands, approvals included. A change that is held on a
+  placeholder still takes a rendered tree ([placeholders](docs/gate/subjects.md#the-manifest-tree-digest-built)).
+- Deployment gate: a verifier named `app-<app>-cicd/<sa>` may register a stored Terraform plan again only when the plan is for its own app
+  or a verifier of the same app registered it first (`DG-VERIFIER-APP`, 403). It may still register a new plan for any app. Every other registrar,
+  and every one with `gate.verifierAppBinding: "off"`, works as before.
+- Deployment gate: a definition release is answered only by a stored release of the same agent. The releases of two agents of one app
+  from one commit to one environment have one change id, and the second is now refused (`DG-CHANGE-MISMATCH`, 409). Release each agent
+  from a pull request of its own.
+
+- Deployment gate: a registration is answered only by a stored change of its own kind. A definition release and a manifest tree of the
+  same commit, app, environment and cluster have one change id; the second of the two is now refused (`DG-CHANGE-MISMATCH`, 409) and
+  changes nothing. Register them from different commits or for different environments.
+- Deployment gate: a verifier named `app-<app>-cicd/<sa>` registers definition releases for its own app only (`DG-VERIFIER-APP`, 403), as
+  manifest trees and described changes, and a new head that it registers supersedes only its own app's changes and those its app's verifiers registered. An older change of an
+  app that a new head no longer touches stays until it expires. Every other registrar, such as the Argo CD plugin or one CI account for
+  all apps, works as before, and so does every verifier with `gate.verifierAppBinding: "off"`.
+- Deployment gate: when a registration sent again changes the decision on a holding change (its state, its tier or who must clear it),
+  a `deploy.request` record names the verifier that sent it ([the change id](docs/gate/subjects.md#the-change-id)).
+
+- Evidence packet: the request that a change names (`request_seq`) is the newest registration of the change, which its decision rests on,
+  and not the record of a GitHub deployment that asked about the change. No field changes, and an older `clearance verify` accepts the
+  packet ([more than one request](docs/evidence/record.md#how-the-envelope-is-built)).
+
+- The core asks for the caller's right before it reads the body on `POST /v1/clearances`, `POST /v1/clearances/{id}/outcome`,
+  `POST /v1/provenance`, `POST /v1/sync/records` and `POST /v1/sync/checkpoints`. A caller without the right gets the refusal also when its
+  body is not valid. On the sync routes a principal of no registered stream gets a 403 that says so, where a stream that is not registered
+  was a 404 `unknown-stream`. For a caller with the right the answers are the same, except the words for too many records in one batch,
+  which no longer give their number. `POST /v1/clearance-policy/explain` explains one description over 64 KiB at a time. Another one waits
+  for it, and is a 503 with `Retry-After` after 5 seconds ([change descriptions](docs/change-description.md#explain-lint-and-test-beta)).
+
+- `POST /v1/statements` makes the packet from the core's own chain and compares the two before it signs. A difference is a `422` that
+  names the part. On a long chain the first answer can be `503` with `Retry-After`: repeat the same request until it is answered
+  ([the comparison at issue](docs/verify.md#comparison-at-issue)).
+
+- A verifier skips a kind of key it does not know in a key set (`GET /v1/keys`, or a key file that is a JWKS), as RFC 7517 asks,
+  instead of refusing the whole set: the Go gates and `sdk/gate`, the Argo CD plugin, its wait Job and agent, `clearance attest
+  verify`, `clearance verify` and the Python client's `verify_token`. No other kind of key is accepted: a token still needs an
+  ES256 signature by a P-256 key, and one bad key of that kind still refuses the set. A key file's skipped key is named on stderr,
+  and a refusal names the kinds when a set held no other. `clearance keys thumbprint --url` prints `not checked: <kty>` for one.
+  Verifiers of earlier releases go on refusing such a set. What the core serves does not change.
+
+- The GitHub App's webhook (`POST /v1/github/webhook`) checks more before it keeps a message. A request without a well-formed
+  `X-Hub-Signature-256` header is a 401, and its body is not read. The bodies that are read at once have a limit in memory: over it the
+  answer is a 503 at once. Messages under 64 KiB, which are almost all of GitHub's, have a part of it that larger ones cannot use. A webhook
+  secret file that is empty or blank is now an error like an unreadable one: each delivery is a 500, and the core logs
+  `no webhook secret` at its start, with the setting's name. The core still starts, and a corrected file needs no restart
+  ([how a PR is checked](docs/provenance-app.md#how-a-pr-is-checked)).
+
+### Deprecated
+
+- The table of deprecated items now lists two chart values that their charts already called deprecated: the `clearance`
+  chart's `ledger.existingSecret` and a string `ledger.key` (`D-ledger-values`, use `ledger.key.existingSecret` and
+  `ledger.key.item`), and the `clearance-observe-k8s` chart's `rules.argoControllerSubject` (`D-argo-controller-subject`,
+  use `argocd.applicationControllerServiceAccount`). They have been out of use since 0.60.0 and 0.69.0, and both still work.
+  Each is removed with the chart's next major version, and not before 2027-04-05
+  ([deprecations](docs/deprecations.md)).
+- The Go client's `Options.AllowUnknownFields` (`D-go-client-allow-unknown-fields`) is in the table of deprecated items. It
+  has been ignored since 0.64.0: unknown response fields are tolerated by default, and `Options.StrictResponses` refuses
+  them. Earliest removal: 0.84.0, and not before 2027-04-05.
+- The earliest removal dates of `D-wait-job-fixed-name` (now 2027-03-17) and `D-legacy-gate-keys` (now 2027-03-24) are one and
+  two days later, because the policy promises 90 days.
+
+### Fixed
+
+- Deployment gate: an applied change of a kind from a pack no longer takes the grant of a replaced manifest version that still runs under
+  the same app, environment and cluster.
+
+- Argo CD plugin, sources mode: a chart package is unpacked only inside its own folder. A package with a link that leads out
+  of the folder is refused with `CMP-RENDER-SOURCES`. Links that stay
+  inside the package work as before, up to 8 links in one path.
+
+- `clearance keys revoke` no longer names a command that does not exist. For each verification statement that the revoked key signed it now
+  says which two requests to send: `POST /v1/statements/{id}/revoke`, then `POST /v1/statements` with `reissue`.
+
+- Deployment gate: a new change no longer takes the grant of the version that runs. When a commit was registered while Argo CD still applied
+  the version before it, or before that version's outcome had arrived, the core revoked the older version's token at once. With
+  `Deny`, admission then refused the rest of the sync and every later correction of that version. The core now keeps the token and
+  asks the cluster's Argo CD agent whether the version is in use, and revokes it when it is not. For everything else the older change
+  is superseded at once, as before. Needs both the core and the agent of this release; with an older one of the two, the token is
+  revoked at once ([upgrade note](docs/upgrade/notes-by-release.md#replaced-version-in-use)).
+
+- The Kubernetes collector goes on when the core refuses the record of one event. Texts longer than the core takes are cut and end with their
+  length and hash, and the record of an object that the core cannot store as it is has its hash. After a 400, or a 413
+  for the size, it posts a shorter record under the same event id, which says what is left out
+  ([the steps](docs/observe-k8s/design.md#refused-record)), and `clearance_observe_records_shortened_total` counts it. The same holds for an audit
+  gap, and the `audit-gap` check fails while a gap could not be recorded.
+
+- The Argo CD agent reports both of two syncs of an Application that start in the same second. Before, the second one had no outcome, so the
+  version before it kept its grant, and its change did not say that it was applied. A refused sync could go unreported in the same way.
+
+- Argo CD plugin, sources mode: when the plugin packages a `file://` dependency, it moves the package into `charts/` with a rename, which
+  replaces a link of that name. When a package cannot be moved and the chart still misses the dependency, the error names the package and the
+  cause.
+
+- `clearance verify` no longer fails a packet made before 0.64.0 because it does not list the coverage state `recorded-not-gated`, which
+  that release added. A state that the packet does not list, and that no record has, is no failure by itself: the report names it. When a
+  record has it, the packet fails as before.
+
+- The kind quickstart (`hack/quickstart-kind.sh`) waits long enough for the Application to sync. With 0.81.0 it stopped with `timed out
+  waiting for the Application to sync`: a held change has two wait Jobs since then, and without the Argo CD agent each waits two minutes
+  after the approval. The docs now say how long that takes where no agent runs.
+
+- `POST /v1/records` answers 400 to a record that is nested more than 512 deep or holds an integer of more than 4,300
+  digits. Nothing is written.
+
+- Argo CD agent: with more than 16 other cleared changes in a protected namespace, the active grant now lists the versions that run before newer
+  ones. It took the 16 newest, so the running version could be left out, and admission with `Deny` refused every correction of it.
+
+- Argo CD plugin: without the agent an approved change syncs about three minutes after the approval, not four. The second
+  wait Job waited two minutes for a grant after the first one had already done so. It now waits 40 seconds at most when the change was
+  cleared before it started ([how long the Jobs wait](docs/gate/second-wait-job.md)). With the agent only a sync
+  without hooks changes: it has the same 40 seconds then, not two minutes.
+
+- `clearance verify --statement` no longer fails a statement made before 0.64.0 because it does not list the coverage state
+  `recorded-not-gated`. A state that the statement does not list and that has no record is no difference. One that has a record is.
+
 ## [0.81.0] - 2026-12-31
 
 ### Breaking
