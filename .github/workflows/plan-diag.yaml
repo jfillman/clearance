@@ -1,0 +1,31 @@
+name: plan-diag
+# Temporary, on this branch only: why PostgreSQL 18 takes another index for one page of the coverage statement (#873).
+on:
+  push:
+    branches: [diag-pg18-plan]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "17", "18"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env: {POSTGRES_PASSWORD: test, POSTGRES_DB: clearance}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - run: go test -count=1 -v -run 'TestPlanDiag|TestCoverageStatementPlansOnABusyScope' ./internal/api
