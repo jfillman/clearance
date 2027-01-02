@@ -163,7 +163,7 @@ What happens without the line:
   again once the sidecar has the line. `clearance-cmp doctor` fails the setting until then.
 
 What else changes with the default (`clearancehq.dev`, [ADR 0004](../adr/0004-permanent-identifiers-on-the-product-domain.md)):
-the SDK-1 schemas' `$id`s move to `https://clearancehq.dev/schemas/` (the statement, change-request,
+the change description schemas' `$id`s move to `https://clearancehq.dev/schemas/` (the statement, change-request,
 change-attestation and evidence schemas keep theirs), the SDK's reserved first-party kind prefix is
 `dev.clearancehq.`, and `clearance verify` and `clearance attest verify` accept `https://clearancehq.dev/change-attestation/v1`
 beside the legacy predicate type, which every verifier keeps accepting: packets signed before verify as they did.

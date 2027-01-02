@@ -15,7 +15,7 @@ component: install
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
 (`oci://ghcr.io/jfillman/charts/clearance`) are built and published by the release workflow from the first tag after
-R-2 (v0.27.0). The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
+v0.27.0. The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
 the release workflow reruns it on the published chart and image.
 
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no

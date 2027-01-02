@@ -28,7 +28,7 @@ It is an observed provider ([provider-protocol.md](../provider-protocol/protocol
 
 - **Takes the API server's audit webhook** in batches and acknowledges a batch only after it is on a volume
   (an fsynced append-only log). A collector crash, restart or core outage loses nothing the API server was told arrived.
-- **Normalizes and attributes** each write through the O-2 pipeline: cleared (grant annotation and a matching rendered
+- **Normalizes and attributes** each write through the observation pipeline: cleared (grant annotation and a matching rendered
   hash), out-of-band (hash differs; a person; impersonation; `kubectl`; an unknown service account; Argo CD with no
   grant), break-glass, attempted-refused (a security refusal: a 401, a 403 or an admission denial; not a controller's 409, 404 or 422),
   observed-not-attributed (a federated

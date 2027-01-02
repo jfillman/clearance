@@ -164,7 +164,7 @@ that changes none of them writes no record.
 
 A change binds to what will be applied through one digest, the **manifest-tree digest** of the rendered "after"
 tree. `clearance register` computes it from `--after`, a CI check that registers changes computes the same value
-for the same render, and the Argo CD plugin (G-ARGO) is to stamp the same value; the core keeps it as
+for the same render, and the Argo CD plugin is to stamp the same value; the core keeps it as
 the change's `tree_digest` and `subject.digests.sha256`, and the provider protocol's outcome compares against it.
 
 1. **Objects.** Every document in the directory's `*.yaml`, `*.yml` and `*.json` files (recursively, in path order)
@@ -182,7 +182,7 @@ the change's `tree_digest` and `subject.digests.sha256`, and the provider protoc
 
 `internal/gate/render/testdata/parity` pins the definition: its three objects' hashes and the root
 `27cbba8e2f2c...1238` were computed with the reference Python implementation over the same file, and
-a parity test holds the Go to them. Before G-TF-1, `clearance register` hashed the canonical
+a parity test holds the Go to them. Before the terraform-plan subject, `clearance register` hashed the canonical
 documents themselves (sha256 over each object's canonical JSON and a newline, in identity order), so its digest for a
 render differed from the reference implementation's; a change registered by a v0.30.0 or earlier `clearance register` keeps the digest it
 was registered with.
@@ -211,13 +211,13 @@ rendered tree when it is registered with one, and is tiered again for that.
 `clearance register` itself refuses an `--after` that holds no manifests (exit 2) rather than send the empty tree.
 
 The manifest-tree digest is the `tree/1` root function of the [generic change description](../change-description.md)
-(SDK-1): the definition above, unchanged, implemented once in `internal/describe` (`Tree1`) and called by
+: the definition above, unchanged, implemented once in `internal/describe` (`Tree1`) and called by
 `render.TreeDigest`.
 
 ## The terraform-plan subject {#the-terraform-plan-subject-g-tf-1}
 
 Status: **Built** in the core (classification, the request and the record); the hold, release and outcome on the
-core API are G-TF-2's (next section, Built). The CLI and CI step that post it are G-TF-3
+core API are in the next section (Built). The CLI and CI step that post it are `clearance hold`, `release` and `report`
 ([docs/terraform-gate.md](../terraform-gate.md), Built); detection of applies that went around the gate come next.
 
 A change's **subject** is what it binds to. Beside the Kubernetes object diff (kind `manifest-tree`, described by
@@ -251,7 +251,7 @@ a request with a `definition` and a non-empty `objects` is refused (400), as one
   added because the tier table needs each resource's type and attributes, and the classifier names their addresses.
 - `summary` must be exactly what `resources` says (the counts, and `destroyedAddresses` = the addresses with
   `["delete"]`), or the request is refused; a verifier cannot show a destroy in one and hide it from the other. Since
-  SDK-1 the core keeps the summary it derives from `resources`, never the caller's: the caller's is only compared
+  the change description the core keeps the summary it derives from `resources`, never the caller's: the caller's is only compared
   with it (the stored `destroyedAddresses` are in resource order). See
   [the generic change description](../change-description.md).
 - `targeted` says the plan was made with `-target`.
@@ -328,15 +328,15 @@ ignored. Approvers and the TTL are the file's top-level `approvers` and `ttlDays
 plan subject plus `digests` (`sha256` = the plan, `planJson`, `variableSet`, `gitCommit` = the head). Each
 `deploy.*` record's subject is `{kind: terraform-plan, name: app/env, digests}` (claimed: the verifier described the
 plan). A manifest change's subject is `{kind: manifest-tree, digests: {sha256, gitCommit}}`, a definition release's
-`{kind: definition, name: <agent>, digests}`; a change stored before G-TF-1 reads back as `manifest-tree` from its
+`{kind: definition, name: <agent>, digests}`; a change stored before the terraform-plan subject reads back as `manifest-tree` from its
 `tree_digest`. clearance-api returns the stored change as it is, so the list shows `subject.kind` for every change
 registered by 0.31.0 or later (and for older ones once they are written again). A cleared plan's clearance token
-(C-1) has `subjects.kind: terraform-plan` and binds the plan's digest as `subjects.plan_digest` (no `tree_root`).
+has `subjects.kind: terraform-plan` and binds the plan's digest as `subjects.plan_digest` (no `tree_root`).
 
 ## Hold, release and outcome for a plan (Built) {#hold-release-and-outcome-for-a-plan-g-tf-2-built}
 
-Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `request.go`); its caller is G-TF-3's
-`clearance hold`, `release` and `report` ([docs/terraform-gate.md](../terraform-gate.md), Built); the example workflow is G-TF-4 ([terraform-gate.md](../terraform-gate.md#a-two-job-workflow-g-tf-4-draft), Draft).
+Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `request.go`); its caller is
+`clearance hold`, `release` and `report` ([docs/terraform-gate.md](../terraform-gate.md), Built); the example workflow is a two-job one ([terraform-gate.md](../terraform-gate.md#a-two-job-workflow-g-tf-4-draft), Draft).
 
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
 16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the
@@ -358,7 +358,7 @@ is registered (`GatePolicy.PlanTTLDays`, `DefaultPlanTTLDays = 1`; `GET /v1/clea
 the plan's TTL is the shorter of the two. The expiry loop writes `deploy.expire` (`result: "not cleared within 24
 hours"`, principal `policy`), and the token horizon follows the same TTL after the clear.
 
-**Waiting and release.** There is no plan-specific wait route: the provider long-polls C-10's
+**Waiting and release.** There is no plan-specific wait route: the provider long-polls the core's
 `GET /v1/clearances/{id}/wait?state=holding&timeout=60` as the registering principal, and on `cleared` the answer
 carries the clearance token, whose `subjects.kind` is `terraform-plan` and `subjects.plan_digest` the plan's digest
 (`token.Expect.PlanDigest` refuses a token for another plan). The release step re-hashes the saved plan and applies
@@ -383,7 +383,7 @@ The core compares `planDigest` with the digest the change was cleared for and, i
 - writes `deploy.outcome` (principal: the registrant; `decision` null) with **`matched`** (verified: the core's
   comparison), `outcome {applied, digests: {sha256: <applied>}, changes, started_at, finished_at, error}` (claimed:
   the reporter's), `destination {environment, cluster?}`, and the change summary whose `tree` is the cleared digest;
-- on a mismatch also writes **`deploy.exception`** of kind `digest-mismatch`, in C-6's shape: `exception {kind,
+- on a mismatch also writes **`deploy.exception`** of kind `digest-mismatch`, in the gate's exception shape: `exception {kind,
   expected: "sha256:<cleared>", observed: "sha256:<applied>", detected_at, detail}` (the detail names the outcome's
   seq), `coverage: out-of-band-detected`, the change named by `change.id`;
 - keeps the outcome on the change: `outcome {seq, applied, matched, plan_digest, at, exception}`;
@@ -407,7 +407,7 @@ error recorded).
 Every refusal records nothing. Go client `ChangeOutcome`, Python client `record_change_outcome`.
 
 **A mismatch takes the clearance away.** In the same transaction as the two records, the change moves from
-`cleared` to `exception` along C-6's state machine (`gate.Transitions`), its `ended` names the `deploy.exception`
+`cleared` to `exception` along the gate's state machine (`gate.Transitions`), its `ended` names the `deploy.exception`
 (seq, tool, kind `digest-mismatch`), and its token is revoked: a `deploy.revoke` record, "token revoked: exception:
 digest-mismatch". A GitHub deployment of it is then rejected. A matched outcome leaves the change `cleared` with its
 token live until its horizon. A second outcome is `DG-STATE` either way (the change has an outcome, and a mismatched

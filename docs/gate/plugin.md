@@ -74,7 +74,7 @@ annotation alone. With automated sync and without `selfHeal`, it stays so until 
 admission and the agent go by the object's hash, and the outcome is recorded. `argocd app sync <app>` clears it. If the render still has
 the wait Job, the Job runs again and ends at once.
 
-**Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
+**Error classes and codes.** Every failure is one of four classes with a stable code, and its
 message starts with one short line `<code>: <summary>`, then `hold: <link to the change>` for a refused or held change,
 then the detail: a **fault** (`CMP-FAULT-*`, the plugin failed: a panic, a tool that cannot start or was killed, its own
 I/O, a timeout, a sidecar setting), an **unavailable dependency** (`CMP-DEP-*`, git or the chart host cannot be
@@ -86,7 +86,7 @@ kustomize's exit status, a refusal of a path or source, a tree that cannot be ha
 plugin's. The class matters for one thing beyond the message: only a fault or a dependency may fall back to the
 last-known-good render, below.
 
-The outage policy is C-6's: while the core is unreachable a tree that was cleared (within its own expiry; see below for the version that runs longer than that) and whose
+The outage policy is the gate's: while the core is unreachable a tree that was cleared (within its own expiry; see below for the version that runs longer than that) and whose
 tier's action is `allow-and-record` is served from the cache, at tiers 0 and 1 only and for at most 24 hours after the core
 last confirmed it; anything else holds, because an unknown tier is never allowed. With a
 [trusted key](trust-model.md#argo-cd-the-plugin-the-wait-job-and-the-agent) it is served only while its clearance token is valid. The version that runs stays cleared after its own expiry (7 days by default).
@@ -94,7 +94,7 @@ From then on its token alone ends the time it may be served; without a trusted k
 says how long it may be, so such an application is held soon after an outage begins. **Not built:** posting the `deploy.degraded` record for what was let through during an outage (the plugin
 keeps no outbox).
 
-The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches it against the namespace's
+The stamp is a content hash, not a secret; admission (the admission policy) matches it against the namespace's
 `ClearanceGrant`. The plugin never trusts a `grant` annotation a tenant's chart wrote: it is replaced or removed. The three gate annotations a chart wrote are also removed before hashing (and an annotations map left empty), exactly as the agent strips them from a last-applied configuration, so `rendered` is `render.ObjectDigest` of what the agent recomputes (`TestTheStampIsWhatTheAgentRecomputesFromLastApplied`).
 
 ### Record-only mode (Built; live check pending) {#record-only-mode-os-3-built-live-check-pending}
@@ -257,7 +257,7 @@ so a release that registers wrongly does so under that identity.
    its Application now names `clearance-canary`, every other Application still names `clearance`. **Hard-refresh the
    app once the canary sidecar is ready, every time**: when it moves to the canary name, and when the canary image
    changes later. Argo CD's manifest cache key covers the source and its commit but not the sidecar image (see "Open for
-   G-ARGO-10c and G-ARGO-10e"), so a render cached from an earlier canary image (an app moving back to
+   the switch and enforcement"), so a render cached from an earlier canary image (an app moving back to
    `clearance-canary` at the same commit, or the same name with a new image) can hide a failing new image. Do not
    take a quiet canary as passed until the app has been hard-refreshed after the image changed.
 2. **Watch.** The Application's sync, the plugin's `generate` log in the `clearance-cmp-canary` container, and the

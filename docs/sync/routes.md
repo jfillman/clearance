@@ -23,8 +23,8 @@ it](sender-and-verifier.md), have pages of their own. Three generic ideas, each 
    uses `POST /v1/sync/records` and `POST /v1/sync/checkpoints`.
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
-A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (C-24,
-[below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too ([below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client ([below](sender-and-verifier.md#the-sender)). C-23 is the protocol, the schemas and
+A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (
+[below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too ([below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client ([below](sender-and-verifier.md#the-sender)). Underneath are the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 
@@ -458,8 +458,8 @@ with its caller. The answer also tells it a stream's head when it sends the same
 | Checkpoint note | 8 KiB | 16 KiB | `413` |
 | Idempotency key | 200 characters | 200 | `invalid-entry` |
 
-The defaults are settings, configurable down and capped by the ceiling; they are to be fixed by the load tests of C-24 and
-C-25. `syncverify.Limits` carries the five that the verifier enforces and refuses a value over its ceiling. The limits are
+The defaults are settings, configurable down and capped by the ceiling; they are to be fixed by the load tests of the two
+receiver routes. `syncverify.Limits` carries the five that the verifier enforces and refuses a value over its ceiling. The limits are
 independent, and **the sender sizes by bytes**: entries per batch times the per-entry limit can exceed the body limit (100 x
 16 KiB is 1.6 MiB against 1 MiB), because real entries are about 1 KiB, so the body limit is the binding one. A sender
 fills a batch until it holds the configured count or adding the next entry would take the encoded request past the body

@@ -27,7 +27,7 @@ format, the claims, the key and the replay rules. In short:
 - A new head on the same pull request revokes the older head's token (`deploy.revoke`); a token whose nonce is not
   the clearance's live one is a replay.
 - The grant feed is clearance-api's `GET /v1/clearances?cluster=<c>&state=cleared`: the cluster's cleared changes
-  whose token is live, each with it. Since C-10 the grant-sync agent reads the **signed** feed instead,
+  whose token is live, each with it. The grant-sync agent now reads the **signed** feed instead,
   `GET /v1/grant-feeds/{cluster}` ([below](release-records.md#the-signed-grant-feed-c-10-built)), as a feed reader
   (`CLEARANCE_API_FEED_READERS`), verifies it whole and each token against `GET /v1/keys`, and writes the
   ClearanceGrants.
@@ -40,7 +40,7 @@ change and in the token (`changed: false`) so a grant covers the whole tree, and
 
 Not yet: admission on the grant, the CMP that registers the whole rendered tree with unchanged objects
 marked, the PreSync wait
-(G-ARGO-5), and the Terraform plan subject (which adds `subjects.plan_digest`).
+, and the Terraform plan subject (which adds `subjects.plan_digest`).
 
 ## Proposer kinds
 
@@ -243,7 +243,7 @@ list. A deployment whose bots or agents are named otherwise adds its names there
 
 An approval that passed the check records `kind: person` with its `sub` and `iss`, in the change, in the token's
 `approvals` and in the `deploy.clear` record. The attestation predicate's approval items carry `kind` too (absent on
-approvals recorded before C-14, which prove nothing about it). `token.ApproversStatement` turns verified approvals into
+approvals recorded before approvers were checked, which prove nothing about it). `token.ApproversStatement` turns verified approvals into
 the line a packet or verification statement prints, "approvers: distinct subjects, none automation", and prints
 nothing for a change with any approval lacking `kind: person`.
 

@@ -71,7 +71,7 @@ bound. The cache is lost when the pod is replaced (an emptyDir outlives a contai
 depends on it. With more than one repo-server replica each pod has its own cache and its own bounds
 ([more than one repo-server](ha.md)).
 
-**The rule for settings (F8).** No setting is required without a safe default, or a preflight refusal that names it:
+**The rule for settings.** No setting is required without a safe default, or a preflight refusal that names it:
 0.52.0 added `CLEARANCE_CHART_REPOS` with neither, and every chart behind a sidecar upgraded without it was refused.
 `providers/argocd/cmp/settings.go` lists every setting with what it does unset, and `settings_test.go` enforces it:
 every `CLEARANCE_*` name the plugin reads is listed and has a row above; a setting with a default parses exactly the

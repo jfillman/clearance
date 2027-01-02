@@ -69,7 +69,7 @@ a retry cannot mend it.
 **Authentication.** A bearer token read from `CLEARANCE_SYNC_SEND_TOKEN_FILE` on every request: in the chart a projected
 ServiceAccount token whose audience is the receiver's (`sync.send.audience`), which the kubelet renews. The sender follows
 no redirect, sends the token only to an https URL (or a loopback address), and never logs, stores or reports it. The
-receiver's side of that (its verifier of the token) is C-22; the sender sends the token and nothing else.
+receiver's side of that (its verifier of the token) is workload authentication in `jwks` mode; the sender sends the token and nothing else.
 
 **Reporting.** `GET /readyz` carries a `sync` object (core.md): state, the chain's size, the receiver's, the attested
 count, the lag in records and seconds, counters of batches, records, throttles, halvings, retries and refusals, the time of
@@ -105,8 +105,8 @@ note is `golang.org/x/mod/sumdb/note` with `github.com/transparency-dev/formats/
 the ledger's. The leaf of the tree is the RFC 6962 leaf hash of the record's 32-byte hash, exactly as the ledger builds it,
 so a root computed here equals the root of a checkpoint the ledger signed. The `go.mod` and `go.sum` change is empty.
 
-**Producing proofs (the sender).** Verification is here; producing a consistency proof is the sender's, C-26. The ledger
+**Producing proofs (the sender).** Verification is here; producing a consistency proof is the sender's. The ledger
 holds a Tessera tile reader and builds inclusion proofs with Tessera's `client.ProofBuilder`, which also has
-`ConsistencyProof(smaller, larger)`. C-26 added the method that asks for it: `Log.ConsistencyTo(n)` returns the proof from
+`ConsistencyProof(smaller, larger)`. The sender added the method that asks for it: `Log.ConsistencyTo(n)` returns the proof from
 `n` to the latest signed checkpoint, with that checkpoint (`ledger.Consistency`). The root of the tree at the batch end is
 what `VerifyBinding` recomputes from the record hashes, as the receiver does.

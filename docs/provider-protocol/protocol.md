@@ -22,7 +22,7 @@ Status: **Built** for everything the core serves today: the two roles, the confo
 `clearance conformance`, and the reference fakes; the core's read of a change and the signed clearance token are
 **Built**. The Terraform gate and the Argo CD gate's plugin and agent pass the suite in CI,
 through the two further flows described [below](conformance.md#flows-a-deployment-provider-can-declare). The wait route and the change-bound outcome route for a terraform-plan change
-are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate` (SDK-4,
+are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate` (
 **beta**), tests a deployment gate for one subject kind and reports a conformance level, L1 or L2
 ([below](conformance.md#gate-sdk-4)); the gate SDK's test kit, `sdk/gate/gatetest`, runs it from `go test`.
 
@@ -53,7 +53,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 
 | Provider | Role | Status |
 | --- | --- | --- |
-| Autopilot gateway (`autopilot-gateway`) | runtime | Built in Python; it calls the Go core from R-3b (autopilot#71) and is tested then, and again as the Go port |
+| Autopilot gateway (`autopilot-gateway`) | runtime | Built in Python; it calls the Go core from autopilot#71 on and is tested then, and again as the Go port |
 | Argo CD gate: the plugin (CMP) and the agent | deployment | **Built**, and **passes the suite** (`TestArgoConformance`, flow `pushed-tree`, provider `argocd-agent`): [gate.md](../gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built), [gate.md](../gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built). The plugin registers and holds; the agent writes the `deploy.outcome`. Live on hangar-prod in **Warn**, not Deny (owner, 2026-11-09) |
 | Argo CD PreSync wait (`clearance-wait`) | not a provider | **Built**; it is the hook that makes a held sync readable, not a control, and writes no record. The suite exercises the hold through the plugin's injected Job, not the Job's container |
 | Terraform gate: `clearance hold`, `release`, `report` | deployment | **Built**, and **passes the suite** (`TestTerraformConformance`, flow `terraform-plan`, provider `terraform-ci`): [terraform-gate.md](../terraform-gate.md#provider-identity-and-conformance-g-tf-7) |
@@ -99,7 +99,7 @@ does it when `Options.Provider` and `Options.ProviderVersion` are set; `argocd-a
 do). The core holds a compatibility table, published as `compat.json` on each release and served at `GET /v1/version`,
 that gives per core release the provider versions it accepts (`min` inclusive, `max` exclusive). A version outside the
 range is refused before the route runs: `412` with `{"error": "...", "code": "provider_version_unsupported"}` (the Go
-client's `ErrProviderVersion`). Nothing is refused when the header is absent (a provider from before N-6), the program has
+client's `ErrProviderVersion`). Nothing is refused when the header is absent (a provider from before the upgrade rules), the program has
 no range in the table, or the version is not exactly `X.Y.Z` (a development or pre-release build such as `0.58.0-rc1` or `dev`). Any route may answer the 412, since the check wraps the whole server. See [Upgrading](../upgrade.md).
 
 ## The runtime role
@@ -158,7 +158,7 @@ The gateway's loop, for every tool call, model call, session open and spawn:
    Only `provider` and `ts` are verified on these; everything else is claimed. `definition.load`, `definition.unload`
    and `definition.reject` are not provider kinds: the core writes them when the provider publishes its definitions.
 6. **Fail closed.** A connection error, a timeout or a 5xx from the core is a deny for the call in hand. The one
-   exception is the recorded switch in R-3's outage policy (`GATEWAY_OUTAGE_ALLOW_READS`): a T0 read the provider
+   exception is the recorded switch in the gateway's outage policy (`GATEWAY_OUTAGE_ALLOW_READS`): a T0 read the provider
    can stand behind on its own may run while the core is unreachable. It is kept in the provider's outbox and
    posted in order once the core answers, as a `tool.call` record: `tool` is the tool called, `tier` 0,
    `coverage: coverage-unavailable`, `decision` allow if set, and no `rule`, `subject`, `effect`, `outcome` or
@@ -264,8 +264,8 @@ For every change to a protected environment:
    Terraform, a `subject` of kind `terraform-plan` instead, whose `planDigest` (the saved plan file's sha256) becomes
    the change's `tree_digest` ([gate.md](../gate/subjects.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
-   or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
-   G-TF-2); a new head on the same PR supersedes the old one (from a verifier bound to an app, only that app's and those its verifiers registered). The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
+   or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest);
+   a new head on the same PR supersedes the old one (from a verifier bound to an app, only that app's and those its verifiers registered). The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
    `state`, `tree_digest`, `target`, `expires_at`. While the change is cleared the answer also has `token`, its live clearance
    token as `GET /v1/clearances/{id}` serves it: verify it before you act on the state
    ([gate/trust-model.md](../gate/trust-model.md)).
@@ -306,7 +306,7 @@ For every change to a protected environment:
    `outage` {from, to}, `destination`, and `change.id` and `tier` when you know them
    ([gate.md](../gate/exceptions.md#degraded-mode-reports-deploydegraded)). The core records the outage policy you were held to.
 8. **Honour break-glass.** `GET /v1/breakglass?cluster=` lists the windows open now; what a window permits is the
-   provider's (G-ARGO-3's marker). Every exception you file inside one is tagged with it.
+   provider's (the Argo agent's marker). Every exception you file inside one is tagged with it.
 
 ## The federated role
 
@@ -401,9 +401,9 @@ record is written or they stop.
 
 | What | Route or piece | Why a provider needs it | Interim |
 | --- | --- | --- | --- |
-| Wait for a decision | `GET /v1/clearances/{id}/wait?state=&timeout=` (used by G-TF and G-ARGO-5) | A held change can wait days; the PreSync hook and `clearance hold` need to block on it | **Built**: long-polls up to 60 s for any subject kind and answers the state and, once cleared, the token |
+| Wait for a decision | `GET /v1/clearances/{id}/wait?state=&timeout=` (used by the Terraform gate and the PreSync hook) | A held change can wait days; the PreSync hook and `clearance hold` need to block on it | **Built**: long-polls up to 60 s for any subject kind and answers the state and, once cleared, the token |
 | Read a change | `GET /v1/clearances/{id}` on the core | A provider that did not register the change (the grant-sync agent, a reconciler) learns its state and its token | **Built**: for every registered provider and the verifier that registered the change; clearance-api's feed readers read a cluster's cleared changes there |
 | Change-bound outcome | `POST /v1/clearances/{id}/outcome` | The core compares the applied digest with the cleared one, writes `matched`, and files `deploy.exception` (digest-mismatch) on a mismatch | **Built** for terraform-plan changes, from the registrant ([gate.md](../gate/subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). A manifest change's provider still posts `deploy.outcome` through `POST /v1/records`, all claimed |
 | Signed clearance token | issued on `deploy.clear` | Lets a provider (and admission) verify offline that a release binds this digest, without trusting the poll answer | **Built**: a DSSE envelope and its JWT projection, verified against `GET /v1/keys` ([core.md](../core/tokens.md#the-clearance-token)) |
-| A group directory in the Go core | `gate.Service.Directory` (nil from `core.Build`) | Without it nobody is in any group, so no person can clear a tier-2 or tier-3 change on `clearance core` | The harness sets its own directory on the built core; a deployment needs R-2 to wire one (the Python core reads Tower's catalog) |
+| A group directory in the Go core | `gate.Service.Directory` (nil from `core.Build`) | Without it nobody is in any group, so no person can clear a tier-2 or tier-3 change on `clearance core` | The harness sets its own directory on the built core; a deployment needs the packaged install to wire one (the Python core reads Tower's catalog) |
 | Conformance in records | `provider.conformance` (reserved in the v1 schema) | A record says which suite its writer passed | **Built**: `CLEARANCE_PROVIDERS` entries take `conformance` (`clearance-conformance/v1@2026-11-03`: the report's `suite` and the date it passed), stamped on every record the provider writes |

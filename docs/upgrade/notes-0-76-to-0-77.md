@@ -15,7 +15,7 @@ Newer releases: [notes for 0.78.0](notes-0-78.md), [notes for 0.79.0](notes-0-79
 
 ## 0.76.0: the gate's remaining keys follow the migration step
 
-SEP-18 moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
+This release moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
 the Application annotations `/protect`, `/switched`; the wait Job's `/injected` label; the agent pod's `/gate-rule-checksum`;
 the grant-expiry webhook's name; observe-k8s's own `observe-k8s.<domain>/beat`, `/body-stripped`, `/body-dropped-oversize`)
 onto the same three steps as the grants ([product-domain.md](../product-domain.md#the-migration-of-a-running-install)).

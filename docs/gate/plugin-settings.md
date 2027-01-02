@@ -87,7 +87,7 @@ decision was recorded. The stream is checked against its recorded SHA-256 on eve
 whose sources have no resolved commit without fetching them, and any run whose `ARGOCD_APP_REVISION` is not a full
 commit or whose chart tag did not resolve.
 
-**Last-known-good (hardening F5).** Off by default (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`). A plugin fault or an
+**Last-known-good.** Off by default (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`). A plugin fault or an
 unavailable dependency before the decision, for an Application whose inputs are exactly those of a render already
 cleared, is answered with that render once the core confirms the same change (the pre-render cache's `serveRender`, so
 exactly the same decision path: the tree cache within its TTL, else one call with the stored request, the outage
@@ -180,7 +180,7 @@ other filter). Nothing else changes: it still runs non-root, with all capabiliti
 off. A cluster that has done this sets `CLEARANCE_CMP_NETNS=require`, so a node that stops allowing it fails the render
 instead of silently losing the isolation.
 
-**Filesystem sandbox and render limits (S3, X6, X7).** A bare environment keeps the clearance token out of a step's
+**Filesystem sandbox and render limits.** A bare environment keeps the clearance token out of a step's
 variables, but not out of its reach: the token is a file the sidecar's user can read, and every `git`, `helm` and
 `kustomize` runs as that user. So every step is started through the binary's own shim, which applies, before the tool's
 first instruction:
@@ -336,15 +336,15 @@ differences remain, none in this repository to close:
 1. **The release name.** The Tekton task renders with `helm template "${APP_NAME}"` (`my-app`); Argo CD, and the
    plugin, use the Application's name (`my-app-prod`), and the chart stamps `app.kubernetes.io/instance` from it.
    The trees differ (`TestTheTektonTaskTodayRendersADifferentTree` pins this). Until the task renders with
-   `<app>-<env>`, a PR's clearance is not found by tree at sync time. G-ARGO-8 (the CI check's task).
+   `<app>-<env>`, a PR's clearance is not found by tree at sync time. That is the CI check's task.
 2. **The platform values.** The ApplicationSet gives the chart `observability` (namespace, instrumentation, runtime);
    the task's injected values do not. A tenant with those set renders differently in the two. Same fix.
 3. **Only the diff is registered.** A PR registration lists the changed objects; `ClearanceGrant.spec.objects` is to
    hold every object of the cleared tree. The plugin's own registration lists all of them (every object is `added`),
    so a tree first seen by the plugin is complete; a tree the Tekton task cleared is not, and the grant's other
-   objects need the full list (G-ARGO-2/3/6: the grant feed or a `GET` for the tree's objects).
+   objects need the full list (the grant feed or a `GET` for the tree's objects).
 
-Not built: `release.id` on the registration (the request has no such field until C-10's release work lands; the plugin
+Not built: `release.id` on the registration (the request has no such field until the core's release work lands; the plugin
 could read it from the Rollout's release-id annotation), an OCI chart (the chart is a git repository), a private
 chart repository's credential, and `--include-crds` and cluster capabilities (`KUBE_VERSION`, `--api-versions`) on
 the render, which Argo CD's own Helm passes and the Tekton task does not. The chart parameters keep these

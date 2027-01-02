@@ -15,8 +15,8 @@ ids: [N-6]
 
 
 Clearance upgrades are meant to be boring: the schema is versioned, a core that cannot run on a schema refuses to start
-with a named code, and every release says whether you can go back. This page is the rules and the commands (work package
-N-6). Status: **Built** (the migrations, the guard, the table, `upgrade check`, the CI rules and the upgrade test);
+with a named code, and every release says whether you can go back. This page is the rules and the commands.
+Status: **Built** (the migrations, the guard, the table, `upgrade check`, the CI rules and the upgrade test);
 **Unverified live** (adopting migration 1 on a long-lived database, below); `clearance restore verify` is **Built** as beta ([backup.md](../backup.md)); `clearance doctor` is a **Proposal**.
 
 ## The schema
@@ -47,7 +47,7 @@ schema_requires_newer_core: this core is 0.58.0 and the database schema needs a 
 
 It **accepts a newer schema whose `min_core` it meets**, which is what makes a rollback across expand migrations work. A core
 whose own version is not `X.Y.Z` (a development build) is not guarded and logs that. `clearance-api` reads with
-`pg.OpenReader` and applies the same check when given its version. Cores before N-6 have no guard: the first release that
+`pg.OpenReader` and applies the same check when given its version. Older cores have no guard: the first release that
 carries it is the first that can refuse, so the first contract migration waits until a release after it (CI enforces this).
 
 ## Expand, then contract
@@ -108,7 +108,7 @@ clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example
 It reads the target's `compat.json` and release notes and the running core's `GET /v1/version`, and lists: the schema change
 (`schema 1 -> 2`, which migrations run), whether any release up to the target is no-rollback (and that you need a backup
 first), the providers to upgrade first, and the notes' lines about migrations and upgrade steps. Exit 1 when it is blocked.
-A core from before N-6 has no `GET /v1/version`: pass its release with `--current-core vX.Y.Z` and its schema is read as
+A core from before the upgrade rules has no `GET /v1/version`: pass its release with `--current-core vX.Y.Z` and its schema is read as
 unversioned. A bearer token (`--token-file`) is sent only over https or to a loopback address. `--to` takes `v0.60.0` or
 `0.60.0`. It does not run doctor (not built); a line says so. See [the CLI](../cli/commands.md#clearance-upgrade-check).
 

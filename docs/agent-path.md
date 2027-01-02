@@ -121,9 +121,9 @@ state.
 ## Proposal: gateways that hold no session state
 
 !!! warning "Proposal"
-    Nothing in this section is built. It describes work package GW-2 and
+    Nothing in this section is built. It describes gateways that hold no session state and
     [ADR 0009](adr/0009-foreign-enforcement-points.md) (accepted, implementation pending), and stays marked Proposal
-    until GW-2 ships.
+    until it ships.
 
 A standard gateway or proxy does not keep session state for the core, and cannot wait for a person to approve a call.
 The native profile's strict request and its `400` on a malformed body do not suit it. ADR 0009 proposes a second

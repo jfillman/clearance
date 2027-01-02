@@ -17,7 +17,7 @@ component: evidence
 Every decision Clearance makes, except a model call to a deployment without model routes (it has no record,
 `decision_id: null`), and every event a registered provider reports, is one evidence record in one hash-chained log. This page is the record's contract.
 
-Status: **Built** (v1.1, the observation kinds, O-1: [Observations](fields-by-revision.md#observations-clearanceevidencev11-o-1)). The schema is published at
+Status: **Built** (v1.1, the observation kinds: [Observations](fields-by-revision.md#observations-clearanceevidencev11-o-1)). The schema is published at
 [`schemas/evidence.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/evidence.schema.json) (`$id`
 `https://clearance.hangarplatform.dev/schemas/evidence/v1.json`, embedded in the Go binary as
 `github.com/jfillman/clearance/schemas.EvidenceV1`). The Go core is the one writer
@@ -59,11 +59,11 @@ schema are allowed and are claimed unless the writer verified them.
 
 | Group | Fields | Notes |
 | --- | --- | --- |
-| Identities | `provider`, `principal`, `agent`, `session`, `parent`, `task_id`, `initiator`, `sign_in_source`, `surface`, `model_version` | `provider` {name, version[, conformance]} is required (`conformance` from the provider's registration); `initiator` {sub, iss} optional; `surface` {via, ref} optional (revision 7, G4, claimed: [the surface of a person's write](fields-by-revision.md#the-surface-of-a-persons-write-revision-7-g4)); `model_version` optional (revision 3): on a run's records the model its definition lists first, on a `model.call` outcome the model that answered ([which to read](fields-by-revision.md#the-flight-recorder-fields-revision-3-ap-c1-ap-c2)) |
+| Identities | `provider`, `principal`, `agent`, `session`, `parent`, `task_id`, `initiator`, `sign_in_source`, `surface`, `model_version` | `provider` {name, version[, conformance]} is required (`conformance` from the provider's registration); `initiator` {sub, iss} optional; `surface` {via, ref} optional (revision 7, claimed: [the surface of a person's write](fields-by-revision.md#the-surface-of-a-persons-write-revision-7-g4)); `model_version` optional (revision 3): on a run's records the model its definition lists first, on a `model.call` outcome the model that answered ([which to read](fields-by-revision.md#the-flight-recorder-fields-revision-3-ap-c1-ap-c2)) |
 | Source | `subject`, `tool`, `args_sha256`, `change`, `source` | `subject` required (null when there is none); `tool` is the operation or event type; arguments are never stored, only their digest |
 | Target | `boundary`, `target`, `app`, `destination` | `boundary` is `runtime` or `deployment`; `destination` {cluster, environment, application} optional |
 | Provenance | `provenance` | optional {level, signals[{name, tag}]} |
-| Decision | `decision`, `tier`, `rule`, `rules`, `reason`, `policy`, `approvals`, `token`, `preflight` | verdict, tier, rule fired; `policy` {ref, engine, version}, filled by R-5 for runtime decisions (engine `cel-go`) and by C-8 for deployment decisions (plus `verdict` and `bundle`: the offline admission engine's result and rule set; [gate.md](../gate.md) "The policy in the record"); `approvals` [{sub, iss, via, at}] (on `deploy.clear`, with `person`, `role` and (revision 18) [`own_change_check`](../gate/people.md#own-change-check), and on the App's `deploy.request` and `deploy.answer` once cleared); `token` the clearance token's nonce (`deploy.clear`, `deploy.revoke`); `attestation` {digest, backend, outcome_seq, rekor_log_index, ...} (`deploy.attestation`, [core.md](../core/tokens.md#change-attestations)); `preflight` {result: pass\|fail\|not-run, definition, cases} optional (revision 3): the Preflight result of a run's definition |
+| Decision | `decision`, `tier`, `rule`, `rules`, `reason`, `policy`, `approvals`, `token`, `preflight` | verdict, tier, rule fired; `policy` {ref, engine, version}, filled by the runtime policy engine for runtime decisions (engine `cel-go`) and by the admission evaluation for deployment decisions (plus `verdict` and `bundle`: the offline admission engine's result and rule set; [gate.md](../gate.md) "The policy in the record"); `approvals` [{sub, iss, via, at}] (on `deploy.clear`, with `person`, `role` and (revision 18) [`own_change_check`](../gate/people.md#own-change-check), and on the App's `deploy.request` and `deploy.answer` once cleared); `token` the clearance token's nonce (`deploy.clear`, `deploy.revoke`); `attestation` {digest, backend, outcome_seq, rekor_log_index, ...} (`deploy.attestation`, [core.md](../core/tokens.md#change-attestations)); `preflight` {result: pass\|fail\|not-run, definition, cases} optional (revision 3): the Preflight result of a run's definition |
 | Outcome | `result`, `effect`, `refusal`, `outcome` | `result` keeps its v0 meaning (the result line, or a deny's reason); `effect` is the receipt of a write the writer made; `refusal` {rule, message} optional (revision 2): a handler's refusal on an outcome, after the core allowed; `outcome` {applied, observed_revision, digests, health, rollback} optional; `exception` {kind, objects, addresses, actor, expected, observed, state, detected_at, detail} on `deploy.exception` (revision 3); `usage` (revision 3) on a `model.call` outcome: {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, charged_tokens}; `cost` (revision 3) on `run.finish`: the run's own summary |
 | Coverage state | `coverage`, `outage`, `outage_policy`, `breakglass`, `window`, `changes`, `reported`, `truncated`, `limitations` | `coverage`: `authorized-and-verified` (default), `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, and from v1.1 `break-glass`, `attempted-refused` and `recorded-not-gated`; the core sets it on `deploy.exception` from the kind. Revision 3: `outage` {from, to} on `deploy.degraded` (claimed) and `outage_policy` {action, source, conforms} (verified, the core's); `breakglass` the window on `breakglass.open`/`.close`, or its id on an exception inside it (verified); `window`, `changes`, `reported`, `truncated`, `limitations` on `breakglass.close` (verified) ([gate.md](../gate/exceptions.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)) |
 | Assurance state | `assurance` | beside the record, never hashed: `checkpointed`, `recorded-not-checkpointed`, `not-recorded`; a reader adds it |
@@ -89,7 +89,7 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
   a v0-draft row is still projected as `tool-call`, so no served row changes); any other runtime record gives
   `tool-call` (name = tool, `sha256` = `args_sha256`); a deployment record with no tree has `null`. A derived subject is verified when the fields it came
   from are; an event's own subject is claimed unless the writer verifies `subject`.
-- Since G-TF-1 the deployment gate gives every `deploy.*` record its subject itself, from the change's `subject`
+- Since the terraform-plan subject, the deployment gate gives every `deploy.*` record its subject itself, from the change's `subject`
   ([gate.md](../gate/subjects.md#the-terraform-plan-subject-g-tf-1)): `manifest-tree` (name `app/env`, `sha256` = the
   manifest-tree digest, `gitCommit`), `definition` for an agent definition's release (name = the agent), or
   `terraform-plan` (name `app/env`; `sha256` = the saved plan, `planJson` = the redacted plan JSON, `variableSet` =
@@ -109,7 +109,7 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
 - `verified` and `claimed` together name every field outside the chain's own (`seq`, `schema`, `boundary`,
   `coverage`, `verified`, `claimed`, `prev_hash`, `hash`).
 
-### The writer (what R-1d calls)
+### The writer (what the decision and outcome code calls) {#the-writer-what-r-1d-calls}
 
 The Go core's routes do not build records; they call `store.Tx.Append(ctx, event, evidence.Writer)`, which seals
 through `evidence.Seal`:
@@ -165,7 +165,7 @@ func Stored(r map[string]any) map[string]any
   anonymous read of the public page writes one), `packet.receipt` (`packet`, `delivery`, `receipt` {verdict, engagement, payload_sha256, key_id, key, envelope}: the DSSE envelope as received,
   `args_sha256` its payload digest), the revocations (`packet.revoke` {`delivery` {id, recipient, packet}, `revocation` {kind `delivery`, reason}}; `assurance.key.revoke`
   {`revocation` {kind `recipient-key`, recipient, key_id, as_of, reason}}; `token.key.revoke` {`revocation` {kind `token-key`, key_id, reason}}: the admin is the `principal`; written before the answer,
-  only the core writes them, [assurance.md](../assurance.md#revocation)), and, from P-2 ([sampling.md](../sampling.md)), `packet.sample` (`principal` `recipient:<name>`, `decision` allow or deny,
+  only the core writes them, [assurance.md](../assurance.md#revocation)), and, from sampling ([sampling.md](../sampling.md)), `packet.sample` (`principal` `recipient:<name>`, `decision` allow or deny,
   `rule` the refusal's `PK-*` rule, `delivery`; an allowed one carries `sample` {id, n, seed, stratify, effective_seed, method,
   sample_sha256, population_sha256, population, eligible, checkpoint_size, selected: the sampled clearing-record seqs}). The core verifies the signature and bindings itself; the recipient's words (verdict, notes) are the
   recipient's, signed. Additive: no schema change.
@@ -239,19 +239,19 @@ The six questions against those records:
 
 | # | Question | v0-draft record today | v1 field that answers it | Who fills it |
 | --- | --- | --- | --- | --- |
-| 1 | What changed: rendered manifest digest, diff, repos and clusters touched | **Runtime: no.** A tool call has only `args_sha256` (seq 3, 139) and the PR it opened (139 `effect`); no manifest. **Deployment: partly.** 335/336 carry the tree digest and head in `change`, claimed; 402 to 405 have a zero tree (a hand-made registration by a pipeline service account on 2026-11-01, not `clearance register`, whose own registrations, 468 to 474 and 641, carry a real tree; since G-TF-1 a placeholder tree is flagged `tree:unbound` or refused `DG-UNBOUND`), and 397 has no change at all | `subject` (manifest-tree: sha256 + gitCommit), `source`, `destination` | the deployment gate; `clearance register` must send a tree |
+| 1 | What changed: rendered manifest digest, diff, repos and clusters touched | **Runtime: no.** A tool call has only `args_sha256` (seq 3, 139) and the PR it opened (139 `effect`); no manifest. **Deployment: partly.** 335/336 carry the tree digest and head in `change`, claimed; 402 to 405 have a zero tree (a hand-made registration by a pipeline service account on 2026-11-01, not `clearance register`, whose own registrations, 468 to 474 and 641, carry a real tree; since the terraform-plan subject a placeholder tree is flagged `tree:unbound` or refused `DG-UNBOUND`), and 397 has no change at all | `subject` (manifest-tree: sha256 + gitCommit), `source`, `destination` | the deployment gate; `clearance register` must send a tree |
 | 2 | Who or what initiated it, with confidence | **Yes, strongest at runtime.** principal + agent + session + task_id are verified on every record (seq 0, 3, 16, 139); 141 adds a provenance level for the PR, as a result string | `principal`, `agent`, `task_id`, `initiator`, `provenance` {level, signals} | both; the gateway has the strongest signal |
 | 3 | Was it authorized before it went live: policy, tier, approver, approver is not author | **Partly.** decision, rule and tier are verified (seq 3: deny R006, tier 1); 336 says "cleared by policy" in `result`. No policy version, no approver identity (405's principal is `app:177375213`, the App, not a person) | `policy` {ref, engine, version}, `rules`, `reason`, `approvals` [{sub, iss}], `token` | both; the shared core |
 | 4 | Was it tested: CI run and results | **No.** Nothing in any record | a provider's claimed `outcome`/`source` from the PR and pipeline (CI attestation reference) | the deployment gate, from the PR and pipeline |
-| 5 | What actually deployed: sync result with a digest matching the cleared one | **No.** 405 says the GitHub deployment was approved, not what landed | `outcome` {applied, observed_revision, digests, health} on deploy.outcome, compared with the cleared `subject`; for a Terraform plan the core compares them itself (`matched`) and a mismatch is a `deploy.exception` | the deployment gate (R-1d deploy.outcome, G-ARGO; G-TF-2's outcome route) |
+| 5 | What actually deployed: sync result with a digest matching the cleared one | **No.** 405 says the GitHub deployment was approved, not what landed | `outcome` {applied, observed_revision, digests, health} on deploy.outcome, compared with the cleared `subject`; for a Terraform plan the core compares them itself (`matched`) and a mismatch is a `deploy.exception` | the deployment gate (deploy.outcome, the Argo CD gate; the Terraform plan's outcome route) |
 | 6 | Rollback available and whether it was used | **No** | `outcome.rollback` {available, used, to} | the deployment gate |
 
 Result: the runtime record answers 2 well and 3 in part, and has nothing for 1, 4,
 5 and 6. Two findings: question 3's approver half is missing even on
 deployment records (405 names the App installation, not the person who approved), and question 1 is unanswered for
 the `clearance register` changes (402 to 405 carry a zero tree), so a GitHub deployment cleared that way binds to
-the commit only. v1 adds the fields for every question; filling them is the work of R-1d (decision and outcome
-records), R-5 (`policy`), G-ARGO and G-TF (`subject`, `outcome`) and A-4 (`model_version`, `preflight`).
+the commit only. v1 adds the fields for every question; filling them is the work of the decision and outcome
+records, the policy engine (`policy`), the Argo CD and Terraform gates (`subject`, `outcome`) and the gateway (`model_version`, `preflight`).
 
 Projected, the 612 rows have subjects `tool-call` 576, `definition` 17, `manifest-tree` 14 and none for 5
 (397, 402, 403, 404, 405, the findings above); every projected row is valid against the v1 schema.

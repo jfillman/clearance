@@ -28,14 +28,14 @@ records from the Argo CD agent, and from the AWS collector for Terraform workspa
 core signs a `deploy.attestation`. Several live checks are still owed, and the Built sections say which. The
 [Phase 2 design pass](argo-design.md#phase-2-design-pass-g-argo-1-2026-11-03) is the design record; the sections
 headed Built say what exists. The design below is as reviewed on 2026-10-31.
-G-TF-1 adds a second subject beside the manifest tree, a saved Terraform plan, with its
+The Terraform gate adds a second subject beside the manifest tree, a saved Terraform plan, with its
 own tier table ([The terraform-plan subject](subjects.md#the-terraform-plan-subject-g-tf-1)), and defines the digest a manifest
 change binds to ([The manifest-tree digest](subjects.md#the-manifest-tree-digest-built)).
 
 Clearance has two boundaries. The **runtime boundary** is built: every tool call an agent makes goes through the
 gateway, is decided by policy and recorded as evidence. The **deployment boundary** is this document: may a change
 land in a protected environment, and can we prove afterwards that it did so under policy? The product site names the
-screen **Clearances**; the UI design doc calls it board C1 and the portal panels T1. This is the design pass written
+screen **Clearances**; the UI design doc has a board for it and one for the portal panels. This is the design pass written
 before anything is built (decision 2026-10-31). It proposes; it decides nothing the design review has not.
 
 ## What exists, and what the gate adds
@@ -98,7 +98,7 @@ A terraform-plan subject and an agent definition release have no rendered tree a
 
 Tier is a floor: a change touching a tier-3 object is tier 3 however small the edit ("Secrets are tier 3 however
 small"). The classifier explains itself: every grant carries **why this tier** (the objects and rules that set it),
-which is what the portal callout and the C1 detail show.
+which is what the portal callout and the Clearances detail show.
 
 Provenance from the agent gates feeds the tier: a change whose PR is a **confirmed agent** PR is never tier 0 or 1
 by policy alone (it is at least tier 1 with every check, so a person sees agent output land); a PR that looks like an
@@ -173,7 +173,7 @@ Evidence records, in the existing chain, `boundary: deployment`:
 Every `deploy.*` record also carries a `policy` group naming the policy that decided and the policy engine's
 verdict ("The policy in the record" below).
 
-Apps' owners see their apps' records (the existing `app` scoping); the C1 queue is for everyone who may clear
+Apps' owners see their apps' records (the existing `app` scoping); the Clearances queue is for everyone who may clear
 something; auditors see all. The run that drafted the change links by `task_id` through the PR receipt.
 
 ## API
@@ -189,12 +189,12 @@ and the policy in force per environment `GET /v1/clearance-policy?app&env` (the 
 
 ## Screens
 
-- **Clearance › Clearances** (C1): stats (holding for a person, cleared by policy and by a person in 24 h, exceptions,
+- **Clearance › Clearances**: stats (holding for a person, cleared by policy and by a person in 24 h, exceptions,
   coverage: protected environments with the gate on); change traffic by tier with provenance and state; the detail
   with why-this-tier, approvals (cleared, needed, and whether *you* qualify), what the grant binds to, provenance
   verified versus claimed, the runtime task; **Clear as <you>**, **Deny…**, the rendered diff. Tabs Active, Cleared
   today, Denied, Exceptions.
-- **Portal › app › Clearance** (T1): the needs-you callout for a change holding on this app; the change policy per
+- **Portal › app › Clearance**: the needs-you callout for a change holding on this app; the change policy per
   environment (protected, coverage, 24 h counts, the tiers for this app); the existing agent panels stay.
 - **Marks**: Pull requests "tier 2 · holding" on the release PR; Releases "clearance attestation ✓" once signed;
   a chip and toast for a change holding for *you*.
@@ -202,7 +202,7 @@ and the policy in force per environment `GET /v1/clearance-policy?app&env` (the 
 ## Phases
 
 1. **Dec 2026, soft gate**: classifier (rendered diff, baseline tiers, `clearance.yaml` tighten-only), `deploy.*`
-   records, grants in Postgres, gateway and read API, the `clearance-gate-` check and release guardrail, C1 page, T1
+   records, grants in Postgres, gateway and read API, the `clearance-gate-` check and release guardrail, Clearances page, portal
    panels and the PR mark, Slack/PR comment through the check.
 2. **Jan 2027, hard gate**: grants published to the cluster, grant-match admission (option A unless decided
    otherwise), exceptions from admission, signed attestations, the "clearance attestation ✓" mark, ledger and packet.
@@ -281,11 +281,11 @@ keeping B's manual sync policy as defence in depth. The record is the same eithe
 
 ## Built, phase 1a (v0.19.0): the gate's core
 
-What exists in Clearance now; the check, the release guardrail and the screens follow (1b, 1c).
+What exists in Clearance now; the check, the release guardrail and the screens follow.
 
 - **`gate.py`**: `GatePolicy` (the baseline tier table: tier-3 kinds, field tokens and paths, non-runtime paths, the
   trusted registries, the 400-line cap, the outside groups, the 7-day TTL, approvers per tier) and `tightened()`, which
-  applies a repo's `clearance.yaml` (add kinds, paths and field tokens to tiers 2 and 3, and since SDK-2 `items` for a pack kind's items; raise the people required;
+  applies a repo's `clearance.yaml` (add kinds, paths and field tokens to tiers 2 and 3, and `items` for a pack kind's items; raise the people required;
   shorten the TTL; anything else, or anything looser, is `DG-POLICY` and the change is denied). `ChangeRequest`: what
   the check posts (app, env, cluster, repo, PR, head, base, proposer and its kind from the agent gates, the owner
   group when the check knows it, the tree digest, the changed paths and lines, each touched object with the JSON
@@ -295,7 +295,7 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   `provenance:agent`), then the decision: tiers 0 and 1 clear by policy, 2 and 3 hold for a `Requirement`
   (owner-group people, outside-group people), an unknown proposer is denied (`DG-PROVENANCE`; held at tier 3 when the
   verifier's reason is `unvouched-commits`, [Unvouched commits](people.md#unvouched-commits-built)). `Change`: the record,
-  with `role_for()` (owner first, then outside; `DG-PROPOSER`, `DG-TWICE`, `DG-NO-OWNER`, `DG-FILLED` (naming only the part still unfilled), `DG-FORBIDDEN` ("no outside group is configured" when there is none), `DG-STATE`; since C-14 also `DG-APPROVER-AUTOMATION` and `DG-APPROVER-SAME`, [rule GATE-APPROVER-001](people.md#tier-3-approvers-are-people-c-14-built)).
+  with `role_for()` (owner first, then outside; `DG-PROPOSER`, `DG-TWICE`, `DG-NO-OWNER`, `DG-FILLED` (naming only the part still unfilled), `DG-FORBIDDEN` ("no outside group is configured" when there is none), `DG-STATE`; also `DG-APPROVER-AUTOMATION` and `DG-APPROVER-SAME`, [rule GATE-APPROVER-001](people.md#tier-3-approvers-are-people-c-14-built)).
 - **Gateway**: `register_change` (a verifier's call; idempotent by repo, PR, head, app, environment and cluster ([the
   change id](subjects.md#the-change-id)); a holding change is re-evaluated
   with the new check results and clears by policy once they hold; a new head supersedes the heads still holding),
@@ -309,8 +309,8 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   `{reason}`; clearance-api `GET /v1/clearances` (app, env, state, repo, pr, tier, since; a person sees their apps'
   changes and the ones their groups may clear), `GET /v1/clearances/counts?by=state|tier|app|env|cleared_by`,
   `GET /v1/clearances/{id}`, `GET /v1/clearance-policy`. Postgres `clearance_changes`.
-- Not yet: the `clearance-gate-` check (1b: it renders the tree, diffs objects, posts here; the CI check is red while
-  holding and re-run after people clear), the release guardrail, the C1 page and T1 panels, the PR mark,
+- Not yet: the `clearance-gate-` check (it renders the tree, diffs objects, posts here; the CI check is red while
+  holding and re-run after people clear), the release guardrail, the Clearances page and portal panels, the PR mark,
   `deploy.exception` and the pulled grants (phase 2).
 
 ## Open questions for the owner (all decided 2026-10-31; kept for the record)

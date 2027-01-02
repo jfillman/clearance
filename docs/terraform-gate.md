@@ -18,7 +18,7 @@ ids: [G-TF-3]
 # The Terraform gate in plain CI
 
 Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.yml`), tested against `clearance core
---memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (G-TF-7,
+--memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (
 [below](#provider-identity-and-conformance-g-tf-7)). The two-job workflow below ran on a real AWS account in November 2026, on 0.33.0 and without the protection rule: `release` stopped plans that were still held, and four cleared plans were applied and matched. Not seen there: a denied change, a changed plan file, a failed apply, a pinned key, or a later version.
 
 Three subcommands of the `clearance` binary put a saved Terraform plan behind the gate
@@ -183,7 +183,7 @@ cloud role, whether or not the change is cleared. Whoever can change the workflo
 changes to the workflow files, and let the [detectors](#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4) look for applies that
 went around the gate.
 
-## Exception detection (Built; a stage of observe-aws since O-4) {#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4}
+## Exception detection (Built; now a stage of observe-aws) {#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4}
 
 The two detectors are no longer a command of their own: they are stages of the AWS collector
 ([observe-aws.md](observe-aws.md); `internal/providers/observe-aws/detect`). The untraced-apply stage runs inside the collector
@@ -254,7 +254,7 @@ outcome list and for de-duplication.
 **Schedule.** Run it more often than `--window`: every 30 to 60 minutes for untraced applies (with the default window,
 a missed run or two is covered, and a version already filed is skipped), and every few hours or nightly for drift
 (`--only drift`; a plan is slow and reads a lot). A scheduled GitHub Actions workflow in the infrastructure repository
-(G-TF-4's repo) is the intended home: `on: schedule`, OIDC to AWS and to Clearance, `observe-aws --stage drift --config
+(the example workflow's repo) is the intended home: `on: schedule`, OIDC to AWS and to Clearance, `observe-aws --stage drift --config
 observe.json`; it is not written yet. Status: **Built**, tested against a fake plan exit code and fake S3 and
 CloudTrail answers (`go test ./providers/observe-aws/...`, including the SigV4 published test vector);
 **Unverified** against a real bucket and trail.
@@ -341,7 +341,7 @@ it is decided"); the change itself keeps its own 24 hour life.
   rely on this adapter alone for a workspace that allows targeted runs.
 - No `checks` are sent, so a plan that policy would clear at tier 1 only on green checks is held at tier 2 for people.
 - No structured `outcomes` in the callback and no link back to Clearance (only `status` and `message`).
-- No outcome or exception recording for HCP Terraform applies (G-TF-5's detector reads S3 state, not HCP Terraform).
+- No outcome or exception recording for HCP Terraform applies (the detector reads S3 state, not HCP Terraform).
 - Per-workspace environment mapping: one `environment` per organization.
 - Not built, deferred until a design partner asks: **Atlantis** (its `pre_workflow_hooks` / custom workflow could call
   `clearance hold`, which already works in any CI) and **Spacelift** (a push or approval policy that calls the gate).

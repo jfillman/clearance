@@ -74,15 +74,15 @@ clear is never made from Slack, and break-glass is not configurable.
 
 ## How it reads Clearance (the design choices)
 
-- **G5, who is waiting on whom.** The service is a `notifier` of clearance-api, which now reads every change as a list, the
+- **Who is waiting on whom.** The service is a `notifier` of clearance-api, which now reads every change as a list, the
   counts and the stream's `clearance` events (whole scope, redacted like a person's view; never a token, a change by id or an evidence
   record). Without it the service would poll once per linked person. The stream wakes it and carries the resume cursor (saved in
   its store only after a pass succeeds, resumed with `Last-Event-ID`, reconnected every 10 minutes and on errors); every pass also
   re-reads the holding changes, so a lost event or a restart repairs itself on the next pass (every 60 s at most).
-- **G7, who qualifies.** For each linked person the service asks clearance-api `GET /v1/whoami` as a delegate naming them (groups,
+- **Who qualifies.** For each linked person the service asks clearance-api `GET /v1/whoami` as a delegate naming them (groups,
   admin; cached 5 minutes) and applies the gate's own `gate.RoleFor`, the code the core runs. It never keeps a copy of the rule.
   Which channel an owner group uses is the routes file (below); syncing it from the catalog is not built.
-- **G6, stuck attestations.** `GET /v1/clearances/counts?by=attestation&since=` gives `pending` (applied, none stored). Pending of the
+- **Stuck attestations.** `GET /v1/clearances/counts?by=attestation&since=` gives `pending` (applied, none stored). Pending of the
   last week less pending since the threshold is how many are older than it; a change is counted by when it was last updated,
   which for a pending one is its apply. No new endpoint.
 - **Exceptions** are polled every 120 s by seq watermark (the first poll records the watermark and says nothing: history is not news).

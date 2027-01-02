@@ -150,7 +150,7 @@ applyPath: none
 | `apply.check` | `rebind`, the only value: what `release` does |
 | `report.applied` | CEL over `exitCode` (int) and `log` (the apply's output, `--apply-log` or what `run` captured): whether the apply ran to completion. Default `exitCode == 0` |
 | `sensitive` | Experimental: pointers of secret fields; the gate refuses any value but `'present'` for them ([below](#readback-and-drift-sdk-11-experimental)) |
-| `applyPath` | What forces every apply through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8; experimental). The hold sends it and the core records what it found; see [The apply path](#the-apply-path) |
+| `applyPath` | What forces every apply through this gate (`github-environment`, `role-trust`, `admission`, `none`; experimental). The hold sends it and the core records what it found; see [The apply path](#the-apply-path) |
 | `readback` | Experimental ([below](#readback-and-drift-sdk-11-experimental)): `command` or `input`, `format`, `items` (CEL over `output`: the target's current items) and `map` (`type`, `id`, `values`, as `describe.map`), and `inventory`: `hold` (default: hold runs the readback before registering; it covers the whole target) or `dryRun` (`describe.map.before`; only the described items are compared) |
 
 **The `bind` fact.** A pack used with the CLI gate declares the fact the gate writes, so the core binds the change to

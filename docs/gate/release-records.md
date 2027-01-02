@@ -26,7 +26,7 @@ What each carries today:
 | `release.yaml` `releaseTracking` | the gitops repo, inside the rendered tree; the release pipeline's PR step | `releaseId` (`<chainId>:<cluster>/<env>`), `cluster`, `appNamespace`; the deployment chart renders `releaseId` onto the Rollout as `example.com/release-id` |
 | the release-tracking record (`release-tracking-<chainId>`), served by the pipeline API's `GET /v1/apps/{app}/releases/{chainId}` | the pipeline's own store; its PR, merge, relay and ITSM steps | PR, image, state machine, facts, drift, the change request |
 | the release log, `releases/<app>@<tag>.yaml` | the gitops repo, outside the tree; the portal, once final | guardrails (every check's result), change request, test evidence, promotion attestation (Rekor `logIndex`), release mode and sign-off, outcome |
-| Clearance's change and `deploy.*` records | the core's chain | the change (repo, PR, head, tree digest, objects, tier and why, approvals), outcome, and from C-2 the signed attestation |
+| Clearance's change and `deploy.*` records | the core's chain | the change (repo, PR, head, tree digest, objects, tier and why, approvals), outcome, and the signed attestation |
 
 The overlap is the decision about the change (the sign-off block, the guardrail list) and the outcome; the
 release log already holds a promotion attestation by Rekor index, which is the pattern to follow.
@@ -58,16 +58,16 @@ release log already holds a promotion attestation by Rekor index, which is the p
 
 **What changes where.**
 
-- **G-ARGO-4 (CMP):** read `releaseId` from the rendered tree and send `release.id` with the registration.
-- **G-ARGO-3 (agent):** put `release.id` and `change.id` on every `deploy.outcome`.
-- **C-10 / G-ARGO-6 (core):** store `release_id` on the change; `GET /v1/clearances?release=<releaseId>`; return the
+- **The plugin (CMP):** read `releaseId` from the rendered tree and send `release.id` with the registration.
+- **The agent:** put `release.id` and `change.id` on every `deploy.outcome`.
+- **The core:** store `release_id` on the change; `GET /v1/clearances?release=<releaseId>`; return the
   `deploy.request` record's `seq` and `hash` in the registration answer and in `GET /v1/clearances/{id}`; the signer
   copies `release.id` into the predicate.
 - **The release pipeline's PR step:** nothing new in `release.yaml`, deliberately. It keeps writing
   `releaseTracking.releaseId` into the tree (that is how the CMP learns the release), and the release-tracking
   record it creates gains the four `clearance*` keys, empty until the gate step fills them.
 - **The pipeline's `clearance-gate` step and its API:** the step sends `release.id` and writes the four keys; the API
-  returns them (G-ARGO-6 already names `clearanceId` and `treeDigest`).
+  returns them (the release join already names `clearanceId` and `treeDigest`).
 - **The portal:** writes the `clearance:` block into the release log with the final outcome.
 - Clearance stays installable without a release pipeline: `release` is an optional, opaque identifier on the change, and the
   annotation it is read from is deployment vocabulary (for example `example.com/release-id`), not product code.
@@ -130,14 +130,14 @@ from its release PR and `<app>` its name:
 
 ## Card changes this pass recommends
 
-| Card | Change |
+| Part | Change |
 | --- | --- |
-| G-ARGO-2 | objects as a map keyed `<group>/<kind>/<name>` (a list may stay for display); exactly one active grant per namespace; `status.valid` set by the agent; the Warn toggle also flips `parameterNotFoundAction`; typed `auditAnnotations` |
-| G-ARGO-3 | the grant sync keeps a feed epoch with its seq (C-10's feed seq restarts on a rebuilt database); the outcome source is the watch, keyed by operation; expiry and the active label are the agent's; the exception scan hashes Argo's `last-applied-configuration` |
-| G-ARGO-4 | the plugin replaces the Helm source; one generating source per protected app; chart fetched by tag and recorded by peeled commit; namespace set before hashing; lookup by tree digest for the merge commit; `release.id` from the tree |
-| G-ARGO-6 | the release-record fields above, in both directions |
-| C-10 | registration without `pr` (by app, env and tree); the grant-feed reader role on clearance-api; `release` on the change; record `seq`/`hash` in answers |
-| G-ARGO-7 | the route's `Exact /v1/records`, the hostAlias and egress on the workload cluster, the three foreign-list entries |
+| The admission policy | objects as a map keyed `<group>/<kind>/<name>` (a list may stay for display); exactly one active grant per namespace; `status.valid` set by the agent; the Warn toggle also flips `parameterNotFoundAction`; typed `auditAnnotations` |
+| The agent | the grant sync keeps a feed epoch with its seq (the signed feed's seq restarts on a rebuilt database); the outcome source is the watch, keyed by operation; expiry and the active label are the agent's; the exception scan hashes Argo's `last-applied-configuration` |
+| The plugin | the plugin replaces the Helm source; one generating source per protected app; chart fetched by tag and recorded by peeled commit; namespace set before hashing; lookup by tree digest for the merge commit; `release.id` from the tree |
+| The release join | the release-record fields above, in both directions |
+| The core and clearance-api | registration without `pr` (by app, env and tree); the grant-feed reader role on clearance-api; `release` on the change; record `seq`/`hash` in answers |
+| The install | the route's `Exact /v1/records`, the hostAlias and egress on the workload cluster, the three foreign-list entries |
 
 ## Reproducing the spikes (a test cluster only)
 
@@ -145,13 +145,13 @@ The spike files are at commit 50d1f93e ([docs/spikes/g-argo-1/](https://github.c
 (deploying into `clearance-spike-prot`), `kubectl apply -f manifests/40-apps.yaml` creates the four Applications,
 `manifests/20-grant-crd.yaml`, `30-vap.yaml`, `31-kyverno.yaml` and `32-mutating.yaml` the CRD and policies (Warn),
 `run-c.sh` and `run-d.sh` run spikes c and d, `celcost` (`go test -v ./...` in that directory) measures the CEL cost,
-and `down.sh` removes everything. The scripts refuse any context but the test cluster's. The spike plugin is not G-ARGO-4:
+and `down.sh` removes everything. The scripts refuse any context but the test cluster's. The spike plugin is not the real plugin:
 it registers nothing and keeps no cache.
 
 ## The signed grant feed (Built) {#the-signed-grant-feed-c-10-built}
 
 What the grant-sync agent reads, every 30 s, from clearance-api as a feed reader:
-`GET /v1/grant-feeds/{cluster}`. The C-1 list (`GET /v1/clearances?cluster=<c>&state=cleared`) stays, but it is a
+`GET /v1/grant-feeds/{cluster}`. The token list (`GET /v1/clearances?cluster=<c>&state=cleared`) stays, but it is a
 page of tokens, each good on its own: a reader cannot tell it the whole set from a page someone trimmed, nor today's
 from last hour's replayed. A grant-sync that removes grants for what is missing needs both, so the core signs the
 set.
@@ -201,8 +201,8 @@ let them expire on their own `exp`):
 5. Then create or update a ClearanceGrant per entry, delete the grants no entry names, and remember `seq`.
 
 A reader that persists its `MinSeq` survives restarts; one that does not accepts any fresh feed after a restart,
-which is still bounded by `exp`. A restored or rebuilt core database starts `seq` again at 1 **with a new `epoch`**
-(since G-ARGO-3): the agent takes the new epoch from seq 1 without an operator resetting anything, and still refuses
+which is still bounded by `exp`. A restored or rebuilt core database starts `seq` again at 1 **with a new `epoch`**:
+the agent takes the new epoch from seq 1 without an operator resetting anything, and still refuses
 the same epoch's lower seq. What an epoch cannot tell is a rolled-back database that keeps its first record from a
 rebuilt one that does not exist yet: a restored backup has its old epoch and a lower seq, which is refused until it
 passes the stored seq. A feed older than the agent's last (another epoch, signed earlier) is bounded only by its `exp`
@@ -211,7 +211,7 @@ passes the stored seq. A feed older than the agent's last (another epoch, signed
 **Faster than 30 s.** `GET /v1/stream` gives a feed reader the clearance events of its clusters as they are
 recorded; it is a cue to re-read the feed, never a substitute for it.
 
-**For the gate providers that wait** (the Terraform run task, G-TF-2; the PreSync hook): the core's
+**For the gate providers that wait** (the Terraform run task; the PreSync hook): the core's
 `GET /v1/clearances/{change_id}/wait?state=&timeout=` ([core.md](../core/binary-api.md#the-api)) holds the call until the change
 leaves the state the caller knows, or up to 60 s, and answers the state and the token. It is the same for every
 subject kind.
@@ -297,7 +297,7 @@ left as a design choice (it would turn every verifier that sends no admission re
 **Who sends it.** A CI check evaluates each protected environment's rendered head with the
 Kyverno CLI against the target cluster's policy bundle, the same evaluation a policy-validation gate makes, and sends
 `admission` and `policyCommit`.
-Argo CD's config management plugin (G-ARGO) sends the same `admission` object from its own offline evaluation of the
+Argo CD's config management plugin (the Argo CD gate) sends the same `admission` object from its own offline evaluation of the
 tree it rendered; `clearance register` sends none today (`not-evaluated`).
 
 ## The operational class (Built) {#the-operational-class-i-1-built}
@@ -341,6 +341,6 @@ authority (provenance notes only). An agent definition that changes authority is
 reader can aggregate on; an empty list would read as "not classified".
 
 **Not classified**: a deployment request with no change on record (`DG-UNREGISTERED`) has no diff, so its record
-carries neither field. A change registered before I-1 has none stored; its records compute the classes from what the
+carries neither field. A change registered before operational classes has none stored; its records compute the classes from what the
 change stores, under the baseline, so they are still present. The classes never move the tier, the requirement or any
 verdict.

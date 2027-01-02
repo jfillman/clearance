@@ -25,7 +25,7 @@ has the same path, parameters, answer and status codes.
 `clearance api` is a subcommand of the one `clearance` binary and the chart's `api` Deployment (two replicas). It
 reads what the core committed through `pg.OpenReader`: its own read-only DSN, no writer lock, no migration, every
 session `default_transaction_read_only`, `statement_timeout` 5 s, a pool of `CLEARANCE_API_POOL` (5) connections.
-It writes nothing. After R-3 the Autopilot gateway serves its own read API for the runtime (sessions, runs, agents,
+It writes nothing. After the runtime's move to Autopilot, the Autopilot gateway serves its own read API for the runtime (sessions, runs, agents,
 the inbox, trigger history, results), so the Go API serves only Clearance's own reads.
 
 ### What you get
@@ -78,10 +78,10 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | (new) getAttestationConfig | `GET /v1/attestation-config` | **new**: Rekor's public URL, the keyless identity and issuer, the static key ids, the offline verify command |
 | getClearancePolicy | `GET /v1/clearance-policy` | **ported** |
 | (new) explainClearancePolicy | `POST /v1/clearance-policy/explain` | **new** (beta), served by the **core** beside the other gate writes (the api's reads take no body): a change description (a built-in kind or one loaded from a signed pack) in, the baseline tier and every rule that set a tier out; stateless, registers nothing, and a hosted recorder answers 501; it explains a change's tier, where `GET /v1/policy/explain` dry-runs an agent's tool call; a person or a delegate naming one ([change-description.md](../change-description.md#explain-lint-and-test-beta)) |
-| getContract | `GET /v1/contract` | **ported**; an OpenAPI 3.1 document since C-10, naming `x-clearance-core` (`CLEARANCE_CORE_URL`) and `x-clearance-gateway` |
+| getContract | `GET /v1/contract` | **ported**; an OpenAPI 3.1 document, naming `x-clearance-core` (`CLEARANCE_CORE_URL`) and `x-clearance-gateway` |
 | (healthz, readyz) | `GET /healthz`, `/readyz` | **ported**; readyz checks the database |
 | (new) listDefinitions | `GET /v1/definitions` | **new**: the definitions Clearance holds, api.py's agent view without the gateway's `hold` |
-| (new) listExceptions | `GET /v1/exceptions` | **new**: the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception, O-5; redacted for all but an auditor, see "What a person reads" in [Observations and the coverage statement](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) ([gate.md](../gate/exceptions.md#the-packets-exceptions)) |
+| (new) listExceptions | `GET /v1/exceptions` | **new**: the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception; redacted for all but an auditor, see "What a person reads" in [Observations and the coverage statement](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) ([gate.md](../gate/exceptions.md#the-packets-exceptions)) |
 | (new) listObservations | `GET /v1/observations` | **new**, any signed-in person, a delegate for one, or an auditor: a scope's `observation` records (`kind=assessment`, `resolution` (every edit of one is a record of its own: the history) or `observation.verification` for those); `scope` required, `source`, `since`, `until`, `limit`, `after`; newest first, cursor `seq` |
 | (new) listObservationHealth | `GET /v1/observations/health` | **new**, any signed-in person, a delegate for one, or an auditor: a scope's `observation.health` and `observation.audit-gap` records, same parameters |
 | (new) getCoverage | `GET /v1/coverage` | **new**, any signed-in person, a delegate for one, or an auditor: the three-part coverage statement of a scope and window ([below](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) |
@@ -120,8 +120,8 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 Nothing was dropped. Of the reads a Backstage portal's Clearance and Autopilot plugins make, the Go API serves `/v1/evidence`, `/v1/evidence/counts`, `/v1/evidence/verify`,
 `/v1/policy`, `/v1/policy/explain`, `/v1/receipts`, `/v1/clearances`, `/v1/clearances/{id}`, `/v1/clearances/counts`;
 `/v1/agents`, `/v1/agents/{name}`, `/v1/sessions`, `/v1/sessions/{id}`, `/v1/sessions/{id}/result`, `/v1/events`,
-`/v1/human/requests` and `/v1/runtimes` move to the gateway's read API with R-3. The Clearance backend's proxy forwards
-only the operations in its vendored contract, so its copy is refreshed with R-3/R-4.
+`/v1/human/requests` and `/v1/runtimes` move to the gateway's read API with the runtime's move to Autopilot. The Clearance backend's proxy forwards
+only the operations in its vendored contract, so its copy is refreshed with those moves.
 
 ### Cost counts (`by=cost`)
 
@@ -146,7 +146,7 @@ more than the budget let it count. Items are ordered by `charged_tokens`, larges
 
 ### The gates' reads (Built) {#the-gates-reads-c-10-built}
 
-**The signed grant feed**, `GET /v1/grant-feeds/{cluster}` (roles `feed`, for its own clusters, and `auditor`). The C-1
+**The signed grant feed**, `GET /v1/grant-feeds/{cluster}` (roles `feed`, for its own clusters, and `auditor`). The token
 feed above is a list of tokens, each verifiable on its own; nothing in it lets a reader tell a whole feed from one a
 path in between trimmed or replayed. This route serves one document the core signed for the cluster:
 

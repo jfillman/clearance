@@ -2,7 +2,7 @@
 summary: "The one shape for describing any change, the clearance.kind/v1 format for subject kinds as data, the root functions and the golden vectors."
 brief: >-
   A subject kind is what a change binds to: a rendered manifest tree, a saved Terraform plan or a database
-  migration. SDK-1 gives a change one shape, the change description, whatever its kind, and makes a kind a
+  migration. The change description gives a change one shape whatever its kind, and makes a kind a
   document of a schema and CEL, never an executable. The page defines the description, the versioned root
   functions available to rules, canonicalization with golden test vectors, and the clearance.kind/v1 format.
   Today the core tiers only its two built-in kinds, manifest-tree and terraform-plan, through the description.
@@ -28,13 +28,13 @@ evaluation for a registered change, kind-qualified protection, `tiers.N.items` o
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
-page means subject kinds throughout.) Until SDK-1 the subject kinds were a closed list in the core's code. SDK-1
+page means subject kinds throughout.) Before the change description, the subject kinds were a closed list in the core's code. It
 makes a change one shape whatever its subject kind, and a subject kind a document: a schema and CEL, never an
 executable.
 
 ## Names from the product domain
 
-Two names in this format come from Clearance's product domain, `clearancehq.dev` since 0.75.0. Both derive from N-7's one
+Two names in this format come from Clearance's product domain, `clearancehq.dev` since 0.75.0. Both derive from the one
 product-domain setting, `internal/product` ([the product domain](product-domain.md)):
 
 - **The schema base URL**, `schemas.SchemaBase` = `product.Default().SchemaBase()`, now `https://clearancehq.dev/schemas/`.
@@ -43,7 +43,7 @@ product-domain setting, `internal/product` ([the product domain](product-domain.
   `TestTheSchemaIDsComeFromTheBase` and `TestContractIsCurrent` fail when either drifts from the setting.
 - **The first-party kind prefix**, `kinds.FirstPartyPrefix` = `product.Default().KindPrefix()`, now `dev.clearancehq.`.
 
-Before 0.75.0 both were placeholders under the legacy names. The schemas published before SDK-1 (the evidence record's,
+Before 0.75.0 both were placeholders under the legacy names. The schemas published before the change description (the evidence record's,
 for one) keep their own `$id`.
 
 ## The description
@@ -112,7 +112,7 @@ its root function only through a new kind version, never in place, so a recorded
 
 An item's inclusion is proved against a cleared root by its index among the sorted digests, the tree size, the RFC
 6962 audit path, and `F` (`Description.ProveItem`, `describe.VerifyItem`). A platform that enforces per item, such as
-admission, holds only the item and its proof. Per-item enforcement itself is not built (it is W-34 X3's).
+admission, holds only the item and its proof. Per-item enforcement itself is not built.
 
 ## Canonicalization and the golden vectors
 
@@ -203,7 +203,7 @@ added, never changed: a changed value breaks every SDK.
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load). It is optional. A change is recorded with the classes its fired rules name.
+  the versioned list of operational classes (checked at load). It is optional. A change is recorded with the classes its fired rules name.
   When it has items and no fired rule names a class, or no rule fires, it is recorded as `availability`, the mapping's
   fallback, as a Kubernetes kind the mapping does not name is. It is `none` only when it has no items and no fired
   rule names a class.
@@ -214,13 +214,13 @@ added, never changed: a changed value breaks every SDK.
   `raise`, to at least their largest `floor`, at most 3. Terraform's "`-target`: one tier up, at least 2" is
   `{"raise": 1, "floor": 2}`. A change rule never lowers a tier, and the core invariants run last.
 - **`consistency`**: CEL that must hold, or the description is refused with `message`.
-- **`tests`**: fixture tests, a description and the tier and rules it must give, or the refusal it must get. SDK-9
+- **`tests`**: fixture tests, a description and the tier and rules it must give, or the refusal it must get. The fixture runner
   runs them. A fixture that expects a tier must carry a valid description of this kind, its version and its root
   function (checked at load). A refusal fixture may carry one that is meant to fail.
 - **Schemas** (`subjectSchema`, `attrs`) are draft 2020-12 and refer only to themselves: another `$schema`, an
   embedded `$id`, or a `$ref` that is not `#...` is refused.
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
-  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: since SDK-6 its tier table is its
+  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: its tier table is now its
   rules and fixtures ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
 
 `kinds.Parse` checks names, the root function, the types and globs, the schemas (they compile), tiers, the shape of
@@ -407,7 +407,7 @@ Every manifest-tree and terraform-plan change must give its stored root, tier an
 change registered with a `clearance.yaml` or a provenance reason is skipped and counted, because neither is stored in
 full. A change re-tiered under an older baseline shows as a difference to read, not as a mapping failure. The replay
 over hangar-dev's and hangar-prod's recorded changes is still owed. Then `clearance chain verify` over the same chain
-(SDK-1 writes nothing to it).
+(the change description writes nothing to it).
 
 ## Kind packs (beta) {#kind-packs-sdk-2-beta}
 

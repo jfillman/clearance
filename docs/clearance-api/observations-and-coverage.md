@@ -14,14 +14,14 @@ component: api-cli-web
 ## Observations and the coverage statement {#observations-and-the-coverage-statement-o-1}
 
 Built. Three reads over the observation kinds ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)).
-Since O-5 (owner decision 2026-11-12) **any signed-in person** may read them (an OIDC user on
+Since an owner decision of 2026-11-12, **any signed-in person** may read them (an OIDC user on
 `CLEARANCE_OIDC_ALLOWED_USERS`, or a delegate such as a portal's backend acting for one), and an auditor still may.
 An observation is about an account or a cluster, not an agent or an app, so a person reads the whole scope rather than
 the per-person evidence scope. A person is refused (403) only when the caller is not a person or a delegate acting for
 one; no token, or a user the allowlist refuses, is 401. Resolving an observation stays admin-only: `POST
 /v1/observations/{seq}/resolution` is on the core and is unchanged.
 
-| Route | Before O-5 | After O-5 |
+| Route | Before that decision | After it |
 | --- | --- | --- |
 | `GET /v1/coverage` | auditor | person, delegate, auditor, observer (machine reader) |
 | `GET /v1/observations` | auditor | person, delegate, auditor, observer |

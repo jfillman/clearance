@@ -287,7 +287,7 @@ agent also keeps what it posted in its state ConfigMap
 reported), writes it only after the core answered, and a restart does not repost unless `--repost-on-start` is set.
 
 **What the CMP and the CRD must agree with** (the agent holds them to nothing it cannot check):
-the CRD G-ARGO-2 defines (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,
+the CRD the admission policy ships with (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,
 `expiresAt`, `clearance`, `objects` (a map); the active label; the stamps' names above; and that a stamp has the
 value of the token's `objects[].rendered` for the object, which is the object's `render.ObjectDigest` (a `sha256:`
 prefix is accepted when comparing, but the grant lists the token's value as it is, and admission compares it to the
@@ -297,7 +297,7 @@ stamp literally).
 
 | Where | Value |
 | --- | --- |
-| `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account G-ARGO-2 settled on; Argo's is `argocd-apps/argocd-application-controller`) |
+| `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account the agent chart settled on; Argo's is `argocd-apps/argocd-application-controller`) |
 | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` |
 | `clearance-api` `api.feedReaders` | `{principal: workload/clearance-system/clearance-argocd-agent, cluster: workload}` |
 | `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]`, `protection: ["workload/clearance-system/clearance-argocd-agent=workload"]` (without the entry its reports [may not count](../upgrade/notes-0-80-to-0-81.md#reports-own-cluster)) |
@@ -309,7 +309,7 @@ The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL
 `ghcr.io/my-org/clearance-argocd-agent` (the agent, and the webhook's `/grant-expiry`).
 
 **Proof on a protected cluster** (Unverified until run; an operator runs it, with the agent deployed, the namespace
-`app-<x>-prod` labelled `clearance.hangar.io/protected=true`, G-ARGO-2's CRD and policy installed):
+`app-<x>-prod` labelled `clearance.hangar.io/protected=true`, the grant CRD and admission policy installed):
 
 1. `kubectl -n clearance-system logs deploy/clearance-argocd-agent` shows a feed accepted, no `refused`.
 2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). Within 30 s

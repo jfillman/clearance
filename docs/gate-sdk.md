@@ -228,7 +228,7 @@ pull request's head. The tree, target and repository still have to match. A plac
 the digest of nothing) keeps the commit check. In this case `Claims.Subjects.Commit` in the `Grant` is the pull
 request's head, not the commit described: apply the content the gate described, and do not check out the token's commit.
 
-**The trusted keys** (Beta, SDK-19, [trust-model.md](gate/trust-model.md)). Without a pin they are the keys the core
+**The trusted keys** (Beta, [trust-model.md](gate/trust-model.md)). Without a pin they are the keys the core
 serves at `GET /v1/keys`: a substituted core could serve its own. `Config.TrustedKeys` (read with
 `LoadTrustedKeys(path)` from a PEM or JWKS file, as `clearance keys thumbprint --out` writes one) and
 `Config.TrustedThumbprints` (RFC 7638 thumbprints) pin them: a held key is used directly, a fetched key only when its

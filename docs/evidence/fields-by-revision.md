@@ -23,7 +23,7 @@ claimed: the core sees neither the model provider's answer nor the run's clock, 
 | --- | --- | --- |
 | `model_version` | `session.open`, `run.launch`, `run.finish`, `run.delete` (provider records) | its definition's first model through the deployment's model route (`MODEL_ROUTES` alias to upstream model), as the gateway recorded it. It does not prove which model the run used: the run's `model.call` outcomes name the model that answered |
 | `model_version` | a `model.call` outcome | the model that answered, as the provider named it in its answer (`model` in the Messages API response), else the route's upstream model |
-| `preflight` | a run's records, as `model_version` | the definition's Preflight result: `pass` or `fail` once A-6 scores definitions, `not-run` until then, with `definition` (its name) and `cases` |
+| `preflight` | a run's records, as `model_version` | the definition's Preflight result: `pass` or `fail` once definitions are scored, `not-run` until then, with `definition` (its name) and `cases` |
 | `usage` | a `model.call` outcome | the provider's usage block (input, output, cache write, cache read tokens, every one present, 0 when absent) and `charged_tokens`, the call's weighted charge: `ceil(input + output + 1.25 * cache_creation + 0.1 * cache_read)` (Autopilot `modelproxy.USAGE_WEIGHTS`). The session's `model_tokens` budget counts it up to its limit; a call that overruns the budget trips the session's breaker, and the record keeps the whole charge, so a run's sum equals its budget used unless it overran |
 | `cost` | `run.finish` | the session's usage summed over its calls, `model_calls`, `tool_calls`, `wall_seconds` (open to finish) and `compute` (the definition's compute class) |
 
@@ -116,7 +116,7 @@ in what the provider reported (an object of kind Secret with `data`, `stringData
 name an assessment) in the same `scope`, or the core refuses it. Nothing is rewritten: the latest assessment of an
 observation, and the latest resolution, win when read.
 
-**Reading it.** clearance-api (any signed-in person, since O-5; an auditor reads the records unredacted) lists observations and health by scope (`GET /v1/observations`,
+**Reading it.** clearance-api (any signed-in person; an auditor reads the records unredacted) lists observations and health by scope (`GET /v1/observations`,
 `GET /v1/observations/health`) and answers `GET /v1/coverage?scope=&from=&to=` with the three-part statement the packet
 prints: *cleared and verified*, *seen, not cleared* (by coverage state, with each one's resolution and cause) and
 *could not see* (the blind and degraded stretches and the audit gaps), with the health of each feed (`clearance packet` builds the same statement per scope from the chain itself, [packet.md](../packet.md)). `clean` is true only
@@ -211,7 +211,7 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | Field | Group | On | Tag |
 |---|---|---|---|
 | `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
-| `would_have.reasons` | decision | `deploy.recorded` (record-only mode): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which was added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
 render, it takes, per `InferenceService`, the newest registration of a pushed commit (`pr: 0`) of the same app,
@@ -224,7 +224,7 @@ that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatev
 names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first
 registration: that fails safe, since the tier and the hold do not depend on the read, and a model from further back may
 long since have been replaced. The field is not
-`model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's
+`model`, which a decision record already uses for a run's model. Revision 13 is the CLI gate's
 ([the CLI gate's outcome members](#the-cli-gates-outcome-members-revision-13-sdk-8)).
 
 ## The foreign-profile fields (revision 12) {#the-foreign-profile-fields-revision-12-gw-2-oc-1}
@@ -307,13 +307,13 @@ them on every `deploy.outcome` it reports:
 
 `outcome.applied` is what the gate's `report.applied` read from the exit status and the log.
 
-## The apply path of a change (revision 16: SDK-10, experimental)
+## The apply path of a change (revision 16, experimental) {#the-apply-path-of-a-change-revision-16-sdk-10-experimental}
 
 `apply_path`, `{declared, status, environment?, detail?}`, is optional and additive: it is on every `deploy.*` record about a
 change whose registration declared an `applyPath`, and on no other. It is claimed, never in the record's `verified` list. Its
 values, and why `status` is not `verified` yet: [cli-gate.md](../cli-gate.md#the-apply-path).
 
-## The readback of a change (revision 17: SDK-24, experimental)
+## The readback of a change (revision 17, experimental) {#the-readback-of-a-change-revision-17-sdk-24-experimental}
 
 `deploy.readback` is a record of its own: what a gate's readback compared after the apply. It carries `change.id`, `app`,
 `destination` and `readback`, all claimed: the core verifies `provider`, `caller` and `ts` only.

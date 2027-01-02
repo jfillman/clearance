@@ -152,7 +152,7 @@ Both carry the same claims. A verifier may check either one and gets the same an
 | `iat`, `exp` | NumericDate seconds. `exp` is at most `iat` + `CLEARANCE_TOKEN_TTL`, never past the change's horizon (below) unless its target runs the change, and never more than 24 hours after `iat`, whoever signed it |
 | `nonce` | 128 random bits, base64url: this clearance's issuance (below) |
 | `clearance` | `{id, cleared_by: "policy" \| "people", decided_at}` |
-| `subjects` | `{kind: "manifest-tree", repo, pr, commit, base, tree_root, images}`: the binding is `tree_root` (a Terraform change's is `plan_digest`, from G-TF-1); `commit` and `images` (every image the objects name, sorted) are cross-references |
+| `subjects` | `{kind: "manifest-tree", repo, pr, commit, base, tree_root, images}`: the binding is `tree_root` (a Terraform change's is `plan_digest`); `commit` and `images` (every image the objects name, sorted) are cross-references |
 | `objects` | each object the change touches: `{apiVersion, kind, namespace, name, rendered, changed, op}`; `rendered` is its rendered hash as the verifier reported it |
 | `target` | `{cluster, env, app}` |
 | `tier` | 0 to 3 |
@@ -202,7 +202,7 @@ that relayed it:
 - **Policy**: no person. `approvals` is empty and `cleared_by` is `policy`.
 
 The change view's approvals (`GET /v1/clearances/{id}`, both APIs) carry `sub` and `iss`; approvals recorded before
-C-1 have neither, and the token names them `sub: <person>`, `iss: unattested`. The `deploy.clear` record carries
+tokens existed have neither, and the token names them `sub: <person>`, `iss: unattested`. The `deploy.clear` record carries
 `approvals` (the schema's `{sub, iss, via, at}`, plus `person` and `role`), `cleared_by`, and `token` (the nonce)
 when it issued one. The GitHub App's `deploy.request` and `deploy.answer` records, written as `app:<installation>`,
 carry the same `approvals` and `cleared_by` once the change is cleared, so a record of the App approving a
@@ -415,7 +415,7 @@ that time. A bundle signed under a retired root therefore verifies while its win
 issuer are still pinned. A chain root is trusted only as the self-signed certificate of its chain. Everything in the
 input is public material.
 
-### What keyless needs from C-2a
+### What keyless needs from the signer {#what-keyless-needs-from-c-2a}
 
 The keyless backend goes live when a signing platform provides all of these. Nothing here is in this repo.
 

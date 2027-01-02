@@ -48,7 +48,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   topology spread. `statusHeartbeat` (for example `5m`) refreshes `status.checkedAt` of every valid grant once it is that old, so its age shows
   a stalled expiry pass. `alerts.enabled` renders a PrometheusRule and a PodMonitor: `ClearanceGrantStatusStale` (an active grant's
   `checkedAt` older than `alerts.checkedAtStaleAfter`), `ClearanceGrantExpiredButValid` (an active grant past `expiresAt` still valid: the
-  I-44 state) and `ClearanceGrantExpiryNotSynced`. The grant times come from the webhook pods' `/metrics`, because a stalled agent cannot
+  state the webhook exists for) and `ClearanceGrantExpiryNotSynced`. The grant times come from the webhook pods' `/metrics`, because a stalled agent cannot
   report its own stall.
 - **An optional CREATE-only clock in the policy itself** (option 2'), off as shipped: the `createclock` variable of
   `providers/argocd/crd/admission.yaml` (the installer renders `true`). On a CREATE the API server stamps `metadata.creationTimestamp` with its

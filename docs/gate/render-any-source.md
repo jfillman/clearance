@@ -13,12 +13,12 @@ component: gate
 
 # The Argo CD plugin: rendering any source
 
-## Rendering any source (Built; wiring is G-ARGO-10c, Built) {#rendering-any-source-g-argo-10b-built-wiring-is-g-argo-10c-built}
+## Rendering any source (Built; its wiring, the annotation opt-in, is Built) {#rendering-any-source-g-argo-10b-built-wiring-is-g-argo-10c-built}
 
 Status: **Built** in `internal/argosrc` (the renderer) and `providers/argocd/cmp` (the mode switch and the parity
 suite), unit-tested, and run read-only against every Application on the clusters of the first installs (below). Whether an install passes
-`sources` is not something the repo shows. G-ARGO-10c ([Annotation opt-in](annotation-opt-in.md#annotation-opt-in-g-argo-10c-built), Built, in v0.49.0 and later, off by default) has
-the argocd-agent switch an annotated Application to the plugin and hand it the original sources; G-ARGO-10e is the enforcement rollout.
+`sources` is not something the repo shows. The [Annotation opt-in](annotation-opt-in.md#annotation-opt-in-g-argo-10c-built) (Built, in v0.49.0 and later, off by default) has
+the argocd-agent switch an annotated Application to the plugin and hand it the original sources; the enforcement rollout is a separate step.
 
 The chart-mode parameters above render one thing: a single application chart from a git tag, with the gitops repository's
 value files. Most Applications are not that. **Generic mode** renders what the Application already uses, as Argo CD
@@ -234,7 +234,7 @@ and its original sources are not in the cluster.
    `TektonConfig`: the plugin would give them the destination namespace) and one it has wrong (CloudNativePG's
    `Cluster` is namespaced). Both sides of the comparison use the plugin's rules, so these Applications read
    *identical*, but the stamped objects would carry a namespace the live objects do not (or lack one they have). The
-   `clusterScopedKinds` parameter fixes it (`Composition`, `!Cluster`) and the 10c agent fills it from the
+   `clusterScopedKinds` parameter fixes it (`Composition`, `!Cluster`) and the opt-in agent fills it from the
    cluster's discovery (Built: [Annotation opt-in](annotation-opt-in.md#annotation-opt-in-g-argo-10c-built); the scope rules moved to `internal/argosrc` so the
    agent and the plugin apply the same ones).
 
@@ -243,12 +243,12 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
 (`argocd app manifests --source live` shows those and was not used). It is as of one moment: a branch-tracking source
 (131 of the git sources track `main`) renders what its branch is then.
 
-### Open for G-ARGO-10c and G-ARGO-10e
+### Open for the switch and enforcement {#open-for-g-argo-10c-and-g-argo-10e}
 
 * **Argo CD's manifest cache does not see the original sources.** Argo CD caches a plugin's output by the plugin
   source's own revision and the parameters. A change on `main` of the chart repository or of a `$ref` repository
   changes neither, so the Application is not re-rendered until the cache expires or someone hard-refreshes. Mitigate by
-  putting the resolved commits into the `sources` the agent writes (and re-writing them when they move). **Not built in 10c**: the
+  putting the resolved commits into the `sources` the agent writes (and re-writing them when they move). **Not built in the opt-in**: the
   agent takes the plugin source's repository and revision from the first git source (so a change there re-renders) and does not
   resolve commits, which needs the credential and egress below.
 * **No credential, and the network.** The sidecar holds no git or registry credential. The Application's own
@@ -262,7 +262,7 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
   are not cached yet: they need the same by-commit keying in `internal/argosrc`, and a chart version has no commit, so a
   Helm or OCI source would be keyed by its package digest after the pull.
 * **The hash and the agent disagree on `annotations: null` and on mis-scoped kinds** (findings 2 and 5): settle them
-  before an Application that has either is enforced. The mis-scoped kinds are filled by the 10c agent; `annotations: null` is not.
+  before an Application that has either is enforced. The mis-scoped kinds are filled by the opt-in agent; `annotations: null` is not.
 * **Not built:** a private chart repository's credential, `helm.passCredentials`, a version range as a revision,
   `.argocd-source.yaml`, kustomize `patches`, jsonnet, a registry that needs `helm registry login`, and Applications
   with no destination namespace.
@@ -287,7 +287,7 @@ The code does none of this; each line is a change to a values file or a manifest
 | installer values | the gate switched on with the core's URL (e.g. `http://clearance.example.com`, with a host alias if it does not resolve from the cluster), the protected environments (e.g. `[prod/prod]`), and the `clearance-cmp` and `clearance-wait` images by digest |
 | repo-server pod | a host alias for the core's name if needed (the sidecar shares the pod's) and an egress NetworkPolicy to the core |
 | tenant namespaces (`app-*-prod`) | egress for the wait Job's pod to the core (a host alias is set on the Job by `CLEARANCE_WAIT_HOST_ALIAS`) |
-| admission (G-ARGO-2's policy) | exempt Jobs labelled `clearance.hangar.io/injected: wait` from "no stamp, refused": the injected Job is not in the tree and carries no grant entry; without the exemption the PreSync hook is refused |
+| admission (the policy) | exempt Jobs labelled `clearance.hangar.io/injected: wait` from "no stamp, refused": the injected Job is not in the tree and carries no grant entry; without the exemption the PreSync hook is refused |
 | the images | `clearance-cmp` and `clearance-wait` published and pinned (a release workflow step, not in this change) |
 
 ## Checking it on the workload cluster (steps for the manager)
@@ -323,5 +323,5 @@ regenerates it). Nothing below mutates the workload cluster beyond what Argo CD 
    (served from the cache while its tier is allow-and-record) and a changed tree shows ComparisonError
    `clearance outage hold`. Scale it back.
 6. **Skipping the wait.** On a held change, `argocd app sync my-app-prod --strategy apply` skips the hook and
-   applies the manifests: with G-ARGO-2's admission enforcing, the apply is refused for want of a grant (Warn mode:
+   applies the manifests: with the gate's admission policy enforcing, the apply is refused for want of a grant (Warn mode:
    logged). This is the documented bypass the admission policy backstops.

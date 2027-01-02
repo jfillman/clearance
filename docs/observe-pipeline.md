@@ -17,8 +17,8 @@ ids: [O-2]
 
 The pipeline turns the raw events a collector reads (Kubernetes audit events, CloudTrail records) into the things the
 evidence record holds: an assessment per surviving event, one change transaction per change, one exception per thing
-that needs a person. It is `internal/observe/pipeline`. It reads no cluster and calls no API: a collector (O-3 for
-Kubernetes and Argo CD, O-4 for the cloud) supplies the events and backs the lookups, and POSTs what comes out through
+that needs a person. It is `internal/observe/pipeline`. It reads no cluster and calls no API: a collector (one for
+Kubernetes and Argo CD, one for the cloud) supplies the events and backs the lookups, and POSTs what comes out through
 `POST /v1/records` (the record kinds of [evidence.md](evidence.md), "Observations").
 
 ```
