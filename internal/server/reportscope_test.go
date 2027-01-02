@@ -376,7 +376,7 @@ func TestUnscopedReportersAreNamed(t *testing.T) {
 // noteProviders are the providers of one example in the upgrade note, read from the page, so that the page cannot differ from the check.
 func noteProviders(t *testing.T, example string) []server.Provider {
 	t.Helper()
-	page, err := os.ReadFile("../../docs/upgrade/notes-by-release.md")
+	page, err := os.ReadFile("../../docs/upgrade/notes-0-80-to-0-81.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestTheUpgradeNotesListOfSenders(t *testing.T) {
 	enc := base64.RawURLEncoding.EncodeToString
 	kept := &keptToken{personcli.Stored{IDToken: enc([]byte(`{"alg":"ES256"}`)) + "." + enc(claims) + "." + enc([]byte("sig")), SavedAt: time.Now().Unix()}}
 
-	page, err := os.ReadFile("../../docs/upgrade/notes-by-release.md")
+	page, err := os.ReadFile("../../docs/upgrade/notes-0-80-to-0-81.md")
 	if err != nil {
 		t.Fatal(err)
 	}

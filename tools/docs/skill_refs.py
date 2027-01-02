@@ -62,6 +62,7 @@ PAGES = (
     ("upgrade/settings-and-names.md", "upgrade-settings-and-names.md"),
     ("upgrade/restore-and-recover.md", "upgrade-restore-and-recover.md"),
     ("upgrade/notes-by-release.md", "upgrade-notes-by-release.md"),
+    ("upgrade/notes-0-80-to-0-81.md", "upgrade-notes-0-80-to-0-81.md"),
     ("upgrade/notes-0-79.md", "upgrade-notes-0-79.md"),
     ("upgrade/notes-0-78.md", "upgrade-notes-0-78.md"),
     ("upgrade/notes-0-76-to-0-77.md", "upgrade-notes-0-76-to-0-77.md"),
