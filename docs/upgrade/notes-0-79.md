@@ -2,7 +2,7 @@
 summary: "What the Clearance release 0.79.0 changes for an upgrader, and what to do before and after upgrading."
 brief: >-
   One section for each change in behaviour in release 0.79.0 that an upgrader has to know about. Among them: many chart
-  settings have new names, and the old names still work. The notes from 0.80.0 onward are on their own page.
+  settings have new names, and the old names still work. The notes for newer releases are on other pages.
 audience: [operate]
 depth: 3
 component: install
@@ -10,7 +10,7 @@ component: install
 
 # Upgrading: notes for 0.79.0
 
-Newer releases: [notes for each release](notes-by-release.md). Older ones: [notes for 0.78.0](notes-0-78.md).
+Newer releases: [notes for 0.80.0 to 0.81.0](notes-0-80-to-0-81.md), then [notes for each release](notes-by-release.md). Older ones: [notes for 0.78.0](notes-0-78.md).
 
 ## 0.79.0: chart settings have new names {#setting-names}
 
