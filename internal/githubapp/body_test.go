@@ -186,6 +186,22 @@ func TestTheBodiesInMemoryAreBounded(t *testing.T) {
 	}
 }
 
+// The answer to a body over the limit does not wait for the rest of it.
+func TestABodyOverTheLimitIsAnsweredAtOnce(t *testing.T) {
+	h := &Handler{App: appWithSecret(t, "s", nil)}
+	sent, release, code := make(chan struct{}, 1), make(chan struct{}), make(chan int, 1)
+	defer close(release)
+	go func() { code <- deliver(h, wrong, &stalled{left: MaxWebhookBody + 1, sent: sent, release: release}) }()
+	select {
+	case c := <-code:
+		if c != 413 {
+			t.Errorf("answered %d, want 413", c)
+		}
+	case <-sent:
+		t.Error("more than one byte over the limit is asked for")
+	}
+}
+
 func TestTwoOfTheLargestBodiesFit(t *testing.T) {
 	b := newBodyMemory(smallMemory, largeMemory)
 	for i, want := range []error{nil, nil, errBusy} {
@@ -201,6 +217,7 @@ func TestTwoOfTheLargestBodiesFit(t *testing.T) {
 func TestNormalDeliveriesAreAcceptedUnderLoad(t *testing.T) {
 	for name, load := range map[string]struct{ n, size, limit int }{
 		"large bodies":  {12, 1 << 20, 4 << 20},
+		"65 KiB bodies": {smallMemory / smallBody, 65 << 10, largeMemory},
 		"open requests": {200, 0, largeMemory},
 	} {
 		t.Run(name, func(t *testing.T) {

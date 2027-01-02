@@ -372,8 +372,11 @@ func (s *Service) work(ctx context.Context, in *Installation, p Payload) {
 	final(status, msg)
 }
 
-// planTurn waits until no other run's plan is being read and computed, one at a time. It reports progress while it waits. done gives the turn back and may be called again. why is the run's final message when
-// it got no turn.
+// tooLate is the final message of a run that got no turn in its time.
+const tooLate = "Clearance was busy with the plans of other runs and did not read this one in time; apply nothing. Start a new run."
+
+// planTurn waits until no other run's plan is being read and computed, one at a time. It reports progress while it
+// waits. done gives the turn back and may be called again. why is the run's final message when it got no turn.
 func (s *Service) planTurn(ctx context.Context, cb *callback, log *slog.Logger) (done func(), waited time.Duration, why string) {
 	s.mu.Lock()
 	if s.plans == nil {
@@ -403,7 +406,10 @@ func (s *Service) planTurn(ctx context.Context, cb *callback, log *slog.Logger) 
 	for {
 		select {
 		case plans <- struct{}{}:
-			waited = time.Since(start)
+			if waited = time.Since(start); waited >= maxWait { // the turn came as the time ended
+				done()
+				return nil, 0, tooLate
+			}
 			log.Info("hcp run task: reads the plan now", "waited", waited.Round(time.Millisecond).String())
 			return done, waited, ""
 		case <-keepAlive.C:
@@ -411,7 +417,7 @@ func (s *Service) planTurn(ctx context.Context, cb *callback, log *slog.Logger) 
 				log.Warn("hcp run task: progress could not be reported", "error", err.Error())
 			}
 		case <-deadline.C:
-			return nil, 0, "Clearance was busy with the plans of other runs and did not read this one in time; apply nothing. Start a new run."
+			return nil, 0, tooLate
 		case <-ctx.Done():
 			return nil, 0, "Clearance is shutting down; the plan was not read. Start a new run."
 		}

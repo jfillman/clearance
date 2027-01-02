@@ -8449,6 +8449,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAnswer"
+                }
+              }
+            },
+            "description": "no webhook secret can be read"
+          },
           "501": {
             "content": {
               "application/json": {

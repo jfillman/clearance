@@ -668,7 +668,8 @@ var routeTable = []Route{
 		Responses: []Response{
 			{200, "ignored", WebhookAnswer{}}, {202, "queued", WebhookAnswer{}},
 			{401, "a bad signature", WebhookAnswer{}}, {404, "this Clearance runs no GitHub App", ErrorResponse{}},
-			{413, "the body is over the route's cap", ErrorResponse{}}, {503, "busy: the queue is full, or the bodies being read at once are at their limit", WebhookAnswer{}},
+			{413, "the body is over the route's cap", ErrorResponse{}}, {500, "no webhook secret can be read", WebhookAnswer{}},
+			{503, "busy: the queue is full, or the bodies being read at once are at their limit", WebhookAnswer{}},
 		},
 	},
 	{

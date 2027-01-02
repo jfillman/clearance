@@ -38,6 +38,9 @@ func SetExplainWait(d time.Duration) (restore func()) {
 	return func() { explainWait = old }
 }
 
+// ExplainTurnForTest is explainTurn.
+var ExplainTurnForTest = explainTurn
+
 // HoldExplain takes the turn of a large description, and returns the call that gives it back.
 func (h *Handler) HoldExplain() (release func()) {
 	_, explaining := h.explainTurns()

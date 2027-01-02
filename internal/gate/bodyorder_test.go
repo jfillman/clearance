@@ -124,3 +124,22 @@ func TestOneLargeDescriptionIsExplainedAtATime(t *testing.T) {
 		t.Fatalf("the slow one: %d", code)
 	}
 }
+
+// The two places that a large description needs share one wait: what the first takes of it, the second does not have.
+func TestTheWaitsOfALargeDescriptionShareTheirTime(t *testing.T) {
+	r, places, left := as("dana", "/v1/clearance-policy/explain", nil), make(chan struct{}, 1), time.Minute
+	places <- struct{}{}
+	time.AfterFunc(50*time.Millisecond, func() { <-places })
+	if w := httptest.NewRecorder(); !gate.ExplainTurnForTest(w, r, places, &left) || left > time.Minute-40*time.Millisecond {
+		t.Fatalf("%d, left %s", w.Code, left)
+	}
+	<-places
+	left = 0
+	if w := httptest.NewRecorder(); !gate.ExplainTurnForTest(w, r, places, &left) {
+		t.Fatalf("a free place is not taken: %d", w.Code)
+	}
+	left = 10 * time.Millisecond
+	if w := httptest.NewRecorder(); gate.ExplainTurnForTest(w, r, places, &left) || w.Code != http.StatusServiceUnavailable || left > 0 {
+		t.Fatalf("%d, left %s", w.Code, left)
+	}
+}

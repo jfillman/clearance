@@ -50,9 +50,17 @@ func (h *Handler) explainTurns() (bodies, explaining chan struct{}) {
 	return h.explainBodies, h.explaining
 }
 
-// explainTurn takes a place, waiting for explainWait at most and while the request lasts. When there is none it answers 503.
-func explainTurn(w http.ResponseWriter, r *http.Request, places chan struct{}) bool {
-	ctx, cancel := context.WithTimeout(r.Context(), explainWait)
+// explainTurn takes a place: a free one at once, else it waits for left at most and while the request lasts, and takes the wait off left.
+// When there is none it answers 503.
+func explainTurn(w http.ResponseWriter, r *http.Request, places chan struct{}, left *time.Duration) bool {
+	select {
+	case places <- struct{}{}:
+		return true
+	default:
+	}
+	start := time.Now()
+	defer func() { *left -= time.Since(start) }()
+	ctx, cancel := context.WithTimeout(r.Context(), *left)
 	defer cancel()
 	select {
 	case places <- struct{}{}:
@@ -93,7 +101,8 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, largeExplain+1))
 	if err == nil && len(raw) > largeExplain {
 		bodies, explaining := h.explainTurns()
-		if !explainTurn(w, r, bodies) {
+		left := explainWait // for both places together
+		if !explainTurn(w, r, bodies, &left) {
 			return
 		}
 		defer func() { <-bodies }()
@@ -102,7 +111,7 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 		raw = append(raw, rest...)
 		// The turn is taken once the body is here, so a slow connection does not hold it.
 		if err == nil && len(raw) <= MaxRegisterBody {
-			if !explainTurn(w, r, explaining) {
+			if !explainTurn(w, r, explaining, &left) {
 				return
 			}
 			defer func() { <-explaining }()

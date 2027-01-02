@@ -8,8 +8,8 @@ import (
 )
 
 // The signature covers all of the body, so a body is read before it is checked. The bytes that all requests hold at once have a limit
-// (bodyMemory). A request takes its part as its body arrives. The first smallBody bytes of each body have memory of their own, which
-// larger bodies cannot use up: almost all of GitHub's messages fit in it. A request that finds no memory is answered 503 at once.
+// (bodyMemory). A request takes its part as its body arrives. Bodies under smallBody have memory of their own, and a body that
+// passes smallBody gives its part of that back: almost all of GitHub's messages fit in it. A request that finds no memory is answered 503 at once.
 const (
 	smallBody   = 64 << 10
 	smallMemory = 16 << 20
@@ -61,17 +61,18 @@ func (b *bodyMemory) read(r io.Reader) (parts [][]byte, done func(), err error) 
 		small, large = 0, 0
 	}
 	for {
-		size := min(max(total, minPart), maxPart)
+		size := min(max(total, minPart), maxPart, MaxWebhookBody-total+1)
 		if total+size <= smallBody {
 			if !b.small.take(size) {
 				return nil, done, errBusy
 			}
 			small += size
 		} else {
-			if !b.large.take(size) {
+			if !b.large.take(size + small) { // from here on it is a large body, with all its bytes
 				return nil, done, errBusy
 			}
-			large += size
+			b.small.give(small)
+			small, large = 0, large+size+small
 		}
 		part, n := make([]byte, size), 0
 		for n < size && err == nil {
