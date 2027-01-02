@@ -18,7 +18,7 @@ to install the chart; Helm is the second. The guide is split into the pages belo
 
 ## The pages
 
-- [Which settings matter, and when](install/settings.md): Six settings to install, a few before production, one row for each optional feature, and four lists with every setting.
+- [Which settings matter, and when](install/settings.md): Five settings to install, a few before production, one row for each optional feature, and four lists with every setting.
 - [Installing Clearance with Argo CD](install/argocd.md): One Application, your values in Git, and no secret in Git; checking, upgrading and rolling back the same way.
 - [Installing Clearance: the chart, sizing and operation](install/chart.md): Installing the Clearance core and read API with the Helm chart on Kubernetes 1.27 or newer: install, witness, sizing and operation.
 - [Chart values: image, callers, identities and database](install/values.md): The Clearance chart values for the image, callers and policy, people and other identities, the database and External Secrets Operator.

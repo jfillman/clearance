@@ -209,7 +209,16 @@ database it was about 180 bytes a record.
 
 This is one measurement, in a lab in January 2027: about 2.92 million records took 8.8 GB (1.4 GB of it indexes), and the dump of the
 whole database 535 MB. Your number can differ. Records of large changes are larger, and [two metrics](configuration.md#evidence-size)
-show the size of yours. Nothing deletes old records, so the chain only grows.
+show the size of yours. Nothing deletes old records, so the chain only grows. [How many records](../start/installing.md#how-much-disk) a
+call, a deployment or an observed change makes is in the preflight.
+
+[The load test](../install/chart.md#sizing-writes-and-the-ledgers-catch-up) shows more, about 4.6 kB for each record (4.3 GiB per million): it
+measured just after every row had been updated and before Postgres had cleaned up the old copies, so it counts many rows twice.
+
+**The ledger's volume, calculated and not measured.** For each record the log keeps an entry of 34 bytes and a hash of 32, and a little for
+the tree above them: about 66 bytes. They are in files of 256 records, which take whole blocks of 4 KiB, so about 80 bytes on the disk. The
+default volume of 1Gi then holds about 13 million records. A file system with a fixed number of files can be full sooner: ext4 with its usual
+settings has room for about 8 million records in 1Gi.
 
 ### The volume, and rebuilding it
 
