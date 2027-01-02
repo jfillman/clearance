@@ -116,7 +116,8 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   supersedes that app's changes and those that app's verifiers registered, and no others that the pull request holds. **Not narrowed:** a principal that is not named that way (the Argo CD plugin's, `infra-*`
   namespaces, a global CI account, the HCP run task), a person (`user:`), GitHub Actions workflows (`github:`; an OIDC
   workflow is bound to its repository by the `repository` claim instead), and the first registration of a
-  Terraform plan (a plan belongs to its workspace, and may name any app). A bound verifier registers a stored plan again only when
+  Terraform plan (a plan belongs to its workspace, and may name any app). The binding is to the app, not to a repository:
+  `app-<app>-cicd` may register its app with any repository and commit. A bound verifier registers a stored plan again only when
   the plan is for its app or a verifier bound to the same app registered it first (`DG-VERIFIER-APP`, 403, in every state of the
   change). Every service account of `app-<app>-cicd` counts, in this cluster or another. A registrar that is not narrowed is trusted with what
   it sends again for a change that it did not register first: its owner group, paths, checks and `clearance.yaml`. `CLEARANCE_VERIFIER_APP_BINDING=off` turns the whole check off.
