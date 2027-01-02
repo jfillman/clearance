@@ -431,7 +431,11 @@ func TestShutdownEndsAWaitingRun(t *testing.T) {
 	e.svc = &hcprun.Service{Config: e.svc.Config, Gate: e.gate, HTTP: e.svc.HTTP, Log: e.svc.Log, KeepAlive: time.Hour}
 	done := make(chan struct{})
 	go func() { e.svc.Run(ctx); close(done) }()
-	time.Sleep(50 * time.Millisecond) // Run has taken ctx
+	for late := time.Now().Add(5 * time.Second); !e.svc.Running(); time.Sleep(time.Millisecond) {
+		if time.Now().After(late) {
+			t.Fatal("Run has not taken its context")
+		}
+	}
 	twoRuns(t, e)
 	cancel()
 	select {
