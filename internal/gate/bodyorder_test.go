@@ -129,8 +129,8 @@ func TestOneLargeDescriptionIsExplainedAtATime(t *testing.T) {
 func TestTheWaitsOfALargeDescriptionShareTheirTime(t *testing.T) {
 	r, places, left := as("dana", "/v1/clearance-policy/explain", nil), make(chan struct{}, 1), time.Minute
 	places <- struct{}{}
-	time.AfterFunc(50*time.Millisecond, func() { <-places })
-	if w := httptest.NewRecorder(); !gate.ExplainTurnForTest(w, r, places, &left) || left > time.Minute-40*time.Millisecond {
+	time.AfterFunc(500*time.Millisecond, func() { <-places })
+	if w := httptest.NewRecorder(); !gate.ExplainTurnForTest(w, r, places, &left) || left >= time.Minute-100*time.Millisecond {
 		t.Fatalf("%d, left %s", w.Code, left)
 	}
 	<-places
