@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,42 +77,58 @@ func TestPlanDiag(t *testing.T) {
 		}
 		return p[0].Plan, p[0].Plan.scan()
 	}
-	sweep := func(name string) {
-		for _, w := range []struct {
-			name     string
-			from, to time.Time
-		}{{"day", mapNow.Add(-24 * time.Hour), mapNow}, {"week", mapNow.Add(-7 * 24 * time.Hour), mapNow}} {
-			seq, err := rd.SeqBounds(bg, w.from, w.to)
-			if err != nil {
-				t.Fatal(err)
-			}
+	inList := "e.record->>'tool' IN ('" + strings.Join(pagedTools, "', '") + "')"
+	ors := "(e.record->>'tool' = '" + strings.Join(pagedTools, "' OR e.record->>'tool' = '") + "')"
+	variants := []struct {
+		name string
+		edit func(string) string
+	}{
+		{"as-is", func(s string) string { return s }},
+		{"is-true", func(s string) string { return strings.Replace(s, inList, "("+inList+") IS TRUE", 1) }},
+		{"or-list", func(s string) string { return strings.Replace(s, inList, ors, 1) }},
+		{"ts-filter", func(s string) string {
+			return strings.NewReplacer("e.record->>'ts' >=", `(e.record->>'ts') COLLATE "C" >=`, "e.record->>'ts' <", `(e.record->>'ts') COLLATE "C" <`).Replace(s)
+		}},
+	}
+	for _, w := range []struct {
+		name     string
+		from, to time.Time
+	}{{"day", mapNow.Add(-24 * time.Hour), mapNow}, {"week", mapNow.Add(-7 * 24 * time.Hour), mapNow}, {"past day", mapNow.Add(-96 * time.Hour), mapNow.Add(-72 * time.Hour)}} {
+		seq, err := rd.SeqBounds(bg, w.from, w.to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vr := range variants {
 			for _, tool := range []string{evidence.KindAssessment, evidence.KindObservation, evidence.KindResolution, evidence.KindAuditGap} {
 				f := EvidenceFilter{Scope: scope, Tools: []string{tool}, Outcomes: OutcomesInclude, Slim: true, Since: evidence.ISO(w.from), Seq: seq}
 				if tool == evidence.KindObservation || tool == evidence.KindAuditGap {
 					f.Until = evidence.ISO(w.to)
 				}
-				step := (int64(99580) - seq.Floor) / 24
-				for after := int64(99580); after > seq.Floor; after -= step {
+				top := int64(99580)
+				if seq.Ceiling != nil {
+					top = *seq.Ceiling
+				}
+				used := map[string]int{}
+				var blocks, worst, removed, minCost, maxCost float64
+				step := (top - seq.Floor) / 40
+				for after := top; after > seq.Floor+step/2; after -= step {
 					a := after
 					sql, args := evidenceSQL(f, v, collectPage, &a, false)
-					top, got := run("", sql, args, false)
-					wTop, other := run("", sql, args, true)
-					at, as := run("ANALYZE, BUFFERS, ", sql, args, false)
-					bt, bs := run("ANALYZE, BUFFERS, ", sql, args, true)
-					t.Logf("DIAG %s %s %s after %d (range %d): %s cost %.0f est %.0f | no pkey: %s cost %.0f | real: %.0f rows, %.0f removed, %.0f blocks, %.1f ms | no pkey: %.0f rows, %.0f removed, %.0f blocks, %.1f ms",
-						name, w.name, tool, after, after-seq.Floor, got.Index, top.Cost, got.Est, other.Index, wTop.Cost,
-						as.Rows, as.Removed, at.Hit+at.Read, at.Ms, bs.Rows, bs.Removed, bt.Hit+bt.Read, bt.Ms)
+					edited := vr.edit(sql)
+					if vr.name != "as-is" && edited == sql {
+						t.Fatalf("%s changed nothing: %s", vr.name, sql)
+					}
+					p, got := run("ANALYZE, BUFFERS, ", edited, args, false)
+					used[strings.TrimPrefix(got.Index, "clearance_evidence_")]++
+					b := p.Hit + p.Read
+					blocks, worst, removed = blocks+b, max(worst, b), removed+got.Removed
+					maxCost = max(maxCost, p.Cost)
+					if minCost == 0 || p.Cost < minCost {
+						minCost = p.Cost
+					}
 				}
+				t.Logf("DIAG %-9s %-8s %-22s %v: cost %.0f to %.0f, blocks %.0f, worst page %.0f, removed %.0f", vr.name, w.name, tool, used, minCost, maxCost, blocks, worst, removed)
 			}
 		}
 	}
-	sweep("one-scope")
-	// The scope has one record in 50, the others belong to 20 more scopes.
-	if _, err := conn.Exec(bg, `UPDATE clearance_evidence SET record = jsonb_set(record, '{scope}', to_jsonb('other-' || (seq % 20))) WHERE seq % 50 <> 0`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(bg, "VACUUM ANALYZE clearance_evidence"); err != nil {
-		t.Fatal(err)
-	}
-	sweep("one-in-50")
 }
