@@ -52,8 +52,11 @@ write permission on contents is what makes "Clearance confirmed this" mean somet
 ## How a PR is checked
 
 1. GitHub sends `pull_request` to Clearance's webhook endpoint. Clearance verifies the `X-Hub-Signature-256` HMAC
-   against the App's webhook secret before reading anything else, and answers within GitHub's 10-second limit by
-   queueing the work.
+   against the App's webhook secret before it uses anything in the message, and answers within GitHub's 10-second limit by
+   queueing the work. A request without a well-formed signature header is a `401`, and its body is not read. The bodies being read at
+   once have a limit, and over it the answer is `503` at once. GitHub does not send a failed delivery again by itself: use **Redeliver**
+   in the App's settings. An empty secret file is an error like an unreadable one: each delivery is a `500`, and the core logs
+   `no webhook secret` at its start.
 2. A worker mints an **installation token scoped to that one repository**, read-only on contents and pull requests,
    write on checks. It reads the head commit, the changed paths including each rename's previous name (the files
    API, 100 per page, at most 3,000 as GitHub allows), the author, and the head commit's `<prefix>*` trailers (the configured trailer prefix). This is

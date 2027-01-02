@@ -119,6 +119,26 @@ func mayWriteStream(p authn.Principal, st store.SyncStream) bool {
 	return pycompat.MatchAny(p.ID, st.Principals)
 }
 
+// writesAStream is whether the caller is a writer of any stream, asked before the body is read: the body names the stream, and
+// mayWriteStream decides over that one. When it is not, the refusal is written.
+func (s *Server) writesAStream(w http.ResponseWriter, r *http.Request, p authn.Principal, st *syncrecv.RouteStats) bool {
+	all, ok := s.opt.Store.(store.SyncPrincipals)
+	if !ok {
+		return true // mayWriteStream decides alone
+	}
+	globs, err := all.SyncPrincipals(r.Context())
+	if err != nil {
+		s.syncUnavailable(w, r, st, err)
+		return false
+	}
+	if !pycompat.MatchAny(p.ID, globs) {
+		st.Count(syncrecv.ResultForbidden)
+		syncFail(w, http.StatusForbidden, syncError{Error: p.ID + " is not a writer of any registered stream: register the stream, or add this principal to it"})
+		return false
+	}
+	return true
+}
+
 // errRollback ends a transaction that found a refusal: nothing it did is kept, and the outcome is already decided.
 var errRollback = errors.New("sync: nothing to commit")
 
@@ -237,6 +257,30 @@ type batchCheckpoint struct {
 	ConsistencyProof []string `json:"consistency_proof"`
 }
 
+// upTo reads raw, a JSON list, and stops when it has more than limit items. null is a list without items, as it is for encoding/json.
+func upTo(raw json.RawMessage, limit int) (items []json.RawMessage, more, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	switch t, err := dec.Token(); {
+	case err != nil:
+		return nil, false, false
+	case t == nil:
+		return nil, false, true
+	case t != json.Delim('['):
+		return nil, false, false
+	}
+	for dec.More() {
+		if len(items) == limit {
+			return nil, true, true
+		}
+		var item json.RawMessage
+		if dec.Decode(&item) != nil {
+			return nil, false, false
+		}
+		items = append(items, item)
+	}
+	return items, false, true
+}
+
 func decodeRecords(body []byte, maxRecords int) (recordsRequest, string) {
 	var v recordsRequest
 	m, bad := strictObject(body, "stream", "from", "prev_hash", "records", "checkpoint")
@@ -254,9 +298,15 @@ func decodeRecords(body []byte, maxRecords int) (recordsRequest, string) {
 		return v, "from is a position from 0"
 	case !member(m, "prev_hash", &v.PrevHash) || !syncverify.IsHash(v.PrevHash):
 		return v, "prev_hash is a lowercase hex SHA-256"
-	case !member(m, "records", &v.Records):
+	}
+	records, more, ok := upTo(m["records"], maxRecords)
+	if !ok {
 		return v, "records is a list"
 	}
+	if more || len(records) == 0 {
+		return v, fmt.Sprintf("records holds 1 to %d records, not %s", maxRecords, map[bool]string{true: "more", false: "0"}[more])
+	}
+	v.Records = records
 	n, err := strconv.ParseInt(from.String(), 10, 64)
 	if err != nil || n < 0 {
 		return v, "from is a position from 0"
@@ -269,15 +319,12 @@ func decodeRecords(body []byte, maxRecords int) (recordsRequest, string) {
 		}
 		v.Checkpoint = &cp
 	}
-	if n := len(v.Records); n < 1 || n > maxRecords {
-		return v, fmt.Sprintf("records holds 1 to %d records, not %d", maxRecords, n)
-	}
 	return v, ""
 }
 
 // syncRecords is POST /v1/sync/records. The caller is authenticated (401), within its rate and the writer queue (429),
-// sends JSON within the body limit (415, 413) and a well-formed envelope (400); the stream is registered (404) and the
-// caller is one of its principals (403). Then, in one transaction under the writer, the batch is verified against the
+// a writer of some stream (403, before the body is read), sends JSON within the body limit (415, 413) and a well-formed
+// envelope (400); the stream is registered (404) and the caller is one of its principals (403). Then, in one transaction under the writer, the batch is verified against the
 // stream's held head and stored: a stream with a checkpoint binding stores all of a batch or none, one with no binding
 // the longest valid prefix. The head, the attested count and the sync.accepted record commit together.
 func (s *Server) syncRecords(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +334,8 @@ func (s *Server) syncRecords(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxStreamBody, func(ctx context.Context, now time.Time) {})
+	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxStreamBody, func() bool { return s.writesAStream(w, r, p, st) },
+		func(ctx context.Context, now time.Time) {})
 	if !ok {
 		return
 	}
@@ -540,7 +588,8 @@ func (s *Server) syncCheckpoints(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxStreamBody, func(ctx context.Context, now time.Time) {})
+	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxStreamBody, func() bool { return s.writesAStream(w, r, p, st) },
+		func(ctx context.Context, now time.Time) {})
 	if !ok {
 		return
 	}
@@ -781,7 +830,7 @@ func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 		syncFail(w, http.StatusForbidden, syncError{Error: p.ID + " may not register streams"})
 		return
 	}
-	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxBody, func(ctx context.Context, now time.Time) {})
+	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxBody, nil, func(ctx context.Context, now time.Time) {})
 	if !ok {
 		return
 	}

@@ -305,6 +305,10 @@ func TestSealRejects(t *testing.T) {
 		{map[string]any{"x": json.Number("1e400")}, ErrNotStorable},
 		{map[string]any{"x": []float64{2e20}}, ErrNotStorable},
 		{map[string]any{"x": "a\x00b"}, ErrNotStorable},
+		{map[string]any{"x": struct{}{}}, canon.ErrUnsupported},
+		{map[string]any{"x": json.Number(strings.Repeat("9", canon.MaxIntDigits+1))}, ErrNotStorable},
+		{map[string]any{"x": nested(canon.MaxDepth + 1)}, ErrNotStorable},
+		{map[string]any{"x": "\xff"}, ErrNotStorable},
 		{map[string]any{"a\x00": 1}, ErrNotStorable},
 	} {
 		if _, _, err := Seal(Start, c.ev, goWriter); !errors.Is(err, c.want) {
@@ -505,4 +509,13 @@ func TestClearEndedWait(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
+}
+
+// nested is a list in a list, n deep.
+func nested(n int) any {
+	var v any = "x"
+	for range n {
+		v = []any{v}
+	}
+	return v
 }

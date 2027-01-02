@@ -490,7 +490,8 @@ var routeTable = []Route{
 		Responses: []Response{{200, "the tier and the rules that set it", gate.Explanation{}},
 			{400, "not a change description, or one the kind refuses to bind (DG-UNBOUND) or a consistency check refuses (DG-CONSISTENCY)", gate.ErrorBody{}},
 			errs(401)[0], {403, "the caller is neither a person nor a delegate naming one", ErrorResponse{}}, errs(413)[0], errs(412)[0],
-			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
+			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
+			{503, "descriptions over 64 KiB are explained one at a time, and this one waited 5 seconds for its turn (Retry-After)", ErrorResponse{}}},
 	},
 	{
 		Method: "POST", Path: "/v1/definitions/review", OperationID: "reviewDefinition", Auth: AuthBearer,
@@ -667,7 +668,8 @@ var routeTable = []Route{
 		Responses: []Response{
 			{200, "ignored", WebhookAnswer{}}, {202, "queued", WebhookAnswer{}},
 			{401, "a bad signature", WebhookAnswer{}}, {404, "this Clearance runs no GitHub App", ErrorResponse{}},
-			{413, "the body is over the route's cap", ErrorResponse{}}, {503, "the queue is full", WebhookAnswer{}},
+			{413, "the body is over the route's cap", ErrorResponse{}}, {500, "no webhook secret can be read", WebhookAnswer{}},
+			{503, "busy: the queue is full, or the bodies being read at once are at their limit", WebhookAnswer{}},
 		},
 	},
 	{

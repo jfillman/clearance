@@ -1091,6 +1091,7 @@ func (c *Core) wire(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("core: the GitHub App: %w", err)
 		}
+		app.CheckSecret()
 		c.App = app
 		g.OnAnswered = append(g.OnAnswered, app.Poke)
 		g.ApplyPathRules, g.ApplyPathAppID = app, app.AppID() // the github-environment apply path (SDK-10)

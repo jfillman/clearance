@@ -53,6 +53,20 @@ func (s *Store) syncGet(id string) (*memStream, error) {
 	return m, nil
 }
 
+// SyncPrincipals is store.SyncPrincipals.
+func (s *Store) SyncPrincipals(context.Context) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return nil, ErrClosed
+	}
+	var out []string
+	for _, m := range s.syn {
+		out = append(out, m.meta.Principals...)
+	}
+	return out, nil
+}
+
 func (s *Store) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
 	m, err := s.syncGet(id)
 	if err != nil {

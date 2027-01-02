@@ -41,7 +41,12 @@ type metrics struct {
 	kinds      map[string]bool // the values that have their own series
 	actors     map[string]bool
 	undetailed map[string]int64 // by Config.DetailNS: every one from the start, and no other
+	shorter    int64            // records the core refused and took in a shorter form
+	sharedIDs  int64            // writes whose audit id was on another event
 }
+
+func (m *metrics) shortened() { m.mu.Lock(); m.shorter++; m.mu.Unlock() }
+func (m *metrics) sharedID()  { m.mu.Lock(); m.sharedIDs++; m.mu.Unlock() }
 
 type exceptionLabels struct{ exception, kind, actor string }
 
@@ -96,6 +101,8 @@ var labelEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`)
 //	clearance_observe_exceptions_total{exception,kind,actor}     counter  exceptions the pipeline closed (Flush)
 //	clearance_observe_undetailed_writes_total{object_namespace}  counter  writes in a Config.DetailNS namespace recorded without their content
 //	clearance_observe_audit_detail_missing{object_namespace}     gauge    1 while the policy mirror misses the namespace or an undetailed write arrived within DetailHold
+//	clearance_observe_records_shortened_total                    counter  records the core refused and took in a shorter form
+//	clearance_observe_shared_audit_ids_total                     counter  writes whose audit id was on another event
 //	clearance_observe_queue_bytes                                gauge    the queue's bytes on disk
 //	clearance_observe_queue_oldest_seconds                       gauge    the age of the oldest event not yet handled
 func (c *Collector) WriteMetrics(w io.Writer) error {
@@ -123,6 +130,7 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 		undetailed = append(undetailed, fmt.Sprintf("%s{%s=\"%s\"} %d\n", metricUndetailed, labelObjectNS, esc(ns), n))
 		missing = append(missing, fmt.Sprintf("%s{%s=\"%s\"} %d\n", metricDetailMissing, labelObjectNS, esc(ns), gap[ns]))
 	}
+	shorter, sharedIDs := m.shorter, m.sharedIDs
 	m.mu.Unlock()
 	sort.Strings(filtered)
 	sort.Strings(exceptions)
@@ -138,6 +146,10 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 		b.WriteString("# HELP " + metricDetailMissing + " 1 while the policy mirror misses the namespace, or a write there arrived without its content in the last hour; else 0.\n" +
 			"# TYPE " + metricDetailMissing + " gauge\n" + strings.Join(missing, ""))
 	}
+	fmt.Fprintf(&b, "# HELP clearance_observe_records_shortened_total Records the core refused and took in a shorter form, since the collector started.\n"+
+		"# TYPE clearance_observe_records_shortened_total counter\nclearance_observe_records_shortened_total %d\n"+
+		"# HELP clearance_observe_shared_audit_ids_total Writes whose audit id was on another event, since the collector started.\n"+
+		"# TYPE clearance_observe_shared_audit_ids_total counter\nclearance_observe_shared_audit_ids_total %d\n", shorter, sharedIDs)
 	fmt.Fprintf(&b, "# HELP clearance_observe_queue_bytes Bytes the durable queue holds on disk.\n"+
 		"# TYPE clearance_observe_queue_bytes gauge\nclearance_observe_queue_bytes %d\n"+
 		"# HELP clearance_observe_queue_oldest_seconds Age of the oldest audit event not yet handled (0: none).\n"+

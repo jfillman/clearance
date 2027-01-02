@@ -15,6 +15,7 @@
 package githubapp
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/hmac"
@@ -76,11 +77,18 @@ func gherr(format string, a ...any) *Error { return &Error{fmt.Sprintf(format, a
 // VerifySignature checks X-Hub-Signature-256: the HMAC-SHA256 of the raw body with the webhook secret, compared
 // in constant time.
 func VerifySignature(secret, body []byte, header string) bool {
+	return signed(secret, [][]byte{body}, header)
+}
+
+// signed is VerifySignature for a body in parts.
+func signed(secret []byte, parts [][]byte, header string) bool {
 	if !strings.HasPrefix(header, "sha256=") {
 		return false
 	}
 	mac := hmac.New(sha256.New, secret)
-	mac.Write(body)
+	for _, p := range parts {
+		mac.Write(p)
+	}
 	want := hex.EncodeToString(mac.Sum(nil))
 	return subtle.ConstantTimeCompare([]byte(want), []byte(header[len("sha256="):])) == 1
 }
@@ -166,6 +174,8 @@ type App struct {
 	log   *slog.Logger
 	queue chan item
 	done  chan struct{}
+
+	bodies *bodyMemory
 }
 
 // New is an App. clock may be nil (time.Now); log may be nil (slog.Default()).
@@ -187,29 +197,52 @@ func New(cfg Config, prov Provenance, dep Deployments, clock func() time.Time, l
 		log = slog.Default()
 	}
 	return &App{cfg: cfg, prov: prov, dep: dep, gh: newClient(cfg.API, cfg.Timeout), clock: clock, log: log,
-		queue: make(chan item, QueueSize)}, nil
+		queue: make(chan item, QueueSize), bodies: newBodyMemory(smallMemory, largeMemory)}, nil
 }
 
+// secret is the webhook secret. A file without one is an error, like a file that cannot be read.
 func (a *App) secret() ([]byte, error) {
 	b, err := os.ReadFile(a.cfg.WebhookSecretFile)
 	if err != nil {
 		return nil, err
 	}
-	return []byte(strings.TrimSpace(string(b))), nil
+	s := strings.TrimSpace(string(b))
+	if s == "" {
+		return nil, errors.New("the file is empty")
+	}
+	return []byte(s), nil
+}
+
+// CheckSecret logs an error when there is no webhook secret to read: until there is, each delivery is answered 500. The core calls it once
+// at its start. The file is read again for each delivery, so a corrected one needs no restart.
+func (a *App) CheckSecret() {
+	if _, err := a.secret(); err != nil {
+		a.noSecret(err)
+	}
+}
+
+func (a *App) noSecret(err error) {
+	a.log.Error("github app: no webhook secret, so no delivery is accepted: put the App's webhook secret in the file of this setting",
+		"setting", "CLEARANCE_GITHUB_APP_WEBHOOK_SECRET_FILE", "err", err)
 }
 
 // Accept is the webhook's answer: 401 on a bad signature, 202 queued, 200 ignored, 503 when the queue is full.
 // It never does the work inline.
 func (a *App) Accept(event string, body []byte, signature string) (int, string) {
+	return a.accept(event, [][]byte{body}, signature)
+}
+
+// accept is Accept for a body in parts.
+func (a *App) accept(event string, parts [][]byte, signature string) (int, string) {
 	secret, err := a.secret()
 	if err != nil {
-		a.log.Error("github app: webhook secret unreadable")
+		a.noSecret(err)
 		return 500, "unavailable"
 	}
-	if !VerifySignature(secret, body, signature) {
+	if !signed(secret, parts, signature) {
 		return 401, "bad signature"
 	}
-	payload, err := decodeObject(body)
+	payload, err := decodeObject(bytes.Join(parts, nil)) // signed: from here on it is GitHub's
 	if err != nil {
 		return 400, "not JSON"
 	}
