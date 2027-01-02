@@ -84,7 +84,7 @@ DEPTHS = ("1", "2", "3")
 COMPONENTS_FILE = Path("visuals") / "components.yaml"  # under the docs directory
 REPO_COMPONENTS = Path(__file__).resolve().parents[2] / "docs" / COMPONENTS_FILE
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
-KNOWN = REQUIRED + ("ids",)
+KNOWN = REQUIRED + ("ids", "map")  # map: the page is an interactive map (tools/docs/maps.py)
 # Depth-2 pages that predate the leading-diagram rule (DOC-2). Empty since DOC-5 gave each its diagram; do not add to it.
 LEADING_DIAGRAM_PENDING = {}
 FIGURE = re.compile(r"<figure\b[^>]*\bclass=\"[^\"]*\bclr-diagram\b[^\"]*\"[^>]*>(.*?)</figure>", re.S)

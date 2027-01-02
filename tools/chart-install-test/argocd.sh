@@ -29,6 +29,8 @@
 #      host name for the test's Git server. The identity provider and the witness in the answers do not exist: this part
 #      shows that the folder installs and that its CI job's change is held, not that a person can sign in, that the author of
 #      a change is refused, or that a witness confirms the log.
+#   5. The operator's map (DOC-23; docs/run-clearance.md): stage 2, with the commands and the first values file that the map
+#      shows (tools/docs/maps.py), on a cluster that has Argo CD and a database and nothing of Clearance. Stage 3 is NOT run.
 # NOT covered: secrets/clearance-db.yaml (it needs the operator and a store), a rollback, and the other charts.
 set -euo pipefail
 
@@ -438,5 +440,40 @@ kill "$forward"
 cat "$work/held"
 if [ "$held" = 3 ] && grep -q ' holding tier 2' "$work/held"; then note "PASS its CI job registers a change, and it is held for people"
 else note "FAIL its CI job's change was not held (exit status $held)"; fail=1; fi
+
+# ---- 5. stage 2 of the operator's map --------------------------------------------------------------------------------
+step "The operator's map: stage 2, as the page shows it, at $PREV_VERSION"
+kubectl -n argocd delete application clearance-apps --wait --timeout=60s
+kubectl -n argocd delete application clearance --wait --timeout=60s
+kubectl delete namespace "$ns" --wait --timeout=180s
+# The reader's own database: in another namespace, because the map's first command makes Clearance's.
+kubectl create namespace database
+map_pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+printf %s "$map_pw" | kubectl -n database create secret generic clearance-db-password --from-file=password=/dev/stdin > /dev/null
+node_manifest "$here/postgres.yaml" | kubectl -n database apply -f -
+# That file's network policy lets in the release's pods of its own namespace. Here they are in another one.
+kubectl -n database patch networkpolicy postgres --type json \
+  -p "[{\"op\":\"add\",\"path\":\"/spec/ingress/0/from/0/namespaceSelector\",\"value\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"$ns\"}}}]"
+kubectl -n database rollout status deploy/postgres --timeout=180s
+# The step "Commit the folder": the example folder, the two lines it names, and the map's own first file.
+map_url="http://$(address clearance-git):8080/git/map.git"
+git init -q --bare -b main "$work/repos/map.git"
+git init -q -b main "$work/map"
+cp -R "$root/docs/examples/argocd" "$work/map/clearance"
+rm "$work/map/clearance/values/"*.yaml
+python3 "$root/tools/docs/maps.py" files operate --answer "cidr=$pod_cidr" --out "$work/map-files"
+cp "$work/map-files/clearance-values.yaml" "$work/map/clearance/values/"
+sed -i "s|https://git.example.com/platform/gitops.git|$map_url|; s|CLEARANCE_VERSION\$|$PREV_VERSION|" \
+  "$work/map/clearance/bootstrap.yaml" "$work/map/clearance/apps/clearance-app.yaml"
+git -C "$work/map" add -A
+git -C "$work/map" -c user.name=ci -c user.email=ci@example.test -c commit.gpgsign=false commit -q -m "Clearance $PREV_VERSION"
+git -C "$work/map" push -q "$work/repos/map.git" main
+python3 "$root/tools/docs/maps.py" script operate install-it > "$work/map.sh"
+cat "$work/map.sh"
+# Its second command waits for the connection string.
+if (cd "$work/map" && bash "$work/map.sh" <<< "postgres://clearance:${map_pw}@postgres.database.svc:5432/clearance?sslmode=disable") | tee "$work/map.out" &&
+  tail -n 1 "$work/map.out" | grep -Eq '^ok [0-9]+ head [0-9a-f]{64}$'; then
+  note "PASS the operator's map: stage 2 ends with $(tail -n 1 "$work/map.out" | cut -c1-24)"
+else note "FAIL the operator's map: stage 2 did not end with ok <count> head <hash>"; fail=1; fi
 
 exit "$fail"

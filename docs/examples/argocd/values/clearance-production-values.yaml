@@ -66,10 +66,24 @@ core:
   alerts:
     enabled: true
 
+# Argo CD's plugin and the applications it holds. A list here replaces the same list in clearance-values.yaml, so the CI job stays in
+# both lists. The plugin registers changes as Argo CD's repo-server. The job that waits for a held change runs in the application's
+# namespace: it reads the change, and it may write nothing. The agent needs lines of its own:
+# docs/examples/follow-along/values/clearance-values.yaml has them.
+verifiers: ["ci/deploy-gate", "argocd/argocd-repo-server"]
+providers:
+  - {name: argocd-wait, version: "1.0.0", principals: ["web-prod/default"]}   # <the application's namespace>/default
+
 networkPolicy:
   # kubeAPIServer:
   #   cidrs: [192.0.2.30/32]   # your API server. The default is every address; docs/install/settings.md shows how to find it.
   core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ci}}
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {app.kubernetes.io/managed-by: clearance-cmp}}   # the job that waits, in every application
     metricsFrom:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
   extraEgress:

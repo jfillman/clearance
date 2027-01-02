@@ -25,7 +25,8 @@ Clearance decides whether a change may proceed and records its decisions (one ex
 </details>
 </figure>
 
-[Follow along: ten steps on a practice cluster](start/follow-along.md){ .md-button .md-button--primary }
+[Run Clearance: from an empty cluster to a finished install](run-clearance.md){ .md-button .md-button--primary }
+[Follow along on a practice cluster](start/follow-along.md){ .md-button }
 [Let an AI assistant install it](ai/index.md){ .md-button }
 [Ten minutes on kind](quickstart-kind.md){ .md-button }
 

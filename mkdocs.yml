@@ -5,6 +5,7 @@ site_description: >-
   deployment decided and recorded
 nav:
   - Home: index.md
+  - Run Clearance, from an empty cluster to a finished install: run-clearance.md
   - Follow along, ten steps on a practice cluster: start/follow-along.md
   - Using Clearance with AI:
       - What an assistant can use: ai/index.md
@@ -179,6 +180,7 @@ hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py
   - tools/docs/hooks_map.py
+  - tools/docs/hooks_maps.py
   - tools/docs/hooks_looks.py
 extra_css:
   - stylesheets/clearance.css
@@ -186,3 +188,4 @@ extra_javascript:
   - javascripts/reference-anchors.js
   - javascripts/life-of-a-change.js
   - javascripts/clr-map.js
+  - javascripts/maps.js
