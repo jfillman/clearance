@@ -55,7 +55,10 @@ write permission on contents is what makes "Clearance confirmed this" mean somet
    against the App's webhook secret before it uses anything in the message, and answers within GitHub's 10-second limit by
    queueing the work. A request without a well-formed signature header is a `401`, and its body is not read. The bodies being read at
    once have a limit, and over it the answer is `503` at once. GitHub does not send a failed delivery again by itself: use **Redeliver**
-   in the App's settings. An empty secret file is an error like an unreadable one: each delivery is a `500`, and the core logs
+   in the App's settings. The limit is on memory and not on the number of open requests: a request that sends its body slowly can stay open
+   for 30 seconds, and while very many are open, GitHub's messages can get the `503` too. Limit the connections and the rate for this path
+   at the ingress or gateway in front of the core, and let only [GitHub's addresses](https://api.github.com/meta) (`hooks`) reach it where
+   you can. An empty secret file is an error like an unreadable one: each delivery is a `500`, and the core logs
    `no webhook secret` at its start.
 2. A worker mints an **installation token scoped to that one repository**, read-only on contents and pull requests,
    write on checks. It reads the head commit, the changed paths including each rename's previous name (the files

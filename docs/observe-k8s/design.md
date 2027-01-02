@@ -214,7 +214,10 @@ does not name one event: two requests can share it, each stage of a request is a
 reports the request it was passed under the same id. The hash covers the audit id,
 the stage, both timestamps, the user and the one impersonated, the verb, the URI, the response code and the object reference. It
 leaves the bodies out and reads values, not bytes, so every delivery of one event gives the same id, also when a relay
-writes the JSON anew. An audit id over 200 characters is cut, and a character that is not printable ASCII becomes `_`.
+writes the JSON anew. Two writes that agree in all of this, the audit id and both timestamps to the microsecond included, have one id,
+and only the first is recorded. The API server gives each request an audit id of its own, so this needs a client that sends one id twice.
+The API server's own audit log has both: keep it, and compare with it where you have to account for every write. An audit id over 200
+characters is cut, and a character that is not printable ASCII becomes `_`.
 To find the record of an audit event, search `source.event_id` by its beginning: the audit id, or what this rule makes of it.
 
 ### Upgrading to 0.82.0 {#event-id-upgrade}
