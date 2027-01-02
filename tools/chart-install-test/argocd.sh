@@ -451,6 +451,9 @@ kubectl create namespace database
 map_pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 printf %s "$map_pw" | kubectl -n database create secret generic clearance-db-password --from-file=password=/dev/stdin > /dev/null
 node_manifest "$here/postgres.yaml" | kubectl -n database apply -f -
+# That file's network policy lets in the release's pods of its own namespace. Here they are in another one.
+kubectl -n database patch networkpolicy postgres --type json \
+  -p "[{\"op\":\"add\",\"path\":\"/spec/ingress/0/from/0/namespaceSelector\",\"value\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"$ns\"}}}]"
 kubectl -n database rollout status deploy/postgres --timeout=180s
 # The step "Commit the folder": the example folder, the two lines it names, and the map's own first file.
 map_url="http://$(address clearance-git):8080/git/map.git"
