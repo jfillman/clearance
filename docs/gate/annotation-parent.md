@@ -262,7 +262,7 @@ so the later change to `true` reaches the child. It does not when:
 
 These steps are from the documentation of Argo CD and the agent's code; no run on a cluster is recorded for them.
 
-## A switched Application follows its parent: the parent-source annotation (CF-19)
+## A switched Application follows its parent: the parent-source annotation {#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19}
 
 The agent cannot work out what a parent would render (an ApplicationSet template holds generator placeholders only Argo CD
 fills in), so the parent says it. It sets one more annotation on each child, **`clearance.hangar.io/parent-source`**, whose value
@@ -435,7 +435,7 @@ unless the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webho
 - **Per-change grants.** A namespace with a switched Application and a merged grant has the merged grant and no per-change
   grant. A namespace with no merged grant to write or hold keeps what it had, so a namespace an operator already labelled is not left
   without a grant while the first clearance is awaited.
-- **After an opt-out the namespace gets its per-change grant back (I-46).** When the last Application that asked for protection in a
+- **After an opt-out the namespace gets its per-change grant back.** When the last Application that asked for protection in a
   namespace opts out, the label comes off, the merged grant is removed, and in the same pass the namespace's per-change grant (the
   one the feed names for its live clearance, `ch-<id>`) is written and activated, because per-change grants are written for every
   namespace the feed names, labelled or not (the grant-before-label rule above). This is intended and harmless: the admission policy's

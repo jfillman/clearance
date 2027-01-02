@@ -13,10 +13,10 @@ component: gate
 
 # The Argo CD plugin and the PreSync wait
 
-## The Argo CD plugin and the PreSync wait (G-ARGO-4 and G-ARGO-5, Built)
+## The Argo CD plugin and the PreSync wait (Built) {#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built}
 
 Status: **Built** in `providers/argocd/cmp` and `providers/argocd/wait`, with unit tests, a parity test against a
-recorded gate-api render, and the provider conformance suite (G-ARGO-9: the plugin's `Generate` with the agent behind a
+recorded gate-api render, and the provider conformance suite (the plugin's `Generate` with the agent behind a
 fake Argo CD, `TestArgoConformance`: it holds a tree nobody cleared with the PreSync wait Job and applies nothing, stamps
 and syncs once a person clears it, finds a tree a pull request's check cleared by policy, and refuses a denied or an
 expired one); the lookup it needs is in the core (`gate.Service.clearedByTree`). The conformance run does not start the
@@ -24,7 +24,7 @@ Job's container (`clearance-wait` has its own tests). The live check of the gate
 change and stays **Unverified** here. The plugin writes no evidence record of its own: it registers changes as a verifier
 (`proposer: system:argocd-cmp`), so the records that name the gate are the agent's.
 The platform's half (the sidecar and the ApplicationSet's plugin source, off by default) is installed as in
-[install-argocd-plugin.md](../install-argocd-plugin.md). The shape is the Phase 2 design pass's (D26, (a) above): the
+[install-argocd-plugin.md](../install-argocd-plugin.md). The shape is the Phase 2 design pass's ((a) above): the
 plugin replaces the Helm source.
 
 ### What `generate` does
@@ -95,9 +95,9 @@ says how long it may be, so such an application is held soon after an outage beg
 keeps no outbox).
 
 The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches it against the namespace's
-`ClearanceGrant`. The plugin never trusts a `grant` annotation a tenant's chart wrote: it is replaced or removed. The three gate annotations a chart wrote are also removed before hashing (and an annotations map left empty), exactly as the agent (G-ARGO-3) strips them from a last-applied configuration, so `rendered` is `render.ObjectDigest` of what the agent recomputes (`TestTheStampIsWhatTheAgentRecomputesFromLastApplied`).
+`ClearanceGrant`. The plugin never trusts a `grant` annotation a tenant's chart wrote: it is replaced or removed. The three gate annotations a chart wrote are also removed before hashing (and an annotations map left empty), exactly as the agent strips them from a last-applied configuration, so `rendered` is `render.ObjectDigest` of what the agent recomputes (`TestTheStampIsWhatTheAgentRecomputesFromLastApplied`).
 
-### Record-only mode (OS-3, Built; live check pending)
+### Record-only mode (Built; live check pending) {#record-only-mode-os-3-built-live-check-pending}
 
 Seen on OpenShift Local on 2026-12-23: two changes were recorded and not held. The checks that this package still owes are not all done.
 
@@ -117,8 +117,8 @@ of the same commit is a new change that is held or cleared on its merits. The re
 | --- | --- |
 | `coverage` | `recorded-not-gated` (schema `clearance.evidence/v1.1`) |
 | `enforcement` | `record-only` (verified: the core's) |
-| `would_have` | `{decision, tier, rule, text, reasons}` (verified), for example `"record-only: would hold at tier 2 by rule kind:InferenceService"`; `reasons` (CF-43) are the classification's reason texts at the change's tier, so the record says which model it would hold (`InferenceService ns/name: model changed from "…/v1" to "…/v2" (…)`) |
-| `serving_models` | per `InferenceService` of the change, its key and each model field's new value, redacted (CF-43, evidence revision 14, [subjects.md](subjects.md)); the next plugin registration of the same target reads it to name the model it replaces |
+| `would_have` | `{decision, tier, rule, text, reasons}` (verified), for example `"record-only: would hold at tier 2 by rule kind:InferenceService"`; `reasons` are the classification's reason texts at the change's tier, so the record says which model it would hold (`InferenceService ns/name: model changed from "…/v1" to "…/v2" (…)`) |
+| `serving_models` | per `InferenceService` of the change, its key and each model field's new value, redacted (evidence revision 14, [subjects.md](subjects.md)); the next plugin registration of the same target reads it to name the model it replaces |
 | `change.state` | `record-only`: the change was never opened |
 
 **Honesty.** A change synced in record-only mode is **never counted as cleared**. The packet's coverage statement lists
@@ -160,7 +160,7 @@ Postgres stores gain `ChangesCleared(app, env)`.
 
 `providers/argocd/wait` is `clearance-wait`, the injected Job's container (distroless, nonroot, no shell). It reads
 the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (`GET /v1/clearances/{id}/wait?state=holding`,
-30 s at a time, C-10) until the state moves:
+30 s at a time) until the state moves:
 
 | Exit | When |
 | --- | --- |
@@ -169,7 +169,7 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 | 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait can read its `/readyz` (through `--status-url`, or directly), in which case it stops at once (below); with neither, a chain-suspect core is out of the core Service's endpoints and the wait times out without that reason |
 | 3 | a usage error |
 
-**Cleared is not yet granted (CF-38).** The admission policy refuses a write the active grant does not list, and the agent writes the
+**Cleared is not yet granted.** The admission policy refuses a write the active grant does not list, and the agent writes the
 grant on its grant pass, so a sync that starts the moment the change clears can arrive first and fail. The agent therefore reports,
 after each grant pass, the changes an active grant lists (`PUT /v1/grant-reports/{cluster}`, which the provider's `protection` entry
 for the cluster allows), and the core answers `granted: true` for them on `GET /v1/clearances/{id}` and its wait route. On `cleared`
@@ -284,7 +284,7 @@ one app while the default moves ahead.
 ### The smoke test of the built image
 
 The unit tests fake git and helm and pass the plugin an absolute directory, so they cannot see how the plugin behaves
-as Argo CD runs it: 0.52.0 passed all of them and refused every value file on its first real run (I-38), because Argo CD
+as Argo CD runs it: 0.52.0 passed all of them and refused every value file on its first real run, because Argo CD
 runs `clearance-cmp` with the source directory `.`. CI therefore builds the image from `providers/argocd/cmp/Dockerfile`
 once per published architecture, each natively on a runner of that architecture (linux/amd64 on `ubuntu-latest`,
 linux/arm64 on GitHub's hosted `ubuntu-24.04-arm` runner; never pushed), and runs `tools/cmp-smoke.sh IMAGE` (the
@@ -308,7 +308,7 @@ It also runs `clearance-cmp doctor` in the built image with the sidecar's enviro
 The other CI jobs install the same pinned helm and kustomize (`tools/install-cmp-tools.sh`, which reads the versions and
 checksums from the Dockerfile), so the tests that run the real binaries run, and a step fails the job if they skip.
 
-### The plugin's release gates (W-34 F7)
+### The plugin's release gates {#the-plugins-release-gates-w-34-f7}
 
 Every pull request, every push to `main` and every release runs the plugin's own CI jobs, and a tag that fails one publishes
 nothing. What each job runs and when it fails is on [the plugin's release gates](plugin-release-gates.md).

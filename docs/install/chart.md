@@ -189,7 +189,7 @@ the one step is to list the repo-server's service account (`<namespace>/<service
 
 ## The clearance token signing key
 
-The core signs a clearance token for every cleared change (C-1, [core.md](../core/tokens.md#the-clearance-token)) with an
+The core signs a clearance token for every cleared change ([core.md](../core/tokens.md#the-clearance-token)) with an
 ECDSA P-256 key you hold. The chart never creates the Secret and never renders a key; you make the key and the
 Secret yourself, outside the chart:
 

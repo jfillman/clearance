@@ -14,13 +14,13 @@ component: api-cli-web
 # clearance-api: routes, roles and environment
 
 
-Status: **Built and deployed** in Go (R-2b, `clearance api`, `internal/api`): the `clearance-api` Deployment runs it
+Status: **Built and deployed** in Go (`clearance api`, `internal/api`): the `clearance-api` Deployment runs it
 (cutover 2026-11-03). The Python `api.py` it replaced left the repository in v0.30.0
 (the runtime's reads moved to Autopilot's gateway API). This page and [observations and coverage](observations-and-coverage.md) are the Go API; [the design page](design.md)
 is the design as built in Python (v0.13.0 to v0.25.0), kept for the record and because every route the Go API kept
 has the same path, parameters, answer and status codes.
 
-## The Go clearance-api (R-2b)
+## The Go clearance-api {#the-go-clearance-api-r-2b}
 
 `clearance api` is a subcommand of the one `clearance` binary and the chart's `api` Deployment (two replicas). It
 reads what the core committed through `pg.OpenReader`: its own read-only DSN, no writer lock, no migration, every
@@ -34,7 +34,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
   Every record goes through `evidence.Project` (v0-draft rows gain `provider` and `subject`, named in `projected`)
   with `assurance` beside it ([evidence.md](../evidence.md)).
 - PR receipts and the agent-gate verdicts (`provenance.verify` records) for a repo or a PR.
-- The deployment gate: changes, counts, one change (with its live clearance token, C-1), the grant feed (a
+- The deployment gate: changes, counts, one change (with its live clearance token), the grant feed (a
   cluster's cleared changes with their tokens), and the gate's baseline policy.
 - The clearance token verification keys (`GET /v1/keys`, public): what a verifier checks tokens with offline.
 - The decision policy as data (rules in evaluation order with the bundle each came from as `pack`, the tool registry, and `core` plus the loaded bundles as `packs`) and the
@@ -59,47 +59,47 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 
 | api.py operation | Path | Go `clearance api` |
 |---|---|---|
-| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` (OC-1) and `business` (a raw business value, matched by its keyed hash: [evidence.md](../evidence/fields-by-revision.md#trace-and-business-correlation-oc-1)) |
+| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` and `business` (a raw business value, matched by its keyed hash: [evidence.md](../evidence/fields-by-revision.md#trace-and-business-correlation-oc-1)) |
 | getEvidence | `GET /v1/evidence/{seq}` | **ported** |
 | verifyEvidence | `GET /v1/evidence/verify` | **ported** (auditors) |
-| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter but `business` (a 400), adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
+| countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter but `business` (a 400), adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (below) |
 | getPolicy | `GET /v1/policy` | **ported** |
 | explainPolicy | `GET /v1/policy/explain` | **ported** (`decide.(*Engine).Trace`) |
-| listReceipts | `GET /v1/receipts` | **ported**; adds `installation` (C-10) |
-| listProvenance | `GET /v1/provenance` | **ported**; adds `installation` (C-10) |
-| listClearances | `GET /v1/clearances` | **ported**; adds `cluster`, and `cluster=<c>&state=cleared` is the grant feed (C-1, below); adds `awaiting=me` ([below](#reads-for-the-person-cli)) |
+| listReceipts | `GET /v1/receipts` | **ported**; adds `installation` |
+| listProvenance | `GET /v1/provenance` | **ported**; adds `installation` |
+| listClearances | `GET /v1/clearances` | **ported**; adds `cluster`, and `cluster=<c>&state=cleared` is the grant feed (below); adds `awaiting=me` ([below](#reads-for-the-person-cli)) |
 | countClearances | `GET /v1/clearances/counts` | **ported** |
-| getClearance | `GET /v1/clearances/{id}` | **ported**; adds `token` (C-1) and `attestation` (C-2: the digest, backend and Rekor index of the signed change attestation, or `null`) |
-| (new) getClearanceAttestation | `GET /v1/clearances/{id}/attestation` | **new** (C-2): the change's attestation as a Sigstore bundle, for `clearance attest verify`; 404 until a deploy reports an applied outcome ([core.md](../core/tokens.md#change-attestations)) |
+| getClearance | `GET /v1/clearances/{id}` | **ported**; adds `token` and `attestation` (the digest, backend and Rekor index of the signed change attestation, or `null`) |
+| (new) getClearanceAttestation | `GET /v1/clearances/{id}/attestation` | **new**: the change's attestation as a Sigstore bundle, for `clearance attest verify`; 404 until a deploy reports an applied outcome ([core.md](../core/tokens.md#change-attestations)) |
 | (new) whoami | `GET /v1/whoami` | **new**: who the token is and what the api resolves it to ([below](#reads-for-the-person-cli)) |
 | (new) verifyClearanceAttestation | `GET /v1/clearances/{id}/attestation/verify` | **new**: the stored bundle verified server-side ([below](#change-history-and-attestations)) |
 | (new) listChangeRecords | `GET /v1/clearances/{id}/records` | **new**: one change's `deploy.*` records in chain order ([below](#change-history-and-attestations)) |
 | (new) listAttestations | `GET /v1/attestations` | **new**: the signed attestations, newest first ([below](#change-history-and-attestations)) |
 | (new) getAttestationConfig | `GET /v1/attestation-config` | **new**: Rekor's public URL, the keyless identity and issuer, the static key ids, the offline verify command |
 | getClearancePolicy | `GET /v1/clearance-policy` | **ported** |
-| (new) explainClearancePolicy | `POST /v1/clearance-policy/explain` | **new** (SDK-9, beta), served by the **core** beside the other gate writes (the api's reads take no body): a change description (a built-in kind or one loaded from a signed pack, SDK-2) in, the baseline tier and every rule that set a tier out; stateless, registers nothing, and a hosted recorder answers 501; it explains a change's tier, where `GET /v1/policy/explain` dry-runs an agent's tool call; a person or a delegate naming one ([change-description.md](../change-description.md#explain-lint-and-test-beta)) |
+| (new) explainClearancePolicy | `POST /v1/clearance-policy/explain` | **new** (beta), served by the **core** beside the other gate writes (the api's reads take no body): a change description (a built-in kind or one loaded from a signed pack) in, the baseline tier and every rule that set a tier out; stateless, registers nothing, and a hosted recorder answers 501; it explains a change's tier, where `GET /v1/policy/explain` dry-runs an agent's tool call; a person or a delegate naming one ([change-description.md](../change-description.md#explain-lint-and-test-beta)) |
 | getContract | `GET /v1/contract` | **ported**; an OpenAPI 3.1 document since C-10, naming `x-clearance-core` (`CLEARANCE_CORE_URL`) and `x-clearance-gateway` |
 | (healthz, readyz) | `GET /healthz`, `/readyz` | **ported**; readyz checks the database |
 | (new) listDefinitions | `GET /v1/definitions` | **new**: the definitions Clearance holds, api.py's agent view without the gateway's `hold` |
-| (new) listExceptions | `GET /v1/exceptions` | **new** (C-6): the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception, O-5; redacted for all but an auditor, see "What a person reads" in [Observations and the coverage statement](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) ([gate.md](../gate/exceptions.md#the-packets-exceptions)) |
-| (new) listObservations | `GET /v1/observations` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): a scope's `observation` records (`kind=assessment`, `resolution` (every edit of one is a record of its own: the history) or `observation.verification` for those); `scope` required, `source`, `since`, `until`, `limit`, `after`; newest first, cursor `seq` |
-| (new) listObservationHealth | `GET /v1/observations/health` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): a scope's `observation.health` and `observation.audit-gap` records, same parameters |
-| (new) getCoverage | `GET /v1/coverage` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): the three-part coverage statement of a scope and window ([below](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) |
+| (new) listExceptions | `GET /v1/exceptions` | **new**: the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception, O-5; redacted for all but an auditor, see "What a person reads" in [Observations and the coverage statement](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) ([gate.md](../gate/exceptions.md#the-packets-exceptions)) |
+| (new) listObservations | `GET /v1/observations` | **new**, any signed-in person, a delegate for one, or an auditor: a scope's `observation` records (`kind=assessment`, `resolution` (every edit of one is a record of its own: the history) or `observation.verification` for those); `scope` required, `source`, `since`, `until`, `limit`, `after`; newest first, cursor `seq` |
+| (new) listObservationHealth | `GET /v1/observations/health` | **new**, any signed-in person, a delegate for one, or an auditor: a scope's `observation.health` and `observation.audit-gap` records, same parameters |
+| (new) getCoverage | `GET /v1/coverage` | **new**, any signed-in person, a delegate for one, or an auditor: the three-part coverage statement of a scope and window ([below](observations-and-coverage.md#observations-and-the-coverage-statement-o-1)) |
 | (new) listTargets | `GET /v1/targets` | **new** (the Map), any signed-in person, a delegate for one, or an auditor: the declared target registry, the union of every source's published set ([below](observations-and-coverage.md#the-coverage-map-and-the-target-registry)) |
 | (new) getMap | `GET /v1/map` | **new** (the Map), same readers: the coverage map in one read, the registry joined with the records ([below](observations-and-coverage.md#the-coverage-map-and-the-target-registry)) |
-| (new) getLedgerKeys, getLedgerVKeys | `GET /v1/ledger/keys`, `GET /v1/ledger/vkeys` | **new** (C-19): the evidence ledger's log public keys, from `clearance_ledger_keys` (the core mints the key; [core.md](../core/ledger.md#keys)); public; `503 {"error":"ledger key not minted"}` until there is one |
-| (new) getKeys | `GET /v1/keys` | **new** (C-1): the clearance token verification keys, a JWKS, from `clearance_signing_keys`; public |
-| (new) getGrantFeed | `GET /v1/grant-feeds/{cluster}` | **new** (C-10): the cluster's **signed** grant feed, for grant-sync (below) |
-| (new) listInstallations | `GET /v1/github/installations` | **new** (C-10): the GitHub App's installations as the records name them |
+| (new) getLedgerKeys, getLedgerVKeys | `GET /v1/ledger/keys`, `GET /v1/ledger/vkeys` | **new**: the evidence ledger's log public keys, from `clearance_ledger_keys` (the core mints the key; [core.md](../core/ledger.md#keys)); public; `503 {"error":"ledger key not minted"}` until there is one |
+| (new) getKeys | `GET /v1/keys` | **new**: the clearance token verification keys, a JWKS, from `clearance_signing_keys`; public |
+| (new) getGrantFeed | `GET /v1/grant-feeds/{cluster}` | **new**: the cluster's **signed** grant feed, for grant-sync (below) |
+| (new) listInstallations | `GET /v1/github/installations` | **new**: the GitHub App's installations as the records name them |
 | (new) getBehaviour | `GET /v1/behaviour` | **new**, beta, auditor only: the [behaviour report](../behaviour.md), per agent over a period, from the verified chain |
-| (new) streamEvents | `GET /v1/stream` | **new** (C-10): server-sent events of new records and gate state changes |
+| (new) streamEvents | `GET /v1/stream` | **new**: server-sent events of new records and gate state changes |
 
-### The grant feed and the token (C-1)
+### The grant feed and the token {#the-grant-feed-and-the-token-c-1}
 
 - `GET /v1/clearances/{id}` adds `token` beside the change: the live clearance token (`{nonce, key_id, issued_at,
   expires_at, dsse, jwt}`), or `null` when the change has none (not cleared, revoked by a new head, lapsed, or a
   core without a signing key). Anyone who may read the change gets it.
-- `GET /v1/clearances?cluster=<c>&state=cleared` is the **grant feed** the grant-sync agent (G-ARGO-3) reads: the
+- `GET /v1/clearances?cluster=<c>&state=cleared` is the **grant feed** the grant-sync agent reads: the
   cluster's cleared changes whose token is live now, each with `token`, newest first, paged by `updated_at` like
   the list. Any other list carries no tokens. `cluster` alone filters the list.
 - **Feed readers** (`CLEARANCE_API_FEED_READERS`, `<principal glob>=<cluster>` pairs; chart `api.feedReaders`) are a
@@ -109,13 +109,13 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 - clearance-api never holds the signing key: tokens are signed and refreshed by the core and read here from
   `clearance_tokens`; the keys from `clearance_signing_keys`. The feed is indexed by
   `clearance_tokens_feed (cluster, expires_at) WHERE revoked_at IS NULL` and the token's primary key.
-| listAgents, getAgent | `GET /v1/agents`, `/v1/agents/{name}` | **left for the gateway (R-3)**: they carry the trigger hold (control.py) and are the runtime's view; `/v1/definitions` is Clearance's part of them |
-| listSessions, getSession | `GET /v1/sessions`, `/v1/sessions/{id}` | **left for the gateway (R-3)**: sessions are runtime state |
-| getSessionResult | `GET /v1/sessions/{id}/result` | **left for the gateway (R-3)**: run results |
-| getTask | `GET /v1/tasks/{task_id}` | **left for the gateway (R-3)**: the run tree |
-| listHumanRequests | `GET /v1/human/requests` | **left for the gateway (R-3)**: the human inbox and its notifier feed |
-| listEvents | `GET /v1/events` | **left for the gateway (R-3)**: trigger history |
-| listRuntimes | `GET /v1/runtimes` | **left for the gateway (R-3)**: the runtime catalog is Autopilot's |
+| listAgents, getAgent | `GET /v1/agents`, `/v1/agents/{name}` | **left for the gateway**: they carry the trigger hold (control.py) and are the runtime's view; `/v1/definitions` is Clearance's part of them |
+| listSessions, getSession | `GET /v1/sessions`, `/v1/sessions/{id}` | **left for the gateway**: sessions are runtime state |
+| getSessionResult | `GET /v1/sessions/{id}/result` | **left for the gateway**: run results |
+| getTask | `GET /v1/tasks/{task_id}` | **left for the gateway**: the run tree |
+| listHumanRequests | `GET /v1/human/requests` | **left for the gateway**: the human inbox and its notifier feed |
+| listEvents | `GET /v1/events` | **left for the gateway**: trigger history |
+| listRuntimes | `GET /v1/runtimes` | **left for the gateway**: the runtime catalog is Autopilot's |
 
 Nothing was dropped. Of the reads a Backstage portal's Clearance and Autopilot plugins make, the Go API serves `/v1/evidence`, `/v1/evidence/counts`, `/v1/evidence/verify`,
 `/v1/policy`, `/v1/policy/explain`, `/v1/receipts`, `/v1/clearances`, `/v1/clearances/{id}`, `/v1/clearances/counts`;
@@ -125,7 +125,7 @@ only the operations in its vendored contract, so its copy is refreshed with R-3/
 
 ### Cost counts (`by=cost`)
 
-Built (A-4, AP-C2). `GET /v1/evidence/counts?by=cost[&per=task|session|agent|principal]` with any of the list's
+Built. `GET /v1/evidence/counts?by=cost[&per=task|session|agent|principal]` with any of the list's
 filters (`task`, `session`, `agent`, `tool`, `principal`, `decision`, `rule`, `app`, `since`, `until`), scoped like
 every read. It sums the `model.call` outcome records that carry `usage` and the `run.finish` records that carry
 `cost` ([evidence.md](../evidence/fields-by-revision.md#the-flight-recorder-fields-revision-3-ap-c1-ap-c2)); `outcomes` does not apply and
@@ -144,7 +144,7 @@ what its run tree spent of its budget; a run that overran its budget (its breake
 more than the budget let it count. Items are ordered by `charged_tokens`, largest first, at most
 200 (`MaxLimit`). `tool=model.call` leaves the runs out; `per=session&task=<id>` is one task tree's runs.
 
-### The gates' reads (C-10, Built)
+### The gates' reads (Built) {#the-gates-reads-c-10-built}
 
 **The signed grant feed**, `GET /v1/grant-feeds/{cluster}` (roles `feed`, for its own clusters, and `auditor`). The C-1
 feed above is a list of tokens, each verifiable on its own; nothing in it lets a reader tell a whole feed from one a
@@ -285,10 +285,10 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `password` | `iam` mints a token per connection instead of reading a password from the DSN, with the pinned CA and the refusals of [core.md](../core/decisions-and-auth.md#database-authentication); the connection stays read-only |
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
-| `CLEARANCE_API_SESSION_READERS` | none | principal globs: the `session-reader` role, a gateway that reads the evidence of the tasks it opened (`GET /v1/evidence`, `/v1/evidence/{seq}`, `/v1/evidence/counts`) and nothing else; `*` or a glob with no literal character is refused at start-up (GW-6) |
+| `CLEARANCE_API_SESSION_READERS` | none | principal globs: the `session-reader` role, a gateway that reads the evidence of the tasks it opened (`GET /v1/evidence`, `/v1/evidence/{seq}`, `/v1/evidence/counts`) and nothing else; `*` or a glob with no literal character is refused at start-up |
 | `CLEARANCE_API_RECORD_READERS` | none | beta. Principal globs: the `record-reader` role, a service account that reads every evidence record by `GET /v1/stream?types=records` and nothing else; `*` or a glob with no literal character is refused at start-up |
-| `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
-| `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers (C-1) |
+| `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else |
+| `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers |
 | `CLEARANCE_ADMINS` | none | principal globs (`user:<login>`), the core's own list: `GET /v1/whoami` reports `admin` from it (the chart sets it for both) |
 | `CLEARANCE_DELEGATES` | none | principal globs that may name a person in the on-behalf-of header (`CLEARANCE_ON_BEHALF_OF_HEADER`; default `X-Clearance-On-Behalf-Of`) |
 | `CLEARANCE_AGENTS_DIR` | none | the bundled definitions; cluster pins come from `clearance_definitions` |
@@ -315,9 +315,9 @@ plus the authenticator's (`authn.EnvVars`: `CLEARANCE_AUDIENCE`, `CLEARANCE_OIDC
 
 ### Indexes
 
-The schema has the primary key on `seq`, `clearance_evidence_receipt`, `clearance_evidence_app` (C-10: the App
+The schema has the primary key on `seq`, `clearance_evidence_receipt`, `clearance_evidence_app` (the App
 installations' records, `((record->>'principal'), seq) WHERE principal LIKE 'app:%'`, behind
-`/v1/github/installations` and the installation filter) and the `clearance_changes` indexes and (C-6)
+`/v1/github/installations` and the installation filter) and the `clearance_changes` indexes and
 `clearance_evidence_exceptions`, a partial index on `seq` whose predicate `GET /v1/exceptions` repeats word for word
 (`TestExceptionsUseTheIndex`), and, for the change history, `clearance_evidence_change`
 (`((record->'change'->>'id'), seq) WHERE record->>'tool' LIKE 'deploy.%'`, behind `GET /v1/clearances/{id}/records` and

@@ -50,7 +50,7 @@ reports the time measured on a one-million-record chain). A rollback keeps the i
 
 Migration 5 (`verified-checkpoints`, release 0.65.0) is an expand migration: one new table, `clearance_verified_checkpoints`, that the
 core writes after it has verified the chain from genesis and reads at the next start, to verify only the records after the newest
-checkpoint it signed (FS-4; [core.md](../core/store.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
+checkpoint it signed ([core.md](../core/store.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
 reads the table), so rolling back works, and `internal/store/pg` tests exactly that. The first start after the upgrade verifies from
 genesis, as every start did, and writes the first checkpoint; a core with no ledger log key and no signing key writes none and always
 verifies from genesis. A rollback keeps the table: the older core appends to the chain without touching it, and the newer core, when it
@@ -58,7 +58,7 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
-The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
+The same release adds the background verification: at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
 (chart `core.verifyInterval`, default 24h) after each pass ends, the core re-verifies the whole chain. If it finds a bad record the core refuses every
 write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`. A restart does not clear it: the
 finding is kept as a marker (migration 6, below) and the restarted core starts in chain-suspect until an operator clears it
@@ -71,7 +71,7 @@ marker. Turn the ledger on where tampering matters ([core.md](../core/store.md#t
 pass to read the whole chain once.
 
 Migration 6 (`chain-suspect`, release 0.65.0) is an expand migration: one new table, `clearance_chain_suspect`, a row per finding of
-the background verification (CF-7). The core writes a row when it enters chain-suspect, reads the uncleared rows at every start, and
+the background verification. The core writes a row when it enters chain-suspect, reads the uncleared rows at every start, and
 records a clear in the chain at the next start after `clearance chain clear-suspect`. A core of the release before runs on the new
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
@@ -85,7 +85,7 @@ registration again after upgrading if a reader was meant to be removed. The migr
 core's start (a migration that takes more than 5 minutes fails the start).
 
 Migration 8 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
-and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
+and a partial index of the rows where it is still unset. The core sets it when a change is cleared and never unsets it, and
 reads it to name only a model that ran in a held model change's reason ([subjects.md](../gate/subjects.md)). The index is built by the
 migration, before the core serves; it holds each existing change once, so plan for a short wait at the first start on a large
 `clearance_changes`. The rows already there are then backfilled in the background, after the core is serving, in batches small
@@ -116,7 +116,7 @@ revokes the tokens that only those rows kept. Read [the note on 0.82.0](notes-by
 
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
-The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that
+The same release moves the chart's platform-specific defaults out of the chart (a breaking change): an install that
 relied on them sets them in its values before it upgrades, or its rule set, noise rules and Crossplane rule change.
 [observe-k8s.md](../observe-k8s/collector.md#defaults-that-left-the-chart-os-10-a-behaviour-change-for-upgraders) lists each one and the
 values that keep the old render byte for byte.

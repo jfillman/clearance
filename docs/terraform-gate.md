@@ -19,7 +19,7 @@ ids: [G-TF-3]
 
 Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.yml`), tested against `clearance core
 --memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (G-TF-7,
-[below](#provider-identity-and-conformance-g-tf-7)). The two-job workflow below (G-TF-4) ran on a real AWS account in November 2026, on 0.33.0 and without the protection rule: `release` stopped plans that were still held, and four cleared plans were applied and matched. Not seen there: a denied change, a changed plan file, a failed apply, a pinned key, or a later version.
+[below](#provider-identity-and-conformance-g-tf-7)). The two-job workflow below ran on a real AWS account in November 2026, on 0.33.0 and without the protection rule: `release` stopped plans that were still held, and four cleared plans were applied and matched. Not seen there: a denied change, a changed plan file, a failed apply, a pinned key, or a later version.
 
 Three subcommands of the `clearance` binary put a saved Terraform plan behind the gate
 ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1), [Hold, release and
@@ -126,7 +126,7 @@ Like `register/action.yml`, it builds the Go binary at its own ref. Outputs: `cl
 A holding exit (3) is not a failure of the `hold` step, and `release` then refuses it. CI lints the action
 (`terraform-action` job: metadata, shellcheck on every embedded script) and runs a `hold --dry-run` of a fixture plan.
 
-## Provider identity and conformance (G-TF-7)
+## Provider identity and conformance {#provider-identity-and-conformance-g-tf-7}
 
 Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). The suite drives the CLI
 against a fake workspace, not a real `terraform`. Apart from the suite, one real plan was cleared, applied and matched in a lab (2026-11-09).
@@ -152,10 +152,10 @@ The same principal must be in `CLEARANCE_VERIFIERS` (it registers the changes). 
 write the kinds it names through `POST /v1/records`; `kinds` narrows it, and the core refuses a record a provider may not
 write. Add the entry to your core's `CLEARANCE_PROVIDERS`: nothing in this package changes a cluster.
 
-**Not in this package.** Packet rendering of a terraform-plan subject (C-5). That a real workflow's records carry
+**Not in this package.** Packet rendering of a terraform-plan subject. That a real workflow's records carry
 `terraform-ci` is **Unverified** until the entry is added and a real workflow applies once more.
 
-## A two-job workflow (G-TF-4, Draft)
+## A two-job workflow (Draft) {#a-two-job-workflow-g-tf-4-draft}
 <a id="the-lab-workflow-g-tf-4-draft"></a>
 
 A repository such as `example-org/infra` runs a `network/staging` root through this gate: a pull request plans and comments; a merge saves the plan
@@ -183,7 +183,7 @@ cloud role, whether or not the change is cleared. Whoever can change the workflo
 changes to the workflow files, and let the [detectors](#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4) look for applies that
 went around the gate.
 
-## Exception detection (G-TF-5, Built; a stage of observe-aws since O-4)
+## Exception detection (Built; a stage of observe-aws since O-4) {#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4}
 
 The two detectors are no longer a command of their own: they are stages of the AWS collector
 ([observe-aws.md](observe-aws.md); `internal/providers/observe-aws/detect`). The untraced-apply stage runs inside the collector
@@ -259,7 +259,7 @@ observe.json`; it is not written yet. Status: **Built**, tested against a fake p
 CloudTrail answers (`go test ./providers/observe-aws/...`, including the SigV4 published test vector);
 **Unverified** against a real bucket and trail.
 
-## The HCP Terraform run task (G-TF-6, Built, not live-verified)
+## The HCP Terraform run task (Built, not live-verified) {#the-hcp-terraform-run-task-g-tf-6-built-not-live-verified}
 
 Status: **Built** (`internal/hcprun`, `POST /v1/terraform/run-task`), tested against HashiCorp's published run task
 payload (a fake HCP Terraform serves the plan JSON and records the callbacks). **Unverified** against a real HCP

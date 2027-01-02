@@ -17,10 +17,10 @@ component: gate
 
 The grant-expiry webhook has its own page: [the grant-expiry webhook](grant-expiry-webhook.md).
 
-## The Argo CD agent (G-ARGO-3, Built)
+## The Argo CD agent (Built) {#the-argo-cd-agent-g-argo-3-built}
 
 Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/agent`, `go test`) and **passing the provider
-conformance suite** as `argocd-agent` (G-ARGO-9, with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
+conformance suite** as `argocd-agent` (with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
 [the provider protocol](../provider-protocol/conformance.md#the-gates-adapters-g-tf-7-g-argo-9)). In **Warn mode** (the
 admission binding's `validationActions`) admission warns about what a grant does not list and refuses nothing; only a
 Deny binding enforces. The binding only warns: the grant-expiry webhook, once `grantExpiry.enforce` is on, can still refuse a write under an expired grant
@@ -67,7 +67,7 @@ the namespace's) is not scanned that pass, never under the agent's `--environmen
 When the Applications cannot be read (or a configured gate rule is not loaded), that pass scans only the labelled namespaces, logs
 it once and forgets nothing. (With `gate.enforce: false` the policy only warns and audits even after the label.)
 
-**Namespace invariants** (G-ARGO-2: with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
+**Namespace invariants** (with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
 protected namespace with no active, valid grant refuses every matched write; a second active grant is refused). The
 agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotationThatFailsKeepsTheActiveGrant`):
 
@@ -286,7 +286,7 @@ agent also keeps what it posted in its state ConfigMap
 (`clearance-argocd-agent-state`: the feed epoch and seq, the last operation posted per Application, the exceptions
 reported), writes it only after the core answered, and a restart does not repost unless `--repost-on-start` is set.
 
-**What the CMP and the CRD must agree with** (G-ARGO-2, G-ARGO-4; the agent holds them to nothing it cannot check):
+**What the CMP and the CRD must agree with** (the agent holds them to nothing it cannot check):
 the CRD G-ARGO-2 defines (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,
 `expiresAt`, `clearance`, `objects` (a map); the active label; the stamps' names above; and that a stamp has the
 value of the token's `objects[].rendered` for the object, which is the object's `render.ObjectDigest` (a `sha256:`

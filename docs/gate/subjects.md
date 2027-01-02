@@ -13,7 +13,7 @@ component: gate
 
 # The deployment gate: platform kinds, the change id and the Terraform plan
 
-## OpenShift and KServe support: platform kinds (OS-4, Built; live check pending)
+## OpenShift and KServe support: platform kinds (Built; live check pending) {#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending}
 
 Kinds are matched on **API group and kind**, so Kyverno's `ClusterPolicy` and the GPU operator's `ClusterPolicy` are told
 apart. A tier-3 or class entry written `group/Kind` matches that kind in that group only; a bare `Kind` entry keeps
@@ -57,14 +57,14 @@ class: a capacity change is `availability` (the class table above) and an exposu
   `objects[].values`, each model field's new value (`from` empty). `clearance register` shows old and new, because it
   diffs the two rendered trees. Every other kind is tiered as before, and the plugin's values are not a new trust source:
   the core classifies the object as it always did.
-- **The model an added `InferenceService` replaces (CF-43).** Every registration record (`deploy.request`, and
+- **The model an added `InferenceService` replaces.** Every registration record (`deploy.request`, and
   `deploy.recorded` in record-only mode) carries `serving_models`: per `InferenceService` of the change, its key and each
   model field's new value, redacted as above
   ([evidence.md](../evidence/fields-by-revision.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
   pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
   object (group, kind, namespace and name, across API versions), the newest registration of a pushed commit of the same
   app, environment and cluster whose `serving_models` names it and whose model ran: a `deploy.request` whose change was
-  ever cleared (cleared and later superseded counts), or a record-only `deploy.recorded` (CF-45). A pull request's check
+  ever cleared (cleared and later superseded counts), or a record-only `deploy.recorded`. A pull request's check
   registration, a registration whose change was never cleared (held and then denied, expired or superseded) and the change's own
   earlier records (a re-registration of the same commit) are not read, and a newer registration that names only other
   objects does not hide it. For each model field that record names, the core fills `from` with the value recorded
@@ -80,7 +80,7 @@ class: a capacity change is `availability` (the class table above) and an exposu
 in `opclass.json`) is tier 2 by default, as before. `CLEARANCE_UNKNOWN_CLUSTER_TIER=3` (chart value
 `gate.unknownClusterScopedTier: 3`) makes it tier 3, rule `cluster-scoped:unknown-kind`, for platforms that are mostly
 cluster-scoped configuration. A `clearance.yaml` cannot lower it. The OpenShift values preset sets 3 (the preset ships with
-the OpenShift chart work, OS-1).
+the OpenShift chart work).
 
 **Raising a kind from a repo.** A repo's `clearance.yaml` raises a kind or a field with the same keys as any other:
 
@@ -93,7 +93,7 @@ tiers:
 
 It can only add; it cannot lower a kind below the baseline.
 
-## Register from GitLab CI (OS-9, Built; live check not run)
+## Register from GitLab CI (Built; live check not run) {#register-from-gitlab-ci-os-9-built-live-check-not-run}
 
 `clearance register` accepts a GitLab CI job's OIDC token, so a GitLab pipeline registers a change the way a GitHub Actions
 workflow does. Clearance trusts the GitLab instance by configuration (`CLEARANCE_CI_ISSUERS`, chart `ciIssuers`; GitLab.com
@@ -214,11 +214,11 @@ The manifest-tree digest is the `tree/1` root function of the [generic change de
 (SDK-1): the definition above, unchanged, implemented once in `internal/describe` (`Tree1`) and called by
 `render.TreeDigest`.
 
-## The terraform-plan subject (G-TF-1)
+## The terraform-plan subject {#the-terraform-plan-subject-g-tf-1}
 
 Status: **Built** in the core (classification, the request and the record); the hold, release and outcome on the
 core API are G-TF-2's (next section, Built). The CLI and CI step that post it are G-TF-3
-([docs/terraform-gate.md](../terraform-gate.md), Built); detection of applies that went around the gate (G-TF-5) come next.
+([docs/terraform-gate.md](../terraform-gate.md), Built); detection of applies that went around the gate come next.
 
 A change's **subject** is what it binds to. Beside the Kubernetes object diff (kind `manifest-tree`, described by
 `treeDigest` and `objects`) and an agent definition's release (kind `definition`), a change can now be a saved
@@ -333,7 +333,7 @@ plan). A manifest change's subject is `{kind: manifest-tree, digests: {sha256, g
 registered by 0.31.0 or later (and for older ones once they are written again). A cleared plan's clearance token
 (C-1) has `subjects.kind: terraform-plan` and binds the plan's digest as `subjects.plan_digest` (no `tree_root`).
 
-## Hold, release and outcome for a plan (G-TF-2, Built)
+## Hold, release and outcome for a plan (Built) {#hold-release-and-outcome-for-a-plan-g-tf-2-built}
 
 Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `request.go`); its caller is G-TF-3's
 `clearance hold`, `release` and `report` ([docs/terraform-gate.md](../terraform-gate.md), Built); the example workflow is G-TF-4 ([terraform-gate.md](../terraform-gate.md#a-two-job-workflow-g-tf-4-draft), Draft).
@@ -356,13 +356,13 @@ Superseding is unchanged: a new head on the same pull request supersedes the hea
 is registered (`GatePolicy.PlanTTLDays`, `DefaultPlanTTLDays = 1`; `GET /v1/clearance-policy` serves
 `terraform.ttlHours: 24`). A gitops change keeps the 7-day TTL. A `clearance.yaml` `ttlDays` still only shortens:
 the plan's TTL is the shorter of the two. The expiry loop writes `deploy.expire` (`result: "not cleared within 24
-hours"`, principal `policy`), and the token horizon (C-1) follows the same TTL after the clear.
+hours"`, principal `policy`), and the token horizon follows the same TTL after the clear.
 
 **Waiting and release.** There is no plan-specific wait route: the provider long-polls C-10's
 `GET /v1/clearances/{id}/wait?state=holding&timeout=60` as the registering principal, and on `cleared` the answer
 carries the clearance token, whose `subjects.kind` is `terraform-plan` and `subjects.plan_digest` the plan's digest
 (`token.Expect.PlanDigest` refuses a token for another plan). The release step re-hashes the saved plan and applies
-only when it equals the cleared digest (G-TF-3).
+only when it equals the cleared digest.
 
 **The outcome.** `POST /v1/clearances/{change_id}/outcome`, for the principal that registered the change only (the
 same workflow's OIDC subject, or the same verifier), strictly decoded (unknown fields refused, 4 MiB cap):
@@ -406,7 +406,7 @@ error recorded).
 
 Every refusal records nothing. Go client `ChangeOutcome`, Python client `record_change_outcome`.
 
-**A mismatch takes the clearance away (C-6).** In the same transaction as the two records, the change moves from
+**A mismatch takes the clearance away.** In the same transaction as the two records, the change moves from
 `cleared` to `exception` along C-6's state machine (`gate.Transitions`), its `ended` names the `deploy.exception`
 (seq, tool, kind `digest-mismatch`), and its token is revoked: a `deploy.revoke` record, "token revoked: exception:
 digest-mismatch". A GitHub deployment of it is then rejected. A matched outcome leaves the change `cleared` with its

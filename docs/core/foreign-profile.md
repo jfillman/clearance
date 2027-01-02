@@ -13,7 +13,7 @@ component: core
 
 Part of the core's [API](binary-api.md#the-api).
 
-## The foreign profile (GW-2)
+## The foreign profile {#the-foreign-profile-gw-2}
 
 Beta; [ADR 0009](../adr/0009-foreign-enforcement-points.md) is the design. A gateway that keeps no session state, and
 cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.0 policy enforcement point), asks
@@ -32,7 +32,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
   `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
   (same two places) says only part was sent.
-- **MCP protocol methods (GW-7).** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
+- **MCP protocol methods.** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
   closed list of MCP protocol methods as tier 0 and allows them: `initialize`, `ping`, `tools/list` and any
   `notifications/*` method (the suffix is one or more `/`-separated segments of letters, digits, `_` and `-`). For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`
   list need not name them. Each is resolved to its agent, decided by the same rules and recorded like any other
@@ -64,7 +64,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 - **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
   reads a repository, writes files or targets an environment), or when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression (they read `args`, and
   which tools they apply to cannot be told from the tool alone, so it fails closed), the decision is a deny, `args-truncated`. The record's
-  `args_complete` says `false` either way. `clearance-extauthz` (GW-3) never sends a truncated `tools/call`: it maps a
+  `args_complete` says `false` either way. `clearance-extauthz` never sends a truncated `tools/call`: it maps a
   cut MCP body to action `unknown`, which is refused, because the part after the cut could name another tool.
 - **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
   `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request

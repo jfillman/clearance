@@ -13,7 +13,7 @@ component: gate
 
 # The deployment gate: the token, proposers and the people behind a change
 
-## The clearance token (C-1, Built)
+## The clearance token (Built) {#the-clearance-token-c-1-built}
 
 On `deploy.clear` the core signs a short-lived token bound to what was cleared: the tree root, the commit and image
 digests, each object's rendered hash, the target cluster and environment, the tier, the policy and its verdict,
@@ -27,7 +27,7 @@ format, the claims, the key and the replay rules. In short:
 - A new head on the same pull request revokes the older head's token (`deploy.revoke`); a token whose nonce is not
   the clearance's live one is a replay.
 - The grant feed is clearance-api's `GET /v1/clearances?cluster=<c>&state=cleared`: the cluster's cleared changes
-  whose token is live, each with it. Since C-10 the grant-sync agent (G-ARGO-3) reads the **signed** feed instead,
+  whose token is live, each with it. Since C-10 the grant-sync agent reads the **signed** feed instead,
   `GET /v1/grant-feeds/{cluster}` ([below](release-records.md#the-signed-grant-feed-c-10-built)), as a feed reader
   (`CLEARANCE_API_FEED_READERS`), verifies it whole and each token against `GET /v1/keys`, and writes the
   ClearanceGrants.
@@ -38,9 +38,9 @@ format, the claims, the key and the replay rules. In short:
 change and in the token (`changed: false`) so a grant covers the whole tree, and it adds nothing to the tier. The CI
 `clearance-gate` check lists every rendered object this way.
 
-Not yet: admission on the grant (G-ARGO-2), the CMP that registers the whole rendered tree with unchanged objects
-marked (G-ARGO-4), the PreSync wait
-(G-ARGO-5), and the Terraform plan subject (G-TF-1, which adds `subjects.plan_digest`).
+Not yet: admission on the grant, the CMP that registers the whole rendered tree with unchanged objects
+marked, the PreSync wait
+(G-ARGO-5), and the Terraform plan subject (which adds `subjects.plan_digest`).
 
 ## Proposer kinds
 
@@ -211,7 +211,7 @@ change the GitHub App's `deploy.request` and `deploy.answer`.
 - An approval that was set aside keeps its last value. An approval recorded before v0.79.0 has none, and gets none.
 - It decides nothing, and it is not in the clearance token.
 
-## Tier 3 approvers are people (C-14, Built)
+## Tier 3 approvers are people (Built) {#tier-3-approvers-are-people-c-14-built}
 
 **Rule `GATE-APPROVER-001`: the approvers of a change are distinct people, never automation.** The clear route
 (`POST /v1/clearances/{id}/clear`) enforces it, on top of `DG-PROPOSER` (no self-clearance), `DG-TWICE`, `DG-FILLED` and

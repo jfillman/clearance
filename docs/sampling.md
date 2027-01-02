@@ -22,12 +22,12 @@ sample was drawn from, so they can test it first. `GET /v1/packets/{id}/sample` 
 against the packet's witnessed checkpoint, and the population printed beside it. `clearance verify --sample` checks the
 result offline, the way it checks a packet.
 
-Status: **Built** (P-2). Proven against fakes: `go test ./internal/server -run TestP2SamplingGate -count=1` draws a
+Status: **Built**. Proven against fakes: `go test ./internal/server -run TestP2SamplingGate -count=1` draws a
 25-record sample of a 30-day lab packet through the real HTTP server as a fake recipient and verifies it offline.
 
 ## Guardrails
 
-- **Same credential, same scope model as a read (P-1).** The call takes the packet credential the delivery minted and
+- **Same credential, same scope model as a read.** The call takes the packet credential the delivery minted and
   needs **both** parts in its scope: the population is in the summary, the records and proofs in the evidence part. A
   credential cut to one part, for another packet, expired, not yet good or for a recipient no longer registered is refused
   with its rule (`PK-SCOPE`, `PK-EXPIRED`, `PK-NOT-YET`, `PK-RECIPIENT`), and the refusal is a `packet.sample` record.

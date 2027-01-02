@@ -13,9 +13,9 @@ component: evidence
 
 # The evidence record: fields by revision and observations
 
-## The flight recorder fields (revision 3: AP-C1, AP-C2)
+## The flight recorder fields (revision 3) {#the-flight-recorder-fields-revision-3-ap-c1-ap-c2}
 
-Built (A-4). What a run ran on, how its definition scored, and what it cost, in the chain itself. Every one is
+Built. What a run ran on, how its definition scored, and what it cost, in the chain itself. Every one is
 claimed: the core sees neither the model provider's answer nor the run's clock, only the provider that reported them
 (`internal/server/cost.go`).
 
@@ -36,7 +36,7 @@ and any count over 2^40.
 the `run.finish` records' `cost`, so a run is never counted twice. A partial index on the records that carry either
 field (`clearance_evidence_cost`) keeps it off a chain scan.
 
-## Observations: clearance.evidence/v1.1 (O-1)
+## Observations: clearance.evidence/v1.1 {#observations-clearanceevidencev11-o-1}
 
 Built. A provider that watches an environment rather than gating it (a cloud audit trail, a Kubernetes audit webhook,
 a configuration recorder) reports what it *saw*. Seeing is not clearing: every observation is
@@ -62,10 +62,10 @@ in). The sixth is the core's.
 | `assessment` | provider | What was made of an observation | `about` {seq}, `scope`, `coverage` (the assessed state: any of the six), `tier`, `rule_set` {version}, `attribution` {signal, detail?, grant?}: the signal that decided it |
 | `resolution` | provider | How an observed change ended | `about` {seq}, `scope`, `resolution` {`state`: `reverted`, `ratified`, `declared-break-glass` or `still-live`; `cause` on a revert only: `agent-caused`, `policy-triggered`, `human-initiated`, `automated-remediation`, `requirement-changed`, `external-dependency`, `unattributed`} |
 | `observation.health` | provider (and the core, below) | A feed's state per scope and source | `scope`, `source` {name}, `health` {`state`: `healthy`, `degraded` or `blind`; `checks` [{name, ok, detail?}], `interval_seconds`?} |
-| `observation.verification` | provider | A feed's later proof that an observation it already reported was delivered unaltered (O-5, revision 6) | `scope`, `source` {`name`, `event_id` (`<event id>/verification`)}, `about` {seq}: an observation of the same source, `verification` {`method`, `verified`: true, `reference`?}. A record of its own: the observation is not rewritten, not counted twice and raises no second exception |
+| `observation.verification` | provider | A feed's later proof that an observation it already reported was delivered unaltered (revision 6) | `scope`, `source` {`name`, `event_id` (`<event id>/verification`)}, `about` {seq}: an observation of the same source, `verification` {`method`, `verified`: true, `reference`?}. A record of its own: the observation is not rewritten, not counted twice and raises no second exception |
 | `observation.audit-gap` | the core | A feed dropped | `scope`, `source` {name}, `gap` {state, reason, health_seq, since?} (verified), coverage `coverage-unavailable` |
 
-**Resolutions are append-only; a person may set one (O-5).** The first resolution of an observation is its collector's
+**Resolutions are append-only; a person may set one.** The first resolution of an observation is its collector's
 (`still-live`, or `reverted` when the collector saw the revert). A collector that sees the revert after it posted `still-live` posts
 a later `reverted` for the same seq: the newest wins. A person sets what a person knows (why it happened,
 or that it was ratified) with `POST /v1/observations/{seq}/resolution` on the core ([gate.md](../gate/exceptions.md#a-persons-resolution-of-an-observation-o-5)):
@@ -118,12 +118,12 @@ observation, and the latest resolution, win when read.
 
 **Reading it.** clearance-api (any signed-in person, since O-5; an auditor reads the records unredacted) lists observations and health by scope (`GET /v1/observations`,
 `GET /v1/observations/health`) and answers `GET /v1/coverage?scope=&from=&to=` with the three-part statement the packet
-prints (C-5): *cleared and verified*, *seen, not cleared* (by coverage state, with each one's resolution and cause) and
+prints: *cleared and verified*, *seen, not cleared* (by coverage state, with each one's resolution and cause) and
 *could not see* (the blind and degraded stretches and the audit gaps), with the health of each feed (`clearance packet` builds the same statement per scope from the chain itself, [packet.md](../packet.md)). `clean` is true only
 when nothing was seen uncleared and every feed was healthy for the whole window; a window with no health record, or
 whose last record has gone stale, is `blind` and never clean ([clearance-api.md](../clearance-api/observations-and-coverage.md#observations-and-the-coverage-statement-o-1)).
 
-## The operational class (revision 5: I-1)
+## The operational class (revision 5) {#the-operational-class-revision-5-i-1}
 
 Two optional Decision-group fields, additive (`x-clearance-revision` is 5; the `schema` string is unchanged): `operational_class`
 (a non-empty array of `availability`, `privilege`, `data-integrity`, `security-boundary`, `credential-exposure`, `model-change`, or
@@ -132,7 +132,7 @@ verified, and are on every `deploy.*` record about a registered change. The tier
 the only axis a cross-tenant comparison may use. The mapping, the `none` result and what is not classified are in
 [gate.md](../gate/release-records.md#the-operational-class-i-1-built).
 
-## The surface of a person's write (revision 7: G4)
+## The surface of a person's write (revision 7) {#the-surface-of-a-persons-write-revision-7-g4}
 
 One optional Identities-group field, additive (`x-clearance-revision` is 7; the `schema` string is unchanged):
 `surface` {`via`, `ref`?}. A person's write may say where it came from in two headers, `X-Clearance-Via` (`cli`, `web`,
@@ -146,7 +146,7 @@ person is the verified `principal`, `initiator` and approval `sub`/`iss`. A writ
 A delegate (a portal's backend) sends its own configured name for the person it names. A clear's optional `reason` is
 recorded on `deploy.clear`, also claimed.
 
-## The caller of a decision (revision 11: GW-6)
+## The caller of a decision (revision 11) {#the-caller-of-a-decision-revision-11-gw-6}
 
 One Identities-group field, additive (`x-clearance-revision` is 11; the `schema` string is unchanged): `caller`
 {`provider`, `principal`}. The core has always written it on the decision records of an evaluation (and on the records it
@@ -163,7 +163,7 @@ example 32 hex characters). A `session.open` that asks for no `task_id` gets `t-
 which is only as unguessable as the session id the caller sent. A person's read is keyed differently: the claimed
 `principal` of the first `session.open` of the `task_id`, whichever caller wrote it.
 
-## The audit.event kind (C-23)
+## The audit.event kind {#the-auditevent-kind-c-23}
 
 One optional Source-group field, additive (`x-clearance-revision` is 9; the `schema` string is unchanged, so a record is
 still `clearance.evidence/v1`): `audit`, on a record whose `tool` is `audit.event`. It is a generic event about the
@@ -178,7 +178,7 @@ verifies it whole against this schema.
 The core writes the kind itself for two events, with itself as `provider` and no `source`: `chain.suspect.cleared` and
 `ledger.state` ([core.md](../core/ledger.md#the-state-in-the-evidence-chain)).
 
-## The sync.stream.register and sync.accepted records (C-25)
+## The sync.stream.register and sync.accepted records {#the-syncstreamregister-and-syncaccepted-records-c-25}
 
 The core's own records of a mirrored stream ([sync.md](../sync/receivers.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
 `sync.accepted`, each with `principal` (verified: the admin who registered the stream, the caller who sent the batch) and `sync`
@@ -186,7 +186,7 @@ The core's own records of a mirrored stream ([sync.md](../sync/receivers.md#the-
 `seq`, its count, the stream's head hash after it and the RFC 6962 root over the batch's record hashes). The mirrored records
 themselves are not in this chain. `sync.accepted` is written in the transaction that stores the batch.
 
-## The sync.refused record (C-24)
+## The sync.refused record {#the-syncrefused-record-c-24}
 
 The core's own record of an authenticated appender's refused request on the entries route ([sync.md](../sync/receivers.md#the-entries-receiver)):
 `tool` `sync.refused`, `principal` (verified: the authenticated caller) and `sync` `{route, provider, code, index, reason,
@@ -194,7 +194,7 @@ suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, su
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
 content.
 
-## The kind of a change (revision 10: SDK-2)
+## The kind of a change (revision 10) {#the-kind-of-a-change-revision-10-sdk-2}
 
 One optional Decision-group field, additive (`x-clearance-revision` is 10; the `schema` string is unchanged): `kind`
 on every `deploy.*` record about a registered change. It is `{name, pack_version, pack_digest}`: for a kind
@@ -203,7 +203,7 @@ built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind
 reverse-DNS name. An agent definition's release carries no `kind`. See
 [change-description.md](../change-description.md#kind-packs-sdk-2-beta).
 
-## The serving models of a registration (revision 14: CF-43)
+## The serving models of a registration (revision 14) {#the-serving-models-of-a-registration-revision-14-cf-43}
 
 Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string is unchanged, so a record is still
 `clearance.evidence/v1`, or `v1.1` for a record-only one):
@@ -211,13 +211,13 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | Field | Group | On | Tag |
 |---|---|---|---|
 | `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
-| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
 render, it takes, per `InferenceService`, the newest registration of a pushed commit (`pr: 0`) of the same app,
 environment and cluster that names the object and whose model ran, and fills the `from` the plugin could not send
 ([subjects.md](../gate/subjects.md)). A model ran when its change was ever cleared (a change cleared and later superseded
-counts) or it was recorded in record-only mode (CF-45). A pull request's check registration is not read, and neither is
+counts) or it was recorded in record-only mode. A pull request's check registration is not read, and neither is
 one whose change was never cleared: held and then denied, expired or superseded. The read runs
 inside the registration's transaction, so it is bounded: it looks only at the target's newest 500 registration records
 that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatever object, state or pull request it
@@ -227,7 +227,7 @@ long since have been replaced. The field is not
 `model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's
 ([the CLI gate's outcome members](#the-cli-gates-outcome-members-revision-13-sdk-8)).
 
-## The foreign-profile fields (revision 12: GW-2, OC-1)
+## The foreign-profile fields (revision 12) {#the-foreign-profile-fields-revision-12-gw-2-oc-1}
 
 Optional fields, additive (`x-clearance-revision` was 12 for them, and is 15 with
 `business_ref_key`; the `schema` string is unchanged, so a record is still
@@ -242,8 +242,8 @@ trace correlation:
 | `gateway_claimed` | decision | the same, when the request carries `context.gateway` (a string of at most 512 characters): the calling gateway's identity as it says it. Absent when the request has none, or when the value is empty, not a string, longer than 512 characters, or contains a control character or invalid UTF-8 | claimed |
 | `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
 | `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
-| `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
-| `business_ref_key` | provenance | revision 15 (OC-3): a record whose `business_ref` is hashed: the id of the key it was hashed with | verified |
+| `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for | claimed |
+| `business_ref_key` | provenance | revision 15: a record whose `business_ref` is hashed: the id of the key it was hashed with | verified |
 
 On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
 the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
@@ -251,7 +251,7 @@ and `business_ref` are claimed and never feed a rule or a control assertion. The
 records it as `gateway_claimed`; `trace_id`, `span_id` and `business_ref` come from the request's headers
 ([below](#trace-and-business-correlation-oc-1)).
 
-### Trace and business correlation (OC-1)
+### Trace and business correlation {#trace-and-business-correlation-oc-1}
 
 `trace_id`, `span_id` and `business_ref` are the **claimed** correlation group (provenance): the caller's word about
 which trace a decision belongs to and which business object (a ticket, an order, a case) it concerns. The core never
@@ -294,7 +294,7 @@ way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
 
 [clearance-otel](../core/otel.md) (optional) sends a span for each runtime decision.
 
-## The CLI gate's outcome members (revision 13: SDK-8)
+## The CLI gate's outcome members (revision 13) {#the-cli-gates-outcome-members-revision-13-sdk-8}
 
 Two optional members of `outcome`, the deployment result object, additive (`x-clearance-revision` is 13; the `schema`
 string is unchanged, so a record is still `clearance.evidence/v1`). The CLI gate ([cli-gate.md](../cli-gate.md)) writes

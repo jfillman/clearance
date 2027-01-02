@@ -14,7 +14,7 @@ component: gate
 
 # The deployment gate: the Argo CD design pass and the grant
 
-## Phase 2 design pass (G-ARGO-1, 2026-11-03)
+## Phase 2 design pass (2026-11-03) {#phase-2-design-pass-g-argo-1-2026-11-03}
 
 Status: **Draft** as a design record; the shapes below are chosen, and since then built (the admission policy and
 grant, G-ARGO-2; the agent, G-ARGO-3; the plugin and the PreSync wait, G-ARGO-4 and G-ARGO-5; the release join,
@@ -64,8 +64,8 @@ What follows for G-ARGO-4 and the ApplicationSet template:
   fetch with its own repository credentials, which the CMP never sees.
 - The render is `helm template <Application name> <chart> --namespace <destination>`: the release name and the
   namespace are part of what is hashed (the chart stamps `app.kubernetes.io/instance`), so the CI
-  `clearance-gate` render must use the same two values for the parity test (G-ARGO-8).
-- The CMP computes the tree root as [The manifest-tree digest](subjects.md#the-manifest-tree-digest-built) defines it (G-TF-1);
+  `clearance-gate` render must use the same two values for the parity test.
+- The CMP computes the tree root as [The manifest-tree digest](subjects.md#the-manifest-tree-digest-built) defines it;
   the spike plugin's own line format predates that definition and is not the one to build.
 - The CMP must set `metadata.namespace` to the destination on every namespaced object **before** hashing. Argo adds
   it to objects that lack it (the chart's `extraManifests` do), and without it the agent cannot reproduce the stamp
@@ -223,7 +223,7 @@ kube-apiserver), and applied on test clusters, in Deny on OpenShift Local (2026-
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
 
-**The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
+**The policy ships in the agent chart (Built; live checks owed).** `charts/clearance-argocd-agent` renders
 `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` and `clearance-protected-namespace` and their bindings when `admission.enabled` is true (default
 false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
 (`<namespace>/<name>`, the controller whose writes to a protected namespace are held to the grant; required, the render fails naming it when
@@ -240,9 +240,9 @@ generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/
 
 The group (`clearance.hangar.io`, the legacy name, which an existing install keeps by naming it as its product domain, see product-domain.md) and the gate's label and annotation prefix come from the product domain, which every install names from 0.75.0 (a new install: `clearancehq.dev`). The labels on
 namespaces (`protected` and the others the policies select on) and the Application annotations follow the same steps from
-0.76.0 (SEP-18), read under both prefixes at every step. A product domain
+0.76.0, read under both prefixes at every step. A product domain
 moves the group, the grant labels and the stamp annotations to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
-[product-domain.md](../product-domain.md) (N-7).
+[product-domain.md](../product-domain.md).
 
 - **`ClearanceGrant`** (`clearancegrants.clearance.hangar.io/v1`, namespaced in the protected namespace):
   `spec.subject` (`commit`, `tree`: the [manifest-tree digest](subjects.md#the-manifest-tree-digest-built) root),
@@ -351,7 +351,7 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   Namespace, and Argo's deletion of a Namespace without the label admitted);
   a dry run of each refused write (let through, and nothing stored); grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
-- **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled
+- **The injected wait Job.** The CMP adds an unstamped PreSync Job labelled
   `clearance.hangar.io/injected: wait`. The policy exempts only a Job that is **exactly what the CMP builds**
   (`providers/argocd/cmp/job.go`), as an **allowlist of fields**: any Job, pod or container field the CMP does not set
   is refused (probes, `lifecycle`, `dnsConfig`, `serviceAccountName`, `nodeName`, tolerations, init containers, host

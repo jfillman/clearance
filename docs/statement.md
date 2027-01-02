@@ -22,7 +22,7 @@ now, each with what it proves and what it does not. The statement behind it is t
 derived view: a signed, immutable public summary of one packet. Anyone can check it without Clearance:
 `clearance verify --statement`.
 
-Status: **Built** (P-3), code merged and proven against fakes: `go test ./internal/server -run TestP3StatementGate -count=1`
+Status: **Built**, code merged and proven against fakes: `go test ./internal/server -run TestP3StatementGate -count=1`
 issues a statement for a lab change, reads it through the real public handler over a real socket with JavaScript-free
 HTML, and verifies it offline. **The hosted proof on the production hostname is a later gate.**
 
@@ -338,5 +338,5 @@ and DNS and certificate the production deployment owns.
 
 ## What this is not
 
-Not a trust-center platform, not the auditor portal (P-5) and not part of the operational UI or the Cloud portal; it imports neither. It does
+Not a trust-center platform, not the auditor portal and not part of the operational UI or the Cloud portal; it imports neither. It does
 not submit anything to anyone, it does not pay anyone, and it does not score.

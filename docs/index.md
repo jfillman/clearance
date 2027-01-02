@@ -106,7 +106,7 @@ Write a gate, a kind or a provider.
 - [The deployment gate in five minutes](start/the-deployment-gate.md): The deployment gate registers each change, tiers it, then holds or clears it; its three commands use different exit codes.
 - [Tiers and approvals in five minutes](start/tiers-and-approvals.md): A change's tier is the highest of anything it touches; the tier decides whether policy or one or two named people clear it.
 - [Deprecations](deprecations.md): The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
-- [The Go gate SDK (`sdk/gate`, SDK-3)](gate-sdk.md): The Go gate SDK, sdk/gate (beta): what a gate implements, and the registration, waiting, verification, outage rule and outbox it gets.
+- [The Go gate SDK (`sdk/gate`)](gate-sdk.md): The Go gate SDK, sdk/gate (beta): what a gate implements, and the registration, waiting, verification, outage rule and outbox it gets.
 
 <details markdown><summary>More</summary>
 

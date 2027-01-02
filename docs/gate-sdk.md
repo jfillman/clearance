@@ -15,7 +15,7 @@ depth: 2
 component: sdk
 ---
 
-# The Go gate SDK (`sdk/gate`, SDK-3)
+# The Go gate SDK (`sdk/gate`) {#the-go-gate-sdk-sdkgate-sdk-3}
 
 Status: **Built, Beta** ([consumers.md](consumers.md#stability)). The package's exported API may change in a minor
 release with a CHANGELOG entry and no deprecation period.
@@ -85,9 +85,9 @@ The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that 
 
 ## What the core registers today
 
-The core loads kind packs (SDK-2) and takes a description of a loaded kind as `description` on `POST /v1/clearances`
+The core loads kind packs and takes a description of a loaded kind as `description` on `POST /v1/clearances`
 ([change-description.md](change-description.md#kind-packs-sdk-2-beta)). A description of any kind but the two
-built-in ones is registered that way (SDK-8): the description is the registration, its target and source are the
+built-in ones is registered that way: the description is the registration, its target and source are the
 request's app, env, cluster, repo, pr, head and base, and the request carries no `treeDigest` (the client leaves the
 key out beside a description). A kind the core has not loaded is refused there (`DG-UNBOUND`), never cleared. A
 description of `manifest-tree` or `terraform-plan` is registered through the request those kinds take, built with the
@@ -193,7 +193,7 @@ adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like ever
 `Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends. When the answer has
 no token, compare its `App`, `Env`, `Cluster` and `Repo` with your own target before you act on `cleared`, and stop if any
 differs. This applies to `Wait` too; `Run` does it for you by registering its own target.
-`AppliedChanges(ctx, scope, env, kind, since, until)` (SDK-11, experimental) lists the target's changes recorded
+`AppliedChanges(ctx, scope, env, kind, since, until)` (experimental) lists the target's changes recorded
 applied in the window, in outcome order, with `Complete` false when the core's answer was cut: what a readback folds
 ([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). The core answers a principal its provider's
 `protection` entries name for the scope.
@@ -265,7 +265,7 @@ Cloud workload identities are not here yet.
 
 ## The test kit, `gatetest`
 
-Status: **Built, Beta** (SDK-4). `sdk/gate/gatetest` runs the gate role of the conformance suite
+Status: **Built, Beta**. `sdk/gate/gatetest` runs the gate role of the conformance suite
 ([provider-protocol.md](provider-protocol/conformance.md#gate-sdk-4), what `clearance conformance --role gate` runs) against a gate
 built on this package, from `go test`: the suite's in-memory core (it signs tokens with a key of its own), a fake
 environment, an outage (the core drops every connection) and a slow core (the read routes stop answering). The report

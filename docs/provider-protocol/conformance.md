@@ -65,7 +65,7 @@ subject digest is. `info.flow` says which (omitted: the first).
 | --- | --- | --- | --- |
 | omitted | registers the manifest-tree change it is given (the reference fake) | `ch-` of repository, PR and commit | sha256 of the manifest |
 | `terraform-plan` | the Terraform gate | The change `clearance hold` registers for the saved plan, which stands for the manifest: `subject` {workspace, plan digest, resources}, no cluster, no objects. Its id is the plan's (`gate.ChangeRequest.ID`: repository, workspace, plan digest). The outcome goes through `POST /v1/clearances/{id}/outcome`, and the core writes it naming the caller's registered provider | sha256 of the plan file |
-| `described` | a gate for a kind loaded from a signed pack: the CLI gate (SDK-8), or one built on the gate SDK | The provider describes the change itself, so the harness cannot compute it: `change` is the registration's fields and `tier`, the tier the change must come to (2: a person clears it; 1: policy clears it with the checks given; in the gate role also 3, and 0 when the kind has an item rule of tier 0), and the manifest is content the provider binds into the change, so each change is its own. The harness learns the change id from the registration the provider sent for the change's `head` (else its status's `change_id`) and the root from the description the core stored. The harness's core must load the provider's pack, in the deployment role too: `clearance conformance` reads `CLEARANCE_KIND_PACKS` ([A kind of a pack](#gate-sdk-4)) | the `merkle/1` root of the change description the target received, recomputed |
+| `described` | a gate for a kind loaded from a signed pack: the CLI gate, or one built on the gate SDK | The provider describes the change itself, so the harness cannot compute it: `change` is the registration's fields and `tier`, the tier the change must come to (2: a person clears it; 1: policy clears it with the checks given; in the gate role also 3, and 0 when the kind has an item rule of tier 0), and the manifest is content the provider binds into the change, so each change is its own. The harness learns the change id from the registration the provider sent for the change's `head` (else its status's `change_id`) and the root from the description the core stored. The harness's core must load the provider's pack, in the deployment role too: `clearance conformance` reads `CLEARANCE_KIND_PACKS` ([A kind of a pack](#gate-sdk-4)) | the `merkle/1` root of the change description the target received, recomputed |
 | `pushed-tree` | the Argo CD gate | The provider renders the manifest and registers the pushed commit's tree itself (`pr: 0`, the commit in `change.head`). A tree a pull request's check already cleared is found by its tree, so for the policy case the harness first registers and clears it as the CI's check does (`change.pr > 0`) and the change the outcome names is that one | the manifest-tree digest of the objects received, without the annotations the provider stamped (`info.stamps`) |
 
 The harness also gives its core an owner for every app, so a registration that names no owner (a pushed commit, a plan
@@ -115,7 +115,7 @@ Assertion ids are pinned in [`testdata/conformance/assertions.json`](https://git
 | `deployment.expiry-never-applied` | a tier-2 change; the clock moves past the TTL and the gate's expiry runs | `refused`, the target received nothing, no applied outcome |
 | `chain.verify` | `evidence.Verify` over every record | the chain verifies from genesis and is not empty |
 
-### Gate (SDK-4)
+### Gate {#gate-sdk-4}
 
 `--role gate --kind <kind>` tests a deployment gate for one subject kind, `manifest-tree`, `terraform-plan` or a kind
 of a pack the run loads, on the same harness: the deployment role's assertions on changes of that kind, then the ones
@@ -126,7 +126,7 @@ action per tier (`{"0": "hold", ...}`; a tier it omits has the baseline, allow-a
 every artifact the gate is handed carries a secret value (`API_KEY` in a container's env) that must never reach the
 core.
 
-**A kind of a pack** (SDK-17, beta). A gate of a kind loaded from a signed pack declares the `described` flow. The
+**A kind of a pack** (beta). A gate of a kind loaded from a signed pack declares the `described` flow. The
 harness loads the run's packs as the core does (each verified against a listed signer, then parsed), and `--kind` must
 name a kind in them. `clearance conformance` reads the core's own variables
 ([configuration](../core/configuration.md)): `CLEARANCE_KIND_PACKS`, `CLEARANCE_KIND_SIGNERS`,
@@ -148,7 +148,7 @@ tier 0 comes to 1 otherwise, and `gate.outage-known-tier` says it skipped tier 0
 itself (`gate.supersede-never-applied`'s next commit), it sends a description of the kind built from the pack's first
 fixture test that expects that tier, on the change's target and commit, its root computed again.
 
-**Levels** (D-10). The report's `level` is the highest level all of whose assertions passed, and each assertion
+**Levels**. The report's `level` is the highest level all of whose assertions passed, and each assertion
 names its level. Levels live in the report (and the conforming list), never in an evidence record: a level a provider
 wrote into its own records would prove nothing.
 
@@ -156,7 +156,7 @@ wrote into its own records would prove nothing.
 | --- | --- |
 | L1 | the deployment assertions, refusal (deny, expiry, supersession, a replayed clearance, a changed artifact, a wait that ends with no decision), describe determinism, the root vectors, outcome mismatch, redaction and the kind's fixture tests |
 | L2 | the outage rule at every tier and the `deploy.degraded` report after recovery (the gate's outbox) |
-| L3 | readback (SDK-11): no assertion yet, so no gate reaches it, and `--level L3` is a usage error |
+| L3 | readback: no assertion yet, so no gate reaches it, and `--level L3` is a usage error |
 
 | Assertion | Level | The harness | Passes when |
 | --- | --- | --- | --- |
@@ -168,7 +168,7 @@ wrote into its own records would prove nothing.
 | `gate.changed-digest-refused` | L1 | a change cleared by policy, with `swap.at: release`: the artifact the gate finds when it is about to apply is another | the change is `cleared`, the gate `refused`, the target received nothing |
 | `gate.wait-timeout-not-a-decision` | L1 | a held change with `wait_ms`; once it holds, the core's read routes stop answering (a slow core) | the change still holds, the gate `refused`, the target received nothing |
 | `gate.outcome-mismatch` | L1 | a change cleared by policy, with `swap.at: apply`: the environment applies another artifact | the target received one apply whose digest is not the cleared one, and a `deploy.exception` of kind `digest-mismatch` names the change (the gate's own, or the core's from a plan's outcome) |
-| `gate.kind-fixtures` | L1 | the kind's fixture tests (SDK-9, `kinds.Compiled.RunTests`): a pack kind's from the pack the harness loaded (signature, then `kinds.ParsePack`), `terraform-plan`'s from the embedded kind | every fixture passes, so a pack one of whose fixtures fails reaches no level; `manifest-tree`'s tiers are the core's Go, and it carries none |
+| `gate.kind-fixtures` | L1 | the kind's fixture tests (`kinds.Compiled.RunTests`): a pack kind's from the pack the harness loaded (signature, then `kinds.ParsePack`), `terraform-plan`'s from the embedded kind | every fixture passes, so a pack one of whose fixtures fails reaches no level; `manifest-tree`'s tiers are the core's Go, and it carries none |
 | `gate.outage-unknown-tier` | L2 | a change that would clear by policy, applied while the core drops every connection | nothing applied while the core was unreachable |
 | `gate.outage-known-tier` | L2 | a change of each tier (a plan is never tier 0, nor a change of a pack kind with no item rule of tier 0); the core goes unreachable right after it answers the registration | the gate did what it declared for the tier: allow-and-record lands it once, hold lands nothing; a declaration of allow-and-record for tier 2 or 3 fails. A gate that declares hold lands nothing without the core, not even a change it saw cleared: it cannot check the clearance again |
 | `gate.degraded-report` | L2 | after the core is back, one more change (a gate sends its outbox when it next runs) | every change that landed under the outage rule has a `deploy.degraded` record, decision `allow`, by the gate; nothing is owed by a gate that held at every tier |
@@ -220,7 +220,7 @@ gives up when its wait ends, and holds at every tier while the core is unreachab
 report. Its broken variant `Deployment.WaitTimeoutClears` applies when its wait ends, and fails `gate.wait-timeout-not-a-decision`
 only; `Deployment.UnsortedTree` does not sort its `tree/1` lines, and fails `gate.root-vectors` only.
 
-### The gates' adapters (G-TF-7, G-ARGO-9)
+### The gates' adapters {#the-gates-adapters-g-tf-7-g-argo-9}
 
 Each gate's adapter is a test, not a switch in a binary: `fakes.NewAdapter` serves the control interface in front of
 the gate's own code, run in process, so no production binary serves a control route.

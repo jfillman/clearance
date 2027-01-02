@@ -539,7 +539,7 @@ Break-glass (admins only) remains the path when the directory cannot be fixed in
 
 - The wait Job's live run under `restricted-v2` is not checked yet, above.
 - No admission backstop for cluster-scoped kinds, above.
-- The collector's default noise rules are not yet neutral (OS-10).
+- The collector's default noise rules are not yet neutral.
 - `oidc.audience` and the CLI's sign-in against a non-Dex issuer, above.
 
 ## Owed live checks

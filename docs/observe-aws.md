@@ -43,7 +43,7 @@ lookups and re-implements no attribution ([observe-pipeline.md](observe-pipeline
 health record ([evidence.md](evidence.md)). Both event feeds report under one `source.name` (`observe-aws`), so the core's
 de-duplication on (provider, source, event id) makes a change reported by both feeds one record, and the ledger is
 append-only, so the observation the EventBridge copy created is never rewritten and keeps `integrity.sourceVerified: false`.
-The trail's verification of the same event reaches the evidence as a record of its own (O-5): an
+The trail's verification of the same event reaches the evidence as a record of its own: an
 **`observation.verification`** about the observation's seq (`verification` {`method`: `cloudtrail-digest-chain`,
 `verified`: true}, `source.event_id` = `<event id>/verification`, so a redelivery is one record). Three cases, all tested:
 

@@ -125,7 +125,7 @@ Three words. They say what a release will not change under you.
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
 - The command `clearance policy check` ([cli/commands.md](cli/commands.md#clearance-policy-check-beta), new in 0.81.0): its
   flags, its exit codes (0 accepted, 1 refused or a source is missing, 2 usage) and its output.
-- A gate's trust in the clearance token (SDK-19, new in 0.77.0, off by default;
+- A gate's trust in the clearance token (new in 0.77.0, off by default;
   [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
   `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
   `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
@@ -402,7 +402,7 @@ without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
 ignored.
 
-### The evaluation request's two shapes (GW-8)
+### The evaluation request's two shapes {#the-evaluation-requests-two-shapes-gw-8}
 
 In [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json) the
 request body of `POST /access/v1/evaluation` is `anyOf` two schemas. `DecideEvaluationRequest`, the native shape, is

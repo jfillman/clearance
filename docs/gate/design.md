@@ -163,15 +163,15 @@ Evidence records, in the existing chain, `boundary: deployment`:
 | Tool | When | Carries |
 |---|---|---|
 | `deploy.request` | the check registers a change, or registers a holding one again and that changes its state, its tier or who must clear it | app, env, repo, pr, commit, tree digest, objects, tier and why, provenance, requirement |
-| `deploy.clear` | policy or a person clears | principal (policy or the person), via, which requirement it satisfies; `approvals` (each person's IdP `sub` and `iss`, `via`, `role`, `at`), `cleared_by`, and `token` (the clearance token's nonce) when it cleared the change (C-1) |
-| `deploy.revoke` | a cleared change's token is revoked: a new head supersedes it, a later change is applied, an exception names it, or its cluster's agent says that it is not in use | the revoked token's nonce and why, such as the head that superseded it (C-1) |
-| `deploy.attestation` | the core signed the change's attestation after an applied `deploy.outcome` (C-2) | `attestation` {digest (sha256 of the DSSE envelope), backend, outcome_seq, rekor_log_index, rekor_uuid, key_id}; [core.md](../core/tokens.md#change-attestations); one change's records, in order: `GET /v1/clearances/{id}/records`; the signed list and server-side verification: [clearance-api.md](../clearance-api/reference.md#change-history-and-attestations) |
+| `deploy.clear` | policy or a person clears | principal (policy or the person), via, which requirement it satisfies; `approvals` (each person's IdP `sub` and `iss`, `via`, `role`, `at`), `cleared_by`, and `token` (the clearance token's nonce) when it cleared the change |
+| `deploy.revoke` | a cleared change's token is revoked: a new head supersedes it, a later change is applied, an exception names it, or its cluster's agent says that it is not in use | the revoked token's nonce and why, such as the head that superseded it |
+| `deploy.attestation` | the core signed the change's attestation after an applied `deploy.outcome` | `attestation` {digest (sha256 of the DSSE envelope), backend, outcome_seq, rekor_log_index, rekor_uuid, key_id}; [core.md](../core/tokens.md#change-attestations); one change's records, in order: `GET /v1/clearances/{id}/records`; the signed list and server-side verification: [clearance-api.md](../clearance-api/reference.md#change-history-and-attestations) |
 | `deploy.deny` | a person denies, or the classifier denies (unknown agent) | reason, rule |
 | `deploy.expire` | the TTL passes | — |
 | `deploy.exception` | admission or the controller sees a change no grant covers | object, who applied it (the admission request's user) |
 
 Every `deploy.*` record also carries a `policy` group naming the policy that decided and the policy engine's
-verdict (C-8, "The policy in the record" below).
+verdict ("The policy in the record" below).
 
 Apps' owners see their apps' records (the existing `app` scoping); the C1 queue is for everyone who may clear
 something; auditors see all. The run that drafted the change links by `task_id` through the PR receipt.
@@ -180,9 +180,9 @@ something; auditors see all. The run that drafted the change links by `task_id` 
 
 Gateway (writes, delegate model): `POST /v1/clearances` (the check: register or re-evaluate a change; the caller is a
 verifier, like `/v1/provenance`), `POST /v1/clearances/{id}/clear`, `POST /v1/clearances/{id}/deny` `{reason}`.
-The core also answers `GET /v1/clearances/{id}` (C-1) to a registered provider and to the verifier that registered
+The core also answers `GET /v1/clearances/{id}` to a registered provider and to the verifier that registered
 the change: the state and the live clearance token, the read a gate provider waits on (and its long-poll,
-`.../{id}/wait`, C-10), and `POST /v1/clearances/{id}/outcome` (G-TF-2): a terraform-plan change's apply result, from
+`.../{id}/wait`), and `POST /v1/clearances/{id}/outcome`: a terraform-plan change's apply result, from
 its registrant.
 clearance-api (reads): `GET /v1/clearances?app&env&state&since`, `GET /v1/clearances/{id}`, `GET /v1/clearances/counts`,
 and the policy in force per environment `GET /v1/clearance-policy?app&env` (the tiers and approvers that apply).

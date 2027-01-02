@@ -14,7 +14,7 @@ component: gate
 
 # The deployment gate: protected environments, outage, exceptions and break-glass
 
-## Protected environments, the outage policy, states, exceptions and break-glass (C-6, Built)
+## Protected environments, the outage policy, states, exceptions and break-glass (Built) {#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built}
 
 C-6 makes the gate's edges explicit: which environments it protects, what a provider does when it cannot reach the
 core, every state a change can be in, the records a provider files when something lands outside a clearance, and a
@@ -84,7 +84,7 @@ key or requires a token therefore holds tiers 0 and 1 too while the core is unre
 refuses an outage table that says otherwise
 ([What a gate trusts](trust-model.md#when-the-core-does-not-answer)). A hold always conforms to the policy.
 
-This is the deployment boundary's outage policy. The runtime gateway's (R-3: fail closed, T0 reads only with
+This is the deployment boundary's outage policy. The runtime gateway's (fail closed, T0 reads only with
 `GATEWAY_OUTAGE_ALLOW_READS`, replayed as `tool.call` `coverage-unavailable`) is unchanged.
 
 ### The state machine
@@ -163,13 +163,13 @@ A registered provider posts it through `POST /v1/records` (kind `deploy.exceptio
 
 | `exception.kind` | Must carry | Coverage the core sets | Written by |
 | --- | --- | --- | --- |
-| `out-of-band` | `objects` [{apiVersion, kind, namespace, name, rendered?, grant?}] (at least one) | `out-of-band-detected` | the Argo agent (G-ARGO-3): objects with no grant, or a hash no grant lists |
+| `out-of-band` | `objects` [{apiVersion, kind, namespace, name, rendered?, grant?}] (at least one) | `out-of-band-detected` | the Argo agent: objects with no grant, or a hash no grant lists |
 | `drift` | `addresses` or `objects` (at least one) | `observed-not-attributed` | G-TF-5's scheduled `terraform plan -detailed-exitcode` (**Built**); live drift |
 | `untraced-apply` | `actor` (the principal behind the write) | `out-of-band-detected` | G-TF-5's state-backend watch: S3 object versions and CloudTrail (**Built**) |
 | `digest-mismatch` | `expected`, `observed` and `change.id` | `out-of-band-detected` | G-TF-2's outcome route; the CMP's applied-tree check |
 | `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | O-1: an operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception. Also the Argo agent: a clearance that [fits no grant in a protected namespace](argo-agent.md#a-clearance-must-fit-the-namespace) |
 | `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | O-1: an operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
-| `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule (W-42): the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
+| `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule: the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
 
 Optional on every kind: `state` {backend, key, version}, `detected_at` (RFC 3339), `detail`. Unknown fields are
 refused. A provider's `coverage` must be absent or the kind's. The core adds `breakglass` (verified) when an open
@@ -249,7 +249,7 @@ finding. An `allow` naming a holding change moves it to `degraded`.
 | --- | --- | --- |
 | `POST /v1/breakglass` `{reason, ttl, cluster, env, app?}` | a person matching `CLEARANCE_ADMINS`, or a delegate (`CLEARANCE_DELEGATES`) naming one in the on-behalf-of header | Opens a window on one protected environment. `ttl` is a Go duration, 1m to `CLEARANCE_BREAKGLASS_MAX_TTL` (default and ceiling 4h). The named user is the authenticated admin (or the one the delegate names): never a free-text field (an unknown field is refused). The answer comes after `breakglass.open` and the window's row commit together, so the record precedes every change it covers. |
 | `POST /v1/breakglass/{id}/close` | an admin (or a delegate naming one) | Closes the window early and reconciles it at once. |
-| `GET /v1/breakglass[?cluster=]` | a registered provider, or an admin | The windows open now: what a provider that honours break-glass (the Argo agent's marker, G-ARGO-3) reads. |
+| `GET /v1/breakglass[?cluster=]` | a registered provider, or an admin | The windows open now: what a provider that honours break-glass (the Argo agent's marker) reads. |
 
 Break-glass clears nothing and applies nothing: Clearance holds no write credential to a protected environment. A
 change made in the window is still an exception when a provider sees it, and each `deploy.exception` and
@@ -271,7 +271,7 @@ records nothing. Windows are kept in `clearance_breakglass`.
 
 ### The packet's exceptions
 
-clearance-api `GET /v1/exceptions` is the list the packet's Exceptions section (C-5, [packet.md](../packet.md)) is built from (the job reads the chain itself and applies the same rules): every
+clearance-api `GET /v1/exceptions` is the list the packet's Exceptions section ([packet.md](../packet.md)) is built from (the job reads the chain itself and applies the same rules): every
 `deploy.exception`, `deploy.degraded`, `breakglass.open` and `breakglass.close`, and every record whose coverage is
 `coverage-unavailable` (the runtime's outage reads too), newest first, scoped by viewer like the evidence list, on the
 partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an exception kind), `app`, `since`, `until`,
@@ -302,16 +302,16 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 
 ### Not yet
 
-- The providers that file these records: the Argo agent's exceptions and break-glass marker (G-ARGO-3). Terraform
-  drift and untraced-apply detection is **Built** (G-TF-5, [terraform-gate.md](../terraform-gate.md#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4)).
+- The providers that file these records: the Argo agent's exceptions and break-glass marker. Terraform
+  drift and untraced-apply detection is **Built** ([terraform-gate.md](../terraform-gate.md#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4)).
   A report located by workspace is not tagged with a break-glass window (windows are per cluster and environment).
   The change-bound outcome route that writes `digest-mismatch` itself is
-  **Built** (G-TF-2, [below](subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)): it writes the record in this
+  **Built** ([below](subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)): it writes the record in this
   shape and moves the change to `exception` with the same edge.
-- The packet itself (C-5) is **Built** ([packet.md](../packet.md)), with its coverage statement (counts by coverage and assurance, degraded windows, per-scope observation health); its offline verifier (C-4) is not.
+- The packet itself is **Built** ([packet.md](../packet.md)), with its coverage statement (counts by coverage and assurance, degraded windows, per-scope observation health); its offline verifier is not.
 - A report that arrives after its break-glass window closed is not tagged with it.
 
-## A person's resolution of an observation (O-5)
+## A person's resolution of an observation {#a-persons-resolution-of-an-observation-o-5}
 
 `POST /v1/observations/{seq}/resolution` on the core, for an observation record (`GET /v1/observations` lists them).
 The caller is a person who is an admin (`CLEARANCE_ADMINS`), signed in, or a delegate (a portal's backend, say) naming one in

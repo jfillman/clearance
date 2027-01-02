@@ -35,7 +35,7 @@ last-known-good setting decide what syncs ([install-argocd-plugin.md](../install
 
 ## The support bundle
 
-**Built, beta, on `main` and not yet in a release** (v0.75.0 does not have it). `clearance support-bundle` (N-11) writes one
+**Built, beta, on `main` and not yet in a release** (v0.75.0 does not have it). `clearance support-bundle` writes one
 `tar.gz` with the versions, the settings' names (never their values), the `doctor directory` check and the recent error
 lines of a log you pipe in ([the CLI](../cli/chain-and-support.md#clearance-support-bundle-beta), [backup.md](../backup.md#the-support-bundle)). It does
 not collect the cluster side, so also collect by hand and redact: `helm list -A`, `helm get values` (never a Secret),
@@ -68,7 +68,7 @@ These are the defaults and the chart's, not measurements: a measured run on a si
 
 ## Uninstall
 
-**Not built as a tool.** A supported uninstall (N-13) does not exist yet. What follows is from the docs of each part, in the
+**Not built as a tool.** A supported uninstall does not exist yet. What follows is from the docs of each part, in the
 order that keeps the cluster safe, and was not run:
 
 1. If the admission policy is in Deny, remove each Application's protection first (delete `<prefix>protect`, which the agent

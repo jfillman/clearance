@@ -13,7 +13,7 @@ component: gate
 
 # The Argo CD plugin: rendering any source
 
-## Rendering any source (G-ARGO-10b, Built; wiring is G-ARGO-10c, Built)
+## Rendering any source (Built; wiring is G-ARGO-10c, Built) {#rendering-any-source-g-argo-10b-built-wiring-is-g-argo-10c-built}
 
 Status: **Built** in `internal/argosrc` (the renderer) and `providers/argocd/cmp` (the mode switch and the parity
 suite), unit-tested, and run read-only against every Application on the clusters of the first installs (below). Whether an install passes
@@ -92,7 +92,7 @@ Each git source is fetched once at its target revision and the **peeled commit i
 chart by the digest of its package. The plugin logs them on stderr (`source 1 Helm <repo>@<commit>`) and the parity
 report carries them. They are not part of the tree digest: the tree is the objects, as for the chart mode.
 
-**The Application's own repository comes from Argo CD's checkout (I-83).** Argo CD hands the plugin a checkout of the
+**The Application's own repository comes from Argo CD's checkout.** Argo CD hands the plugin a checkout of the
 source that carries it (the Application's gitops repository, at the carrier's `targetRevision`), fetched with Argo CD's
 own repository credentials, which the sidecar never sees. In sources mode a git source of that same repository at that
 same revision is rendered from a copy of that checkout in the render's scratch, not fetched, and a `$ref/` value file
@@ -217,7 +217,7 @@ and its original sources are not in the cluster.
    [Before you upgrade Argo CD](../install-argocd-plugin/operating.md#before-you-upgrade-argo-cd) shows it beforehand.
 2. **`annotations: null`.** A chart that renders `annotations:` with no value hashes with a null there (so does the
    Tekton check). Argo CD's repo-server replaces it with a map when it adds the tracking annotation, and the agent
-   (G-ARGO-3) recomputes a hash from the live object with an empty annotations map deleted, so the stamp of such an
+   recomputes a hash from the live object with an empty annotations map deleted, so the stamp of such an
    object cannot equal the agent's recomputation. The shared hashing is untouched here (changing it moves the Tekton
    check's trees too): it is a decision for `internal/gate/render`, the agent and `register.py` together. Until then
    an Application with such an object cannot be enforced reliably.
@@ -267,7 +267,7 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
   `.argocd-source.yaml`, kustomize `patches`, jsonnet, a registry that needs `helm registry login`, and Applications
   with no destination namespace.
 
-## Wiring for the manager (workload cluster to core cluster; D29)
+## Wiring for the manager (workload cluster to core cluster) {#wiring-for-the-manager-workload-cluster-to-core-cluster-d29}
 
 The code does none of this; each line is a change to a values file or a manifest. Commands and values in this section are illustrative unless noted.
 

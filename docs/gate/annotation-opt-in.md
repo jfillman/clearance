@@ -4,7 +4,7 @@ brief: >-
   An Application opts in to the plugin by an annotation, and the agent then patches its sources. Anyone who can
   edit the Application can opt it in or out, so the annotation is only as trusted as the Application. The
   platform's gate rule is separate: it selects what must be protected whatever a tenant sets. The page explains
-  how to turn the opt-in on, who can set it, the gate rule (W-42) and the single guarded JSON patch the agent
+  how to turn the opt-in on, who can set it, the gate rule and the single guarded JSON patch the agent
   writes to an Application.
 audience: [operate, author]
 depth: 3
@@ -13,13 +13,13 @@ component: gate
 
 # The Argo CD plugin: the annotation opt-in and its gate rule
 
-## Annotation opt-in (G-ARGO-10c, Built)
+## Annotation opt-in (Built) {#annotation-opt-in-g-argo-10c-built}
 
 Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, `merged.go`, `protect.go`), `internal/gate` and `internal/server`
 (the protected pairs), `internal/argosrc` (the scope rules, now shared with the plugin) and `charts/clearance-argocd-agent`, with unit,
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
-(`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0], G-ARGO-10c);
+(`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0]);
 the only cluster test is `tools/chart-install-test/adopt.sh`: the adoption form, and one ordinary switch without a sync. G-ARGO-10d to 10h are not built (below).
 
 An Application opts in with the annotation `<domain>/protect: "true"` (`<domain>` is the install's product domain; exactly
@@ -226,7 +226,7 @@ a change to it is a reviewed pull request) and in Argo CD's project and RBAC rul
 An Application the deny list names is never switched, and one that was switched is put back, the same way an opt-out is (reported
 first). A denied Application that is annotated is not a protected pair.
 
-### The gate rule (W-42)
+### The gate rule {#the-gate-rule-w-42}
 
 The annotation is the tenant's: anyone who can edit the Application can remove it. **The gate rule is the platform's.** It selects
 Applications by properties every Application already has, and an Application it selects is gated as if it carried the annotation.

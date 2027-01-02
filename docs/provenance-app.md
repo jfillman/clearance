@@ -344,7 +344,7 @@ Not covered: the **Copilot coding agent** (the cloud agent) authors its commits 
 co-author, so its PRs are known by their author, not a trailer; Cursor's own docs describe a `Made with Cursor`
 trailer, which is not a co-author trailer and is not matched. A deployment adds either by its own matchers.
 
-## A PR that needs a person: `needs-person` (A-11, Built)
+## A PR that needs a person: `needs-person` (Built) {#a-pr-that-needs-a-person-needs-person-a-11-built}
 
 **Why.** A scope class that lets an agent propose a deployment environment, its release step and its values, in a pull request
 that a person must merge (the agent configures every environment named, a person approves anything that touches prod). Where a repository has no branch-protection rule or ruleset requiring a review (for example on GitHub's free plan for private repositories), nothing can make GitHub require "a person". This verdict makes the check say it, and fail when it is not so.
@@ -377,7 +377,7 @@ decisions do not read it.
 right person is not detected here (who may merge is the repo's collaborator list). It makes a merge by an agent, a bot or an
 unknown account visible and red, and it keeps a proposal from reading as approved.
 
-## The Go core (R-1c, Built)
+## The Go core (Built) {#the-go-core-r-1c-built}
 
 `internal/provenance` (`POST /v1/provenance`, the `provenance.verify` and `app.installation` records) and
 `internal/githubapp` (`POST /v1/github/webhook`: the constant-time X-Hub-Signature-256 check, the queue, the

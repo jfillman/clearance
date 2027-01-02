@@ -190,7 +190,7 @@ release that carries `awaiting=me` and `/v1/whoami`.
 
 ## `clearance upgrade check`
 
-What upgrading to a release changes and what must go first (N-6d):
+What upgrading to a release changes and what must go first:
 
 ```
 clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example.com --token-file /path/to/token \
@@ -201,7 +201,7 @@ It reads the running core's `GET /v1/version` (or `--current-file` with a saved 
 `compat.json` and notes (release assets; `--compat` and `--notes` take a file or an https URL instead), and prints what the
 schema does, whether the release is **no-rollback**, which providers the target core would refuse (they go first), and the
 release-note lines about migrations and upgrade steps. Exit 1 when something blocks (a target older than the running core or
-the data, a core older than the schema's `min_core`), or when the core or one of those files cannot be read. Exit 2 is a usage error. It does not run `clearance doctor`, which does not exist yet (N-3);
+the data, a core older than the schema's `min_core`), or when the core or one of those files cannot be read. Exit 2 is a usage error. It does not run `clearance doctor`, which does not exist yet;
 it says so. See [Upgrading](../upgrade.md).
 
 ## `clearance packet`

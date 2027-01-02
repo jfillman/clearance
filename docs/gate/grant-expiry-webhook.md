@@ -14,7 +14,7 @@ component: gate
 
 It runs beside [the Argo CD agent](argo-agent.md).
 
-## The grant-expiry webhook (I-44, Built)
+## The grant-expiry webhook (Built) {#the-grant-expiry-webhook-i-44-built}
 
 Status: **Built**, off by default; tested in Go (table-driven, a replay of every `test_admission.py` case against the handler) and against a
 real kube-apiserver (`providers/argocd/grantexpiry/test_webhook.py`, envtest, CI `admission-policy`). **Not applied** to any cluster: an
@@ -131,7 +131,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat`. With `metricsListen` and `optIn.enabled` also `ClearanceApplicationNotAdopted` and a PodMonitor for the agent ([the adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version)); remove your own monitor for the agent first |
 | `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
-**Further Argo CD controllers (CF-46).** An unlisted Argo CD controller is neither gated nor limited. What listing one does:
+**Further Argo CD controllers.** An unlisted Argo CD controller is neither gated nor limited. What listing one does:
 [sidecar.md](../install-argocd-plugin/sidecar.md), "More than one Argo CD on the cluster".
 
 The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user` (`CLEARANCE_ARGOCD_USER`; comma-separated from 0.77.0, an empty element is a start error), `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),

@@ -119,7 +119,7 @@ record lands. A run stops at the first failed post, and the next run picks up fr
 Delivery is at least once. A key is marked after the core answers, so a record the core wrote but whose answer
 was lost is posted again by the next run. The alternative, marking before the post, would lose a record for good
 whenever the post never landed. A repeat is recognisable because it carries the same `subject.digests.decisionLine`.
-The core de-duplicates `POST /v1/records` on a provider's own `source.event_id` (O-1, [evidence.md](evidence.md)); this
+The core de-duplicates `POST /v1/records` on a provider's own `source.event_id` ([evidence.md](evidence.md)); this
 adapter does not send one, so a repeat is still recognised by that digest and its own state file. Sending the digest as
 `source.event_id` would make the core drop the repeat too (not done).
 
@@ -216,7 +216,7 @@ spec:
             body: '{{ .Decision | toJson }}'   # Clearance's context: rule id and hint
 ```
 
-Where it failed, and what the foreign profile (GW-2, [core.md](core/foreign-profile.md#the-foreign-profile-gw-2)) changed:
+Where it failed, and what the foreign profile ([core.md](core/foreign-profile.md#the-foreign-profile-gw-2)) changed:
 
 1. **Discovery.** Traefik documents `pdpEndpoint` as the PDP's AuthZEN configuration endpoint (its example is
    OpenFGA's `/.well-known/authzen-configuration/<store>`), which is AuthZEN 1.0 §9 metadata. Hub reads

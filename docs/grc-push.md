@@ -298,7 +298,7 @@ second push (the `internal/grc` tests do), or that a real Vanta accepts the same
 - Written against documentation, not a tenant: see the assumptions.
 - The full-state replace means the hub only ever holds the window; a change outside it is gone from the hub, not from
   Clearance.
-- The coverage report is change counts. The three-part telemetry coverage of a scope (O-1) is not in it: clearance-api's
+- The coverage report is change counts. The three-part telemetry coverage of a scope is not in it: clearance-api's
   notifier role cannot read it, and widening that role is not part of this card.
 - Approvers are a kind and a count, never a name or a hash. Naming them is a decision about what leaves the tenant.
 - The first (and any restart's) cycle re-sends the full set and re-asks the core to record each item (the core answers

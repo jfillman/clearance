@@ -19,7 +19,7 @@ An auditor asks one question about a period: what changed, who or what cleared i
 and how do I know you would have seen it. The packet is the answer for a date range and scope, built from the evidence
 chain and nothing else, in three forms and with the originals needed to check it without asking Clearance.
 
-Status: **Built** (C-5; the offline verifier is C-4, built: [verify.md](verify.md); handing a packet to a recipient is P-1: [assurance.md](assurance.md)). Run it as a job: `clearance packet`.
+Status: **Built** (the offline verifier is C-4, built: [verify.md](verify.md); handing a packet to a recipient is P-1: [assurance.md](assurance.md)). Run it as a job: `clearance packet`.
 
 ## What you get
 
@@ -276,7 +276,7 @@ subject (`manifest-tree` or `terraform-plan`, with the digest, and a plan's vari
 **operational class** (printed only when the records carry it), state (`applied`, `failed`, `rolled-back`, `denied`,
 `revoked`, ...: [below](#the-state-of-a-change)), the request and clearance seqs (the request is the change's newest registration in the window: [more than one request](evidence/record.md#how-the-envelope-is-built); a GitHub deployment that asked is named only when the window has none), the outcome (applied, matched and whether the core compared it, the
 health, the error, the claimed rollback) with **who reported it**, and the attestation. A change that failed stays listed
-as failed after a rollback. A change whose gate declared an **apply path** (SDK-10, experimental) carries `apply_path` `{declared, status}`
+as failed after a rollback. A change whose gate declared an **apply path** (experimental) carries `apply_path` `{declared, status}`
 from its records, and the PDF prints `<change>: apply path <declared> (<status>)`, `claimed` or `failed` today (the core records no apply path as verified yet), or
 `<change>: no apply path` for a gate that declared `none` ([cli-gate.md](cli-gate.md#the-apply-path)). What a gate's
 readback checked of the change is [below](#what-the-readback-checked).
@@ -294,7 +294,7 @@ An apply after the clearance ended, or before it was given, is not cleared befor
 #### Who cleared a change
 
 **Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person,
-subject, issuer, role, delegate, time, the **kind** the approval route recorded (C-14), and the `seq` of the person's own approval
+subject, issuer, role, delegate, time, the **kind** the approval route recorded, and the `seq` of the person's own approval
 (`approval_seq`). What each field proves, and what is printed when a record cannot show it:
 [who cleared a change](packet/changes.md#who-cleared-a-change).
 

@@ -24,7 +24,7 @@ it](sender-and-verifier.md), have pages of their own. Three generic ideas, each 
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
 A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (C-24,
-[below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too (C-25, [below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client (C-26, [below](sender-and-verifier.md#the-sender)). C-23 is the protocol, the schemas and
+[below](receivers.md#the-entries-receiver)); the mirrored-stream routes are built too ([below](receivers.md#the-mirrored-stream-receiver)), and so is the sending client ([below](sender-and-verifier.md#the-sender)). C-23 is the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 
@@ -86,7 +86,7 @@ Request:
 - **`provider`** names a registered provider (`CLEARANCE_PROVIDERS`), which must list `sync.entries` among its routes and
   `audit.event` among its `kinds`. The caller's principal must match the provider's globs.
 - **`key`** is opaque to the receiver: 1 to 200 printable ASCII characters, no whitespace. It becomes the record's
-  `source.event_id`, and the provider's name becomes `source.name`, so the existing de-duplication (O-1: provider, kind,
+  `source.event_id`, and the provider's name becomes `source.name`, so the existing de-duplication (provider, kind,
   `source.name`, `source.event_id`) is the idempotency check, unchanged. A key is unique per (provider, kind) inside one
   instance and is never expired: it lives as long as the record it names, because the chain is the index.
 - **`kind`** is `audit.event`, and only that (below). Any other kind is `kind-not-allowed`: the route cannot be used to

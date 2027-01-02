@@ -16,15 +16,15 @@ ids: [SDK-1]
 
 # The change description and subject kinds
 
-Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
-vectors, and the built-in kinds tiered through the description. **Built (SDK-9, beta):** the CEL library,
-`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-3, beta):** the Go
-gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (SDK-2, beta):** kinds loaded from signed packs, their signers, rule
+Status: **Built**: the description, the `clearance.kind/v1` format, the root functions and the golden
+vectors, and the built-in kinds tiered through the description. **Built (beta):** the CEL library,
+`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (beta):** the Go
+gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (beta):** kinds loaded from signed packs, their signers, rule
 evaluation for a registered change, kind-qualified protection, `tiers.N.items` overrides and the `kind` record field
-([Kind packs](#kind-packs-sdk-2-beta)). **Built (SDK-8, beta):** the generic CLI gate, `clearance gate hold`, `release`,
-`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built (SDK-13):** rule tables (`rows`, beta),
+([Kind packs](#kind-packs-sdk-2-beta)). **Built (beta):** the generic CLI gate, `clearance gate hold`, `release`,
+`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built:** rule tables (`rows`, beta),
 `clearance kinds fmt` and `clearance kinds explain --table` (beta), mapping presets and `clearance gate init`
-(experimental) ([Rule tables](#rule-tables-sdk-13)), and conformance per kind (SDK-4, beta: [the test kit](gate-sdk.md)).
+(experimental) ([Rule tables](#rule-tables-sdk-13)), and conformance per kind (beta: [the test kit](gate-sdk.md)).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
@@ -72,7 +72,7 @@ contract as the `DescribeDescription` component (listed under `x-clearance-publi
 | `subject.rootFn`, `subject.root` | The root function the kind declares and the root it gives (bare lowercase hex sha256). |
 | `subject.facts` | Change-level facts the kind's `subjectSchema` declares: Terraform's workspace, versions, `-target`. |
 | `target` | `scope` (a cluster, an account, a database; empty when there is none), `environment`, and `app`, whose owner group clears the change. |
-| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one), `valueDigests` (SDK-11, experimental: JSON pointer to the sha256 of the canonical after-value of each field the kind declares in `itemTypes[].values`, `"present"` for a sensitive one; a readback compares the target with them, [cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). |
+| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one), `valueDigests` (experimental: JSON pointer to the sha256 of the canonical after-value of each field the kind declares in `itemTypes[].values`, `"present"` for a sensitive one; a readback compares the target with them, [cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). |
 | `source` | The repository, the commit, the base, the pull request (0 or absent: a pushed commit). |
 | `describedBy` | The provider that described the change, and its version. `clearance-core` means the core mapped a built-in kind's request. |
 
@@ -102,7 +102,7 @@ its root function only through a new kind version, never in place, so a recorded
 1. Each item's digest is the sha256 of the canonical JSON (below) of the item with all six members present:
    `{"attrs": {}, "fields": [], "hash": "", "id": ..., "op": ..., "type": ...}` when empty. An absent member and an
    empty one hash the same. `valueDigests` is a seventh member only when it is non-empty, so an item without one hashes
-   as it always did (vector "one item with value digests (SDK-11)").
+   as it always did (vector "one item with value digests").
 2. `M` is the RFC 6962 Merkle tree hash over the item digests sorted byte-wise, each taken as an RFC 6962 leaf
    (`sha256(0x00 ‖ digest)`; interior nodes `sha256(0x01 ‖ left ‖ right)`; no items: `sha256("")`). The order a gate
    lists items in does not matter; two items with one digest are refused.
@@ -191,7 +191,7 @@ added, never changed: a changed value breaks every SDK.
 - **`itemTypes`** lists the types an item may have, as fnmatch globs if needed (`aws_iam_*`), each with the ops it
   allows (default: all four) and the JSON Schema (2020-12) of its `attrs`, an object schema with
   `"additionalProperties": false`. A type with no `attrs` schema takes none. `"*"` is allowed only with a
-  `defaultTier` of at least 2, so an unexpected type is never cleared by policy. `values` (SDK-11, experimental) lists
+  `defaultTier` of at least 2, so an unexpected type is never cleared by policy. `values` (experimental) lists
   the fields whose after-values matter, `[{"pointer": "/checksum"}, {"pointer": "/password", "sensitive": true}]`: an
   item may carry `valueDigests` for those pointers only, a sensitive one as `"present"` and never a digest (a digest
   of a low-entropy secret can be brute-forced), anything else `DG-UNBOUND`.
@@ -287,7 +287,7 @@ invariants are the core's, after it.
 the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy
 would decide for an agent's tool call. They share a name and nothing else.
 
-### Rule tables (SDK-13) {#rule-tables-sdk-13}
+### Rule tables {#rule-tables-sdk-13}
 
 **Beta:** `rows`, `clearance kinds fmt` and `clearance kinds explain --table`. **Experimental:** the mapping presets
 and `clearance gate init`.
@@ -327,7 +327,7 @@ must hold, and gives either a `tier` or a `raise` with an optional `floor`:
   tier and why, a rule that is not a row with its CEL, then the default tier and the core's tier 1 for a change with no
   items. `clearance kinds explain terraform-plan --table` prints the Terraform baseline as rows
   (`gate.TerraformRows`, from the `GatePolicy`'s `TFTier3Types`, `TFTagFields` and `TFTier2Types`). The rows
-  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules (SDK-6), which also read the
+  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules, which also read the
   fact `protected`. A property test (`TestTheTerraformRowsAreTheCELAndTheGo`) checks that the rows, the same table
   written in CEL, the embedded kind and the Go table it replaced give the same tiers on every fixture.
 
@@ -409,7 +409,7 @@ full. A change re-tiered under an older baseline shows as a difference to read, 
 over hangar-dev's and hangar-prod's recorded changes is still owed. Then `clearance chain verify` over the same chain
 (SDK-1 writes nothing to it).
 
-## Kind packs (SDK-2, beta) {#kind-packs-sdk-2-beta}
+## Kind packs (beta) {#kind-packs-sdk-2-beta}
 
 A third party adds a subject kind as a **kind pack**: one `clearance.kind/v1` document, or a JSON array of up to 100
 of them, signed with Sigstore. The core loads only packs a listed signer signed. A pack never carries code: its kinds

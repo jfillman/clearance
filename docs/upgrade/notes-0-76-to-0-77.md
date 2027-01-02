@@ -64,7 +64,7 @@ onto the same three steps as the grants ([product-domain.md](../product-domain.m
 ## 0.76.0: upgrade the core and the agent before the wait image
 
 From 0.76.0 the PreSync wait exits 0 on a cleared change only once the agent has reported that an active grant lists it
-(CF-38, [the PreSync wait](../gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
+([the PreSync wait](../gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
 plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not affected (that core answers no `granted` field, so the wait
 does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
 (default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.

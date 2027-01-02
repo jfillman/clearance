@@ -211,10 +211,10 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `delegate` | `CLEARANCE_DELEGATES` (a portal's backend) | everything a person may, for the person named in the on-behalf-of header (`X-Clearance-On-Behalf-Of` by default) |
 | `notifier` | `CLEARANCE_API_NOTIFIERS` (clearance-slack) | every change of the gate as a list, the change counts and the stream's clearance events, whole scope; no change by id, no token, no evidence record |
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
-| `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
+| `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else |
 | `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
 | `record-reader` (beta) | `CLEARANCE_API_RECORD_READERS` (an exporter's service account) | every evidence record, by `GET /v1/stream?types=records`; nothing else ([its page](../clearance-api/record-reader.md)) |
-| `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
+| `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
 route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`, `record-reader`; a route that admits none
@@ -232,7 +232,7 @@ one stream and nothing else here, and a delegate acting for a listed person is `
 `/evidence` (search) and `/coverage` are **beta** ([sync/search.md](../sync/search.md)). Every other route
 reads the core's own chain only: `GET /v1/evidence` has no `stream` parameter and answers `400` to one.
 
-### The session-reader role (GW-6)
+### The session-reader role {#the-session-reader-role-gw-6}
 
 A gateway that opens sessions scores its own runs from `GET /v1/evidence?session=<id>`. Without this role a machine could
 read evidence only as an auditor (every record) or as a delegate naming a person. `CLEARANCE_API_SESSION_READERS`

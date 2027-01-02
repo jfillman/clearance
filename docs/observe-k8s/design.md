@@ -127,7 +127,7 @@ kubelet (`system:node:*`, an exact noise rule per named node); a `status` write 
 attributed to the grant. `scale` and every other subresource are as before. A named noise rule is checked first, so the chart's
 status rules above keep their own counts and `why`.
 
-**Platform GitOps (G-ARGO-10a, since 0.41.0).** A cluster can run two Argo CD instances: the gated one (`argocd.applicationControllerServiceAccount`)
+**Platform GitOps (since 0.41.0).** A cluster can run two Argo CD instances: the gated one (`argocd.applicationControllerServiceAccount`)
 applies what Clearance cleared, and a platform one applies the cluster repository (RBAC, ExternalSecrets, the platform's own
 Secrets), for which no grant exists. Name the platform instance's application controller in `rules.platformGitops.subjects` (one
 exact service account; never the gated instance's) and its Applications' namespace in `rules.platformGitops.namespaces`, which the

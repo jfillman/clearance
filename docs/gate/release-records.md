@@ -36,8 +36,8 @@ release log already holds a promotion attestation by Rekor index, which is the p
 | Record | New fields | Written by, when |
 | --- | --- | --- |
 | Clearance change row and its `deploy.request` | `release: {id}`, the `releaseId` | the registering provider. The CMP reads it from the rendered object's annotation named by `CLEARANCE_RELEASE_ANNOTATION` (for example `example.com/release-id`; unset, none is read), else the values file's `releaseTracking.releaseId` whenever no configured annotation supplies a release id (with a Rollout or without; two objects with conflicting annotation values give no release, and the fallback is not used then). An annotation id is inside the tree and bound by the tree digest; the values-file fallback is not, only claimed. The clearance-gate check sends the same value from `release.yaml` |
-| `deploy.outcome` | `release: {id}` beside `change: {id, tree}` (Built, G-ARGO-6) | the agent, from the objects' `clearance.hangar.io/release` stamp (else the annotation `CLEARANCE_RELEASE_ANNOTATION` / `applicationAnnotations.releaseId` names, if set) and the object's `clearance.hangar.io/grant` |
-| the attestation predicate (C-2) | `release: {id}` | the core's signer, copied from the change |
+| `deploy.outcome` | `release: {id}` beside `change: {id, tree}` (Built) | the agent, from the objects' `clearance.hangar.io/release` stamp (else the annotation `CLEARANCE_RELEASE_ANNOTATION` / `applicationAnnotations.releaseId` names, if set) and the object's `clearance.hangar.io/grant` |
+| the attestation predicate | `release: {id}` | the core's signer, copied from the change |
 | the release-tracking record | `clearanceId`, `clearanceTree`, `clearanceRequestSeq`, `clearanceRequestHash` | the pipeline's `clearance-gate` step, right after `POST /v1/clearances` answers (the answer gains the `deploy.request` record's `seq` and `hash`) |
 | the pipeline API's `GET /v1/apps/{app}/releases/{chainId}` | `clearance: {id, tree, request: {seq, hash}}` | the pipeline's API, from the release-tracking record |
 | the release log `releases/<app>@<tag>.yaml` | `clearance: {id, tree, state, request: {seq, hash}, outcome: {seq, hash}, attestation: {digest, rekorLogIndex}}` | the portal, when it writes the final outcome, read from clearance-api `GET /v1/clearances/{id}`; `request` is the answer's `request: {seq, hash}` (the change's first `deploy.request`) |
@@ -72,7 +72,7 @@ release log already holds a promotion attestation by Rekor index, which is the p
 - Clearance stays installable without a release pipeline: `release` is an optional, opaque identifier on the change, and the
   annotation it is read from is deployment vocabulary (for example `example.com/release-id`), not product code.
 
-## The release-record join (G-ARGO-6, Built)
+## The release-record join (Built) {#the-release-record-join-g-argo-6-built}
 
 What is built of the design above, and the chain a test walks end to end (`internal/server/release_join_test.go`):
 pull request, change, grant, outcome, attestation, release record, joined by ids and nothing else.
@@ -148,9 +148,9 @@ The spike files are at commit 50d1f93e ([docs/spikes/g-argo-1/](https://github.c
 and `down.sh` removes everything. The scripts refuse any context but the test cluster's. The spike plugin is not G-ARGO-4:
 it registers nothing and keeps no cache.
 
-## The signed grant feed (C-10, Built)
+## The signed grant feed (Built) {#the-signed-grant-feed-c-10-built}
 
-What the grant-sync agent (G-ARGO-3) reads, every 30 s, from clearance-api as a feed reader:
+What the grant-sync agent reads, every 30 s, from clearance-api as a feed reader:
 `GET /v1/grant-feeds/{cluster}`. The C-1 list (`GET /v1/clearances?cluster=<c>&state=cleared`) stays, but it is a
 page of tokens, each good on its own: a reader cannot tell it the whole set from a page someone trimmed, nor today's
 from last hour's replayed. A grant-sync that removes grants for what is missing needs both, so the core signs the
@@ -211,12 +211,12 @@ passes the stored seq. A feed older than the agent's last (another epoch, signed
 **Faster than 30 s.** `GET /v1/stream` gives a feed reader the clearance events of its clusters as they are
 recorded; it is a cue to re-read the feed, never a substitute for it.
 
-**For the gate providers that wait** (the Terraform run task, G-TF-2; the PreSync hook, G-ARGO-5): the core's
+**For the gate providers that wait** (the Terraform run task, G-TF-2; the PreSync hook): the core's
 `GET /v1/clearances/{change_id}/wait?state=&timeout=` ([core.md](../core/binary-api.md#the-api)) holds the call until the change
 leaves the state the caller knows, or up to 60 s, and answers the state and the token. It is the same for every
 subject kind.
 
-## The Go core (R-1c, Built)
+## The Go core (Built) {#the-go-core-r-1c-built}
 
 The gate is ported to Go with behaviour unchanged: `internal/gate` (classification, the change record,
 `POST /v1/clearances`, `.../{id}/clear`, `.../{id}/deny`, expiry and the GitHub deployment answers), `internal/review`
@@ -244,7 +244,7 @@ fallback, or to the first outside group when none is set, and nobody is in eithe
 stays with the configured URL), the answer is capped at 1 MiB (was 16 MiB), a malformed answer is no groups where
 Python raised, and each cache holds at most 4096 entries.
 
-## The policy in the record (C-8, Built; live check pending)
+## The policy in the record (Built; live check pending) {#the-policy-in-the-record-c-8-built-live-check-pending}
 
 Two policies stand behind a deployment decision: Clearance's own tier policy (the baseline, tightened by the repo's
 `clearance.yaml`), which the core applies, and the target cluster's admission policies, which the verifier evaluates
@@ -300,11 +300,11 @@ Kyverno CLI against the target cluster's policy bundle, the same evaluation a po
 Argo CD's config management plugin (G-ARGO) sends the same `admission` object from its own offline evaluation of the
 tree it rendered; `clearance register` sends none today (`not-evaluated`).
 
-## The operational class (I-1, Built)
+## The operational class (Built) {#the-operational-class-i-1-built}
 
 The tier is the customer's policy: a tenant can tighten it, so tier 2 in one tenant is not tier 2 in another. The
 **operational class** is what the change does, computed from the rendered diff or the plan with a fixed mapping. It is
-the only axis a cross-tenant comparison may use. The packet's Changes section prints both (C-5, later); the field is
+the only axis a cross-tenant comparison may use. The packet's Changes section prints both (later); the field is
 in the record now.
 
 | Class | What it means | Examples |

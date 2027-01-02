@@ -180,7 +180,7 @@ other filter). Nothing else changes: it still runs non-root, with all capabiliti
 off. A cluster that has done this sets `CLEARANCE_CMP_NETNS=require`, so a node that stops allowing it fails the render
 instead of silently losing the isolation.
 
-**Filesystem sandbox and render limits (W-34: S3, X6, X7).** A bare environment keeps the clearance token out of a step's
+**Filesystem sandbox and render limits (S3, X6, X7).** A bare environment keeps the clearance token out of a step's
 variables, but not out of its reach: the token is a file the sidecar's user can read, and every `git`, `helm` and
 `kustomize` runs as that user. So every step is started through the binary's own shim, which applies, before the tool's
 first instruction:
@@ -238,7 +238,7 @@ helm and kustomize with their versions, the network namespace (`on`, `off` or `u
 `CLEARANCE_CMP_NETNS=require`) the chart cache (on or off, its bounds, and a warning when the cache volume's free space is below the byte bound), the pre-render cache's TTL, and the plugin socket directory and cmp-server binary (a warning outside the sidecar). It
 writes nothing outside the cache directory. The smoke test runs it in the built image (below).
 
-## Benchmarks (W-34 P4)
+## Benchmarks {#benchmarks-w-34-p4}
 
 `.github/workflows/cmp.yaml` has a seventh job, `cmp-bench`, that runs only on pull requests (`release.yaml`'s call of
 the workflow skips it, so it is **not a release gate**). It runs the plugin's benchmarks on the pull request's head and

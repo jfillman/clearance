@@ -250,7 +250,7 @@ It exits non-zero and prints each namespace whose writes are not recorded at `Re
 create, an update and a patch of a Deployment and of a custom resource, by a service account; a policy that drops only some
 other kind, or one user, passes. It takes names, not patterns. Put the flag before the file.
 
-## Defaults that left the chart (OS-10, a behaviour change for upgraders)
+## Defaults that left the chart (a behaviour change for upgraders) {#defaults-that-left-the-chart-os-10-a-behaviour-change-for-upgraders}
 
 The chart's defaults are the product's, not any one platform's (the boundary test, `internal/boundary`, fails when a chart's
 `values.yaml` or the embedded default rules name another platform). What used to be a default and is now a value:

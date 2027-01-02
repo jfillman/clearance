@@ -168,7 +168,7 @@ the plugin goes back to step 1 after doctor passed, it stamps legacy-only object
 doctor run, stops the removal. Its chart rules (step 3 only) are `delete` on that one CRD by name and `list` on admission
 policies.
 
-### What doctor reads (N-3)
+### What doctor reads {#what-doctor-reads-n-3}
 
 N-3 is not built. Until it is, the agent publishes what N-3's doctor check needs in its state ConfigMap
 (`clearance-argocd-agent-state`), under the key `product-domain.json`, on every exception-scan interval:
@@ -209,9 +209,9 @@ installer also renders:
 
 `clearance product-domain crd --domain D` prints `D`'s CRD, which the agent chart already renders.
 
-### The labels and annotations (SEP-18)
+### The labels and annotations {#the-labels-and-annotations-sep-18}
 
-The keys in the lower rows of the table follow the same three steps as the grants (D-1): **readers accept both prefixes at
+The keys in the lower rows of the table follow the same three steps as the grants: **readers accept both prefixes at
 every step**, the primary's first (a key that turns protection on, `/protected` or `/protect`, is on when either prefix says
 `true`); writers set the legacy key at step 1, both at step 2 and `D`'s alone at step 3. A key read under the legacy prefix
 at step 3 is a deprecated read: it logs one warning per process and counts in

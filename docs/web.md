@@ -21,7 +21,7 @@ in at the people IdP, keeps the session in memory, and forwards the page's calls
 It is a subcommand of the one binary. It adds no authority: it decides nothing, holds no Clearance credential for
 people, and caches no answer. Whatever Clearance answers (401, 403, a refusal) the page shows.
 
-Status: WEB-4, with the Helm chart (WEB-5, below). The bundle itself (WEB-2/WEB-3) is a separate package
+Status: WEB-4, with the Helm chart (below). The bundle itself (WEB-2/WEB-3) is a separate package
 (`@jfillman/clearance-ui`), and it is built in: release binaries and images embed the clearance-ui release named in
 `web-ui.lock` (sha256-checked; `make web-ui` fetches it). A plain `go build` from a checkout embeds only a placeholder
 page. The release procedure checks that the lock names the latest clearance-ui release (`AGENTS.md`).
@@ -151,7 +151,7 @@ year, immutable); everything else is revalidated; an unknown path without an ext
 client router. The entry page needs a session (a person without one is redirected to sign in); assets are public. The
 page reads `/auth/session` for the CSRF token and sends it as `X-CSRF-Token` on every non-GET.
 
-## Deploy (the chart, WEB-5)
+## Deploy (the chart) {#deploy-the-chart-web-5}
 
 `charts/clearance` runs it behind `web.enabled: false` (default off; [install.md](install.md) has the values table):
 
