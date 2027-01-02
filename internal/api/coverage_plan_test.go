@@ -92,8 +92,8 @@ func seedBusyScope(t *testing.T, dsn, scope string, now time.Time) {
 // seqBoundRx is a seq bound as q.seqBound spells it; its group is the argument.
 var seqBoundRx = regexp.MustCompile(`\(SELECT (\$\d+)::bigint\)`)
 
-// pageRows is the records a page's statement answers with, in order.
-func pageRows(t *testing.T, conn *pgx.Conn, sql string, args []any) []string {
+// coveragePageRows is the records a page's statement answers with, in order.
+func coveragePageRows(t *testing.T, conn *pgx.Conn, sql string, args []any) []string {
 	t.Helper()
 	rows, err := conn.Query(bg, sql, args...)
 	if err != nil {
@@ -301,7 +301,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 				if plain == sql {
 					t.Fatalf("no seq bound is a subselect: %s", sql)
 				}
-				if got, want := pageRows(t, conn, sql, args), pageRows(t, conn, plain, args); !slices.Equal(got, want) {
+				if got, want := coveragePageRows(t, conn, sql, args), coveragePageRows(t, conn, plain, args); !slices.Equal(got, want) {
 					t.Errorf("%s, %s, after %s: %d rows, want the %d that the statement with plain bounds gives, in its order", w.name, tool, afterStr(after), len(got), len(want))
 				}
 				for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
