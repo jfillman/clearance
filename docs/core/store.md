@@ -238,7 +238,7 @@ tools/fuzz-all.sh 10s        # every Fuzz* target, as CI runs them
 tools/fuzz-all.sh 30s ./providers/argocd/cmp ./internal/argosrc   # only the Argo CD plugin's, as the cmp-fuzz job does
 ```
 
-CI (`.github/workflows/go.yaml`) runs vet, gofmt, the race tests, the fuzz targets (the Argo CD plugin's run in
+CI (`.github/workflows/go.yaml`) runs vet, gofmt, the race tests (with PostgreSQL 17), the database tests again with PostgreSQL 15 and 18, the fuzz targets (the Argo CD plugin's run in
 `.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [the plugin's release gates](../gate/plugin-release-gates.md)) and govulncheck, and builds and dry-runs the `register` action. The contract is
 regenerated with `go generate ./internal/server`. The release version is the `VERSION` file (`internal/release`):
 `tools/pyclient` writes it into the Python client, and the release workflow checks the tag against it

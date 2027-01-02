@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -85,6 +87,27 @@ func seedBusyScope(t *testing.T, dsn, scope string, now time.Time) {
 	if _, err := conn.Exec(bg, "ANALYZE clearance_evidence"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seqBoundRx is a seq bound as q.seqBound spells it; its group is the argument.
+var seqBoundRx = regexp.MustCompile(`\(SELECT (\$\d+)::bigint\)`)
+
+// coveragePageRows is the records a page's statement answers with, in order.
+func coveragePageRows(t *testing.T, conn *pgx.Conn, sql string, args []any) []string {
+	t.Helper()
+	rows, err := conn.Query(bg, sql, args...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, sql)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rec string, err error) {
+		var assurance string
+		err = r.Scan(&rec, &assurance)
+		return rec, err
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, sql)
+	}
+	return out
 }
 
 type planNode struct {
@@ -257,13 +280,30 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 			t.Fatalf("%s: SeqBounds %+v, %v", w.name, seq, err)
 		}
 		last := seq.Floor + 100
+		afters := []*int64{nil, &last}
+		// PostgreSQL 18 took the primary key only when the cursor was in the middle of a range, a fifth to a half of the way up.
+		top := int64(99580) // seedBusyScope's records
+		if seq.Ceiling != nil {
+			top = *seq.Ceiling
+		}
+		for i := int64(1); i < 10; i++ {
+			a := seq.Floor + (top-seq.Floor)*i/10
+			afters = append(afters, &a)
+		}
 		for _, tool := range evidence.ObservedKinds {
 			f := EvidenceFilter{Scope: scope, Tools: []string{tool}, Outcomes: OutcomesInclude, Slim: true, Since: evidence.ISO(w.from), Seq: seq}
 			if tool == evidence.KindObservation || tool == evidence.KindHealth || tool == evidence.KindAuditGap {
 				f.Until = evidence.ISO(w.to)
 			}
-			for _, after := range []*int64{nil, &last} {
+			for _, after := range afters {
 				sql, args := evidenceSQL(f, v, collectPage, after, false)
+				plain := seqBoundRx.ReplaceAllString(sql, "$1")
+				if plain == sql {
+					t.Fatalf("no seq bound is a subselect: %s", sql)
+				}
+				if got, want := coveragePageRows(t, conn, sql, args), coveragePageRows(t, conn, plain, args); !slices.Equal(got, want) {
+					t.Errorf("%s, %s, after %s: %d rows, want the %d that the statement with plain bounds gives, in its order", w.name, tool, afterStr(after), len(got), len(want))
+				}
 				for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
 					blocks, p := preparedBlocks(t, conn, mode, sql, args)
 					name := fmt.Sprintf("%s, %s, after %s, %s", w.name, tool, afterStr(after), mode)
