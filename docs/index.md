@@ -26,6 +26,7 @@ Clearance decides whether a change may proceed and records its decisions (one ex
 </figure>
 
 [Follow along: ten steps on a practice cluster](start/follow-along.md){ .md-button .md-button--primary }
+[Let an AI assistant install it](ai/index.md){ .md-button }
 [Ten minutes on kind](quickstart-kind.md){ .md-button }
 
 <div class="grid clr-doors" markdown>

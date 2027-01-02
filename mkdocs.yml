@@ -6,6 +6,12 @@ site_description: >-
 nav:
   - Home: index.md
   - Follow along, ten steps on a practice cluster: start/follow-along.md
+  - Using Clearance with AI:
+      - What an assistant can use: ai/index.md
+      - The install prompt: ai/install-prompt.md
+      - The production prompt: ai/production-prompt.md
+      - The docs prompt: ai/docs-prompt.md
+      - The docs as an MCP server (experimental): ai/docs-mcp.md
   - Evaluate:
       - What Clearance is: start/what-is-clearance.md
       - The agent path in five minutes: start/the-agent-path.md
@@ -118,12 +124,6 @@ nav:
       - The behaviour report: behaviour.md
       - The verification statement and the hosted verify page: statement.md
       - GRC push, Vanta first: grc-push.md
-  - Using Clearance with AI:
-      - What an assistant can use: ai/index.md
-      - The install prompt: ai/install-prompt.md
-      - The production prompt: ai/production-prompt.md
-      - The docs prompt: ai/docs-prompt.md
-      - The docs as an MCP server (experimental): ai/docs-mcp.md
   - Reference:
       - The Go core:
           - Overview: core.md
