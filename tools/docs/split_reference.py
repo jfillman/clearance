@@ -257,9 +257,15 @@ def slugify(text):
 
 
 def anchors_of(lines):
-    """[(0-based line, level, text, anchor)], a repeated heading getting _1, _2 as Python-Markdown does."""
+    """[(0-based line, level, text, anchor)], a repeated heading getting _1, _2 as Python-Markdown does. A heading that names
+    its anchor (`## Title {#anchor}`) has that one, and its text is without it."""
     seen, out = set(), []
     for i, lv, text in heading_lines(lines):
+        named = re.search(r"\s*\{#([\w.-]+)\}$", text)
+        if named:
+            seen.add(named[1])
+            out.append((i, lv, text[:named.start()], named[1]))
+            continue
         base = slugify(text)
         slug, n = base, 0
         while slug in seen:
@@ -430,7 +436,8 @@ def new_anchor_table(name, old):
     table, used = {}, Counter()
     for _, _, text, slug in anchors_of(old):
         fn = pages[slug]
-        found = [s for t, s in new[fn] if t == text]
+        # the same heading, or one that was reworded and keeps its old anchor by name
+        found = [s for t, s in new[fn] if t == text] or [s for _, s in new[fn] if s == slugify(text)]
         if not found:  # the old page title: it becomes the first page's title
             found = [slugify(PLANS[name][0][1])]
         k = used[(fn, text)]
@@ -450,14 +457,16 @@ def moved_anchor_table(name):
     for new in new_pages:
         for _, _, text, slug in anchors_of(front_matter_split((DOCS / (new + ".md")).read_text())[1]):
             there.setdefault(text, "%s/#%s" % (new, slug))
+            there.setdefault("#" + slug, "%s/#%s" % (new, slug))
     table = {}
     for n, (_, _, text, slug) in enumerate(anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1])):
         if n == 0:
             continue  # the page's own title: when it changes, an old link to it still opens the top of the page
-        if here.get(slug) != text:
-            if text not in there:
+        if slug not in here:
+            place = there.get(text) or there.get("#" + slug)  # reworded since, with its old anchor by name
+            if not place:
                 sys.exit("%s.md: the heading %r is on neither the page nor its new pages" % (name, text))
-            table[slug] = there[text]
+            table[slug] = place
     return table
 
 

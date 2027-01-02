@@ -17,8 +17,8 @@ ids: [O-2]
 
 The pipeline turns the raw events a collector reads (Kubernetes audit events, CloudTrail records) into the things the
 evidence record holds: an assessment per surviving event, one change transaction per change, one exception per thing
-that needs a person. It is `internal/observe/pipeline`. It reads no cluster and calls no API: a collector (O-3 for
-Kubernetes and Argo CD, O-4 for the cloud) supplies the events and backs the lookups, and POSTs what comes out through
+that needs a person. It is `internal/observe/pipeline`. It reads no cluster and calls no API: a collector (one for
+Kubernetes and Argo CD, one for the cloud) supplies the events and backs the lookups, and POSTs what comes out through
 `POST /v1/records` (the record kinds of [evidence.md](evidence.md), "Observations").
 
 ```
@@ -160,7 +160,7 @@ user agent, weak), the apply window last (weak). The user agent is self-reported
 apply role (`sessionIssuer.arn`). Then the SSO admin role (out-of-band, high; the actor is the quoted `sourceIdentity`)
 and the catch-all.
 
-<a id="platform-gitops"></a>**`platform-gitops`** (G-ARGO-10a, in the attribution order right after `break-glass.live`). A write by an
+<a id="platform-gitops"></a>**`platform-gitops`** (in the attribution order right after `break-glass.live`). A write by an
 Argo CD instance's application controller to an object whose Argo CD tracking annotation names an Application is attributed to
 that Application and its sync revision, not out-of-band. A write by that controller to an object with no tracking annotation stays
 out-of-band. The rule set names the platform instance's identity exactly (`identities.platform_gitops`: exact service-account
@@ -308,14 +308,14 @@ laptop; `TestPerEventPathUnderOneMillisecond` holds it under the 1 ms bound).
 
 ## What the collectors do
 
-The Kubernetes collector ([observe-k8s.md](observe-k8s.md), O-3) is the first caller: it reads the API server's audit
+The Kubernetes collector ([observe-k8s.md](observe-k8s.md)) is the first caller: it reads the API server's audit
 webhook (and a managed cluster's export) into a durable queue, supplies each event with the object *before* the change
 from its watch cache (an audit event carries only the new state; for a Secret there is no object at all), backs `Lookups`
 over the cluster's `ClearanceGrant`s and the core's break-glass windows, posts the observation and assessment of each
 assessed event, gives an apply-and-revert its `reverted` resolution, calls `Healthy` on its next healthy health record, and
 reports the pipeline's per-rule counters in the `noise-filtered` check of that health record (`observe.FilteredSchema`),
 which the packet sums over its window into `packet.Params.Filtered` (the *"filtered: N events under rule X"* line). The
-AWS collector ([observe-aws.md](observe-aws.md), O-4) does the same for CloudTrail.
+AWS collector ([observe-aws.md](observe-aws.md)) does the same for CloudTrail.
 
 `Lookups` has three optional extensions. `ArgoApplications` backs `platform-gitops` (the collector indexes the Argo CD
 Applications it watches: their revision and their `status.resources`); without it nothing is attributed to GitOps.

@@ -2,7 +2,7 @@
 summary: "The one shape for describing any change, the clearance.kind/v1 format for subject kinds as data, the root functions and the golden vectors."
 brief: >-
   A subject kind is what a change binds to: a rendered manifest tree, a saved Terraform plan or a database
-  migration. SDK-1 gives a change one shape, the change description, whatever its kind, and makes a kind a
+  migration. The change description gives a change one shape whatever its kind, and makes a kind a
   document of a schema and CEL, never an executable. The page defines the description, the versioned root
   functions available to rules, canonicalization with golden test vectors, and the clearance.kind/v1 format.
   Today the core tiers only its two built-in kinds, manifest-tree and terraform-plan, through the description.
@@ -16,25 +16,25 @@ ids: [SDK-1]
 
 # The change description and subject kinds
 
-Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
-vectors, and the built-in kinds tiered through the description. **Built (SDK-9, beta):** the CEL library,
-`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-3, beta):** the Go
-gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (SDK-2, beta):** kinds loaded from signed packs, their signers, rule
+Status: **Built**: the description, the `clearance.kind/v1` format, the root functions and the golden
+vectors, and the built-in kinds tiered through the description. **Built (beta):** the CEL library,
+`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (beta):** the Go
+gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (beta):** kinds loaded from signed packs, their signers, rule
 evaluation for a registered change, kind-qualified protection, `tiers.N.items` overrides and the `kind` record field
-([Kind packs](#kind-packs-sdk-2-beta)). **Built (SDK-8, beta):** the generic CLI gate, `clearance gate hold`, `release`,
-`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built (SDK-13):** rule tables (`rows`, beta),
+([Kind packs](#kind-packs-sdk-2-beta)). **Built (beta):** the generic CLI gate, `clearance gate hold`, `release`,
+`report` and `run` with a `gate.yaml` ([cli-gate.md](cli-gate.md)). **Built:** rule tables (`rows`, beta),
 `clearance kinds fmt` and `clearance kinds explain --table` (beta), mapping presets and `clearance gate init`
-(experimental) ([Rule tables](#rule-tables-sdk-13)), and conformance per kind (SDK-4, beta: [the test kit](gate-sdk.md)).
+(experimental) ([Rule tables](#rule-tables-sdk-13)), and conformance per kind (beta: [the test kit](gate-sdk.md)).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
-page means subject kinds throughout.) Until SDK-1 the subject kinds were a closed list in the core's code. SDK-1
+page means subject kinds throughout.) Before the change description, the subject kinds were a closed list in the core's code. It
 makes a change one shape whatever its subject kind, and a subject kind a document: a schema and CEL, never an
 executable.
 
 ## Names from the product domain
 
-Two names in this format come from Clearance's product domain, `clearancehq.dev` since 0.75.0. Both derive from N-7's one
+Two names in this format come from Clearance's product domain, `clearancehq.dev` since 0.75.0. Both derive from the one
 product-domain setting, `internal/product` ([the product domain](product-domain.md)):
 
 - **The schema base URL**, `schemas.SchemaBase` = `product.Default().SchemaBase()`, now `https://clearancehq.dev/schemas/`.
@@ -43,7 +43,7 @@ product-domain setting, `internal/product` ([the product domain](product-domain.
   `TestTheSchemaIDsComeFromTheBase` and `TestContractIsCurrent` fail when either drifts from the setting.
 - **The first-party kind prefix**, `kinds.FirstPartyPrefix` = `product.Default().KindPrefix()`, now `dev.clearancehq.`.
 
-Before 0.75.0 both were placeholders under the legacy names. The schemas published before SDK-1 (the evidence record's,
+Before 0.75.0 both were placeholders under the legacy names. The schemas published before the change description (the evidence record's,
 for one) keep their own `$id`.
 
 ## The description
@@ -72,7 +72,7 @@ contract as the `DescribeDescription` component (listed under `x-clearance-publi
 | `subject.rootFn`, `subject.root` | The root function the kind declares and the root it gives (bare lowercase hex sha256). |
 | `subject.facts` | Change-level facts the kind's `subjectSchema` declares: Terraform's workspace, versions, `-target`. |
 | `target` | `scope` (a cluster, an account, a database; empty when there is none), `environment`, and `app`, whose owner group clears the change. |
-| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one), `valueDigests` (SDK-11, experimental: JSON pointer to the sha256 of the canonical after-value of each field the kind declares in `itemTypes[].values`, `"present"` for a sensitive one; a readback compares the target with them, [cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). |
+| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one), `valueDigests` (experimental: JSON pointer to the sha256 of the canonical after-value of each field the kind declares in `itemTypes[].values`, `"present"` for a sensitive one; a readback compares the target with them, [cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). |
 | `source` | The repository, the commit, the base, the pull request (0 or absent: a pushed commit). |
 | `describedBy` | The provider that described the change, and its version. `clearance-core` means the core mapped a built-in kind's request. |
 
@@ -102,7 +102,7 @@ its root function only through a new kind version, never in place, so a recorded
 1. Each item's digest is the sha256 of the canonical JSON (below) of the item with all six members present:
    `{"attrs": {}, "fields": [], "hash": "", "id": ..., "op": ..., "type": ...}` when empty. An absent member and an
    empty one hash the same. `valueDigests` is a seventh member only when it is non-empty, so an item without one hashes
-   as it always did (vector "one item with value digests (SDK-11)").
+   as it always did (vector "one item with value digests").
 2. `M` is the RFC 6962 Merkle tree hash over the item digests sorted byte-wise, each taken as an RFC 6962 leaf
    (`sha256(0x00 ‖ digest)`; interior nodes `sha256(0x01 ‖ left ‖ right)`; no items: `sha256("")`). The order a gate
    lists items in does not matter; two items with one digest are refused.
@@ -112,7 +112,7 @@ its root function only through a new kind version, never in place, so a recorded
 
 An item's inclusion is proved against a cleared root by its index among the sorted digests, the tree size, the RFC
 6962 audit path, and `F` (`Description.ProveItem`, `describe.VerifyItem`). A platform that enforces per item, such as
-admission, holds only the item and its proof. Per-item enforcement itself is not built (it is W-34 X3's).
+admission, holds only the item and its proof. Per-item enforcement itself is not built.
 
 ## Canonicalization and the golden vectors
 
@@ -191,7 +191,7 @@ added, never changed: a changed value breaks every SDK.
 - **`itemTypes`** lists the types an item may have, as fnmatch globs if needed (`aws_iam_*`), each with the ops it
   allows (default: all four) and the JSON Schema (2020-12) of its `attrs`, an object schema with
   `"additionalProperties": false`. A type with no `attrs` schema takes none. `"*"` is allowed only with a
-  `defaultTier` of at least 2, so an unexpected type is never cleared by policy. `values` (SDK-11, experimental) lists
+  `defaultTier` of at least 2, so an unexpected type is never cleared by policy. `values` (experimental) lists
   the fields whose after-values matter, `[{"pointer": "/checksum"}, {"pointer": "/password", "sensitive": true}]`: an
   item may carry `valueDigests` for those pointers only, a sensitive one as `"present"` and never a digest (a digest
   of a low-entropy secret can be brute-forced), anything else `DG-UNBOUND`.
@@ -203,7 +203,7 @@ added, never changed: a changed value breaks every SDK.
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load). It is optional. A change is recorded with the classes its fired rules name.
+  the versioned list of operational classes (checked at load). It is optional. A change is recorded with the classes its fired rules name.
   When it has items and no fired rule names a class, or no rule fires, it is recorded as `availability`, the mapping's
   fallback, as a Kubernetes kind the mapping does not name is. It is `none` only when it has no items and no fired
   rule names a class.
@@ -214,13 +214,13 @@ added, never changed: a changed value breaks every SDK.
   `raise`, to at least their largest `floor`, at most 3. Terraform's "`-target`: one tier up, at least 2" is
   `{"raise": 1, "floor": 2}`. A change rule never lowers a tier, and the core invariants run last.
 - **`consistency`**: CEL that must hold, or the description is refused with `message`.
-- **`tests`**: fixture tests, a description and the tier and rules it must give, or the refusal it must get. SDK-9
+- **`tests`**: fixture tests, a description and the tier and rules it must give, or the refusal it must get. The fixture runner
   runs them. A fixture that expects a tier must carry a valid description of this kind, its version and its root
   function (checked at load). A refusal fixture may carry one that is meant to fail.
 - **Schemas** (`subjectSchema`, `attrs`) are draft 2020-12 and refer only to themselves: another `$schema`, an
   embedded `$id`, or a `$ref` that is not `#...` is refused.
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
-  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: since SDK-6 its tier table is its
+  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: its tier table is now its
   rules and fixtures ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
 
 `kinds.Parse` checks names, the root function, the types and globs, the schemas (they compile), tiers, the shape of
@@ -287,7 +287,7 @@ invariants are the core's, after it.
 the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy
 would decide for an agent's tool call. They share a name and nothing else.
 
-### Rule tables (SDK-13) {#rule-tables-sdk-13}
+### Rule tables {#rule-tables-sdk-13}
 
 **Beta:** `rows`, `clearance kinds fmt` and `clearance kinds explain --table`. **Experimental:** the mapping presets
 and `clearance gate init`.
@@ -327,7 +327,7 @@ must hold, and gives either a `tier` or a `raise` with an optional `floor`:
   tier and why, a rule that is not a row with its CEL, then the default tier and the core's tier 1 for a change with no
   items. `clearance kinds explain terraform-plan --table` prints the Terraform baseline as rows
   (`gate.TerraformRows`, from the `GatePolicy`'s `TFTier3Types`, `TFTagFields` and `TFTier2Types`). The rows
-  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules (SDK-6), which also read the
+  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules, which also read the
   fact `protected`. A property test (`TestTheTerraformRowsAreTheCELAndTheGo`) checks that the rows, the same table
   written in CEL, the embedded kind and the Go table it replaced give the same tiers on every fixture.
 
@@ -407,9 +407,9 @@ Every manifest-tree and terraform-plan change must give its stored root, tier an
 change registered with a `clearance.yaml` or a provenance reason is skipped and counted, because neither is stored in
 full. A change re-tiered under an older baseline shows as a difference to read, not as a mapping failure. The replay
 over hangar-dev's and hangar-prod's recorded changes is still owed. Then `clearance chain verify` over the same chain
-(SDK-1 writes nothing to it).
+(the change description writes nothing to it).
 
-## Kind packs (SDK-2, beta) {#kind-packs-sdk-2-beta}
+## Kind packs (beta) {#kind-packs-sdk-2-beta}
 
 A third party adds a subject kind as a **kind pack**: one `clearance.kind/v1` document, or a JSON array of up to 100
 of them, signed with Sigstore. The core loads only packs a listed signer signed. A pack never carries code: its kinds

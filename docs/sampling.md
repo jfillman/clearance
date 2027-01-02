@@ -22,12 +22,12 @@ sample was drawn from, so they can test it first. `GET /v1/packets/{id}/sample` 
 against the packet's witnessed checkpoint, and the population printed beside it. `clearance verify --sample` checks the
 result offline, the way it checks a packet.
 
-Status: **Built** (P-2). Proven against fakes: `go test ./internal/server -run TestP2SamplingGate -count=1` draws a
+Status: **Built**. Proven against fakes: `go test ./internal/server -run TestP2SamplingGate -count=1` draws a
 25-record sample of a 30-day lab packet through the real HTTP server as a fake recipient and verifies it offline.
 
 ## Guardrails
 
-- **Same credential, same scope model as a read (P-1).** The call takes the packet credential the delivery minted and
+- **Same credential, same scope model as a read.** The call takes the packet credential the delivery minted and
   needs **both** parts in its scope: the population is in the summary, the records and proofs in the evidence part. A
   credential cut to one part, for another packet, expired, not yet good or for a recipient no longer registered is refused
   with its rule (`PK-SCOPE`, `PK-EXPIRED`, `PK-NOT-YET`, `PK-RECIPIENT`), and the refusal is a `packet.sample` record.
@@ -38,9 +38,9 @@ Status: **Built** (P-2). Proven against fakes: `go test ./internal/server -run T
 - **Asking again writes nothing.** The same delivery asking for the same packet, `n`, `seed` and `stratify` again is served
   from the record that holds it (`X-Clearance-Sample-Created: false`) and appends nothing, however many times and however
   concurrently. A new delivery is a new grant and records its own sampling.
-- **Caps, each answered 429 with nothing written past it.** Allowed reads per delivery per hour are P-1's
+- **Caps, each answered 429 with nothing written past it.** Allowed reads per delivery per hour are the packet delivery's
   (`CLEARANCE_PACKET_READS_PER_HOUR`, default 60, shared with `GET /v1/packets/{id}`); refusals recorded per delivery per hour
-  are P-1's (60, shared); and a delivery may draw at most **20 distinct samples** (`PK-SAMPLE-LIMIT`), asked-again samples
+  are the packet delivery's (60, shared); and a delivery may draw at most **20 distinct samples** (`PK-SAMPLE-LIMIT`), asked-again samples
   not counting. `n` is at most 100; the seed at most 64 characters; the query at most 256 bytes.
 - **Every parameter is validated before anything is written.** The only parameters are `n`, `seed` and `stratify`, each at
   most once; the path id must be a packet id. A bad one is 400 (or 404 for the id) with no record and no credential in the
@@ -185,7 +185,7 @@ the chain. `TestP2ANewDeliveryHasFreshCaps` shows a new delivery drawing normall
 ## Known limits
 
 - The index that makes a repeat request idempotent and counts a delivery's distinct samples is kept per core replica and
-  rebuilt from the chain on restart (the core is one replica), as P-1's receipt index is. After a write whose commit is in doubt
+  rebuilt from the chain on restart (the core is one replica), as the receipt index is. After a write whose commit is in doubt
   the index is dropped and rebuilt from the chain, so a retry finds the record instead of writing a second one.
 - A repeat request is served from the existing record and is not recorded again: the record says the sample was drawn and
   served, not how many times it was read. Reads still count against the hourly cap.

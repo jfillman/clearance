@@ -12,11 +12,11 @@ component: core
 
 # The Go core: sign-in, the clearance token and attestations
 
-## Fresh sign-in and the surface (G3, G4)
+## Fresh sign-in and the surface {#fresh-sign-in-and-the-surface-g3-g4}
 
 Two additions to every **person write** (clear, deny, resolution and bulk resolution, break-glass open and close).
 
-### Fresh sign-in (G3)
+### Fresh sign-in {#fresh-sign-in-g3}
 
 A person's write may be refused when the sign-in behind it is too old. The core evaluates it from the ID token it
 verified, so it holds from every surface (the CLI, a portal, a Slack action) and cannot be skipped by a client.
@@ -96,7 +96,7 @@ The record of each write that a limit was checked for (`deploy.clear`, `breakgla
 
 Do this before you need break-glass. It has its own limit, so a clear that passes without one proves nothing about it.
 
-### Who a delegate may name (G8)
+### Who a delegate may name {#who-a-delegate-may-name-g8}
 
 The core applies its **admin check** (`CLEARANCE_ADMINS`) to the person a delegate names, for break-glass and
 resolutions, and the approver rules (owner or outside group from the directory, not the proposer or a source author, merger or promoter, not twice) for clears,
@@ -107,7 +107,7 @@ else `403 DG-PERSON-ALLOWED`. It is **unset by default** (any `user:<name>` a de
 delegate sends (a Backstage user entity) need not have the shape of the OIDC claim the allowlist matches (an email), and
 turning it on blindly could lock the portal out. Set it to the names the portal actually sends.
 
-### The surface (G4)
+### The surface {#the-surface-g4}
 
 Any person write may say where it came from, in two headers: `X-Clearance-Via` (`cli`, `web`, `slack`, `api`, or a name in
 `CLEARANCE_VIAS_EXTRA`; else `400 DG-VIA`) and `X-Clearance-Surface-Ref` (printable text, at most 512 bytes, such as a Slack permalink; needs a
@@ -121,9 +121,9 @@ A clear may also carry `{"reason": "..."}` (at most 4000 characters), recorded a
 
 ## The clearance token
 
-**Status: Built** (C-1), first released in v0.31.0 (v0.30.0 does not have it). It signs only once the signing key
-exists ([install.md](../install/chart.md#the-clearance-token-signing-key)). The Argo CD grant sync (G-ARGO-3), the Config
-Management Plugin (G-ARGO-4), the PreSync wait (G-ARGO-5) and the Terraform gate (G-TF-2) are its consumers, all built.
+**Status: Built**, first released in v0.31.0 (v0.30.0 does not have it). It signs only once the signing key
+exists ([install.md](../install/chart.md#the-clearance-token-signing-key)). The Argo CD grant sync, the Config
+Management Plugin, the PreSync wait and the Terraform gate are its consumers, all built.
 
 When the deployment gate clears a change (`deploy.clear`, by policy or when the last person needed approves), the
 core signs a short-lived token that says so and what it is bound to. Package `internal/token`; the gate's side is
@@ -131,11 +131,11 @@ core signs a short-lived token that says so and what it is bound to. Package `in
 
 ### Format: a DSSE envelope, with a JWT projection
 
-Decided in the build spec (section 14, C-1) and kept here: one set of claims, signed twice with one key.
+Decided in the build spec (section 14) and kept here: one set of claims, signed twice with one key.
 
 - **The DSSE envelope** (`payloadType` `application/vnd.clearance.token.v1+json`): the payload is the claims JSON,
   the signature is ECDSA over SHA-256 of DSSE's pre-authentication encoding, ASN.1 DER, as Sigstore writes it. This
-  is the format the attestation signer (C-2) uses, so one signing path serves tokens and attestations, and any
+  is the format the attestation signer uses, so one signing path serves tokens and attestations, and any
   DSSE verifier checks it.
 - **The JWT projection**: a compact JWS, header `{"alg": "ES256", "kid": <key id>, "typ": "clearance-token+jwt"}`,
   the same claims as its payload. For the PreSync hook and anything else that speaks JWT.
@@ -152,7 +152,7 @@ Both carry the same claims. A verifier may check either one and gets the same an
 | `iat`, `exp` | NumericDate seconds. `exp` is at most `iat` + `CLEARANCE_TOKEN_TTL`, never past the change's horizon (below) unless its target runs the change, and never more than 24 hours after `iat`, whoever signed it |
 | `nonce` | 128 random bits, base64url: this clearance's issuance (below) |
 | `clearance` | `{id, cleared_by: "policy" \| "people", decided_at}` |
-| `subjects` | `{kind: "manifest-tree", repo, pr, commit, base, tree_root, images}`: the binding is `tree_root` (a Terraform change's is `plan_digest`, from G-TF-1); `commit` and `images` (every image the objects name, sorted) are cross-references |
+| `subjects` | `{kind: "manifest-tree", repo, pr, commit, base, tree_root, images}`: the binding is `tree_root` (a Terraform change's is `plan_digest`); `commit` and `images` (every image the objects name, sorted) are cross-references |
 | `objects` | each object the change touches: `{apiVersion, kind, namespace, name, rendered, changed, op}`; `rendered` is its rendered hash as the verifier reported it |
 | `target` | `{cluster, env, app}` |
 | `tier` | 0 to 3 |
@@ -202,7 +202,7 @@ that relayed it:
 - **Policy**: no person. `approvals` is empty and `cleared_by` is `policy`.
 
 The change view's approvals (`GET /v1/clearances/{id}`, both APIs) carry `sub` and `iss`; approvals recorded before
-C-1 have neither, and the token names them `sub: <person>`, `iss: unattested`. The `deploy.clear` record carries
+tokens existed have neither, and the token names them `sub: <person>`, `iss: unattested`. The `deploy.clear` record carries
 `approvals` (the schema's `{sub, iss, via, at}`, plus `person` and `role`), `cleared_by`, and `token` (the nonce)
 when it issued one. The GitHub App's `deploy.request` and `deploy.answer` records, written as `app:<installation>`,
 carry the same `approvals` and `cleared_by` once the change is cleared, so a record of the App approving a
@@ -235,7 +235,7 @@ deployment names who cleared it, or says `policy`.
   version that runs keeps its token until another one is applied, and one that may be in use keeps it until the cluster's agent
   has said whether it is ([exceptions.md](../gate/exceptions.md#the-state-machine)). Neither is a clearance any more: the core
   serves no token for them and `CheckNonce` refuses it. They are only in the grant feed.
-- **The signed grant feed** (C-10). In the same transaction as any write to a cluster's tokens, and at least every
+- **The signed grant feed**. In the same transaction as any write to a cluster's tokens, and at least every
   2 minutes, the core signs that cluster's feed: a DSSE envelope over every token live there, with a per-cluster
   `seq`, a 5-minute `exp` and each token's payload digest (`token.Feed`, `token.SignFeed`, `token.VerifyFeed`,
   `Feed.Match`; [gate.md](../gate/release-records.md#the-signed-grant-feed-c-10-built)). Stored in `clearance_feeds`, served by
@@ -291,11 +291,11 @@ uneven. The signature code is the standard library's (`crypto/ecdsa`); there is 
 - **KMS**: `CLEARANCE_SIGNING_KMS` is the core's reference for a KMS-held key. The KMS signer is not built: the core
   refuses to start with it set, and the chart has no setting for it. The interface it implements is `token.Signer` (`KeyID()`,
   `Public()`, `Sign(ctx, sha256 digest) -> DER`), which is what the KMS signing APIs above take and return; the
-  token code does not change for it. A hosted Clearance (C-13) needs it.
+  token code does not change for it. A hosted Clearance needs it.
 
 ### Getting the pin
 
-A verifier that pins the core's key (a gate, SDK-19) needs the key's RFC 7638 thumbprint, the same value as its `kid`
+A verifier that pins the core's key (a gate) needs the key's RFC 7638 thumbprint, the same value as its `kid`
 in `GET /v1/keys`. Take it from the source, not from the core being checked:
 
 - **From the key file, before deploy (preferred)**: `clearance keys thumbprint --key-file signing.pem` prints the
@@ -314,10 +314,10 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
 
 ## Change attestations
 
-**Status: Built** (C-2), tested against fakes and run in one lab. The static backend and the whole path (outcome, statement, DSSE,
+**Status: Built**, tested against fakes and run in one lab. The static backend and the whole path (outcome, statement, DSSE,
 Rekor, the record, the bundle, offline verify) run in tests against a fake Rekor and a fake Fulcio. The keyless backend
 has also run against a lab's own Fulcio and Rekor (2026-11-09, for an applied Terraform plan); it needs a signing PKI and an OIDC identity for
-the core (C-2a, [below](#what-keyless-needs-from-c-2a)). It has not run against the public Sigstore services.
+the core ([below](#what-keyless-needs-from-c-2a)). It has not run against the public Sigstore services.
 
 After a deploy provider reports a change's outcome, the core signs an **in-toto Statement v1** about the change and
 keeps it with the change. Anyone with the bundle, the trust root and the change's digests can check, offline, that
@@ -395,7 +395,7 @@ issuer and Rekor's key, because a certificate that lives ten minutes proves noth
 **not** check Rekor's inclusion proof or checkpoint (the bundle keeps them); the signed entry timestamp is what it
 relies on. `cosign verify-blob-attestation`-style tools read the same bundle.
 
-### Trusted root (C-2a)
+### Trusted root {#trusted-root-c-2a}
 
 `clearance trust-root build` writes the document verifiers read: a Sigstore TrustedRoot (`application/vnd.dev.sigstore.trustedroot+json;version=0.1`)
 with every Fulcio chain (intermediate first, root last) and every Rekor key, each with its `validFor` window. Cosign,
@@ -415,14 +415,14 @@ that time. A bundle signed under a retired root therefore verifies while its win
 issuer are still pinned. A chain root is trusted only as the self-signed certificate of its chain. Everything in the
 input is public material.
 
-### What keyless needs from C-2a
+### What keyless needs from the signer {#what-keyless-needs-from-c-2a}
 
 The keyless backend goes live when a signing platform provides all of these. Nothing here is in this repo.
 
 | Need | Detail |
 |---|---|
 | **Fulcio** | the URL for `CLEARANCE_ATTEST_FULCIO_URL` (chart `attestation.keyless.fulcioURL`): a Fulcio whose CA is ECDSA P-256, signed by the root from the owner's key ceremony. The core calls `POST <url>/api/v2/signingCert`; the Fulcio must serve v2 and issue code-signing certificates |
-| **OIDC issuer** | an issuer Fulcio trusts, configured in its `config.oidc-issuers`: the cluster's Kubernetes service account issuer (or the one that mints the core's token), with a type whose certificate identity is the token's **`sub`** (the core's proof of possession signs `sub`). The core's identity is `clearance-recorder@<cluster>` (C-2a); verifiers pin it with `--identity` and the issuer with `--issuer` |
+| **OIDC issuer** | an issuer Fulcio trusts, configured in its `config.oidc-issuers`: the cluster's Kubernetes service account issuer (or the one that mints the core's token), with a type whose certificate identity is the token's **`sub`** (the core's proof of possession signs `sub`). The core's identity is `clearance-recorder@<cluster>`; verifiers pin it with `--identity` and the issuer with `--issuer` |
 | **OIDC audience** | the audience Fulcio's issuer config expects (`sigstore` by default). Chart `attestation.keyless.audience` sets the projected service account token's audience (mounted at `/var/run/clearance-attest/oidc-token`, 10 minutes, rotated by the kubelet); the core re-reads it per signing |
 | **Rekor** | the URL for `CLEARANCE_ATTEST_REKOR_URL` (chart `attestation.rekorURL`): a Rekor v1 API (`POST /api/v1/log/entries`, `dsse` entries) |
 | **Trust root** | for verifiers: the Fulcio root and intermediate certificates (PEM, `--trust-root`) and **Rekor's public key** (PEM, `--rekor-key`), or one [TrustedRoot JSON](#trusted-root-c-2a) holding both with their windows (`--trust-root`). They are public and belong in the repo or the cluster's trust bundle, not in the core's config: the core does not verify its own bundles |

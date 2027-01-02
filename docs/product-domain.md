@@ -83,15 +83,15 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | Gate label and annotation prefix | `clearance.hangar.io/` | `D/` (`clearance.example/rendered`, `/active`, ...) |
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
 | Reserved first-party kind prefix (SDK) | `dev.clearance.` (the legacy prefix; the default domain gives `dev.clearancehq.`) | the reverse of `D` plus a dot (`example.clearance.`) |
-| The SDK-1 schemas' `$id` base (from the compiled-in default only) | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
+| The change description schemas' `$id` base (from the compiled-in default only) | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
 | Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer`, `clearance-protected-namespace` | the same names with `.D` appended |
 
 `D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
 product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one
 exception to the core's no-Hangar-names check.
 
-**SDK-1 (clearance#240).** `kinds.FirstPartyPrefix` is `product.Default().KindPrefix()`, and `schemas.SchemaBase` is
-`product.Default().SchemaBase()`, so the cutover stays one constant (`DefaultDomain`). The two SDK-1 schema files carry
+**The change description (clearance#240).** `kinds.FirstPartyPrefix` is `product.Default().KindPrefix()`, and `schemas.SchemaBase` is
+`product.Default().SchemaBase()`, so the cutover stays one constant (`DefaultDomain`). The two change description schema files carry
 their `$id` as text. After the cutover sets `DefaultDomain`, run `go test ./schemas -update` (it rewrites both `$id`)
 and `go generate ./internal/server` (the contract's `x-clearance-published-schemas`). `TestTheSchemaIDsComeFromTheBase`
 and `TestContractIsCurrent` fail until both are done.
@@ -168,9 +168,9 @@ the plugin goes back to step 1 after doctor passed, it stamps legacy-only object
 doctor run, stops the removal. Its chart rules (step 3 only) are `delete` on that one CRD by name and `list` on admission
 policies.
 
-### What doctor reads (N-3)
+### What doctor reads {#what-doctor-reads-n-3}
 
-N-3 is not built. Until it is, the agent publishes what N-3's doctor check needs in its state ConfigMap
+The doctor check is not built; until it is, the agent publishes what it needs in its state ConfigMap
 (`clearance-argocd-agent-state`), under the key `product-domain.json`, on every exception-scan interval:
 
 ```json
@@ -182,7 +182,7 @@ N-3 is not built. Until it is, the agent publishes what N-3's doctor check needs
 
 `legacyOnlyObjects` is null when the count could not be made (`error` says why). The file reports no grant sets: it
 holds the domain, the step, the groups, the legacy CRD and the legacy-only count, and nothing about which grants exist.
-N-3's check per cluster is: before step 3, `legacyOnlyObjects` falling to 0 after the plugin moves to step 2; at step 3,
+The doctor check per cluster is: before step 3, `legacyOnlyObjects` falling to 0 after the plugin moves to step 2; at step 3,
 `legacyCRDPresent` false.
 
 ### Rollbacks
@@ -209,9 +209,9 @@ installer also renders:
 
 `clearance product-domain crd --domain D` prints `D`'s CRD, which the agent chart already renders.
 
-### The labels and annotations (SEP-18)
+### The labels and annotations {#the-labels-and-annotations-sep-18}
 
-The keys in the lower rows of the table follow the same three steps as the grants (D-1): **readers accept both prefixes at
+The keys in the lower rows of the table follow the same three steps as the grants: **readers accept both prefixes at
 every step**, the primary's first (a key that turns protection on, `/protected` or `/protect`, is on when either prefix says
 `true`); writers set the legacy key at step 1, both at step 2 and `D`'s alone at step 3. A key read under the legacy prefix
 at step 3 is a deprecated read: it logs one warning per process and counts in
@@ -242,7 +242,7 @@ Tenants' `/protect` annotations are read under both prefixes for the whole of 1.
 
 1. **Decide `D`.** Done: `clearancehq.dev` ([ADR 0004](adr/0004-permanent-identifiers-on-the-product-domain.md)). The decision
    is permanent.
-2. **Clearance release.** Done in 0.75.0: `product.DefaultDomain` is `clearancehq.dev`, SDK-1's schema base and
+2. **Clearance release.** Done in 0.75.0: `product.DefaultDomain` is `clearancehq.dev`, the change description's schema base and
    `FirstPartyPrefix` follow it, and every chart and program requires the domain to be named ([above](#naming-the-domain)).
    Release notes: verifiers accept both predicate types.
 3. **Core and api.** Set `productDomain: D` on the clearance chart. New attestations carry `https://D/change-attestation/v1`.

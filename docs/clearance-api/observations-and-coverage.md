@@ -11,17 +11,17 @@ component: api-cli-web
 
 # clearance-api: observations, coverage and the Map
 
-## Observations and the coverage statement (O-1)
+## Observations and the coverage statement {#observations-and-the-coverage-statement-o-1}
 
 Built. Three reads over the observation kinds ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)).
-Since O-5 (owner decision 2026-11-12) **any signed-in person** may read them (an OIDC user on
+Since an owner decision of 2026-11-12, **any signed-in person** may read them (an OIDC user on
 `CLEARANCE_OIDC_ALLOWED_USERS`, or a delegate such as a portal's backend acting for one), and an auditor still may.
 An observation is about an account or a cluster, not an agent or an app, so a person reads the whole scope rather than
 the per-person evidence scope. A person is refused (403) only when the caller is not a person or a delegate acting for
 one; no token, or a user the allowlist refuses, is 401. Resolving an observation stays admin-only: `POST
 /v1/observations/{seq}/resolution` is on the core and is unchanged.
 
-| Route | Before O-5 | After O-5 |
+| Route | Before that decision | After it |
 | --- | --- | --- |
 | `GET /v1/coverage` | auditor | person, delegate, auditor, observer (machine reader) |
 | `GET /v1/observations` | auditor | person, delegate, auditor, observer |
@@ -62,7 +62,7 @@ before it; at most 92 days) answers:
 - `could_not_see`: the `segments` of the window a feed was blind or degraded (`reason`: `reported`, `stale` or
   `never-seen`), the `audit_gaps`, and the seconds;
 - `source_integrity`: how many of the window's observations had their source verified (`observations`, `verified`,
-  `verified_by_record` (the observation's own integrity), `verified_later` (an `observation.verification` about it, O-5)
+  `verified_by_record` (the observation's own integrity), `verified_later` (an `observation.verification` about it)
   and `unverified`); each item says `source_verified` and `verified_by` (`self` or `later`), and carries its newest
   resolution's `resolution_seq`, `resolved_by` (the person, or the provider) and `resolved_at`;
 - `health`: per source, the worst `state` in the window, the state `now`, the last health record, whether it is `stale`
@@ -179,11 +179,11 @@ Declared and observed are reconciled, never an error: `no-gate` (a target no gat
 provider whose records no target declares). The last two are whole-registry facts and are left out of a `group=` or `target=` view.
 
 `partial` says what the records cannot yet say, instead of faking it: `lanes.observed,lanes.verified` are counted from the
-target's scope, not joined to each change (a `deploy.outcome` does not yet name the observation that matched it, G-ARGO-3);
+target's scope, not joined to each change (a `deploy.outcome` does not yet name the observation that matched it);
 targets that declare no `app` have no decisions, holds or lanes (`targets.attribution`); targets that declare no `scope` have
 no coverage mix or observer health (`targets.coverage`).
 
-Who sees what: observations and health are whole-scope for every reader (O-5, as `/v1/coverage`); gate decisions, holds
+Who sees what: observations and health are whole-scope for every reader (as `/v1/coverage`); gate decisions, holds
 and the detail's changes and evidence are the records the viewer may see (the evidence and change scoping of every other
 read), and the detail's exceptions are every exception (as `/v1/exceptions`, redacted below an auditor).
 

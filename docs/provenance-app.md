@@ -35,7 +35,7 @@ document proposes how; it builds nothing, and the decisions are recorded below.
 | `POST /v1/provenance` answers a verifier (a principal in `CLEARANCE_VERIFIERS`); the caller gathers the PR's head, paths, author and trailers | Clearance gathers them itself, from the webhook and the GitHub API, with an installation token for that repo only |
 | A CI check the team runs reports the verdict as a check run and a PR comment | `Clearance / agent-identity` and `Clearance / agent-scope` check runs, posted by Clearance, on any GitHub repo the App is installed on |
 | The deployment gate (`gate.md`) is enforced at merge by a CI check the team runs (only when a deployment makes that check required; it is advisory until then) and, in phase 2, at admission by a pulled grant | a **GitHub custom deployment protection rule**: a GitHub Actions deployment to a protected environment waits until Clearance clears the change |
-| Decision D4: the agents' App authors agent PRs | unchanged, and kept separate: the App that writes a change must never be the App that attests to it, and each needs its own rate-limit bucket |
+| Decided: the agents' App authors agent PRs | unchanged, and kept separate: the App that writes a change must never be the App that attests to it, and each needs its own rate-limit bucket |
 
 ## Two Apps, never one
 
@@ -137,7 +137,7 @@ where both report, so the verdicts can be compared.
 ## API
 
 No new public API for PRs: the App is driven by webhooks. Internally, `POST /v1/github/webhook` (signature-checked,
-no bearer token). Built in C-10: clearance-api's `installation=<id>` filter on the evidence, counts, verdicts and
+no bearer token). Built: clearance-api's `installation=<id>` filter on the evidence, counts, verdicts and
 receipts reads, and `GET /v1/github/installations` for an operator page ([clearance-api.md](clearance-api/reference.md#the-gates-reads-c-10-built)).
 
 ## Phases
@@ -344,7 +344,7 @@ Not covered: the **Copilot coding agent** (the cloud agent) authors its commits 
 co-author, so its PRs are known by their author, not a trailer; Cursor's own docs describe a `Made with Cursor`
 trailer, which is not a co-author trailer and is not matched. A deployment adds either by its own matchers.
 
-## A PR that needs a person: `needs-person` (A-11, Built)
+## A PR that needs a person: `needs-person` (Built) {#a-pr-that-needs-a-person-needs-person-a-11-built}
 
 **Why.** A scope class that lets an agent propose a deployment environment, its release step and its values, in a pull request
 that a person must merge (the agent configures every environment named, a person approves anything that touches prod). Where a repository has no branch-protection rule or ruleset requiring a review (for example on GitHub's free plan for private repositories), nothing can make GitHub require "a person". This verdict makes the check say it, and fail when it is not so.
@@ -377,7 +377,7 @@ decisions do not read it.
 right person is not detected here (who may merge is the repo's collaborator list). It makes a merge by an agent, a bot or an
 unknown account visible and red, and it keeps a proposal from reading as approved.
 
-## The Go core (R-1c, Built)
+## The Go core (Built) {#the-go-core-r-1c-built}
 
 `internal/provenance` (`POST /v1/provenance`, the `provenance.verify` and `app.installation` records) and
 `internal/githubapp` (`POST /v1/github/webhook`: the constant-time X-Hub-Signature-256 check, the queue, the

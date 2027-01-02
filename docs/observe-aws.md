@@ -31,7 +31,7 @@ state bucket versions + scheduled plan --> detector stages --> deploy.exception 
 
 ## The three feeds, one normalizer
 
-All three become CloudTrail records (or Config items) the O-2 pipeline normalizes; the collector supplies events and
+All three become CloudTrail records (or Config items) the observation pipeline normalizes; the collector supplies events and
 lookups and re-implements no attribution ([observe-pipeline.md](observe-pipeline.md)).
 
 | Feed | What | `sourceVerified` | `integrity.method` |
@@ -43,7 +43,7 @@ lookups and re-implements no attribution ([observe-pipeline.md](observe-pipeline
 health record ([evidence.md](evidence.md)). Both event feeds report under one `source.name` (`observe-aws`), so the core's
 de-duplication on (provider, source, event id) makes a change reported by both feeds one record, and the ledger is
 append-only, so the observation the EventBridge copy created is never rewritten and keeps `integrity.sourceVerified: false`.
-The trail's verification of the same event reaches the evidence as a record of its own (O-5): an
+The trail's verification of the same event reaches the evidence as a record of its own: an
 **`observation.verification`** about the observation's seq (`verification` {`method`: `cloudtrail-digest-chain`,
 `verified`: true}, `source.event_id` = `<event id>/verification`, so a redelivery is one record). Three cases, all tested:
 
@@ -161,7 +161,7 @@ example "data trail observe-data is not logging"), so a `StopLogging` on it show
 set, that trail not logging fails even when another trail covers the bucket. The detail lists each trail and its buckets. The
 account role needs `cloudtrail:DescribeTrails`, `GetTrailStatus` and `GetEventSelectors`.
 
-## Detector stages (absorbed from G-TF-5)
+## Detector stages (absorbed from the Terraform detector) {#detector-stages-absorbed-from-g-tf-5}
 
 The untraced-apply witness (state-bucket versions no `deploy.outcome` window explains, with the CloudTrail principal) and the
 scheduled plan as the drift detector (`terraform plan -detailed-exitcode`) are `internal/providers/observe-aws/detect`, unchanged and with
@@ -358,7 +358,7 @@ record; `role-assumed` still passes until the renewal is refused.
 - Reading Config through the aggregator API (`BatchGetAggregateResourceConfig`) as a sweep; the aggregator exists in Terraform
   and Config items arrive through EventBridge.
 - The packet's "filtered: N events under rule X" counter: the pipeline's `Stats` are in memory; persisting them for the packet
-  is the O-3 collector's work and is not duplicated here.
+  is the Kubernetes collector's work and is not duplicated here.
 - A persisted trail cursor: a restart re-reads the last three hours and the core's de-duplication absorbs it.
 - Lookups from signed attestations, verified runs and sessions; the plan resource-change set (digest-only plans for now).
 - Many accounts in one process (an `accounts` list): [one release for each account](#one-release-for-each-account) is the way to

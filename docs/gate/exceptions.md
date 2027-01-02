@@ -14,12 +14,12 @@ component: gate
 
 # The deployment gate: protected environments, outage, exceptions and break-glass
 
-## Protected environments, the outage policy, states, exceptions and break-glass (C-6, Built)
+## Protected environments, the outage policy, states, exceptions and break-glass (Built) {#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built}
 
-C-6 makes the gate's edges explicit: which environments it protects, what a provider does when it cannot reach the
+This section makes the gate's edges explicit: which environments it protects, what a provider does when it cannot reach the
 core, every state a change can be in, the records a provider files when something lands outside a clearance, and a
 recorded break-glass path. Everything here is in the core (`internal/gate`: `protected.go`, `outage.go`,
-`states.go`, `exception.go`, `breakglass.go`) and clearance-api; the providers that act on it are G-ARGO and G-TF.
+`states.go`, `exception.go`, `breakglass.go`) and clearance-api; the providers that act on it are the Argo CD and Terraform gates.
 
 ### What you get
 
@@ -38,9 +38,9 @@ recorded break-glass path. Everything here is in the core (`internal/gate`: `pro
 ### Protected environments
 
 `CLEARANCE_PROTECTED_ENVIRONMENTS` (chart `gate.protectedEnvironments`) is a comma-separated list of
-`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `workload/*`). Since SDK-2 an entry may name a subject
+`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `workload/*`). An entry may name a subject
 kind first, `<kind glob>:<cluster glob>/<env glob>` (`com.example.db-*:*/prod`): it then protects only changes of that kind.
-An entry with no kind covers every kind, so a list written before SDK-2 means what it did. For a kind loaded from a pack,
+An entry with no kind covers every kind, so a list written before kinds could be named means what it did. For a kind loaded from a pack,
 the description's `target.scope` is the cluster position and `target.environment` the env position; an empty scope
 matches only a `*` cluster glob ([change-description.md](../change-description.md#kind-packs-sdk-2-beta)).
 
@@ -50,7 +50,7 @@ matches only a `*` cluster glob ([change-description.md](../change-description.m
 | Listed and matching | Protected: tiered by the baseline and the repo's `clearance.yaml`, held or cleared as before. `protected: true` in the view. |
 | Listed, not matching, and the app/environment is **not** a pair the cluster's agent reported | **Cleared at tier 0**, one reason `{subject: "<cluster>/<env>", rule: "unprotected", tier: 0}`, `cleared_by: policy`, `protected: false`, a token issued, and recorded (`deploy.request`, `deploy.clear` "tier 0: cleared (<cluster>/<env> is not a protected environment)"). |
 
-Since G-ARGO-10c a second source adds to the list: the app and environment pairs a cluster's agent reports as protected
+With the annotation opt-in, a second source adds to the list: the app and environment pairs a cluster's agent reports as protected
 ([Protected pairs from the agent](annotation-safety.md#protected-pairs-from-the-agent)). A change is protected if the list protects its environment
 or its cluster's agent reported its app and environment; the list never shrinks because an agent says less, and a break-glass window is
 available for an environment either source protects. A report the core cannot read counts as protected.
@@ -84,7 +84,7 @@ key or requires a token therefore holds tiers 0 and 1 too while the core is unre
 refuses an outage table that says otherwise
 ([What a gate trusts](trust-model.md#when-the-core-does-not-answer)). A hold always conforms to the policy.
 
-This is the deployment boundary's outage policy. The runtime gateway's (R-3: fail closed, T0 reads only with
+This is the deployment boundary's outage policy. The runtime gateway's (fail closed, T0 reads only with
 `GATEWAY_OUTAGE_ALLOW_READS`, replayed as `tool.call` `coverage-unavailable`) is unchanged.
 
 ### The state machine
@@ -150,7 +150,7 @@ The core asks only when the change was cleared and its token still lives, and on
 reports (0.82.0 or later). At most 16 changes of one app, environment and cluster can wait for an answer. In every other case the token
 is revoked at once. A revocation is final: no answer and no outcome brings a token back.
 
-Two behaviour changes from C-1, both to keep the token consistent with the state: a new head now moves a **cleared**
+Two behaviour changes from the clearance token, both to keep the token consistent with the state: a new head now moves a **cleared**
 older head to `superseded` (it stayed `cleared` with a revoked token), so a GitHub deployment of the old head is
 rejected `DG-UNREGISTERED`; and a pushed commit (`pr` 0) supersedes only the holding and cleared changes of the same
 app, environment and cluster (it superseded every holding pushed commit of the repository).
@@ -163,13 +163,13 @@ A registered provider posts it through `POST /v1/records` (kind `deploy.exceptio
 
 | `exception.kind` | Must carry | Coverage the core sets | Written by |
 | --- | --- | --- | --- |
-| `out-of-band` | `objects` [{apiVersion, kind, namespace, name, rendered?, grant?}] (at least one) | `out-of-band-detected` | the Argo agent (G-ARGO-3): objects with no grant, or a hash no grant lists |
-| `drift` | `addresses` or `objects` (at least one) | `observed-not-attributed` | G-TF-5's scheduled `terraform plan -detailed-exitcode` (**Built**); live drift |
-| `untraced-apply` | `actor` (the principal behind the write) | `out-of-band-detected` | G-TF-5's state-backend watch: S3 object versions and CloudTrail (**Built**) |
-| `digest-mismatch` | `expected`, `observed` and `change.id` | `out-of-band-detected` | G-TF-2's outcome route; the CMP's applied-tree check |
-| `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | O-1: an operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception. Also the Argo agent: a clearance that [fits no grant in a protected namespace](argo-agent.md#a-clearance-must-fit-the-namespace) |
-| `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | O-1: an operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
-| `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule (W-42): the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
+| `out-of-band` | `objects` [{apiVersion, kind, namespace, name, rendered?, grant?}] (at least one) | `out-of-band-detected` | the Argo agent: objects with no grant, or a hash no grant lists |
+| `drift` | `addresses` or `objects` (at least one) | `observed-not-attributed` | the Terraform detector's scheduled `terraform plan -detailed-exitcode` (**Built**); live drift |
+| `untraced-apply` | `actor` (the principal behind the write) | `out-of-band-detected` | the Terraform detector's state-backend watch: S3 object versions and CloudTrail (**Built**) |
+| `digest-mismatch` | `expected`, `observed` and `change.id` | `out-of-band-detected` | the Terraform plan's outcome route; the CMP's applied-tree check |
+| `attempted-refused` | `actor` and `detail` (the operation) | `attempted-refused` | An operation something tried and a control refused. Nothing landed, so a change it names (`change.id`) is **not** moved to exception. Also the Argo agent: a clearance that [fits no grant in a protected namespace](argo-agent.md#a-clearance-must-fit-the-namespace) |
+| `monitoring-protection` | `actor` and `detail` (the operation) | `out-of-band-detected` | An operation on the controls that watch the environment (a trail, an audit policy, a recorder), tier 3 whether or not it succeeded ([evidence.md](../evidence/fields-by-revision.md#observations-clearanceevidencev11-o-1)); moves a change it names to exception like any other |
+| `gate-exemption` | `exemption` {state, application, entry, rule, rule_digest, reason, expires, ref?, why?}, `app`, and no `change.id` | `coverage-unavailable` | the Argo agent's gate rule: the platform has exempted one Application from the rule until a date. Decided by the core, see [Gate exemptions](#gate-exemptions-the-cores-decision); it never moves a change |
 
 Optional on every kind: `state` {backend, key, version}, `detected_at` (RFC 3339), `detail`. Unknown fields are
 refused. A provider's `coverage` must be absent or the kind's. The core adds `breakglass` (verified) when an open
@@ -249,7 +249,7 @@ finding. An `allow` naming a holding change moves it to `degraded`.
 | --- | --- | --- |
 | `POST /v1/breakglass` `{reason, ttl, cluster, env, app?}` | a person matching `CLEARANCE_ADMINS`, or a delegate (`CLEARANCE_DELEGATES`) naming one in the on-behalf-of header | Opens a window on one protected environment. `ttl` is a Go duration, 1m to `CLEARANCE_BREAKGLASS_MAX_TTL` (default and ceiling 4h). The named user is the authenticated admin (or the one the delegate names): never a free-text field (an unknown field is refused). The answer comes after `breakglass.open` and the window's row commit together, so the record precedes every change it covers. |
 | `POST /v1/breakglass/{id}/close` | an admin (or a delegate naming one) | Closes the window early and reconciles it at once. |
-| `GET /v1/breakglass[?cluster=]` | a registered provider, or an admin | The windows open now: what a provider that honours break-glass (the Argo agent's marker, G-ARGO-3) reads. |
+| `GET /v1/breakglass[?cluster=]` | a registered provider, or an admin | The windows open now: what a provider that honours break-glass (the Argo agent's marker) reads. |
 
 Break-glass clears nothing and applies nothing: Clearance holds no write credential to a protected environment. A
 change made in the window is still an exception when a provider sees it, and each `deploy.exception` and
@@ -271,7 +271,7 @@ records nothing. Windows are kept in `clearance_breakglass`.
 
 ### The packet's exceptions
 
-clearance-api `GET /v1/exceptions` is the list the packet's Exceptions section (C-5, [packet.md](../packet.md)) is built from (the job reads the chain itself and applies the same rules): every
+clearance-api `GET /v1/exceptions` is the list the packet's Exceptions section ([packet.md](../packet.md)) is built from (the job reads the chain itself and applies the same rules): every
 `deploy.exception`, `deploy.degraded`, `breakglass.open` and `breakglass.close`, and every record whose coverage is
 `coverage-unavailable` (the runtime's outage reads too), newest first, scoped by viewer like the evidence list, on the
 partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an exception kind), `app`, `since`, `until`,
@@ -302,16 +302,16 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 
 ### Not yet
 
-- The providers that file these records: the Argo agent's exceptions and break-glass marker (G-ARGO-3). Terraform
-  drift and untraced-apply detection is **Built** (G-TF-5, [terraform-gate.md](../terraform-gate.md#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4)).
+- The providers that file these records: the Argo agent's exceptions and break-glass marker. Terraform
+  drift and untraced-apply detection is **Built** ([terraform-gate.md](../terraform-gate.md#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4)).
   A report located by workspace is not tagged with a break-glass window (windows are per cluster and environment).
   The change-bound outcome route that writes `digest-mismatch` itself is
-  **Built** (G-TF-2, [below](subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)): it writes the record in this
+  **Built** ([below](subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)): it writes the record in this
   shape and moves the change to `exception` with the same edge.
-- The packet itself (C-5) is **Built** ([packet.md](../packet.md)), with its coverage statement (counts by coverage and assurance, degraded windows, per-scope observation health); its offline verifier (C-4) is not.
+- The packet itself is **Built** ([packet.md](../packet.md)), with its coverage statement (counts by coverage and assurance, degraded windows, per-scope observation health); its offline verifier is not.
 - A report that arrives after its break-glass window closed is not tagged with it.
 
-## A person's resolution of an observation (O-5)
+## A person's resolution of an observation {#a-persons-resolution-of-an-observation-o-5}
 
 `POST /v1/observations/{seq}/resolution` on the core, for an observation record (`GET /v1/observations` lists them).
 The caller is a person who is an admin (`CLEARANCE_ADMINS`), signed in, or a delegate (a portal's backend, say) naming one in

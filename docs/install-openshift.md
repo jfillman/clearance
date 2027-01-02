@@ -262,7 +262,7 @@ install, with `productDomain: clearancehq.dev` and `domainMigration.step: 3` in 
 a new install uses only the new names, and the legacy CRD is for installs that keep the legacy names. The group, label
 prefix and annotation prefix are the product domain's names (`clearance product-domain names --domain clearancehq.dev` prints
 them; [product-domain.md](product-domain.md)); every `<prefix>` below is the printed `keyPrefix`, the namespace labels
-and the Application opt-in annotations included (from 0.76.0, SEP-18; the legacy prefix is still read,
+and the Application opt-in annotations included (from 0.76.0; the legacy prefix is still read,
 [product-domain.md](product-domain.md#the-labels-and-annotations-sep-18)).
 
 Create each namespace you will protect (the chart creates a Role and RoleBinding in each, so it must exist), then install the
@@ -429,7 +429,7 @@ record are in [observe-k8s.md](observe-k8s/openshift.md#openshift-audit-through-
 **unverified**: it was written from Red Hat's documentation and is listed in its own owed checks. Two cautions:
 
 - Its observations are marked `sourceVerified: false`, because the collector relays a file; a statement counts them as such.
-- The collector's rule defaults still carry names from the platform it was built in (OS-10 removes them). The example sets the
+- The collector's rule defaults still carry names from the platform it was built in (they are still to be removed). The example sets the
   Argo CD namespace and controller; read `rules` in the chart's `values.yaml` and clear what does not apply before you rely on the
   exception list.
 
@@ -520,7 +520,7 @@ because record-only creates none.
 ### People who clear changes: a limit
 
 A tier 2 or tier 3 change is cleared by people from a group directory: the owner or outside group of the app. An install with no
-Backstage names that directory in **one file** ([The group directory file](directory.md), OS-13, status Built, live check pending):
+Backstage names that directory in **one file** ([The group directory file](directory.md), status Built, live check pending):
 the `directory` values of the chart, or a ConfigMap you manage. Before moving to enforce:
 
 1. Write the file: each group with its members as `user:<login>` (the login your OIDC issuer gives, step 2), and each app with its
@@ -539,7 +539,7 @@ Break-glass (admins only) remains the path when the directory cannot be fixed in
 
 - The wait Job's live run under `restricted-v2` is not checked yet, above.
 - No admission backstop for cluster-scoped kinds, above.
-- The collector's default noise rules are not yet neutral (OS-10).
+- The collector's default noise rules are not yet neutral.
 - `oidc.audience` and the CLI's sign-in against a non-Dex issuer, above.
 
 ## Owed live checks
@@ -562,7 +562,7 @@ None of these has been run as this guide writes it; [what has run](#installing-c
 9. Moving to enforce in the stated order, and the wait Job with `podSecurity.ids: platform` and `CLEARANCE_POD_IDS=platform` under `restricted-v2`, with no SCC change (the Job is admitted, runs and exits on the decision).
 10. The group directory file on OpenShift ([directory.md](directory.md)): in enforce, a tier-2 change is cleared by a member of the app's owner group named in the file, and a person in no group is refused (records quoted).
 11. Break-glass open, close and the record, from the CLI.
-12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s/openshift.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
+12. The log forwarder path: its own list in [observe-k8s.md](observe-k8s/openshift.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
 13. The mirror and offline checks of [verify-images.md](verify-images.md#owed-live-checks).
 14. The sizing table, measured on a single-node cluster.
 15. A reader who has not seen Clearance follows this guide on a fresh cluster and reports every step they could not follow.

@@ -65,6 +65,19 @@ class CheckPages(unittest.TestCase):
         text = GOOD.replace("A short brief that", " ".join(["word"] * 151))
         self.assertIn("brief is", check_pages.check_page("p.md", text)[0])
 
+    def test_a_card_number_in_the_text_fails(self):
+        for text in ("Since C-10 the feed is signed.", "## Kind packs (SDK-2, beta)", "the G-ARGO-10c switch", "AP-C1 fields",
+                     "```\nclearance gate drift   # experimental (SDK-11)\n```", "| G-TF-2 | the outcome route |"):
+            f = check_pages.check_cards("docs/p.md", "p.md", GOOD + text + "\n")
+            self.assertEqual(len(f), 1, (text, f))
+            self.assertIn("docs/p.md:%d: " % (GOOD.count("\n") + text.count("\n", 0, text.find("SDK-11")) + 1), f[0])
+
+    def test_what_is_not_a_card_number_passes(self):
+        for text in ("ECDSA P-256 over SHA-256, UTF-8", "rule R007 and DG-STATE", "## The feed {#the-feed-c-10}",
+                     "[the feed](gate/x.md#the-feed-c-10)", "CVE-2026-1", "levels L1 and L2, tier T0", "version 1-2", "count=N: record N-1"):
+            self.assertEqual(check_pages.check_cards("docs/p.md", "p.md", GOOD + text + "\n"), [], text)
+        self.assertEqual(check_pages.check_cards("docs/adr/0001.md", "adr/0001.md", "C-10 was decided"), [])
+
     def test_a_fixed_version_in_a_command_fails(self):
         for cmd in ("helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance",
                     "helm upgrade clearance --version=0.75.0 oci://ghcr.io/jfillman/charts/clearance",

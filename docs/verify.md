@@ -28,7 +28,7 @@ clearance-verify ./packet-2026-10 \
   --trust-root trusted-root.json --identity clearance-recorder@hangar-prod --issuer https://oidc.example
 ```
 
-Status: **Built** (C-4). Exit code **0** every check passed; **1** something failed (the report names it); **2** nothing
+Status: **Built**. Exit code **0** every check passed; **1** something failed (the report names it); **2** nothing
 failed but something could not be established. A caller must not read 2 as a pass.
 
 ## Trust inputs: who vouches for the keys
@@ -132,7 +132,7 @@ names the change. The note does not change the check's status or the exit code.
 
 ## Statements
 
-`clearance verify --statement statement.json` checks a [verification statement](statement.md) (P-3) the same way: the seven checks (signed by the
+`clearance verify --statement statement.json` checks a [verification statement](statement.md) the same way: the seven checks (signed by the
 issuer's identity; the signature; every cited record under a checkpoint; a witness the issuer does not run; the counts recompute; exceptions
 and health present and matching; not superseded or revoked), each reported on its own line, exit 0 only when every one was run and passed against
 trust inputs you supplied. `--statement-keys` and `--statement-issuer` (the issuer's statement keys, `GET /v1/statement-keys` or `/s/<id>/keys.json`, and its name), `--log-keys` and `--witness-policy`,

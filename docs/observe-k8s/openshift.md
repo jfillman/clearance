@@ -11,7 +11,7 @@ component: observe
 
 # The Kubernetes audit collector on OpenShift
 
-## OpenShift: audit through the cluster log forwarder (OS-8)
+## OpenShift: audit through the cluster log forwarder {#openshift-audit-through-the-cluster-log-forwarder-os-8}
 
 Status: **Built, not verified on a cluster.** The receiver, its tests and the chart render are in this repository. The research
 below was done from Red Hat's and the collector's documentation, not on a running OpenShift; every claim in it that is not about

@@ -11,7 +11,7 @@ component: agent-path
 
 # The Go core: the ext\_authz adapter
 
-## The ext\_authz adapter (GW-3)
+## The ext\_authz adapter {#the-ext_authz-adapter-gw-3}
 
 Beta; [ADR 0009](../adr/0009-foreign-enforcement-points.md) decision 2. `clearance-extauthz` is an image of its own, built
 from its own Go module (`extauthz/`, with its own `go.mod`), so the core's binary and `go.mod` take no Envoy or gRPC
@@ -131,7 +131,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
     with_request_body: {max_request_bytes: 65536, allow_partial_message: true}
 ```
 
-## Conformance with agentgateway (GW-4)
+## Conformance with agentgateway {#conformance-with-agentgateway-gw-4}
 
 `tools/gateway-conformance/` puts [agentgateway](https://agentgateway.dev), pinned by version and digest, in front of a
 small sample MCP server, with every request on the route checked by `clearance-extauthz`. agentgateway asks ext_authz

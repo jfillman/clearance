@@ -19,7 +19,7 @@ An [evidence packet](packet.md) is for someone: an audit firm, a GRC hub, a cust
 how the subscriber opens one packet to one recipient for a window, how the recipient reads it, and how the recipient's
 signed **acceptance receipt** comes back into the ledger and into the next packet.
 
-Status: **Built** (P-1). Proven against fakes: `go test ./internal/server -run TestP1` is the whole flow (one command).
+Status: **Built**. Proven against fakes: `go test ./internal/server -run TestP1` is the whole flow (one command).
 
 ## Three rules
 
@@ -30,7 +30,7 @@ Status: **Built** (P-1). Proven against fakes: `go test ./internal/server -run T
 - **No page ever scores or ranks a subscriber.** A receipt is a recipient's statement about one packet.
 
 "Never a Clearance account" means: no Clearance role or permission record, no password. A recipient is identified by a
-key it registered (P-1) or, later, an external OIDC identity of its own (a hosted magic-link login is fine); it is never
+key it registered or, later, an external OIDC identity of its own (a hosted magic-link login is fine); it is never
 a principal the core's authenticator maps to roles.
 
 ## The flow

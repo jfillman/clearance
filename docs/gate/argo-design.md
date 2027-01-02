@@ -14,11 +14,11 @@ component: gate
 
 # The deployment gate: the Argo CD design pass and the grant
 
-## Phase 2 design pass (G-ARGO-1, 2026-11-03)
+## Phase 2 design pass (2026-11-03) {#phase-2-design-pass-g-argo-1-2026-11-03}
 
 Status: **Draft** as a design record; the shapes below are chosen, and since then built (the admission policy and
-grant, G-ARGO-2; the agent, G-ARGO-3; the plugin and the PreSync wait, G-ARGO-4 and G-ARGO-5; the release join,
-G-ARGO-6: each section says its own status). Each was spiked on a test cluster (Argo CD 3.5.0,
+grant; the agent; the plugin and the PreSync wait; and the release
+join: each section says its own status). Each was spiked on a test cluster (Argo CD 3.5.0,
 Kubernetes 1.36.5, Kyverno 1.19.0) in scratch namespaces created and deleted for the purpose, in Warn mode only. The
 two measurements that only mean something on a production-like cluster (Kyverno's failure modes under prod load, the cross-cluster
 path) are prepared in [spikes/g-argo-1/prod-plan.md](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/prod-plan.md) and are
@@ -48,9 +48,9 @@ this repository standing in for the gitops repo:
 | control: today's Helm source with `$appsrc` value files | renders the values (4 objects) |
 | a1: the plugin source **is** the chart; its parameters name `$appsrc/...` value files | the plugin gets the chart directory only (22 files), no `ref` variable in its environment and no `$appsrc` path anywhere; it rendered the chart's **defaults** (2 objects, empty names) **without any error**. A plugin cannot read a ref source |
 | a2: the plugin **replaces** the Helm source: it sits on the values repo and clones the chart at the pinned tag (`v0.3.168`, peeled to commit `c7e846a`) | renders the values (4 objects plus a ConfigMap from a plain directory source beside it); the stamps on the 4 chart objects matched a render of the same inputs on a laptop, so the render is deterministic across machines |
-| deny: the plugin exits 1 | `ComparisonError: ... CMP processing failed ... tier 3 change denied by policy (spike): DG-POLICY; nothing syncs`, as G-ARGO-4 wants |
+| deny: the plugin exits 1 | `ComparisonError: ... CMP processing failed ... tier 3 change denied by policy (spike): DG-POLICY; nothing syncs`, as the plugin wants |
 
-What follows for G-ARGO-4 and the ApplicationSet template:
+What follows for the plugin and the ApplicationSet template:
 
 - The protected Application has **one generating source**, the plugin on the app's gitops repo; the chart's repo, tag and
   path are plugin parameters set by the template that onboards the application. The `ref: appsrc`
@@ -64,19 +64,19 @@ What follows for G-ARGO-4 and the ApplicationSet template:
   fetch with its own repository credentials, which the CMP never sees.
 - The render is `helm template <Application name> <chart> --namespace <destination>`: the release name and the
   namespace are part of what is hashed (the chart stamps `app.kubernetes.io/instance`), so the CI
-  `clearance-gate` render must use the same two values for the parity test (G-ARGO-8).
-- The CMP computes the tree root as [The manifest-tree digest](subjects.md#the-manifest-tree-digest-built) defines it (G-TF-1);
+  `clearance-gate` render must use the same two values for the parity test.
+- The CMP computes the tree root as [The manifest-tree digest](subjects.md#the-manifest-tree-digest-built) defines it;
   the spike plugin's own line format predates that definition and is not the one to build.
 - The CMP must set `metadata.namespace` to the destination on every namespaced object **before** hashing. Argo adds
   it to objects that lack it (the chart's `extraManifests` do), and without it the agent cannot reproduce the stamp
   (see b).
 - **The merge commit is not the PR head.** The clearance-gate check registers the PR head; Argo syncs the merge
   commit on `main`. The rendered tree is the same, the commit is not, so the CMP must find the cleared change by
-  **tree digest** (app, env, tree), not by repo, PR and head. G-ARGO-4 and C-10 gain that lookup: a registration
+  **tree digest** (app, env, tree), not by repo, PR and head. The plugin and the core gain that lookup: a registration
   without `pr` answers the cleared change for the same app, environment and tree, and otherwise registers a new one.
 - The CMP renders tenant input while holding a verifier token. Helm templates cannot execute code and the CMP runs no
   Kustomize exec plugins, but a CMP compromise would be a gate bypass (it chooses what it registers and stamps), so
-  the sidecar is its own minimal image, mounts the clearance token in its container only, and the G-ARGO-8 parity
+  the sidecar is its own minimal image, mounts the clearance token in its container only, and the CI check's parity
   render on the control plane is the second opinion.
 
 ### (b) Grant matching on the stamped annotation
@@ -95,7 +95,7 @@ Warn.
 - **The agent can still check content.** Argo applies client-side, and its `last-applied-configuration` is the
   rendered object plus the tracking id: hashing it with the tracking id removed reproduced the stamp for the
   ConfigMap, the ServiceAccount and the NetworkPolicy, and for the Deployment once the CMP's missing namespace was
-  accounted for. That is the exception scan G-ARGO-3 needs ("a hash no grant lists"), without a normaliser. A sync
+  accounted for. That is the exception scan the agent needs ("a hash no grant lists"), without a normaliser. A sync
   with `ServerSideApply=true` has no last-applied annotation; protected apps stay on client-side apply until the
   agent reads Argo's managed fields instead.
 - What the stamp does not do: admission cannot hash content (Kubernetes CEL has no digest function). A writer that
@@ -140,7 +140,7 @@ Cost and latency:
 - Kyverno's 1.19 webhook is fine-grained: it carried the policy's namespace selector and match condition, so its blast
   radius was the policy's scope. Inside that scope, though, its availability is the gate's.
 
-What follows for G-ARGO-2:
+What follows for the admission policy:
 
 - **Native VAP.** One policy, one binding, `paramRef` by selector `clearance.hangar.io/active=true` with no
   namespace (the grant is read from the admitted object's own namespace).
@@ -150,7 +150,7 @@ What follows for G-ARGO-2:
   one (see "The running tree and the active grant").
 - **Expiry is the agent's.** Kubernetes CEL in admission has no clock; the agent sets `status.valid` (status
   subresource, written only by the agent) and removes the active label on expiry, and the policy checks
-  `status.valid`. (Built later, I-44: the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built) is the clock beside
+  `status.valid`. (Built later: the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built) is the clock beside
   the policy. When it is enabled and enforcing, expiry no longer depends on the agent running; it is off by default.)
 - **The Warn to Deny toggle flips two fields**, `validationActions` and `parameterNotFoundAction` (Allow in Warn,
   Deny in Deny), and Warn has a gap the agent covers: with no grant, nothing warns.
@@ -174,9 +174,9 @@ The same Application was synced with Argo CD Notifications sending a webhook on 
 | credential | the agent's own read of Applications on its cluster | the notifications controller would hold a token for the core on the protected cluster |
 
 A release relay already lives with this (Rollouts and Argo notifications are at-most-once and fail
-silently; the 15-minute heartbeat is the retry). An outcome record cannot wait for a heartbeat: it is what C-2
+silently; the 15-minute heartbeat is the retry). An outcome record cannot wait for a heartbeat: it is what the change attestation
 signs. **The agent watches.** It keys each outcome by the operation's `finishedAt` and the Application's UID, posts
-it once (`deploy.outcome` through `POST /v1/records`, or the change-bound route when C-10 has it), and on restart
+it once (`deploy.outcome` through `POST /v1/records`, or the change-bound route when the core has it), and on restart
 reposts the last operation, which the core must answer idempotently. It reports only an Application whose destination
 namespace is labelled protected: a project can hold an environment the gate doesn't protect, such as a staging beside a
 gated prod, and the agent has no read there.
@@ -196,7 +196,7 @@ public issuer `https://idp.example.com/oidc/prod` (`CLEARANCE_FOREIGN_*`, princi
   protected cluster needs a list of issuers, a code change for later.
 - **The CMP's identity** is the repo-server pod's service account, `argocd-apps/argocd-apps-repo-server`, with the
   projected `clearance` token mounted into the CMP sidecar only. **The agent** gets its own,
-  `clearance-system/clearance-argocd-agent` (name to be fixed by G-ARGO-3).
+  `clearance-system/clearance-argocd-agent` (name to be fixed with the agent).
 - **Config changes, all values on the core cluster, no code:**
 
   | Where | Change |
@@ -205,25 +205,25 @@ public issuer `https://idp.example.com/oidc/prod` (`CLEARANCE_FOREIGN_*`, princi
   | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` (its own copy) | add the agent's account (the grant feed is read there) |
   | `CLEARANCE_VERIFIERS` | add `prod/argocd-apps/argocd-apps-repo-server` (the CMP registers changes) |
   | `CLEARANCE_PROVIDERS` | `argocd-cmp` for the repo-server principal; `argocd-agent` for the agent's, `kinds: [deploy.outcome, deploy.exception]` |
-  | clearance-api roles | a grant-feed reader role for the agent's principal (today only auditors, notifiers, delegates and owners exist): C-10's work |
+  | clearance-api roles | a grant-feed reader role for the agent's principal (today only auditors, notifiers, delegates and owners exist): part of the signed grant feed's work |
   | The core's HTTPRoute | add `Exact /v1/records` (probed from outside the cluster: `/v1/clearances` reaches the core, 401 without a token; `/v1/records` is a 404 at the ingress today) |
   | The workload cluster: Argo CD's Helm values and the agent's chart | the hostAlias and an egress NetworkPolicy to 10.0.0.10:80 for the repo-server and the agent |
 - **In the test setup the route is plain HTTP across the LAN** (https on the test hostnames is a 404 at the ingress). A
   verifier token on that hop is a lab limitation the decision records; a real deployment terminates TLS at the route.
-- **The grant feed's seq is not enough on its own.** C-10 signs a grant feed per cluster whose seq
-  restarts at 1 if the core's database is rebuilt. G-ARGO-3's grant sync must therefore keep a feed epoch beside the
+- **The grant feed's seq is not enough on its own.** The core signs a grant feed per cluster whose seq
+  restarts at 1 if the core's database is rebuilt. The agent's grant sync must therefore keep a feed epoch beside the
   seq it last applied (the chain's genesis hash or a per-database id that the feed carries), so it can tell a rebuilt
   core (new epoch: start again at 1) from a replay (same epoch, lower seq: refuse) without an operator resetting its
   stored seq.
 
-### G-ARGO-2: the grant and the admission policy (Built)
+### The grant and the admission policy (Built) {#g-argo-2-the-grant-and-the-admission-policy-built}
 
 Status: **Built** (manifests in [`providers/argocd/crd/`](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/), tested against a real
 kube-apiserver), and applied on test clusters, in Deny on OpenShift Local (2026-12-23). The agent chart renders them behind `admission.enabled` (below); an
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
 
-**The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
+**The policy ships in the agent chart (Built; live checks owed).** `charts/clearance-argocd-agent` renders
 `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` and `clearance-protected-namespace` and their bindings when `admission.enabled` is true (default
 false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
 (`<namespace>/<name>`, the controller whose writes to a protected namespace are held to the grant; required, the render fails naming it when
@@ -240,9 +240,9 @@ generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/
 
 The group (`clearance.hangar.io`, the legacy name, which an existing install keeps by naming it as its product domain, see product-domain.md) and the gate's label and annotation prefix come from the product domain, which every install names from 0.75.0 (a new install: `clearancehq.dev`). The labels on
 namespaces (`protected` and the others the policies select on) and the Application annotations follow the same steps from
-0.76.0 (SEP-18), read under both prefixes at every step. A product domain
+0.76.0, read under both prefixes at every step. A product domain
 moves the group, the grant labels and the stamp annotations to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
-[product-domain.md](../product-domain.md) (N-7).
+[product-domain.md](../product-domain.md).
 
 - **`ClearanceGrant`** (`clearancegrants.clearance.hangar.io/v1`, namespaced in the protected namespace):
   `spec.subject` (`commit`, `tree`: the [manifest-tree digest](subjects.md#the-manifest-tree-digest-built) root),
@@ -351,7 +351,7 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   Namespace, and Argo's deletion of a Namespace without the label admitted);
   a dry run of each refused write (let through, and nothing stored); grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
-- **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled
+- **The injected wait Job.** The CMP adds an unstamped PreSync Job labelled
   `clearance.hangar.io/injected: wait`. The policy exempts only a Job that is **exactly what the CMP builds**
   (`providers/argocd/cmp/job.go`), as an **allowlist of fields**: any Job, pod or container field the CMP does not set
   is refused (probes, `lifecycle`, `dnsConfig`, `serviceAccountName`, `nodeName`, tolerations, init containers, host
@@ -370,5 +370,5 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   redirect it is refused. It still needs an active grant to exist under Deny (the param resolves first). Envtest: the CMP's
   Job is admitted; about 40 deviations (listed in `test_admission.py`) are each refused by the policy.
 - **Not checked by the policy:** the stamp's content (CEL has no digest function), expiry by time (the agent's
-  `status.valid`; since I-44 also the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built)'s clock, and the policy's
-  optional CREATE-only clock), the signature. Those stay the CMP's, the agent's and G-ARGO-3's.
+  `status.valid`; now also the [grant-expiry webhook](grant-expiry-webhook.md#the-grant-expiry-webhook-i-44-built)'s clock, and the policy's
+  optional CREATE-only clock), the signature. Those stay the CMP's and the agent's.

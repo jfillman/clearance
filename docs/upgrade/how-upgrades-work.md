@@ -15,9 +15,9 @@ ids: [N-6]
 
 
 Clearance upgrades are meant to be boring: the schema is versioned, a core that cannot run on a schema refuses to start
-with a named code, and every release says whether you can go back. This page is the rules and the commands (work package
-N-6). Status: **Built** (the migrations, the guard, the table, `upgrade check`, the CI rules and the upgrade test);
-**Unverified live** (adopting migration 1 on a long-lived database, below); `clearance restore verify` (N-11) is **Built** as beta ([backup.md](../backup.md)); `clearance doctor` (N-3) is a **Proposal**.
+with a named code, and every release says whether you can go back. This page is the rules and the commands.
+Status: **Built** (the migrations, the guard, the table, `upgrade check`, the CI rules and the upgrade test);
+**Unverified live** (adopting migration 1 on a long-lived database, below); `clearance restore verify` is **Built** as beta ([backup.md](../backup.md)); `clearance doctor` is a **Proposal**.
 
 ## The schema
 
@@ -34,7 +34,7 @@ statements add what is missing. The Map's indexes are built in the background af
 migrations.
 
 `GET /v1/version` (and, for tools, `pg.Reader.SchemaInfo`) serves the schema's `version`, its `min_core` (the highest of any
-applied migration), `no_rollback`, and the list of migrations. Doctor (N-3) will read the same data.
+applied migration), `no_rollback`, and the list of migrations. Doctor will read the same data.
 
 ## The version guard
 
@@ -47,7 +47,7 @@ schema_requires_newer_core: this core is 0.58.0 and the database schema needs a 
 
 It **accepts a newer schema whose `min_core` it meets**, which is what makes a rollback across expand migrations work. A core
 whose own version is not `X.Y.Z` (a development build) is not guarded and logs that. `clearance-api` reads with
-`pg.OpenReader` and applies the same check when given its version. Cores before N-6 have no guard: the first release that
+`pg.OpenReader` and applies the same check when given its version. Older cores have no guard: the first release that
 carries it is the first that can refuse, so the first contract migration waits until a release after it (CI enforces this).
 
 ## Expand, then contract
@@ -70,7 +70,7 @@ has no guard. The notes of a contract release must say **no-rollback** and name 
 
 Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, never a downgrade. Take the backup first
 (the PostgreSQL chain, the keys and the witness's state). Records written after the backup are lost from the database and
-kept in the witnessed ledger; checking the restored database against the chain and the witnesses is `clearance restore verify` (N-11, beta; see
+kept in the witnessed ledger; checking the restored database against the chain and the witnesses is `clearance restore verify` (beta; see
 [backup.md](../backup.md)). After a restore, also run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
 ledger on, the core compares the restored chain with the last witnessed checkpoint's root itself: at the next start when that
 start is from genesis, otherwise in the first background pass ([a chain that disagrees with a checkpoint](restore-and-recover.md#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
@@ -82,7 +82,7 @@ release, its `schema_version`, `min_core`, `no_rollback`, and per provider progr
 `max` exclusive). A core follows the newest row at or below its own version. Providers send `Clearance-Provider:
 <program>/<version>`; a version outside the core's range is refused `412`, code `provider_version_unsupported`
 ([provider protocol](../provider-protocol/protocol.md#version-skew-n-6c)). **Upgrade a provider that the new core would refuse before the
-core**, to a version both accept. Doctor (N-3) will report the skew across the fleet.
+core**, to a version both accept. Doctor will report the skew across the fleet.
 
 **Upgrade the core before observe-k8s for 0.66.0.** The core checks an observation's action fields against an allow
 list, and only a 0.66.0 core knows `action.admission_audit`. An older core refuses an observation from a 0.66.0
@@ -108,7 +108,7 @@ clearance upgrade check --to {{ clearance_tag }} --url https://clearance.example
 It reads the target's `compat.json` and release notes and the running core's `GET /v1/version`, and lists: the schema change
 (`schema 1 -> 2`, which migrations run), whether any release up to the target is no-rollback (and that you need a backup
 first), the providers to upgrade first, and the notes' lines about migrations and upgrade steps. Exit 1 when it is blocked.
-A core from before N-6 has no `GET /v1/version`: pass its release with `--current-core vX.Y.Z` and its schema is read as
+A core from before the upgrade rules has no `GET /v1/version`: pass its release with `--current-core vX.Y.Z` and its schema is read as
 unversioned. A bearer token (`--token-file`) is sent only over https or to a loopback address. `--to` takes `v0.60.0` or
 `0.60.0`. It does not run doctor (not built); a line says so. See [the CLI](../cli/commands.md#clearance-upgrade-check).
 
@@ -121,7 +121,7 @@ previous release's chart and image, runs traffic (`tools/installtest`) and verif
 candidate (its migrations run), runs traffic and verifies again; then, for an **expand-only** release, rolls back to the
 previous core on the upgraded schema, writes and verifies; for a **no-rollback** release, checks the previous core refuses
 with `schema_requires_newer_core`, restores the backup, starts the previous core, runs traffic and verifies. Not covered yet:
-that the restore's gap is recorded as an exception (N-11). The store-level version of the same sequence, with injected
+that the restore's gap is recorded as an exception. The store-level version of the same sequence, with injected
 migrations, is `TestUpgradeAndRollBackAcrossExpandMigrations` and
 `TestANoRollbackUpgradeIsRefusedByThePreviousCoreAndRestoresFromBackup` in `internal/store/pg`; the adoption of a v0.57.3
 database with no DDL change is `TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange` (a catalog snapshot before and

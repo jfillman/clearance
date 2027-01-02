@@ -17,10 +17,10 @@ component: gate
 
 The grant-expiry webhook has its own page: [the grant-expiry webhook](grant-expiry-webhook.md).
 
-## The Argo CD agent (G-ARGO-3, Built)
+## The Argo CD agent (Built) {#the-argo-cd-agent-g-argo-3-built}
 
 Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/agent`, `go test`) and **passing the provider
-conformance suite** as `argocd-agent` (G-ARGO-9, with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
+conformance suite** as `argocd-agent` (with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
 [the provider protocol](../provider-protocol/conformance.md#the-gates-adapters-g-tf-7-g-argo-9)). In **Warn mode** (the
 admission binding's `validationActions`) admission warns about what a grant does not list and refuses nothing; only a
 Deny binding enforces. The binding only warns: the grant-expiry webhook, once `grantExpiry.enforce` is on, can still refuse a write under an expired grant
@@ -67,7 +67,7 @@ the namespace's) is not scanned that pass, never under the agent's `--environmen
 When the Applications cannot be read (or a configured gate rule is not loaded), that pass scans only the labelled namespaces, logs
 it once and forgets nothing. (With `gate.enforce: false` the policy only warns and audits even after the label.)
 
-**Namespace invariants** (G-ARGO-2: with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
+**Namespace invariants** (with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
 protected namespace with no active, valid grant refuses every matched write; a second active grant is refused). The
 agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotationThatFailsKeepsTheActiveGrant`):
 
@@ -286,8 +286,8 @@ agent also keeps what it posted in its state ConfigMap
 (`clearance-argocd-agent-state`: the feed epoch and seq, the last operation posted per Application, the exceptions
 reported), writes it only after the core answered, and a restart does not repost unless `--repost-on-start` is set.
 
-**What the CMP and the CRD must agree with** (G-ARGO-2, G-ARGO-4; the agent holds them to nothing it cannot check):
-the CRD G-ARGO-2 defines (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,
+**What the CMP and the CRD must agree with** (the agent holds them to nothing it cannot check):
+the CRD the admission policy ships with (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,
 `expiresAt`, `clearance`, `objects` (a map); the active label; the stamps' names above; and that a stamp has the
 value of the token's `objects[].rendered` for the object, which is the object's `render.ObjectDigest` (a `sha256:`
 prefix is accepted when comparing, but the grant lists the token's value as it is, and admission compares it to the
@@ -297,7 +297,7 @@ stamp literally).
 
 | Where | Value |
 | --- | --- |
-| `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account G-ARGO-2 settled on; Argo's is `argocd-apps/argocd-application-controller`) |
+| `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account the agent chart settled on; Argo's is `argocd-apps/argocd-application-controller`) |
 | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` |
 | `clearance-api` `api.feedReaders` | `{principal: workload/clearance-system/clearance-argocd-agent, cluster: workload}` |
 | `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]`, `protection: ["workload/clearance-system/clearance-argocd-agent=workload"]` (without the entry its reports [may not count](../upgrade/notes-0-80-to-0-81.md#reports-own-cluster)) |
@@ -309,7 +309,7 @@ The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL
 `ghcr.io/my-org/clearance-argocd-agent` (the agent, and the webhook's `/grant-expiry`).
 
 **Proof on a protected cluster** (Unverified until run; an operator runs it, with the agent deployed, the namespace
-`app-<x>-prod` labelled `clearance.hangar.io/protected=true`, G-ARGO-2's CRD and policy installed):
+`app-<x>-prod` labelled `clearance.hangar.io/protected=true`, the grant CRD and admission policy installed):
 
 1. `kubectl -n clearance-system logs deploy/clearance-argocd-agent` shows a feed accepted, no `refused`.
 2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). Within 30 s

@@ -20,7 +20,7 @@ component: core
   integrity, every one named `clearance_*`. It creates and writes no other table. The chart's reader role reads them through
   its default privileges. The record is hashed over canonical JSON (`internal/canon`), byte for byte
   `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, so chains written by any earlier core still verify.
-- **Versioned migrations (N-6).** The schema is a forward-only list of migrations (`internal/store/pg/migrate.go`), each in
+- **Versioned migrations.** The schema is a forward-only list of migrations (`internal/store/pg/migrate.go`), each in
   one transaction under the writer lock and recorded in `clearance_schema` with a checksum of its DDL. Migration 1
   (`baseline`) is `CREATE ... IF NOT EXISTS` only, so a database a core before v0.58.0 created adopts it with no DDL change.
   A released migration is never edited: a core refuses to start on a schema whose recorded checksum differs
@@ -29,7 +29,7 @@ component: core
 - **One writer.** Opening a writable store takes the session-level advisory lock `LockKey` (`"clr0"`) on a dedicated
   connection and holds it for the store's life. Every write runs on that connection, and a second writer fails to open,
   because two writers would fork the chain.
-- **What the core promises about the chain** (FS-4, FS-5). The core never extends a chain that does not match the last signed
+- **What the core promises about the chain**. The core never extends a chain that does not match the last signed
   checkpoint; it verifies every record since that checkpoint before it serves; and it keeps re-verifying the whole chain in the
   background, waiting `CLEARANCE_VERIFY_INTERVAL` (default 24 hours) after each pass ends before it starts the next, and a record
   edited in place is found by the next pass that reads it, after which the core stops writing. The interval is not a bound on
@@ -46,7 +46,7 @@ component: core
     `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`, then `{"state":"starting"}` for the rest
     of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
     serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly.
-  - **In the background (FS-5).** Once the core serves, a verifier loop (`internal/core/verify.go`) re-verifies the chain from
+  - **In the background.** Once the core serves, a verifier loop (`internal/core/verify.go`) re-verifies the chain from
     genesis, once after the start (at once after a start from a checkpoint, about a minute after a start from genesis) and then `CLEARANCE_VERIFY_INTERVAL` after each pass ends. A pass verifies up to the count
     the core itself had committed when the pass began (not the table's last row, so rows removed from the tail, or every row, are
     a bad record at the first missing seq, and a tail that reaches that count with another head is a bad record at its last seq), on the read pool, without the writer lock: appends are not blocked while it runs and are not part of that pass
@@ -66,7 +66,7 @@ component: core
     runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
     (`ErrCheckpointHeadMismatch`, [Upgrading](../upgrade/restore-and-recover.md#a-chain-that-disagrees-with-a-checkpoint)). Every other finding gets
     past the start's own check, and the marker below keeps the core in chain-suspect.
-  - **The chain-suspect marker (CF-7).** When a pass enters chain-suspect, the store also writes a row to
+  - **The chain-suspect marker.** When a pass enters chain-suspect, the store also writes a row to
     `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`, and `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`)
     on the writer connection. If that insert fails it is logged at error level and the core stays in chain-suspect anyway, but
     only until it stops: with no row, a restart finds no marker and can start writable. At every start, after the migrations and the start's verification, `pg.Open` reads the
@@ -116,7 +116,7 @@ component: core
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records
     the last clean pass covered, 0 before the first), `clearance_chain_verified_timestamp_seconds` (when it ended, 0 before the
     first) and `clearance_chain_suspect` (0 or 1).
-  - **Alerts (FS-8, Beta).** Chart `core.alerts.enabled: true` renders a `PodMonitor` for the core pods and a `PrometheusRule`
+  - **Alerts (Beta).** Chart `core.alerts.enabled: true` renders a `PodMonitor` for the core pods and a `PrometheusRule`
     (Prometheus Operator CRDs needed; `core.alerts.labels` carries the labels your operator selects on). It needs
     `core.metricsListen`: the chart refuses to render without it. Two alerts on the chain (the same rule's `clearance-ledger` group is under [Ledger alerts](ledger.md#ledger-alerts)):
     - `ClearanceChainSuspect` (critical): `clearance_chain_suspect == 1`, `for: 0m`. Writes are refused. The first bad seq is in the
@@ -134,7 +134,7 @@ component: core
       that re-enters chain-suspect never sets it, so the stale alert then fires once the condition has held 2 h (sooner if it was already pending and the series carried across the restart). Route the critical one first.
       Both alerts match only this release's series: the PodMonitor attaches the pod's `app.kubernetes.io/instance` label
       (`app_kubernetes_io_instance`) and the namespace, and the rules select on both.
-- **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
+- **Signed verified checkpoints.** After the chain is verified from genesis, the core writes a checkpoint of the verified
   count to `clearance_verified_checkpoints` (`count`, `head`, `origin`, `key_id`, `sig`, `at`), signed by the ledger log key
   when the ledger is on and else by the signing key (`CLEARANCE_SIGNING_KEY_FILE`). With neither key it writes none and says so
   in the log. The table is not part of the evidence chain, and `clearance chain verify` never reads it.
@@ -154,17 +154,17 @@ component: core
     verified from genesis, and the log says why. The start is logged: `verified from checkpoint count=... at=...` or `verified from
     genesis why=...`.
   - **When one is written.** After a verification from genesis (the first start of a release that has this, or a start with no
-    usable checkpoint), and after every clean background pass (FS-5). A start from a checkpoint writes none. A checkpoint is only as strong as the keys: an attacker who holds the
+    usable checkpoint), and after every clean background pass. A start from a checkpoint writes none. A checkpoint is only as strong as the keys: an attacker who holds the
     signing key or the log key can sign one for a rewritten chain, and one who can delete the checkpoint rows makes the next start
     verify from genesis, as before.
 - **Read-only mode** (`pg.OpenReader`) is for clearance-api and `clearance chain verify --dsn`: no lock, no
   migration, every session read-only. Every statement runs under a statement timeout and a context deadline.
-- **The ledger's checkpoints** (C-3) are `clearance_ledger_checkpoints` (size, origin, root, the signed note, time), created
+- **The ledger's checkpoints** are `clearance_ledger_checkpoints` (size, origin, root, the signed note, time), created
   the same way; `store.Ledger` is the interface, implemented by `store/pg` and `store/memory`
   (`PutLedgerCheckpoint` refuses a checkpoint that would shrink or fork the one held; `MarkCheckpointed` then sets
   `assurance = 'checkpointed'` on the rows under it, one primary-key range of at most 5,000 rows per statement and
   transaction, in seq order, resuming where it stopped).
-- **The ledger's public keys** (C-19) are `clearance_ledger_keys` (key id, origin, 32-byte public key, `not_before`,
+- **The ledger's public keys** are `clearance_ledger_keys` (key id, origin, 32-byte public key, `not_before`,
   `not_after`), migration 2 (an expand migration: the previous core runs on it). `store.LedgerKeyReader` and
   `store.LedgerKeyWriter` (on a transaction) are the interfaces; the rules (`store.CheckAddLedgerKey`: one open key per
   origin, a key id and a generation never reused, then a partial unique index as the backstop; `CloseLedgerKey` sets `not_after` once
@@ -263,8 +263,8 @@ What the core is not, as tests over its non-test source (`internal/`, `cmd/`, `c
   runtimes, triggers); no identifier is a session store, dispatcher, MCP handler, tool registry, model proxy or
   inbox; no string literal is the `/mcp` endpoint, an MCP method or a model API route. `SessionState` (a session as
   the gateway reports it in a decision request) and the actions `session.open` and `session.spawn` are decision
-  vocabulary and stay. Those are Autopilot's (R-3).
-- **No Hangar vocabulary** (R-5): no string literal or identifier, and no line of an embedded data file, names Hangar
+  vocabulary and stay. Those are Autopilot's.
+- **No Hangar vocabulary**: no string literal or identifier, and no line of an embedded data file, names Hangar
   or one of its products, with one recorded exception (`internal/product`, the legacy product names).
 
 Comments are not checked: they may say where a port came from. Each check has a test that it finds what it should. The image (`Dockerfile`) and the Helm chart (`charts/clearance`) are

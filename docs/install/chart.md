@@ -15,7 +15,7 @@ component: install
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
 (`oci://ghcr.io/jfillman/charts/clearance`) are built and published by the release workflow from the first tag after
-R-2 (v0.27.0). The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
+v0.27.0. The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
 the release workflow reruns it on the published chart and image.
 
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no
@@ -189,7 +189,7 @@ the one step is to list the repo-server's service account (`<namespace>/<service
 
 ## The clearance token signing key
 
-The core signs a clearance token for every cleared change (C-1, [core.md](../core/tokens.md#the-clearance-token)) with an
+The core signs a clearance token for every cleared change ([core.md](../core/tokens.md#the-clearance-token)) with an
 ECDSA P-256 key you hold. The chart never creates the Secret and never renders a key; you make the key and the
 Secret yourself, outside the chart:
 

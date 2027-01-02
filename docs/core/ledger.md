@@ -11,7 +11,7 @@ component: core
 
 # The Go core: the evidence ledger
 
-## The evidence ledger (C-3)
+## The evidence ledger {#the-evidence-ledger-c-3}
 
 Status: **Built**, off unless configured. A transparency log of the evidence chain's record hashes and nothing else,
 checkpointed on a cadence, countersigned by a witness Clearance does not operate, and the assurance state that follows
@@ -230,7 +230,7 @@ found nothing, the core:
    from an older copy: `ErrChainBehind`), or fewer than the volume holds;
 2. compares the entries the volume holds with the chain's record hash of the same seq and **names the first altered row**
    (`*AlteredRow`: seq, the hash the chain holds, the hash the ledger committed to). When the store started from a signed
-   verified checkpoint (FS-4) this audits only the entries from that checkpoint's count; otherwise it audits from record 0;
+   verified checkpoint this audits only the entries from that checkpoint's count; otherwise it audits from record 0;
 3. writes the chain's record hashes the volume lacks to it, in seq order, until it matches the chain (a stale volume is caught
    up reading only the missing records; an empty or lost volume is rebuilt entirely, and **that start reads the whole chain
    and is slow**, in proportion to the chain's length: it has to be, to serve). A rebuilt or from-scratch volume's root must
@@ -245,7 +245,7 @@ reads the chain only from the checkpoint's count or from the volume's size, whic
 audited and any the volume lacks (a volume restored from an older copy is caught up from its own size; it reads no record
 below the checkpoint's count only when the volume already holds that many). It does not recompute the witnessed root from
 every leaf, nor compare the extended volume's root with the chain's. The refusal in step 1 (`ErrChainBehind`) stays a
-constant-time check. What a short start leaves out is done by the background verification (FS-5): each pass also audits
+constant-time check. What a short start leaves out is done by the background verification: each pass also audits
 every volume entry against the chain from record 0, compares the volume's tree root, read from its own hash tiles at the size
 it audited, with the chain's root at that size (an inconsistent hash tile), and compares the chain's root at the last
 witnessed checkpoint with that checkpoint's root. Records added during the pass are not compared, so growth is never a
@@ -268,7 +268,7 @@ single writer). With `ledger.enabled=false` the chart renders exactly what it di
 
 The log key is an Ed25519 signed-note key, and where it comes from is `CLEARANCE_LEDGER_KEY_SOURCE` (chart `ledger.key.source`).
 
-**The shared rule with `clearance keys init` (N-2).** The source decides who creates the key. With `source: minted` (any
+**The shared rule with `clearance keys init`.** The source decides who creates the key. With `source: minted` (any
 mode; the hosted-recorder preset will allow only this) the core mints the key on first start, and `clearance keys init`
 must not create one. With `source: file`, the default, `clearance keys init` (or `clearance ledger keygen` today) creates
 it. `clearance keys init` does not exist yet; when it lands it skips the ledger key whenever the chosen source is minted.
@@ -281,7 +281,7 @@ in `CLEARANCE_LEDGER_RETIRED_KEYS_FILE`, add the new vkey to every witness's log
 and every old entry is provable against a checkpoint the new key signed (`Log.Prove`, `ledger.VerifyProof`): the entries
 and the tree do not change, only who signs the head.
 
-**`minted` (C-19).** At start, after the database migrated and the writer lock is held, the core looks in
+**`minted`.** At start, after the database migrated and the writer lock is held, the core looks in
 `clearance_ledger_keys` for the log's keys.
 
 1. None: it makes an Ed25519 key with `crypto/rand` (no custom crypto), wraps it as a signed-note secret key under the

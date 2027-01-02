@@ -168,7 +168,7 @@ work. Retiring them is a decision for a release after the ledger has been on in 
   without serving the log: entry *i* is chain record *i*'s hash, so `ledger.Tree` builds the same inclusion proof from the
   chain's hashes alone (tested equal to `Log.Prove`), and `ledger.ParseCheckpointNote` verifies a checkpoint without a log.
 
-## The sync sender (C-26)
+## The sync sender {#the-sync-sender-c-26}
 
 A core can mirror its sealed chain to a receiver of the [sync protocol](../sync/sender-and-verifier.md#the-sender): a second Clearance core, or
 anything in front of one that speaks the same routes. It is **off by default** (`CLEARANCE_SYNC_SEND`, chart
@@ -190,7 +190,7 @@ of `checkpoint` needs the [evidence ledger](ledger.md#the-evidence-ledger-c-3): 
 sender on and the ledger off unless the binding is `none`. The ledger's part is `Log.ConsistencyTo(n)`: the RFC 6962
 consistency proof from size `n` to the latest signed checkpoint, with that checkpoint.
 
-## The sync receiver (C-24)
+## The sync receiver {#the-sync-receiver-c-24}
 
 A core can take batches of claimed `audit.event` entries from a registered appender at
 [`POST /v1/sync/entries`](../sync/receivers.md#the-entries-receiver). It is **off by default** (`CLEARANCE_SYNC_RECEIVE`, chart
@@ -203,14 +203,14 @@ writer queue), which never makes the core unready; the core has no `/metrics` li
 `CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`, `CLEARANCE_SYNC_REGISTRARS`, and `CLEARANCE_SYNC_WITNESS_KEYS_FILE` with `CLEARANCE_SYNC_WITNESS_MIN`
 (verify witness cosignatures on mirrored checkpoints; unset, nothing is checked: [sync.md](../sync/receivers.md#witness-cosignatures)).
 
-With the receiver on, the core also keeps **mirrored streams** (C-25): verified, verbatim copies of other chains, registered by an
+With the receiver on, the core also keeps **mirrored streams**: verified, verbatim copies of other chains, registered by an
 admin (`CLEARANCE_ADMINS`) or a [registrar](../sync/routes.md#registrars) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the
 stream's registered principals, and read at `GET /v1/sync/streams/{id}` (the core and clearance-api) and
 `GET /v1/sync/streams/{id}/records` (clearance-api) by those principals, the stream's read-only `readers` and admins. A mirrored record is held beside the core's chain and never in it; each accepted
 batch is committed to by one `sync.accepted` record in the core's chain, and `clearance verify --stream` checks a copy from the
 database. [sync.md](../sync/receivers.md#the-mirrored-stream-receiver) is the contract.
 
-## The hosted-recorder mode (C-21)
+## The hosted-recorder mode {#the-hosted-recorder-mode-c-21}
 
 `CLEARANCE_MODE` (chart `mode`) is `standard` (the default, and exactly the core described everywhere else in this document) or
 `hosted-recorder`. The second is a validated preset, not another code path: a core whose job is to keep a verifiable record,

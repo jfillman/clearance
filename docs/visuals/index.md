@@ -1,5 +1,5 @@
 ---
-summary: "A scratch gallery of the docs' diagram library (DOC-3): every diagram in one place until each moves to its own page."
+summary: "A scratch gallery of the docs' diagram library: every diagram in one place until each moves to its own page."
 brief: >-
   The diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
   tiers, the evidence chain, install shapes, the gate flow with exit codes, the agent path, outage behaviour by tier,

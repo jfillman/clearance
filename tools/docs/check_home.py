@@ -37,7 +37,7 @@ AUDIENCES = check_pages.AUDIENCES
 BEGIN = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*$", re.M)
 REGION = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*\n(.*?)^[ \t]*\[//\]: # \(doors:end\)[ \t]*$", re.S | re.M)
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
-HEADING = re.compile(r"^# (.+?)\s*$", re.M)
+HEADING = re.compile(r"^# (.+?)(?:\s*\{#[^}\n]*\})?\s*$", re.M)  # without the heading's own anchor
 
 
 def depth2_pages(docs):

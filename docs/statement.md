@@ -22,7 +22,7 @@ now, each with what it proves and what it does not. The statement behind it is t
 derived view: a signed, immutable public summary of one packet. Anyone can check it without Clearance:
 `clearance verify --statement`.
 
-Status: **Built** (P-3), code merged and proven against fakes: `go test ./internal/server -run TestP3StatementGate -count=1`
+Status: **Built**, code merged and proven against fakes: `go test ./internal/server -run TestP3StatementGate -count=1`
 issues a statement for a lab change, reads it through the real public handler over a real socket with JavaScript-free
 HTML, and verifies it offline. **The hosted proof on the production hostname is a later gate.**
 
@@ -48,7 +48,7 @@ HTML, and verifies it offline. **The hosted proof on the production hostname is 
 - **Corrections supersede, withdrawals revoke.** `supersedes` on a new statement makes the old one verify as
   **SUPERSEDED**, pointing at its successor; `POST /v1/statements/{id}/revoke` makes it verify as **REVOKED**.
 - **An insurer profile** (`profile: insurer`): the share of critical changes (tier 3) cleared by two independent people
-  (from C-14's `kind: person`), each unresolved exception with its recorded disposition, telemetry coverage per scope as a
+  (from the approval's `kind: person`), each unresolved exception with its recorded disposition, telemetry coverage per scope as a
   share of the period, the agent share of changes, and a mapping block in carriers' words (privileged change, separation of
   duties, unauthorized-change detection).
 - **It never scores or ranks.** The page prints counts and says what each is evidence for. It does not grade a subscriber.
@@ -319,7 +319,7 @@ statement: with one of the first kind listed, a statement that says 0 exceptions
 ## The security review pass
 
 Section 12 of the Clearance spec makes the public verify page a surface that gets a security-review pass before its route is rendered.
-This page is built to the findings of the P-1, P-2 and P-4 reviews: the [guardrails](#guardrails) above cover them, with negative tests.
+This page is built to the findings of the packet delivery, sampling and GRC push reviews: the [guardrails](#guardrails) above cover them, with negative tests.
 **That is not the review.** Enable `verifyPage` only after the pass is signed off, and then only with the hostname
 and DNS and certificate the production deployment owns.
 
@@ -338,5 +338,5 @@ and DNS and certificate the production deployment owns.
 
 ## What this is not
 
-Not a trust-center platform, not the auditor portal (P-5) and not part of the operational UI or the Cloud portal; it imports neither. It does
+Not a trust-center platform, not the auditor portal and not part of the operational UI or the Cloud portal; it imports neither. It does
 not submit anything to anyone, it does not pay anyone, and it does not score.

@@ -94,6 +94,14 @@ FENCE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.S | re.M)
 # A card id: one to three capital letters, then dash-separated capitals or digits ending in a number (OS-6, N-11, G-TF-3).
 CARD_ID = re.compile(r"\b[A-Z]{1,4}(?:-[A-Z]{1,4})*-\d+\b")
 
+# Our own work-package numbers in a page's text, such as SDK-3, G-ARGO-10c and C-10: they say nothing to a reader. The families are
+# named, so that P-256, UTF-8, SHA-256 or a CVE is none of them; `N-1` is arithmetic.
+CARD_IN_TEXT = re.compile(r"(?<![\w/#.-])(?!N-1\b)(?:(?:SDK|CF|FS|GW|DOC|SEP|OS|WEB|OC|AN|AR|DX|EC|FL|UI|INF|ONE|G-ARGO|G-TF|[ACDINOPRW])-"
+                          r"(?!256\b)\d{1,3}[a-z]?|AP-[A-Z]\d{1,2})(?![\w-]|\.\d)")
+NO_CARDS_IN = ("adr/",)  # under the docs directory: records keep the numbers of their time
+# Not seen by a reader: a heading's own anchor, which may hold an old number so that old links work, and a link's target.
+UNSEEN = re.compile(r"\{#[^}\n]*\}|(?<=\])\([^)\s]*\)|<!--.*?-->", re.S)
+
 
 # A nav entry's key: a double- or single-quoted string (which may hold colons), or plain text up to the first
 # colon that ends the key (a colon followed by a space or the end of the line).
@@ -477,6 +485,16 @@ def check_size(path, text):
     return [], []
 
 
+def check_cards(path, name, text):
+    """Findings for a work-package number that a reader of the page sees. The front matter's ids may hold them: the site does not
+    show that field."""
+    if name.startswith(NO_CARDS_IN):
+        return []
+    seen = UNSEEN.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), re.sub(r"\A(---\n(?:.*\n)*?)ids:.*", r"\1", text))
+    return ["%s:%d: %s is one of our work-package numbers: say what it is instead" % (path, seen.count("\n", 0, m.start()) + 1, m.group(0))
+            for m in CARD_IN_TEXT.finditer(seen)]
+
+
 def check_versions(path, name, text):
     """An install or upgrade command that names a fixed Clearance version (name: the page's path under docs/)."""
     if name in VERSION_NOTES:
@@ -643,6 +661,7 @@ def main(argv=None):
         too_long, near = check_size(p.as_posix(), text)
         findings += too_long
         findings += check_versions(p.as_posix(), p.relative_to(docs).as_posix(), text)
+        findings += check_cards(p.as_posix(), p.relative_to(docs).as_posix(), text)
         findings += check_new_in(p.as_posix(), p.relative_to(docs).as_posix(), text, version)
         warnings += near
         fm, _ = parse_front_matter(text)

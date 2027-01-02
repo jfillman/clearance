@@ -50,7 +50,7 @@ The assertion's note counts the applies of each kind, and the PDF prints that no
 ## Who cleared a change
 
 **Human-cleared changes.** One row per change, from the `deploy.clear` that ended its wait, with the approvals that counted: person, subject, issuer, role, delegate, time and the
-**kind** the approval route recorded (C-14). The line "approvers: distinct subjects, none automation" is printed by
+**kind** the approval route recorded. The line "approvers: distinct subjects, none automation" is printed by
 `token.ApproversStatement` and only when it holds; an approval recorded before the kind existed prints "not provable
 from the records". `own_change_check` is on an approver when the record has it
 ([what it says](../gate/people.md#own-change-check)). The PDF prints a line for an approval whose name could not be compared,

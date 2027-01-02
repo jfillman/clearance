@@ -1,7 +1,6 @@
 {#-
-  Material's partials/content.html with three additions: the "you are here" map before the title
-  (partials/clr-map.html, DOC-13); a small label of the page's card ids (front matter `ids`) directly under the page
-  title; and a "Copy as Markdown" button (DOC-7) whose text sits in a hidden textarea (set by tools/docs/hooks.py), so
+  Material's partials/content.html with two additions: the "you are here" map before the title
+  (partials/clr-map.html, DOC-13), and a "Copy as Markdown" button (DOC-7) whose text sits in a hidden textarea (set by tools/docs/hooks.py), so
   the button makes no request. It is Material's documented override mechanism (theme.custom_dir).
 -#}
 {% include "partials/clr-map.html" %}
@@ -31,17 +30,7 @@
 {% if not clr_has_h1 %}
   <h1>{{ page.title | d(config.site_name, true)}}</h1>
 {% endif %}
-{% if page.meta and page.meta.ids %}
-  {% set clr_ids %}<p class="clr-ids">Card {{ "ids" if page.meta.ids | length > 1 else "id" }}: {% for id in page.meta.ids %}<code>{{ id }}</code>{% if not loop.last %} {% endif %}{% endfor %}</p>{% endset %}
-  {% if clr_has_h1 %}
-    {{ page.content | replace("</h1>", "</h1>" ~ clr_ids, 1) }}
-  {% else %}
-    {{ clr_ids }}
-    {{ page.content }}
-  {% endif %}
-{% else %}
-  {{ page.content }}
-{% endif %}
+{{ page.content }}
 {% include "partials/source-file.html" %}
 {% include "partials/feedback.html" %}
 {% include "partials/comments.html" %}

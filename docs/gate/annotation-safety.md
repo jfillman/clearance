@@ -120,14 +120,14 @@ account as the writer of grants.
 No Secret, no wildcard in a rule's resources or verbs (`scope: cluster` drops the namespace `resourceNames` and nothing else), no new delete. Discovery needs no rule. Observe-k8s attributes writes by `rules.grantAgentSubject` to grants only:
 the agent's Application and Namespace writes are not yet a named rule there and will show as unattributed writes until one is added.
 
-## Left for 10d to 10h, and not done here
+## Left for later, and not done here {#left-for-10d-to-10h-and-not-done-here}
 
-- 10d (several Argo CD instances: one agent reads one Argo CD namespace), 10e (load test), 10f and 10g (the platform instance's
-  rollout), 10h (cluster-scoped grants: a cluster-scoped object is never in a merged grant).
-- **Argo CD's manifest cache** still does not see the original sources' repositories (10b's finding): the plugin source's revision is the
+- Several Argo CD instances (one agent reads one Argo CD namespace), the load test, the platform instance's
+  rollout, and cluster-scoped grants (a cluster-scoped object is never in a merged grant).
+- **Argo CD's manifest cache** still does not see the original sources' repositories (a finding of rendering any source): the plugin source's revision is the
   first source's, so a change in that repository re-renders, but one in a chart repository or a `$ref` repository does not until a hard
   refresh. The agent does not resolve and write commits into `sources` (that needs a credential and egress it does not hold).
-- A private repository's credential and the sidecar's egress (10b's finding), unchanged.
+- A private repository's credential and the sidecar's egress (a finding of rendering any source), unchanged.
 - Applications with no destination namespace are blocked, not decided.
 - clearance-api and a portal UI do not show a cluster's reported pairs or their age yet; the core route does.
 
