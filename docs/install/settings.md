@@ -1,8 +1,8 @@
 ---
-summary: "Which chart settings to set, and when: six to install, a few before production, the rest only when you need a feature."
+summary: "Which chart settings to set, and when: five to install, a few before production, the rest only when you need a feature."
 brief: >-
   Clearance's chart has about 600 settings, and an install needs about six. They come in four levels. Level 1 is the
-  base: six settings and a file to copy. Level 2 is for before production: sign-in, the token's signing key, the
+  base: five settings to fill in and a file to copy. Level 2 is for before production: sign-in, the token's signing key, the
   ledger with a witness, TLS, backups and alerts. Level 3 has one row for each optional feature: what it does, the
   sign that you need it, and the settings that turn it on. Level 4 is the full list, for looking a setting up. Stop at
   the first level that is enough.
@@ -16,8 +16,8 @@ ids: [DOC-17]
 
 *Following along? Go back to [step 8](../start/follow-along.md#step-8).*
 
-**To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
-else is off, or has a default that works.
+**To install Clearance, copy one line, set the five settings of level 1, and stop there.** Come back for level 2
+before production. Everything else is off, or has a default that works.
 
 <figure class="clr-diagram" markdown>
 ![What is on after a base install, and what is off until you turn it on](../visuals/settings-features.svg)
@@ -32,9 +32,13 @@ On after a base install: the core, which decides and records each decision in th
 Copy [`clearance-values.yaml`](https://github.com/jfillman/clearance/blob/main/docs/examples/argocd/values/clearance-values.yaml) and
 put your own names in it. [Installing with Argo CD](argocd.md) shows where it goes.
 
+One line is the same for every new install. Copy it as it is: `productDomain: clearancehq.dev`. It is Clearance's own name, not a
+domain of yours. Only an install from before 0.75.0 [keeps another one](../product-domain.md).
+
+The rest is yours to fill in:
+
 | Setting | What to put there |
 |---|---|
-| `productDomain` | `clearancehq.dev`. If you upgrade an old install, keep [the domain it has](../product-domain.md). |
 | `database.existingSecret` | The name of the Secret with your Postgres connection string. |
 | `verifiers` | Who may register a change: your CI job, as `<namespace>/<serviceaccount>`. |
 | `providers` | Only for an AI agent gateway: [its name, version and service account](../core/binary-api.md#registered-providers-clearance_providers). |

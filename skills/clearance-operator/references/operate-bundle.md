@@ -1322,8 +1322,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 
 *Following along? Go back to [step 8](https://docs.clearancehq.dev/start/follow-along.md#step-8).*
 
-**To install Clearance, set the six settings of level 1 and stop there.** Come back for level 2 before production. Everything
-else is off, or has a default that works.
+**To install Clearance, copy one line, set the five settings of level 1, and stop there.** Come back for level 2
+before production. Everything else is off, or has a default that works.
 
 
 > Diagram: ![What is on after a base install, and what is off until you turn it on](https://docs.clearancehq.dev/visuals/settings-features.svg) After a base install three things are on. Everything else waits until you turn it on. The diagram in words On after a base install: the core, which decides and records each decision in the evidence chain; the read API, two copies that only read, which nobody outside the release can reach until you name them; and the network policy, which blocks all traffic to and from the pods that you do not list. Off, and to set before production: sign-in for people, the signing key, the ledger with a witness, TLS and alerts. Off until you need it, in five groups. People: Slack, the web UI, your own portal. CI and Terraform: the GitHub App, CI sign-in, Terraform, kind packs. Agent gateways: the ext_authz adapter, AuthZEN, policy bundles, agent definitions, the business reference. Evidence: GRC push, OpenTelemetry, sync, collectors, attestations, API readers, the verify page, recorder mode. Your platform: OpenShift, routes, an image mirror, CloudNativePG, IAM database sign-in, External Secrets, other clusters, protected environments, no ClusterRole, client certificates. Not drawn: backups, which have no setting.
@@ -1334,9 +1334,13 @@ else is off, or has a default that works.
 Copy [`clearance-values.yaml`](https://github.com/jfillman/clearance/blob/main/docs/examples/argocd/values/clearance-values.yaml) and
 put your own names in it. [Installing with Argo CD](https://docs.clearancehq.dev/install/argocd.md) shows where it goes.
 
+One line is the same for every new install. Copy it as it is: `productDomain: clearancehq.dev`. It is Clearance's own name, not a
+domain of yours. Only an install from before 0.75.0 [keeps another one](https://docs.clearancehq.dev/product-domain.md).
+
+The rest is yours to fill in:
+
 | Setting | What to put there |
 |---|---|
-| `productDomain` | `clearancehq.dev`. If you upgrade an old install, keep [the domain it has](https://docs.clearancehq.dev/product-domain.md). |
 | `database.existingSecret` | The name of the Secret with your Postgres connection string. |
 | `verifiers` | Who may register a change: your CI job, as `<namespace>/<serviceaccount>`. |
 | `providers` | Only for an AI agent gateway: [its name, version and service account](https://docs.clearancehq.dev/core/binary-api.md#registered-providers-clearance_providers). |
